@@ -27,8 +27,9 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    - テストは「あるか」ではなく「足りるか」を見る。人による UAT を既定の検証手段にしない（下記「テストと UAT」）。
 4. **レポートを埋める**
    - フロントマターの `target`, `scope`, `severity` カウント, `status` を更新する。
-   - 指摘は `### R-001 [high] タイトル` 形式で1件1ブロック、`R-001` から連番。重要度順に並べる。
+   - 指摘は `### R-001 [high] タイトル` 形式で1件1ブロック、`R-001` から連番。重要度順に並べる。各ブロックに `- 観点:` / `- 場所:` / `- 問題:` / `- 根拠:` / `- 修正案:` / `- 確認方法:` / `- 状態:` を置く（雛形は `new-review-file.sh` の HTML コメント内）。
    - 指摘がなければ「指摘事項: なし」と明記し、`status: ok` にする。
+   - フロントマターの `status`（レポート全体）: `open`＝指摘の未対応あり / `ok`＝指摘なし / `partial`＝ichy-fix 対応途中 / `fixed`＝open 指摘なし（対応完了）/ `superseded`＝新レポートに置換。各指摘の `状態`（open / fixed / wontfix / question）とは別。
    - 書けない項目は空欄で残す（捏造しない）。
 5. **要約だけを表示する**
    - 表示は 12 行以内。

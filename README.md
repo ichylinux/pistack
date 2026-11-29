@@ -2,12 +2,22 @@
 
 ichy の pi (Pi coding agent) 用スキルスタック。スキル本体はこのリポジトリで管理し、`~/.agents/skills/` へシンボリックリンクして使う。
 
+## 由来
+
+[poteto](https://github.com/poteto)（Lauren Tan）さんの [pstack](https://github.com/cursor/plugins/tree/main/pstack)（Cursor plugins リポジトリ内）にインスパイアされて始めたもの。
+
+pstack はスキルを1ディレクトリに集積し、エージェントプラグイン（`/add-plugin pstack` 等）として配布する構成である。pistack は pi にプラグイン機構がないため、リポジトリ内のスキルを `~/.agents/skills/` へシンボリックリンクして配る形を採用している。
+
+本リポジトリのコードは独自実装である。上流から文面・設計を参考にした箇所は、当該ファイル冒頭に出典（リポジトリ URL と MIT 表示）を書く。上流 pstack のスキルや設計思想は参考にさせてもらうが、上流のコピーではない。
+
 ## レイアウト
 
 ```
 pistack/
 ├── scripts/
-│   └── link.sh                 # skills/* を ~/.agents/skills へリンク
+│   ├── link.sh                 # skills/* を ~/.agents/skills へリンク
+│   └── verify.sh               # README 一覧・ignore・スキル内 test-*.sh の機械検証
+├── tmp/                        # レビューレポート出力先（git 管理外）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -20,6 +30,7 @@ pistack/
 ./scripts/link.sh --dry-run   # 確認
 ./scripts/link.sh             # リンク
 ./scripts/link.sh --unlink    # 解除
+./scripts/verify.sh           # 機械検証（リンク確認は --links）
 ```
 
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
@@ -41,12 +52,24 @@ pistack/
 - 観点に **テストと UAT** を含む。手動 UAT を前提にせず、自動化可能な検証は自動テスト（unit / integration / e2e）で担保することを要求。自動化できない残余だけ UAT に残す（理由・手順・合格条件を書かせる）
 - レポートはフロントマター付き（`number`, `status`, `severity`, `supersedes`）で、他エージェントが状態を追記・更新できる
 
+### ichy-fix
+
+`ichy-review` のレポートを読み、`状態: open` の指摘を実際に直す。指摘ごとに修正 → 検証 → レポートへの記録まで行う。
+
+- 呼び出し: `/skill:ichy-fix [レポート]`、または「レビュー対応して」「指摘を直して」系の依頼
+- 既定の対象: カレントの `tmp/`（無ければ `/tmp/`）で最新の `*-REVIEW-*.md`
+- 指摘の一覧: `skills/ichy-fix/scripts/list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]`（TSV で `ID / 重要度 / 状態 / タイトル`）。`--strict` は場所・問題・状態の欠落/空値を警告（`--open` 時は open のみ）。ディレクトリ指定時は superseded を除き mtime 最新を自動選択（`fixed` / `ok` は残りうる。`--open` が空なら対応不要）
+- レポートは**指摘本文を書き換えない**。更新するのは各指摘の `状態`、`## 対応ログ`、フロントマターの `status` のみ
+- 検証はレポートの `確認方法` / `合格条件` をそのまま実行。テスト指摘は自動テストを足すまで `fixed` にしない
+- `wontfix` は理由必須。判断が要るものは `question` で返す。コミットは依頼があったときだけ（指摘1件=1コミット、メッセージに `R-###`）
+
 ## スキルを追加する
 
 1. `skills/<skill-name>/SKILL.md` を作る（frontmatter に `name` と `description`。description に「いつ使うか」を書く）
 2. 決定論的な処理は `skills/<skill-name>/scripts/` に置き、SKILL.md からはその実行方法だけ示す
 3. `./scripts/link.sh` → `/reload` → `/skill:<skill-name>` で確認
 4. この README のスキル一覧に追記
+5. `./scripts/verify.sh` で README 一覧・ignore・スキル内テストを確認（リンクは `--links`。週次は CI `verify-links`）
 
 ## ライセンス
 

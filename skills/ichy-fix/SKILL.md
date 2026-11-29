@@ -1,0 +1,67 @@
+---
+name: ichy-fix
+description: Read an ichy-review markdown report and resolve open findings — implement fixes and tests, verify, and update the report. Use when asked to address or implement review findings (レビュー対応, 指摘に対応, 指摘を直して). Re-review or verifying whether fixes landed is ichy-review, not ichy-fix.
+---
+
+# ichy-fix
+
+review レポートを唯一の入力として、`状態: open` の指摘を実際に直す。レポートは「何を直すか」の正であり、勝手に範囲を広げない。
+
+## 手順
+
+1. **レポートを特定する**
+   ```bash
+   bash <skill-dir>/scripts/list-findings.sh tmp     # dir を渡すと最新の *-REVIEW-*.md を選ぶ
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --all
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question 以外も警告（exit は通常どおり）
+   bash <skill-dir>/scripts/list-findings.sh tmp --include-closed # superseded も選択対象に含める
+   ```
+   - 出力は `ID / 重要度 / 状態 / タイトル` の TSV。ディレクトリ指定時は `status: superseded` を除外して mtime 最新を選ぶ（`fixed` / `ok` などは除外せず選ばれうる。`--open` が空なら対応不要としてよい）。同秒タイブレークはファイル名の辞書順。引数 `tmp`・`tmp/`・`./tmp` は同じ。カレントに `tmp/` が無い、または中に `*-REVIEW-*.md` が無い場合は `/tmp`（または `LIST_FINDINGS_TMP_DIR`）へフォールバックし、stderr にその旨を出す。
+   - `--strict` の警告は `--open` 時は未対応ブロックのみ、`--all` 時は全ブロックを検査する（未知の状態値は常に stderr に警告）。
+   - **exit 3** は異常ではなく「レポートに `### R-###` 指摘ブロックが0件」の正常系（未記入テンプレート含む）。このときは対応不要と返してよい。
+   - 複数レポートがあり対象が曖昧なら、推測せず1問だけ確認する。
+   - `状態` が `fixed` / `wontfix` / `superseded` の指摘は触らない。
+2. **現物と照合する**
+   - レポートは作成時点のスナップショット。各指摘の `場所`（`path:line`）を読み直し、まだ成立しているか確認する。
+   - 既に解消済みなら、修正せず `状態: fixed` にし、対応ログに「差分時点で解消済み」と根拠を書く。
+   - 前提が崩れて判断できないなら `状態: question` にして質問を返す。勝手に `wontfix` にしない。
+3. **修正する**
+   - 指摘ごとに最小の変更で直す。指摘外のリファクタ・整形・依存更新を混ぜない。
+   - 同じ箇所に複数の指摘が触るならまとめて直してよいが、対応ログは ID ごとに書く。
+   - テスト指摘は「自動テストを足す」以外の対応をしない。手動確認・目視で代替したら未対応として扱う。
+   - 重要度の扱い: `critical` / `high` は必須。`medium` は今回の作業単位で直す。`low` は直せるなら直す。`info` は原則 `question`（判断は依頼者に返す）。
+4. **検証する**
+   - レポートの `確認方法` / `合格条件` をそのまま実行する。既存のテストスイートがあれば必ず回す（リポジトリルートで `./scripts/verify.sh`）。
+   - 実行できなかった検証は「未確認」と明記する。推測で `fixed` にしない。
+5. **レポートを更新する**
+   - 書き換えてよいのは次の3つだけ。**指摘本文（タイトル・問題・根拠・修正案）は編集しない。**
+     - 各ブロックの `- 状態: open` → `fixed` / `wontfix` / `question`
+     - `## 対応ログ` への追記（日付 / ID / 何をしたか / 検証コマンドと結果 / 触ったファイル）
+     - フロントマターの `status`
+   - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。`superseded` は変更しない。
+   - `wontfix` は理由が明確なときだけ。理由を対応ログに必ず書く。
+   - レポートは `tmp/` 配下のまま。コミットしない。試験用の `new-review-file.sh` 生成物は作業後に削除する（`tmp/` は自動選択の対象のため）。
+6. **要約を返す**
+   - 12行以内。対応した ID と結果、実行した検証と結果、残 open 件数、判断待ち（question）の内容。
+   - パッチ全文や指摘本文の引用は貼らない。求められたときだけ該当箇所を出す。
+
+## やらないこと
+
+- レポートに無い改善を混ぜる（気づいたら対応ログに「追加発見」として書き、次のレビューに回す）
+- 検証せずに `fixed` にする
+- `git commit` / `git push`（依頼があったときだけ。その場合は指摘1件=1コミット、メッセージに `R-###` を含める）
+- レポート自体をレビューし直す（それは `ichy-review` の仕事）
+
+## 状態の意味
+
+| 状態 | 意味 |
+| --- | --- |
+| open | 未対応 |
+| fixed | 修正し、検証まで通した |
+| wontfix | 対応しないと決めた（理由必須） |
+| question | 判断・情報が必要。依頼者かレビュアーに返す |
+
+## 引き継ぎ
+
+- 対応後に再レビューが必要なら `ichy-review` を同じタイトルで実行する（新レポートが加番され、旧レポートは `superseded`）。
+- 依頼が「前回のレビューの対応確認」なら、このスキルではなく `ichy-review` を使う。

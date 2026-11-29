@@ -1,0 +1,238 @@
+#!/usr/bin/env bash
+# List findings in an ichy-review report.
+#
+#   list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]
+#
+# Directory: newest *-REVIEW-*.md by mtime among non-superseded reports
+# (tie: basename lexicographic). Use --include-closed to include superseded.
+# Exit 3 when the report contains no ### R-### finding blocks.
+set -euo pipefail
+
+fallback_dir="${LIST_FINDINGS_TMP_DIR:-/tmp}"
+
+if [[ $# -lt 1 || -z "${1// /}" ]]; then
+  echo "usage: $(basename "$0") <report.md|dir> [--open|--all] [--strict] [--include-closed]" >&2
+  exit 1
+fi
+
+target="${1%/}"
+shift
+mode="--open"
+strict=0
+include_closed=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --open | --all) mode="$1" ;;
+    --strict) strict=1 ;;
+    --include-closed) include_closed=1 ;;
+    *)
+      echo "unknown option: $1" >&2
+      exit 1
+      ;;
+  esac
+  shift
+done
+
+[[ "$target" == "./tmp" ]] && target="tmp"
+
+if [[ "$target" == "tmp" ]]; then
+  if [[ -d tmp ]]; then
+    shopt -s nullglob
+    files=(tmp/*-REVIEW-*.md)
+    shopt -u nullglob
+    if ((${#files[@]} == 0)); then
+      if [[ -d "$fallback_dir" ]]; then
+        echo "list-findings: tmp/ has no *-REVIEW-*.md, using $fallback_dir" >&2
+        target="$fallback_dir"
+      fi
+    fi
+  elif [[ -d "$fallback_dir" ]]; then
+    echo "list-findings: no tmp/, using $fallback_dir" >&2
+    target="$fallback_dir"
+  fi
+fi
+
+report_fm_status() {
+  awk '
+    NR == 1 && /^---\r?$/ { in_fm = 1; next }
+    in_fm && /^---\r?$/ { exit }
+    in_fm && /^[Ss][Tt][Aa][Tt][Uu][Ss]:/ {
+      line = $0
+      sub(/\r$/, "", line)
+      sub(/^[Ss][Tt][Aa][Tt][Uu][Ss]:[ \t]*/, "", line)
+      gsub(/"/, "", line)
+      sub(/[ \t]+$/, "", line)
+      print tolower(line)
+      exit
+    }
+  ' "$1"
+}
+
+pick_newer() {
+  local candidate="$1" current="$2"
+  if [[ "$candidate" -nt "$current" ]]; then
+    echo "$candidate"
+    return
+  fi
+  if [[ "$candidate" -ot "$current" ]]; then
+    echo "$current"
+    return
+  fi
+  local base="${candidate##*/}" cbase="${current##*/}"
+  if [[ "$base" > "$cbase" ]]; then
+    echo "$candidate"
+  else
+    echo "$current"
+  fi
+}
+
+if [[ -d "$target" ]]; then
+  shopt -s nullglob
+  files=("$target"/*-REVIEW-*.md)
+  shopt -u nullglob
+  if ((${#files[@]} == 0)); then
+    echo "no *-REVIEW-*.md in $target" >&2
+    exit 1
+  fi
+  candidates=()
+  for f in "${files[@]}"; do
+    st="$(report_fm_status "$f")"
+    if [[ -n "$st" ]]; then
+      case "$st" in
+        open | ok | partial | fixed | superseded) ;;
+        *)
+          echo "list-findings: warning: unknown report status in ${f##*/}: ${st}" >&2
+          ;;
+      esac
+    fi
+    if [[ "$include_closed" -eq 0 && "$st" == "superseded" ]]; then
+      continue
+    fi
+    candidates+=("$f")
+  done
+  if ((${#candidates[@]} == 0)); then
+    echo "no eligible *-REVIEW-*.md in $target (all superseded? use --include-closed)" >&2
+    exit 1
+  fi
+  newest="${candidates[0]}"
+  for f in "${candidates[@]}"; do
+    [[ "$f" == "$newest" ]] && continue
+    newest="$(pick_newer "$f" "$newest")"
+  done
+  target="$newest"
+fi
+
+[[ -f "$target" ]] || {
+  echo "not found: $target" >&2
+  exit 1
+}
+
+awk -v mode="$mode" -v strict="$strict" '
+# region: normal | comment | fence — 見出し・項目は normal のみ評価
+BEGIN { finding_count = 0; region = "normal" }
+function normalize_state(s) {
+  gsub(/[*`_]/, "", s)
+  sub(/^[ \t]+/, "", s)
+  sub(/[ \t]+$/, "", s)
+  return tolower(s)
+}
+function state_is_known(s) {
+  return s == "open" || s == "fixed" || s == "wontfix" || s == "question"
+}
+function state_is_openish() {
+  if (state_empty || state == "" || state == "open") return 1
+  if (has_state_line && !state_empty && !state_is_known(state)) return 1
+  return 0
+}
+function strict_warns() {
+  sw = strict && (mode == "--all" || state == "open" || state == "" || (has_state_line && !state_empty && !state_is_known(state)))
+  return sw
+}
+function flush() {
+  if (id == "") return
+  if (has_state_line && !state_empty && !state_is_known(state)) {
+    printf "list-findings: warning: %s unknown 状態: %s\n", id, state > "/dev/stderr"
+  }
+  if (strict_warns()) {
+    if (!has_place) printf "list-findings: warning: %s missing 場所\n", id > "/dev/stderr"
+    else if (place_empty) printf "list-findings: warning: %s empty 場所\n", id > "/dev/stderr"
+    if (!has_problem) printf "list-findings: warning: %s missing 問題\n", id > "/dev/stderr"
+    else if (problem_empty) printf "list-findings: warning: %s empty 問題\n", id > "/dev/stderr"
+    if (!has_state_line) printf "list-findings: warning: %s missing 状態\n", id > "/dev/stderr"
+    else if (state_empty) printf "list-findings: warning: %s empty 状態\n", id > "/dev/stderr"
+  }
+  if (mode == "--all" || state_is_openish()) {
+    printf "%s\t%s\t%s\t%s\n", id, sev, (state == "" ? "open" : state), title
+  }
+  id = ""
+}
+{
+  if (region == "comment") {
+    if ($0 ~ /-->/) region = "normal"
+    next
+  }
+  if (region == "fence") {
+    if ($0 ~ /^[ \t]*(`{3,}|~{3,})/) region = "normal"
+    next
+  }
+  if ($0 ~ /<!--/) {
+    region = "comment"
+    if ($0 ~ /-->/) region = "normal"
+    next
+  }
+  if ($0 ~ /^[ \t]*(`{3,}|~{3,})/) {
+    region = "fence"
+    next
+  }
+  if ($0 ~ /^### R-[0-9]+ \[/) {
+    flush()
+    finding_count++
+    id = $0; sub(/^### /, "", id); sub(/[ \t].*/, "", id)
+    sev = $0; sub(/^### [^[]*\[/, "", sev); sub(/\].*/, "", sev)
+    title = $0; sub(/^### [^ ]+ \[[^]]*\][ \t]*/, "", title)
+    state = ""
+    has_place = 0
+    has_problem = 0
+    has_state_line = 0
+    place_empty = 0
+    problem_empty = 0
+    state_empty = 0
+    next
+  }
+  if ($0 ~ /^## /) {
+    flush()
+    next
+  }
+  if ($0 ~ /^[ \t]*- 場所:/) {
+    has_place = 1
+    v = $0; sub(/^[ \t]*- 場所:[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
+    if (v == "") place_empty = 1
+    next
+  }
+  if ($0 ~ /^[ \t]*- 問題:/) {
+    has_problem = 1
+    v = $0; sub(/^[ \t]*- 問題:[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
+    if (v == "") problem_empty = 1
+    next
+  }
+  if ($0 ~ /^[ \t]*- 状態:/) {
+    has_state_line = 1
+    state = $0; sub(/^[ \t]*- 状態:[ \t]*/, "", state); sub(/[ \t]+$/, "", state)
+    state = normalize_state(state)
+    if (state == "") state_empty = 1
+    next
+  }
+}
+END {
+  if (region == "comment") {
+    print "list-findings: warning: unclosed HTML comment at end of report" > "/dev/stderr"
+  } else if (region == "fence") {
+    print "list-findings: warning: unclosed code fence at end of report" > "/dev/stderr"
+  }
+  flush()
+  if (finding_count == 0) {
+    print "no findings in report" > "/dev/stderr"
+    exit 3
+  }
+}
+' "$target"

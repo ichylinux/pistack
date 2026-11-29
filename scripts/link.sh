@@ -17,7 +17,7 @@ for arg in "$@"; do
     --dry-run) mode="dry-run" ;;
     --unlink) mode="unlink" ;;
     -h | --help)
-      sed -n '2,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      sed -n '2,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)

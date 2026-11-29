@@ -1,0 +1,25 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 3 * * 1"
+
+jobs:
+  verify:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/verify.sh
+      - name: README links (non-blocking)
+        run: ./scripts/verify.sh --links-only
+        continue-on-error: true
+
+  verify-links:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/verify.sh --links-only
