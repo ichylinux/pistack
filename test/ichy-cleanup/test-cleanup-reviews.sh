@@ -90,25 +90,29 @@ mk_case "$d" inconsistent fixed R-001:high:open
 mk_case "$d" nostatus - R-001:high:fixed
 mk_case "$d" replaced superseded R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply)"
-assert_contains "$out" 'deleted 3 report(s); 5 left in tmp' "default delete set"
-for gone in ok done nosfindings; do
+assert_contains "$out" 'deleted 4 report(s); 4 left in tmp' "default delete set"
+for gone in ok done nosfindings replaced; do
   [[ ! -e "$d/tmp/2025-01-01-REVIEW-$gone-001.md" ]] || fail "$gone should be deleted"
 done
-for kept in openone partialone inconsistent nostatus replaced; do
+for kept in openone partialone inconsistent nostatus; do
   [[ -f "$d/tmp/2025-01-01-REVIEW-$kept-001.md" ]] || fail "$kept should be kept"
 done
 assert_contains "$out" 'unresolved (status=open, open 1/1)' "open reason"
 assert_contains "$out" 'unresolved (status=partial, open 1/2)' "partial reason"
 assert_contains "$out" 'unresolved (status=fixed, open 1/1)' "inconsistent status reason"
 assert_contains "$out" 'no status in frontmatter' "missing status reason"
-assert_contains "$out" 'superseded; pass --include-superseded to delete' "superseded reason"
 
-# --- superseded は明示指定でだけ消す ---
+# --- superseded は既定で消す（--keep-superseded で残す） ---
 d="$tmpd/superseded"
 mkdir -p "$d/tmp"
 mk_case "$d" replaced superseded R-001:high:fixed
-out="$(cd "$d" && "$CR" --include-superseded --apply)"
-assert_contains "$out" 'deleted 1 report(s); 0 left in tmp' "superseded deleted with flag"
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'DELETE' "superseded is a delete target by default"
+out="$(cd "$d" && "$CR" --keep-superseded)"
+assert_contains "$out" 'superseded; kept by --keep-superseded' "keep-superseded reason"
+out="$(cd "$d" && "$CR" --keep-superseded --apply)"
+assert_contains "$out" 'nothing to delete' "superseded kept with flag"
+[[ -f "$d/tmp/2025-01-01-REVIEW-replaced-001.md" ]] || fail "--keep-superseded must keep the file"
 
 # --- --keep-latest は同じタイトル（同 slug）の最新だけ残す ---
 d="$tmpd/latest"
@@ -171,16 +175,22 @@ assert_contains "$out" 'session unresolved (see 2025-01-01-REVIEW-title-002.md)'
 [[ -f "$d/tmp/2025-01-01-REVIEW-title-001.md" ]] || fail "001 must be kept with empty template"
 [[ -f "$d/tmp/2025-01-01-REVIEW-title-003.md" ]] || fail "template must be kept with unresolved session"
 
-# 解決済みセッションでは superseded も --include-superseded で削除対象
+# superseded もセッションが解決済みなら既定で削除
 d="$tmpd/session-superseded"
 mkdir -p "$d/tmp"
 mk_seq "$d" title 001 superseded R-001:high:open
 mk_seq "$d" title 002 fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply)"
-assert_contains "$out" 'deleted 1 report(s); 1 left in tmp' "superseded kept without flag"
-[[ -f "$d/tmp/2025-01-01-REVIEW-title-001.md" ]] || fail "superseded needs the flag"
-out="$(cd "$d" && "$CR" --include-superseded --apply)"
-assert_contains "$out" 'deleted 1 report(s); 0 left in tmp' "superseded deleted in resolved session"
+assert_contains "$out" 'deleted 2 report(s); 0 left in tmp' "superseded deleted in resolved session"
+
+# セッションが未解決なら superseded も残す
+d="$tmpd/session-superseded-blocked"
+mkdir -p "$d/tmp"
+mk_seq "$d" title 001 superseded R-001:high:open
+mk_seq "$d" title 002 open R-001:high:open
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'nothing to delete' "superseded kept while session unresolved"
+[[ -f "$d/tmp/2025-01-01-REVIEW-title-001.md" ]] || fail "superseded must be kept with open session"
 
 # --- git 管理下は既定で残す ---
 if command -v git >/dev/null 2>&1; then

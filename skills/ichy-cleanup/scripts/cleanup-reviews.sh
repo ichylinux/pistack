@@ -1,22 +1,23 @@
 #!/usr/bin/env bash
 # Delete resolved ichy-review reports.
 #
-#   cleanup-reviews.sh [dir|report.md] [--apply] [--include-superseded]
+#   cleanup-reviews.sh [dir|report.md] [--apply] [--keep-superseded]
 #                      [--keep-latest] [--allow-tracked]
 #
 # dir 省略時は tmp/（無ければ /tmp）。既定はドライランで、--apply のときだけ削除する。
 # 削除対象は、セッション（同じタイトル）のレポートがすべて解決済みのものだけ。
 # 解決済み = status が ok / fixed で未対応指摘が0件、指摘が0件、または superseded。
 # セッションに未解決が1件でも残れば、そのセッションの 001 以降はすべて残す。
-# superseded は --include-superseded、git 管理下は --allow-tracked のときだけ対象になる。
+# superseded はセッションが解決済みなら既定で削除（--keep-superseded で残す）。
+# git 管理下は --allow-tracked のときだけ対象になる。
 set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-usage: cleanup-reviews.sh [dir|report.md] [--apply] [--include-superseded] [--keep-latest] [--allow-tracked]
+usage: cleanup-reviews.sh [dir|report.md] [--apply] [--keep-superseded] [--keep-latest] [--allow-tracked]
   (no dir)              tmp/ if it exists, else /tmp
   --apply               actually delete (default: dry run)
-  --include-superseded  also delete superseded reports
+  --keep-superseded     keep superseded reports (default: delete them)
   --keep-latest         keep the newest report of each title
   --allow-tracked       allow deleting files tracked by git
 EOF
@@ -24,14 +25,14 @@ EOF
 
 target=""
 apply=0
-include_superseded=0
+keep_superseded=0
 keep_latest=0
 allow_tracked=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply) apply=1 ;;
-    --include-superseded) include_superseded=1 ;;
+    --keep-superseded) keep_superseded=1 ;;
     --keep-latest) keep_latest=1 ;;
     --allow-tracked) allow_tracked=1 ;;
     -h | --help) usage; exit 0 ;;
@@ -224,8 +225,8 @@ while ((i < count)); do
     esac
   elif [[ -n "$blocker" ]]; then
     reason="session unresolved (see ${blocker##*/})"
-  elif [[ "$st" == "superseded" ]] && ((include_superseded == 0)); then
-    reason="superseded; pass --include-superseded to delete"
+  elif [[ "$st" == "superseded" ]] && ((keep_superseded)); then
+    reason="superseded; kept by --keep-superseded"
   elif ((keep_latest)) && ((newest[i] == i)); then
     reason="newest report for this title (--keep-latest)"
   elif ((allow_tracked == 0)) && is_tracked "$f"; then

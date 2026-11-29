@@ -78,10 +78,10 @@ pistack/
 - 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: カレントの `tmp/` 配下のみ（`tmp/` が無いときだけ `/tmp/`）。再帰探索はしない
 - 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE` / `KEEP`（残す理由付き）を一覧し、`--apply` で削除する
-- 解決済みの定義: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱う（解決判定に含める）が、ファイル自体は既定で残す
-- 残すもの: セッション内に未解決が残るレポート（`session unresolved (see <report>)` と表示）、`status` 欠落・不明、`superseded`（既定。消すなら `--include-superseded`）
+- 解決済みの定義: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
+- 残すもの: セッション内に未解決が残るレポート（`session unresolved (see <report>)` と表示）、`status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
 - 安全弁: `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイル（`--allow-tracked`）も既定で残す
-- `--keep-latest` で同じタイトルの最新レポートを1件だけ残せる（履歴を残したいとき）
+- `--keep-latest` で同じタイトルの最新レポートを1件だけ残せる（履歴を残したいとき）。`--keep-superseded` は `superseded` のファイルだけ残す
 - 判定はフロントマターの `status` と各指摘の `状態` のみ。本文を読んで推測しない
 
 ## スキルを追加する

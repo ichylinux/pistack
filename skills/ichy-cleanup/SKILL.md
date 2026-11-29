@@ -42,11 +42,12 @@ description: Delete finished ichy-review sessions — a session (all reports sha
 | 指摘0件（`status` が既知） | 削除 | 対応完了・対応不要・未記入テンプレート |
 | `ok` | 削除 | 指摘なし |
 | `fixed` | 削除 | open 指摘なし |
-| `superseded` | 残す | 新レポートに置換済み。消すと新レポートの `supersedes` が宙に浮く。消すなら `--include-superseded` |
+| `superseded` | 削除 | 新レポートに置換済み＝セッション終了。セッションが解決済みならファイルも消す（残すなら `--keep-superseded`） |
 | `open` / `partial`（指摘あり） | 残す | 未対応あり |
 | 不明・欠落 | 残す | 手で直す |
 
-- 既定は「完了したセッションはすべて削除」。履歴を残したいときだけ `--keep-latest`（同じタイトルの最新1件を残す）。
+- 既定は「完了したセッションはすべて削除」（`superseded` も削除対象）。履歴を残したいときだけ `--keep-latest`（同じタイトルの最新1件を残す）、`superseded` のファイルだけ残したいときは `--keep-superseded`。
+- `superseded` を消すと新レポートの `supersedes` は履歴参照として宙に浮く。これは既定で許容する（旧レポートの内容は新レポートと git 履歴に残る）。
 - フロントマターが `fixed` でも `状態: open` の指摘が1件でもあれば、そのセッションは未解決として残す。
 - git 管理下のファイルは既定で削除しない（`--allow-tracked` で許可）。誤コミットしたレポートを消すときに使う。
 
