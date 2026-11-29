@@ -71,6 +71,19 @@ pistack/
 - 検証はレポートの `確認方法` / `合格条件` をそのまま実行。テスト指摘は自動テストを足すまで `fixed` にしない
 - `wontfix` は理由必須。判断が要るものは `question` で返す。コミットは依頼があったときだけ（指摘1件=1コミット、メッセージに `R-###`）
 
+### ichy-cleanup
+
+`ichy-review` のレポートをセッション（同じタイトルの `001`〜`NNN`）単位で判定し、解決済みのセッションだけを削除する。未解決のレポートが1件でも残るセッションは `001` から一切消さない。
+
+- 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
+- 既定の対象: カレントの `tmp/` 配下のみ（`tmp/` が無いときだけ `/tmp/`）。再帰探索はしない
+- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE` / `KEEP`（残す理由付き）を一覧し、`--apply` で削除する
+- 解決済みの定義: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱う（解決判定に含める）が、ファイル自体は既定で残す
+- 残すもの: セッション内に未解決が残るレポート（`session unresolved (see <report>)` と表示）、`status` 欠落・不明、`superseded`（既定。消すなら `--include-superseded`）
+- 安全弁: `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイル（`--allow-tracked`）も既定で残す
+- `--keep-latest` で同じタイトルの最新レポートを1件だけ残せる（履歴を残したいとき）
+- 判定はフロントマターの `status` と各指摘の `状態` のみ。本文を読んで推測しない
+
 ## スキルを追加する
 
 1. `skills/<skill-name>/SKILL.md` を作る（frontmatter に `name` と `description`。description に「いつ使うか」を書く）
