@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
-# Link skills and prompt templates into pi's user directories.
+# Link skills into pi's user skill directory.
 #
 #   ./scripts/link.sh            # link
 #   ./scripts/link.sh --dry-run
 #   ./scripts/link.sh --unlink
 #
-# Targets: ${PI_SKILLS_DIR:-$HOME/.agents/skills} and ${PI_PROMPTS_DIR:-$HOME/.pi/agent/prompts}
+# Target: ${PI_SKILLS_DIR:-$HOME/.agents/skills}
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 skills_dir="${PI_SKILLS_DIR:-$HOME/.agents/skills}"
-prompts_dir="${PI_PROMPTS_DIR:-$HOME/.pi/agent/prompts}"
 mode="link"
 
 for arg in "$@"; do
@@ -56,17 +55,11 @@ link_one() { # <source> <link-path>
 }
 
 [[ -d "$skills_dir" || "$mode" == "dry-run" ]] || mkdir -p "$skills_dir"
-[[ -d "$prompts_dir" || "$mode" == "dry-run" ]] || mkdir -p "$prompts_dir"
 
 for skill_md in "$repo_root"/skills/*/SKILL.md; do
   [[ -e "$skill_md" ]] || continue
   skill_dir="$(dirname "$skill_md")"
   link_one "$skill_dir" "$skills_dir/$(basename "$skill_dir")" || status=1
-done
-
-for prompt in "$repo_root"/prompts/*.md; do
-  [[ -e "$prompt" ]] || continue
-  link_one "$prompt" "$prompts_dir/$(basename "$prompt")" || status=1
 done
 
 exit "$status"

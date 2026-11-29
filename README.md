@@ -7,9 +7,7 @@ ichy の pi (Pi coding agent) 用スキルスタック。スキル本体はこ�
 ```
 pistack/
 ├── scripts/
-│   └── link.sh                 # skills/* と prompts/* を pi のディレクトリへリンク
-├── prompts/
-│   └── <command-name>.md       # プロンプトテンプレート（/command-name になる）
+│   └── link.sh                 # skills/* を ~/.agents/skills へリンク
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -24,9 +22,8 @@ pistack/
 ./scripts/link.sh --unlink    # 解除
 ```
 
-- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>`
-- プロンプトテンプレート: `~/.pi/agent/prompts/<name>.md`（`PI_PROMPTS_DIR` で変更可）→ `/<name>`
-- 反映には `/reload`（または再起動）が必要。`/ichy-` まで入力すると候補に出る。
+- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
+- 反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
 
 ## スキル一覧
 
@@ -34,7 +31,7 @@ pistack/
 
 コード / diff / 文書 / 設計をレビューし、**詳細は Markdown レポートに保存、チャットには要約のみ**を返す。エージェント間のレビュー受け渡しはレポートファイルで行う。
 
-- 呼び出し: `/ichy-review [対象] [タイトル]`（プロンプトテンプレート、`/ichy-` で補完候補に出る）、`/skill:ichy-review`、または「レビューして」系の依頼で自動選択
+- 呼び出し: `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
 - レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`
 - ファイル名: `YYYY-MM-DD-REVIEW-<レビュータイトル>-<NNN>.md`
@@ -49,8 +46,7 @@ pistack/
 1. `skills/<skill-name>/SKILL.md` を作る（frontmatter に `name` と `description`。description に「いつ使うか」を書く）
 2. 決定論的な処理は `skills/<skill-name>/scripts/` に置き、SKILL.md からはその実行方法だけ示す
 3. `./scripts/link.sh` → `/reload` → `/skill:<skill-name>` で確認
-4. `/command` として呼びたい場合は `prompts/<command>.md` も追加する
-5. この README のスキル一覧に追記
+4. この README のスキル一覧に追記
 
 ## ライセンス
 
