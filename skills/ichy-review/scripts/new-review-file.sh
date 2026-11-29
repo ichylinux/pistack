@@ -3,7 +3,10 @@
 #
 #   new-review-file.sh "<review title>"
 #
-# Naming: <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md   (NNN starts at 001, zero padded)
+# Naming: <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md
+# NNN is a running number across titles and dates: max existing NNN in the target
+# directory + 1, starting at 001. One title = one review/fix session, but the
+# numbering never restarts.
 # Location: <current dir>/tmp if it exists, otherwise /tmp
 # Run it from the project root (the directory holding tmp/); do not cd elsewhere.
 set -euo pipefail
@@ -31,12 +34,20 @@ else
   dir="/tmp"
 fi
 
-n=1
-while :; do
-  printf -v seq '%03d' "$n"
+max=0
+shopt -s nullglob
+for existing in "$dir"/*-REVIEW-*.md; do
+  base="${existing##*/}"
+  if [[ "$base" =~ -([0-9]+)\.md$ ]]; then
+    n=$((10#${BASH_REMATCH[1]}))
+    ((n > max)) && max=$n
+  fi
+done
+printf -v seq '%03d' $((max + 1))
+candidate="$dir/$date_str-REVIEW-$slug-$seq.md"
+while [[ -e "$candidate" ]]; do
+  printf -v seq '%03d' $((10#$seq + 1))
   candidate="$dir/$date_str-REVIEW-$slug-$seq.md"
-  [[ -e "$candidate" ]] || break
-  n=$((n + 1))
 done
 
 reviewer="${REVIEWER:-${PI_AGENT_NAME:-agent}}"
@@ -44,6 +55,7 @@ reviewer="${REVIEWER:-${PI_AGENT_NAME:-agent}}"
 cat >"$candidate" <<EOF
 ---
 title: "$title"
+number: $seq
 date: $date_str
 reviewer: $reviewer
 target: TBD
@@ -69,17 +81,26 @@ supersedes: []
 
 <!--
 1件1ブロック。ID は R-001 から連番。重要度は critical / high / medium / low / info。
+観点は correctness / edge-cases / errors / security / performance / readability / tests / consistency。
 該当なしの場合は「なし」と明記する。
 -->
 
 ### R-001 [high] 指摘タイトル
 
+- 観点: correctness
 - 場所: path/to/file:123
 - 問題:
 - 根拠:
 - 修正案:
 - 確認方法:
 - 状態: open
+
+## テスト / UAT
+
+- 自動テストの状態: （網羅 / 部分的 / なし）
+- 不足しているテストケース:
+- 手動 UAT 手順: （操作 → 期待結果）
+- 合格条件:
 
 ## 良い点
 

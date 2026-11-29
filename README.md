@@ -7,7 +7,9 @@ ichy の pi (Pi coding agent) 用スキルスタック。スキル本体はこ�
 ```
 pistack/
 ├── scripts/
-│   └── link-skills.sh          # skills/* を pi のスキルディレクトリへリンク
+│   └── link.sh                 # skills/* と prompts/* を pi のディレクトリへリンク
+├── prompts/
+│   └── <command-name>.md       # プロンプトテンプレート（/command-name になる）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -17,12 +19,14 @@ pistack/
 ## セットアップ
 
 ```bash
-./scripts/link-skills.sh --dry-run   # 確認
-./scripts/link-skills.sh             # リンク (~/.agents/skills)
-./scripts/link-skills.sh --unlink    # 解除
+./scripts/link.sh --dry-run   # 確認
+./scripts/link.sh             # リンク
+./scripts/link.sh --unlink    # 解除
 ```
 
-リンク先は `PI_SKILLS_DIR` で変更できる。pi 上では `/skill:<skill-name>` で明示的に呼び出せる（`/reload` で反映）。
+- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>`
+- プロンプトテンプレート: `~/.pi/agent/prompts/<name>.md`（`PI_PROMPTS_DIR` で変更可）→ `/<name>`
+- 反映には `/reload`（または再起動）が必要。`/ichy-` まで入力すると候補に出る。
 
 ## スキル一覧
 
@@ -30,20 +34,23 @@ pistack/
 
 コード / diff / 文書 / 設計をレビューし、**詳細は Markdown レポートに保存、チャットには要約のみ**を返す。エージェント間のレビュー受け渡しはレポートファイルで行う。
 
-- 呼び出し: `/skill:ichy-review <対象>`、または「レビューして」系の依頼で自動選択
+- 呼び出し: `/ichy-review [対象] [タイトル]`（プロンプトテンプレート、`/ichy-` で補完候補に出る）、`/skill:ichy-review`、または「レビューして」系の依頼で自動選択
+- 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
 - レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`
 - ファイル名: `YYYY-MM-DD-REVIEW-<レビュータイトル>-<NNN>.md`
   - 例: `2026-11-29-REVIEW-レビュー内容のタイトル-001.md`
-  - `NNN` は 001 から。同日・同タイトルは自動で加番（002, 003, ...）
+  - `NNN` は保存先ディレクトリ全体で通し番号（001, 002, ... タイトル・日付が変わっても継続）。同タイトル＝1つのレビュー/修正セッションとして扱う
   - 生成は `skills/ichy-review/scripts/new-review-file.sh "<タイトル>"` を使う（手で組み立てない）
-- レポートはフロントマター付き（`status`, `severity`, `supersedes`）で、他エージェントが状態を追記・更新できる
+- 観点に **テストと UAT** を含む。自動テストが未熟で人による UAT に依存する場合は「テストケース不十分」の指摘を必須化（不足ケース / 手動 UAT 手順 / 合格条件を書かせる）
+- レポートはフロントマター付き（`number`, `status`, `severity`, `supersedes`）で、他エージェントが状態を追記・更新できる
 
 ## スキルを追加する
 
 1. `skills/<skill-name>/SKILL.md` を作る（frontmatter に `name` と `description`。description に「いつ使うか」を書く）
 2. 決定論的な処理は `skills/<skill-name>/scripts/` に置き、SKILL.md からはその実行方法だけ示す
-3. `./scripts/link-skills.sh` → `/reload` → `/skill:<skill-name>` で確認
-4. この README のスキル一覧に追記
+3. `./scripts/link.sh` → `/reload` → `/skill:<skill-name>` で確認
+4. `/command` として呼びたい場合は `prompts/<command>.md` も追加する
+5. この README のスキル一覧に追記
 
 ## ライセンス
 
