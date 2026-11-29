@@ -4,9 +4,9 @@
 #   new-review-file.sh "<review title>"
 #
 # Naming: <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md
-# NNN is a running number across titles and dates: max existing NNN in the target
-# directory + 1, starting at 001. One title = one review/fix session, but the
-# numbering never restarts.
+# One title = one review/fix session. NNN is that session's own sequence: the
+# max NNN among files with the same slug + 1, starting at 001. A new title starts
+# a new session and restarts at 001.
 # Location: <current dir>/tmp if it exists, otherwise /tmp
 # Run it from the project root (the directory holding tmp/); do not cd elsewhere.
 set -euo pipefail
@@ -38,7 +38,9 @@ max=0
 shopt -s nullglob
 for existing in "$dir"/*-REVIEW-*.md; do
   base="${existing##*/}"
-  if [[ "$base" =~ -([0-9]+)\.md$ ]]; then
+  rest="${base#*-REVIEW-}"     # <slug>-<NNN>.md
+  [[ "$rest" == "$slug-"* ]] || continue
+  if [[ "$rest" =~ -([0-9]+)\.md$ ]]; then
     n=$((10#${BASH_REMATCH[1]}))
     ((n > max)) && max=$n
   fi

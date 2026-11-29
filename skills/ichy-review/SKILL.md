@@ -18,7 +18,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    ```
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
    - 出力されたパスを控える。保存先はカレントの `tmp/` があればそこ、なければ `/tmp/`。
-   - 形式: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`。`NNN` は保存先ディレクトリ内の既存レポートを見て連番（タイトル・日付をまたいで通し番号）。
+   - 形式: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`。`NNN` は**同タイトル（同slug）の既存レポート数 + 1**。別タイトルは別セッションとして 001 から。
    - 自分でファイル名を組み立てない。スクリプトを使う。
 3. **レビューする**
    - 対象を最後まで読む。推測で書かず、根拠は `path:line` で示す。
