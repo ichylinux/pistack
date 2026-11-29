@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LF="$ROOT/skills/ichy-fix/scripts/list-findings.sh"
 NF="$ROOT/skills/ichy-review/scripts/new-review-file.sh"
 FIXTURES="$(cd "$(dirname "$0")" && pwd)/fixtures"

@@ -17,6 +17,16 @@ jobs:
         run: ./scripts/verify.sh --links-only
         continue-on-error: true
 
+  verify-bash32:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # bash:3.2 は musl ベースで、ランナーがマウントする node (glibc) を実行できない。
+      # 検証コマンドは scripts/verify-bash32.sh に集約し、actions はホストで動かす。
+      - name: verify under bash 3.2
+        run: ./scripts/verify-bash32.sh
+
   verify-links:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest

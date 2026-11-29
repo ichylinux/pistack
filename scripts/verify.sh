@@ -61,12 +61,16 @@ fi
 ok "git check-ignore tmp / tmpfoo"
 
 # bash -n は実行環境の bash での構文エラーのみ検出（バージョン固有機能は下の grep）
-shopt -s nullglob
-for shell_script in "$ROOT"/scripts/*.sh "$ROOT"/skills/*/scripts/*.sh; do
+check_shell_script() {
+  local shell_script="$1"
   bash -n "$shell_script" || fail "bash -n: $shell_script"
   if grep -qE '\$\{[^}]+\,\,|\$\{[^}]+\^\^' "$shell_script"; then
     fail "bash 4+ parameter expansion in $shell_script"
   fi
+}
+shopt -s nullglob
+for shell_script in "$ROOT"/scripts/*.sh "$ROOT"/skills/*/scripts/*.sh; do
+  check_shell_script "$shell_script"
 done
 shopt -u nullglob
 ok "bash -n scripts and skills/*/scripts"
@@ -94,15 +98,63 @@ diff <(printf '%s\n' "$skill_dirs") <(printf '%s\n' "$readme_skills") \
 
 ok "skills/ matches README skill list"
 
-skill_tests=0
-shopt -s nullglob
-for skill_test in "$ROOT"/skills/*/scripts/test-*.sh; do
-  [[ -x "$skill_test" ]] || fail "not executable: $skill_test"
-  "$skill_test"
-  ok "$(basename "$skill_test")"
-  skill_tests=1
-done
-shopt -u nullglob
-[[ "$skill_tests" -eq 1 ]] || fail "no skills/*/scripts/test-*.sh found"
+# test/<name>/ の name は skills/* と一致するか、予約名 tooling のみ。symlink は深さ無制限で禁止
+test_dirs="$(
+  { find test -mindepth 1 -maxdepth 1 -type d 2>/dev/null || true; } | sed 's#.*/##' | sort
+)"
+while IFS= read -r tlink; do
+  [[ -z "$tlink" ]] && continue
+  rel="${tlink#"$ROOT"/}"
+  if [[ "$rel" == "test" ]]; then
+    fail "test/ must not be a symlink"
+  fi
+  fail "test/ must not contain symlinks: $rel"
+done < <(find "$ROOT/test" -type l 2>/dev/null | sort || true)
+ok "test/ has no symlinks"
+if [[ -n "$test_dirs" ]]; then
+  while IFS= read -r td; do
+    [[ -z "$td" ]] && continue
+    if [[ "$td" == "tooling" ]]; then
+      continue
+    fi
+    if ! printf '%s\n' "$skill_dirs" | grep -qxF "$td"; then
+      fail "test/$td has no matching skills/$td (use test/tooling/ for repo-only tests)"
+    fi
+  done <<<"$test_dirs"
+fi
+ok "test/ dir names match skills/ or tooling"
+
+while IFS= read -r shfile; do
+  [[ -z "$shfile" ]] && continue
+  rel="${shfile#"$ROOT"/}"
+  if [[ ! "$rel" =~ ^test/[^/]+/test-[^/]+\.sh$ ]]; then
+    fail "unexpected shell script: $rel (only test/<name>/test-*.sh at one level)"
+  fi
+done < <(find "$ROOT/test" -type f -name '*.sh' 2>/dev/null | sort || true)
+ok "test/ has no stray .sh scripts"
+
+repo_test_scripts=()
+while IFS= read -r repo_test; do
+  [[ -z "$repo_test" ]] && continue
+  repo_test_scripts+=("$repo_test")
+done < <(find "$ROOT/test" -mindepth 2 -maxdepth 2 -type f -name 'test-*.sh' 2>/dev/null | sort || true)
+
+if [[ ${#repo_test_scripts[@]} -gt 0 ]]; then
+  for repo_test in "${repo_test_scripts[@]}"; do
+    check_shell_script "$repo_test"
+  done
+fi
+ok "bash -n test/*/test-*.sh"
+
+repo_tests=0
+if [[ ${#repo_test_scripts[@]} -gt 0 ]]; then
+  for repo_test in "${repo_test_scripts[@]}"; do
+    [[ -x "$repo_test" ]] || fail "not executable: $repo_test"
+    "$repo_test"
+    ok "$(basename "$repo_test")"
+    repo_tests=1
+  done
+fi
+[[ "$repo_tests" -eq 1 ]] || fail "no test/*/test-*.sh found"
 
 echo "verify: all checks passed"

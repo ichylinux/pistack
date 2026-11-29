@@ -16,12 +16,15 @@ pstack はスキルを1ディレクトリに集積し、エージェントプラ
 pistack/
 ├── scripts/
 │   ├── link.sh                 # skills/* を ~/.agents/skills へリンク
-│   └── verify.sh               # README 一覧・ignore・スキル内 test-*.sh の機械検証
+│   └── verify.sh               # README 一覧・ignore・test/*/test-*.sh の機械検証
+├── test/
+│   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
+│   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
 ├── tmp/                        # レビューレポート出力先（git 管理外）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
-        └── scripts/            # 任意
+        └── scripts/            # 任意（テストは test/ へ）
 ```
 
 ## セットアップ
@@ -35,6 +38,11 @@ pistack/
 
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
 - 反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
+- `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。手元で確かめるには:
+
+  ```bash
+  ./scripts/verify-bash32.sh   # docker 必須。コンテナ内で verify.sh を実行する
+  ```
 
 ## スキル一覧
 
@@ -66,10 +74,16 @@ pistack/
 ## スキルを追加する
 
 1. `skills/<skill-name>/SKILL.md` を作る（frontmatter に `name` と `description`。description に「いつ使うか」を書く）
-2. 決定論的な処理は `skills/<skill-name>/scripts/` に置き、SKILL.md からはその実行方法だけ示す
+2. 決定論的な処理は `skills/<skill-name>/scripts/` に置き、SKILL.md からはその実行方法だけ示す。テストの置き方は次のとおり（`./scripts/verify.sh` で機械検証する）。
+   - 回帰テストは `test/<skill-name>/test-*.sh` に置き、`skills/` には含めない
+   - `test/<skill-name>/` の名前は `skills/` のディレクトリ名と一致させる
+   - リポジトリ全体のテストだけは予約名 `test/tooling/`（対応する `skills/tooling` は不要）
+   - 実行対象は各ディレクトリ直下の `test-*.sh` のみ
+   - fixtures は Markdown 等に留め、`test/` 配下に `test-*.sh` 以外の `.sh` や symlink（ファイル・ディレクトリとも）を置かない
+   - 上記に違反すると `verify.sh` が FAIL する
 3. `./scripts/link.sh` → `/reload` → `/skill:<skill-name>` で確認
 4. この README のスキル一覧に追記
-5. `./scripts/verify.sh` で README 一覧・ignore・スキル内テストを確認（リンクは `--links`。週次は CI `verify-links`）
+5. `./scripts/verify.sh` で README 一覧・ignore・`test/` 内テストを確認（リンクは `--links`。週次は CI `verify-links`）
 
 ## ライセンス
 

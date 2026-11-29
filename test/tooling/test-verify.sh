@@ -1,0 +1,368 @@
+#!/usr/bin/env bash
+# scripts/verify.sh の探索・失敗伝播・test/ レイアウト規約の回帰テスト
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+VERIFY_SRC="$ROOT/scripts/verify.sh"
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+
+fail() {
+  echo "test-verify: FAIL: $*" >&2
+  exit 1
+}
+
+assert_contains() {
+  [[ "$1" == *"$2"* ]] || fail "$3"
+}
+
+assert_not_contains() {
+  [[ "$1" != *"$2"* ]] || fail "$3"
+}
+
+# 最小 repo: verify.sh が通る骨格（スキル ichy-fix + スタブテスト）
+skeleton_repo() {
+  local d="$1"
+  local skill="${2:-ichy-fix}"
+  mkdir -p "$d/scripts" "$d/skills/$skill/scripts" "$d/test/$skill"
+  cp "$VERIFY_SRC" "$d/scripts/verify.sh"
+  chmod +x "$d/scripts/verify.sh"
+  cat >"$d/.gitignore" <<'EOF'
+/tmp
+EOF
+  cat >"$d/README.md" <<EOF
+# mini
+
+## スキル一覧
+
+### $skill
+EOF
+  printf '%s\n' '#!/usr/bin/env bash' 'true' >"$d/skills/$skill/scripts/stub.sh"
+  chmod +x "$d/skills/$skill/scripts/stub.sh"
+  git -C "$d" init -q
+}
+
+run_verify() {
+  local d="$1"
+  (cd "$d" && ./scripts/verify.sh 2>&1)
+}
+
+# (a) 成功する test-*.sh → verify exit 0 かつ OK 行
+case_a() {
+  local d="$tmpd/case-a"
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  out="$(run_verify "$d")" || fail "(a) verify should exit 0"
+  assert_contains "$out" "OK: test-ok.sh" "(a) should run test-ok.sh"
+}
+
+# (b) 失敗するテスト → verify 非 0、後続未実行の痕跡（2本目の OK が出ない）
+case_b() {
+  local d="$tmpd/case-b"
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-fail.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 1
+EOF
+  chmod +x "$d/test/ichy-fix/test-fail.sh"
+  cat >"$d/test/ichy-fix/test-never.sh" <<'EOF'
+#!/usr/bin/env bash
+echo "should not run"
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-never.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "(b) verify should fail on test-fail.sh"
+  assert_not_contains "$out" "should not run" "(b) must not run later tests"
+  assert_not_contains "$out" "OK: test-never.sh" "(b) must stop after failure"
+}
+
+# (c) 実行ビットなし
+case_c() {
+  local d="$tmpd/case-c"
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-noexec.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod 644 "$d/test/ichy-fix/test-noexec.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "(c) verify should fail"
+  assert_contains "$out" "not executable" "(c) message"
+}
+
+# (d) test-*.sh が 0 本
+case_d() {
+  local d="$tmpd/case-d"
+  skeleton_repo "$d"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "(d) verify should fail with no tests"
+  assert_contains "$out" "no test/*/test-*.sh found" "(d) message"
+}
+
+# test/foo だけある（skills/foo なし）→ FAIL（R-002）
+case_orphan_test_dir() {
+  local d="$tmpd/case-orphan"
+  skeleton_repo "$d"
+  mkdir -p "$d/test/foo"
+  cat >"$d/test/foo/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/foo/test-ok.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "orphan test/foo should fail"
+  assert_contains "$out" "test/foo" "orphan dir message"
+}
+
+# ネストした test-*.sh → 実行されず規約違反で FAIL（R-003）
+case_nested_sh() {
+  local d="$tmpd/case-nested"
+  skeleton_repo "$d"
+  mkdir -p "$d/test/ichy-fix/unit"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  cat >"$d/test/ichy-fix/unit/test-deep.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 9
+EOF
+  chmod +x "$d/test/ichy-fix/unit/test-deep.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "nested test-*.sh should fail verify"
+  assert_contains "$out" "unexpected shell script" "nested sh message"
+}
+
+# fixtures 内の .sh（test- で始まらない）→ FAIL
+case_fixture_helper_sh() {
+  local d="$tmpd/case-fixture-sh"
+  skeleton_repo "$d"
+  mkdir -p "$d/test/ichy-fix/fixtures"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  cat >"$d/test/ichy-fix/fixtures/helper.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/fixtures/helper.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "fixture .sh should fail verify"
+  assert_contains "$out" "unexpected shell script" "fixture sh message"
+}
+
+# test/ 自体が無い → 明示 FAIL（find の set -e 脱出）
+case_no_test_dir() {
+  local d="$tmpd/case-notest"
+  skeleton_repo "$d"
+  rm -rf "$d/test"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "missing test/ should fail verify"
+  assert_contains "$out" "no test/*/test-*.sh found" "missing test/ message"
+}
+
+# symlink の test サブディレクトリは規約違反
+case_symlink_test_dir() {
+  local d="$tmpd/case-symlink"
+  local payload="$tmpd/evilpayload"
+  skeleton_repo "$d"
+  mkdir -p "$payload"
+  cat >"$payload/test-hidden.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 9
+EOF
+  chmod +x "$payload/test-hidden.sh"
+  ln -s "$payload" "$d/test/evil"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "symlink test dir should fail verify"
+  assert_contains "$out" "must not contain symlinks" "symlink message"
+  assert_contains "$out" "test/evil" "symlink rel path"
+}
+
+# test/ 自体が symlink → 専用メッセージ
+case_symlink_test_root() {
+  local d="$tmpd/case-symlink-root"
+  local payload="$tmpd/payload-root"
+  skeleton_repo "$d"
+  mv "$d/test" "$payload"
+  ln -s "$payload" "$d/test"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "symlink test/ should fail verify"
+  assert_contains "$out" "must not be a symlink" "test/ root symlink message"
+}
+
+# test/<skill>/test-*.sh が symlink → FAIL（無言スキップ防止）
+case_symlink_test_file() {
+  local d="$tmpd/case-symlink-file"
+  local payload="$tmpd/payload-linkfile"
+  skeleton_repo "$d"
+  mkdir -p "$payload"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  cat >"$payload/test-linked.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 9
+EOF
+  chmod +x "$payload/test-linked.sh"
+  ln -s "$payload/test-linked.sh" "$d/test/ichy-fix/test-linked.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "symlink test file should fail verify"
+  assert_contains "$out" "test/ichy-fix/test-linked.sh" "symlink test file path"
+}
+
+# test/<skill>/<link>/ 配下の symlink ディレクトリ
+case_symlink_test_nested_dir() {
+  local d="$tmpd/case-symlink-nested"
+  local payload="$tmpd/payload-nested"
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  mkdir -p "$payload"
+  cat >"$payload/test-hidden.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 9
+EOF
+  chmod +x "$payload/test-hidden.sh"
+  ln -s "$payload" "$d/test/ichy-fix/linked"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "symlink nested dir should fail verify"
+  assert_contains "$out" "test/ichy-fix/linked" "symlink nested dir path"
+}
+
+# 構文エラーを含む test-*.sh → bash -n で FAIL
+case_bash_n_syntax_error() {
+  local d="$tmpd/case-bash-n"
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-broken.sh" <<'EOF'
+#!/usr/bin/env bash
+if then fi
+EOF
+  chmod +x "$d/test/ichy-fix/test-broken.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "syntax error should fail verify"
+  assert_contains "$out" "bash -n" "bash -n message"
+  assert_contains "$out" "test-broken.sh" "broken test path"
+}
+
+# bash 3.2 互換の検証は scripts/verify-bash32.sh に集約し、CI と README が同じ入口を指す
+# （実挙動そのものは docker が要るため CI ジョブで確認する）
+case_bash32_wired() {
+  local s="$ROOT/scripts/verify-bash32.sh"
+  [[ -x "$s" ]] || fail "scripts/verify-bash32.sh missing or not executable"
+  grep -qF 'scripts/verify-bash32.sh' "$ROOT/README.md" || fail "README must reference scripts/verify-bash32.sh"
+  grep -qF './scripts/verify-bash32.sh' "$ROOT/.github/workflows/verify.yml" \
+    || fail "workflow must run ./scripts/verify-bash32.sh"
+  if grep -q 'docker run' "$ROOT/.github/workflows/verify.yml"; then
+    fail "workflow must not inline docker run (keep it in scripts/verify-bash32.sh)"
+  fi
+}
+
+# 予約名 test/tooling/ は skills/tooling なしで許可される
+case_tooling_reserved() {
+  local d="$tmpd/case-tooling"
+  skeleton_repo "$d"
+  mkdir -p "$d/test/tooling"
+  cat >"$d/test/tooling/test-meta.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/tooling/test-meta.sh"
+  out="$(run_verify "$d")" || fail "test/tooling should be allowed"
+  assert_contains "$out" "OK: test-meta.sh" "tooling test should run"
+}
+
+# スキル脚本を壊すとそのスキルの test が落ち、verify が非 0 になる
+case_skill_script_regression() {
+  local d="$tmpd/case-regression"
+  local lf="$d/skills/ichy-fix/scripts/list-findings.sh"
+  skeleton_repo "$d"
+  cat >"$lf" <<'EOF'
+#!/usr/bin/env bash
+[[ "${2:-}" == "--open" ]] || exit 1
+echo "R-001	open	regression-guard"
+EOF
+  chmod +x "$lf"
+  cat >"$d/test/ichy-fix/test-lf.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+out="$("$root/skills/ichy-fix/scripts/list-findings.sh" /dev/null --open)"
+[[ "$out" == *"regression-guard"* ]] || exit 1
+EOF
+  chmod +x "$d/test/ichy-fix/test-lf.sh"
+  run_verify "$d" >/dev/null || fail "sanity: should pass before mutation"
+  printf '\nexit 1\n' >>"$lf"
+  set +e
+  ec="$(run_verify "$d" >/dev/null 2>&1; echo $?)"
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "broken list-findings should fail verify"
+}
+
+case_a
+case_b
+case_c
+case_d
+case_no_test_dir
+case_orphan_test_dir
+case_nested_sh
+case_fixture_helper_sh
+case_symlink_test_dir
+case_symlink_test_root
+case_symlink_test_file
+case_symlink_test_nested_dir
+case_bash_n_syntax_error
+case_bash32_wired
+case_tooling_reserved
+case_skill_script_regression
+
+echo "test-verify: all passed"
