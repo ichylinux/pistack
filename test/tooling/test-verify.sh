@@ -322,6 +322,111 @@ EOF
 }
 
 # スキル脚本を壊すとそのスキルの test が落ち、verify が非 0 になる
+case_readme_relative_link_ok() {
+  local d="$tmpd/case-rel-ok"
+  skeleton_repo "$d"
+  {
+    echo
+    echo '## ライセンス'
+    echo
+    echo '[LICENSE](LICENSE) を参照。'
+  } >>"$d/README.md"
+  touch "$d/LICENSE"
+  cat >"$d/test/ichy-fix/test-ok-rel.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok-rel.sh"
+  out="$(run_verify "$d")" || fail "README relative link should pass"
+  assert_contains "$out" "README relative link: LICENSE" "relative link ok message"
+}
+
+case_readme_relative_link_missing() {
+  local d="$tmpd/case-rel-miss"
+  skeleton_repo "$d"
+  {
+    echo
+    echo '## ライセンス'
+    echo
+    echo '[LICENSE](MISSING.md) を参照。'
+  } >>"$d/README.md"
+  cat >"$d/test/ichy-fix/test-ok-rel.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok-rel.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "broken README relative link should fail verify"
+  assert_contains "$out" "relative link" "relative link failure message"
+}
+
+# スキップ対象（アンカー / http / https / mailto）のみの README は検査 0 件で通る
+case_readme_relative_link_skip() {
+  local d="$tmpd/case-rel-skip"
+  skeleton_repo "$d"
+  {
+    echo
+    echo '[a](#section) [b](http://example.com) [c](https://example.com) [d](mailto:a@b.example)'
+  } >>"$d/README.md"
+  cat >"$d/test/ichy-fix/test-ok-skip.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok-skip.sh"
+  out="$(run_verify "$d")" || fail "skip-only README should pass verify"
+  assert_contains "$out" "README relative links: none" "skip-only README should report none"
+  assert_not_contains "$out" "README relative link: #" "anchor must not be checked"
+  assert_not_contains "$out" "README relative link: http" "http link must not be checked"
+}
+
+# スキップ対象と相対リンクが混在しても、検査されるのは相対リンク 1 本だけ
+case_readme_relative_link_mixed() {
+  local d="$tmpd/case-rel-mixed"
+  local count
+  skeleton_repo "$d"
+  {
+    echo
+    echo '[a](#section) [b](https://example.com) [c](mailto:a@b.example) [LICENSE](LICENSE)'
+  } >>"$d/README.md"
+  touch "$d/LICENSE"
+  cat >"$d/test/ichy-fix/test-ok-mixed.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok-mixed.sh"
+  out="$(run_verify "$d")" || fail "mixed README should pass verify"
+  count="$(printf '%s\n' "$out" | grep -c 'README relative link: LICENSE')"
+  [[ "$count" -eq 1 ]] || fail "expected exactly one checked relative link, got $count"
+  assert_contains "$out" "README relative links: 1 checked" "checked count message"
+}
+
+# タイトル付きリンク / コードフェンス内の例 / 絶対パスは誤検知しない
+case_readme_relative_link_markdown_edges() {
+  local d="$tmpd/case-rel-edges"
+  skeleton_repo "$d"
+  {
+    echo
+    echo '[x](LICENSE "MIT")'
+    echo '[y](/etc/hostname)'
+    echo
+    echo '```'
+    echo '[z](does-not-exist.md)'
+    echo '```'
+  } >>"$d/README.md"
+  touch "$d/LICENSE"
+  cat >"$d/test/ichy-fix/test-ok-edges.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok-edges.sh"
+  out="$(run_verify "$d")" || fail "markdown link forms must not fail verify"
+  assert_contains "$out" "README relative link: LICENSE" "titled link should resolve to LICENSE"
+  assert_contains "$out" "README relative links: 1 checked" "only the real relative link is checked"
+}
+
 case_skill_script_regression() {
   local d="$tmpd/case-regression"
   local lf="$d/skills/ichy-fix/scripts/list-findings.sh"
@@ -363,6 +468,11 @@ case_symlink_test_nested_dir
 case_bash_n_syntax_error
 case_bash32_wired
 case_tooling_reserved
+case_readme_relative_link_ok
+case_readme_relative_link_missing
+case_readme_relative_link_skip
+case_readme_relative_link_mixed
+case_readme_relative_link_markdown_edges
 case_skill_script_regression
 
 echo "test-verify: all passed"

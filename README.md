@@ -16,7 +16,7 @@ pstack はスキルを1ディレクトリに集積し、エージェントプラ
 pistack/
 ├── scripts/
 │   ├── link.sh                 # skills/* を ~/.agents/skills へリンク
-│   └── verify.sh               # README 一覧・ignore・test/*/test-*.sh の機械検証
+│   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
 ├── test/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
@@ -33,7 +33,7 @@ pistack/
 ./scripts/link.sh --dry-run   # 確認
 ./scripts/link.sh             # リンク
 ./scripts/link.sh --unlink    # 解除
-./scripts/verify.sh           # 機械検証（リンク確認は --links）
+./scripts/verify.sh           # 機械検証（外部 URL は --links）
 ```
 
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
@@ -83,8 +83,8 @@ pistack/
    - 上記に違反すると `verify.sh` が FAIL する
 3. `./scripts/link.sh` → `/reload` → `/skill:<skill-name>` で確認
 4. この README のスキル一覧に追記
-5. `./scripts/verify.sh` で README 一覧・ignore・`test/` 内テストを確認（リンクは `--links`。週次は CI `verify-links`）
+5. `./scripts/verify.sh` で README 一覧・ignore・相対リンク・`test/` 内テストを確認（外部 URL は `--links`。週次は CI `verify-links`）
 
 ## ライセンス
 
-LICENSE を参照。
+[MIT](LICENSE) を参照。

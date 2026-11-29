@@ -47,6 +47,32 @@ run_link_checks() {
   done < <(grep -oE 'https://[^ )]+' README.md | sort -u)
 }
 
+run_readme_relative_link_checks() {
+  local checked=0
+  local target
+  while IFS= read -r target; do
+    [[ -z "$target" ]] && continue
+    case "$target" in
+      \#* | http://* | https://* | mailto:* | /* ) continue ;;
+    esac
+    checked=$((checked + 1))
+    [[ -e "$ROOT/$target" ]] || fail "README relative link not found: $target"
+    ok "README relative link: $target"
+  done < <(
+    # コードフェンス内の Markdown 例はリンクとして扱わない
+    awk '/^[[:space:]]*(```|~~~)/ { fence = !fence; next } !fence' README.md |
+      grep -oE '\]\([^)]+\)' |
+      # ](URL "title") は URL だけにする
+      sed -e 's/^](//' -e 's/)$//' -e 's/[[:space:]].*$//' |
+      sort -u
+  )
+  if [[ "$checked" -eq 0 ]]; then
+    ok "README relative links: none"
+  else
+    ok "README relative links: $checked checked"
+  fi
+}
+
 if [[ "$links_only" -eq 1 ]]; then
   run_link_checks
   echo "verify: all link checks passed"
@@ -80,6 +106,8 @@ if [[ "$run_links" -eq 1 ]]; then
 else
   ok "README links skipped (use --links or --links-only to check)"
 fi
+
+run_readme_relative_link_checks
 
 # skills/*/ と README「## スキル一覧」内の ### 見出しのみ突合
 skill_dirs="$(find skills -mindepth 1 -maxdepth 1 -type d | sed 's#.*/##' | sort)"
