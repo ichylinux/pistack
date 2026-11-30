@@ -254,4 +254,69 @@ assert_contains "$help_out" "Run it from the project root" "help shows cwd note"
 assert_contains "$help_out" "--no-touch-old" "help shows revision flag"
 assert_not_contains "$help_out" "docs/specs" "help must not mention docs/specs"
 
+# --- 本文の status 行はフロントマターの代わりにならない ---
+d="$tmpd/body-status"
+mkdir -p "$d/tmp/pistack"
+cat >"$d/tmp/pistack/$date_str-body-status-001-SPEC.md" <<'EOF'
+---
+title: "old"
+---
+
+status: draft
+EOF
+set +e
+(cd "$d" && bash "$NS" 'body status' >/dev/null 2>"$tmpd/e5")
+ec=$?
+set -e
+assert_status 1 "$ec" "body status line is not frontmatter"
+assert_contains "$(cat "$d/tmp/pistack/$date_str-body-status-001-SPEC.md")" "status: draft" "body line is unchanged"
+[[ ! -e "$d/tmp/pistack/$date_str-body-status-002-SPEC.md" ]] || fail "must not create a SPEC when frontmatter has no status"
+
+# --- slug は引用した YAML スカラー ---
+mkdir -p "$tmpd/slugyaml/tmp"
+out_slug="$(cd "$tmpd/slugyaml" && bash "$NS" '{injected}')"
+assert_contains "$(cat "$out_slug")" 'slug: "{injected}"' "slug is a quoted scalar"
+
+# --- 空 slug は REVIEW と同じ untitled ---
+mkdir -p "$tmpd/empty-slug/tmp"
+out_empty="$(cd "$tmpd/empty-slug" && bash "$NS" ':::')"
+[[ "${out_empty##*/}" == "$date_str-untitled-001-SPEC.md" ]] ||
+  fail "empty slug should be untitled (got ${out_empty##*/})"
+
+# --- 旧 SPEC がシンボリックリンクなら実体を書き換えない ---
+d="$tmpd/symlink-old"
+mkdir -p "$d/tmp/pistack" "$tmpd/outside"
+printf 'status: draft\nkeep me\n' >"$tmpd/outside/real-spec.md"
+ln -s "$tmpd/outside/real-spec.md" "$d/tmp/pistack/$date_str-symlink-001-SPEC.md"
+set +e
+(cd "$d" && bash "$NS" 'symlink' >/dev/null 2>"$tmpd/e6")
+ec=$?
+set -e
+assert_status 1 "$ec" "symlink SPEC is refused"
+assert_contains "$(cat "$tmpd/outside/real-spec.md")" "status: draft" "symlink target is unchanged"
+assert_contains "$(cat "$tmpd/outside/real-spec.md")" "keep me" "symlink target body is unchanged"
+[[ ! -e "$d/tmp/pistack/$date_str-symlink-002-SPEC.md" ]] || fail "must not create a SPEC for a symlink predecessor"
+
+# --- 保存先がシンボリックリンクなら書かない ---
+d="$tmpd/symdir"
+mkdir -p "$d" "$tmpd/secret-spec"
+ln -s "$tmpd/secret-spec" "$d/pistack-link"
+set +e
+(cd "$d" && NEW_REVIEW_TMP_DIR="$d" bash "$NS" 'Leak' >/dev/null 2>"$tmpd/e7")
+ec=$?
+set -e
+assert_status 1 "$ec" "symlink spec dir is refused"
+[[ ! -e "$tmpd/secret-spec/"*"SPEC.md" ]] || fail "symlink target must not receive a spec"
+
+# --- 範囲外の連番では採番しない ---
+d="$tmpd/huge-spec"
+mkdir -p "$d/tmp/pistack"
+printf 'status: implemented\n' >"$d/tmp/pistack/$date_str-huge-99999999999999999999-SPEC.md"
+set +e
+(cd "$d" && bash "$NS" 'huge' >/dev/null 2>"$tmpd/e8")
+ec=$?
+set -e
+assert_status 1 "$ec" "oversized sequence should fail"
+assert_contains "$(cat "$tmpd/e8")" "sequence out of range" "oversized sequence message"
+
 echo "test-new-spec-file: OK"

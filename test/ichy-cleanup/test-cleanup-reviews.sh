@@ -682,4 +682,63 @@ set -e
 [[ $ec -eq 0 ]] || fail "--help should exit 0"
 assert_contains "$out" 'usage:' "--help prints usage"
 
+# --- 閉じていないフェンスは指摘0件として削除しない ---
+d="$tmpd/unclosed"
+mkdir -p "$d/tmp/pistack"
+cat >"$d/tmp/pistack/2025-01-01-fence-001-REVIEW.md" <<'EOF'
+---
+status: fixed
+---
+
+```javascript
+const x = 1
+
+### R-001 [high] still open
+- 状態: open
+EOF
+out="$(cd "$d" && "$CR" tmp)"
+assert_contains "$out" "unclosed comment or code fence" "unclosed fence is kept"
+[[ -f "$d/tmp/pistack/2025-01-01-fence-001-REVIEW.md" ]] || fail "unclosed fence report must survive dry-run"
+out="$(cd "$d" && "$CR" tmp --apply)"
+[[ -f "$d/tmp/pistack/2025-01-01-fence-001-REVIEW.md" ]] || fail "unclosed fence report must survive --apply"
+
+# --- 閉じていない HTML コメントも削除しない ---
+d="$tmpd/unclosed-comment"
+mkdir -p "$d/tmp/pistack"
+cat >"$d/tmp/pistack/2025-01-01-cmt-001-REVIEW.md" <<'EOF'
+---
+status: fixed
+---
+
+See HTML comments: <!--
+
+### R-001 [high] hidden
+- 状態: open
+EOF
+out="$(cd "$d" && "$CR" tmp --apply)"
+[[ -f "$d/tmp/pistack/2025-01-01-cmt-001-REVIEW.md" ]] || fail "unclosed comment report must survive --apply"
+assert_contains "$out" "unclosed comment or code fence" "unclosed comment is kept"
+
+# --- CRLF の fixed は解決済み ---
+d="$tmpd/crlf"
+mkdir -p "$d/tmp/pistack"
+printf '%s\r\n' '---' 'status: fixed' '---' '' '### R-001 [high] crlf' '- 状態: fixed' \
+  >"$d/tmp/pistack/2025-01-01-crlf-001-REVIEW.md"
+out="$(cd "$d" && "$CR" tmp --apply)"
+[[ ! -e "$d/tmp/pistack/2025-01-01-crlf-001-REVIEW.md" ]] || fail "CRLF fixed report should be deleted"
+assert_contains "$out" "deleted 1 file(s)" "CRLF fixed report is deleted"
+
+# --- 範囲外の連番では削除しない ---
+d="$tmpd/huge"
+mkdir -p "$d/tmp/pistack"
+mk_report "$d/tmp/pistack/2025-01-01-huge-001-REVIEW.md" fixed R-001:high:fixed
+: >"$d/tmp/pistack/2025-01-01-huge-99999999999999999999-REVIEW.md"
+set +e
+out="$(cd "$d" && "$CR" tmp --apply 2>"$tmpd/huge.err")"
+ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "oversized sequence should fail cleanup (got $ec)"
+assert_contains "$(cat "$tmpd/huge.err")" "sequence out of range" "oversized sequence message"
+[[ -f "$d/tmp/pistack/2025-01-01-huge-001-REVIEW.md" ]] || fail "cleanup must not delete when a sequence is out of range"
+
 echo "test-cleanup-reviews: OK"

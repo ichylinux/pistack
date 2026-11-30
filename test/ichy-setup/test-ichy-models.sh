@@ -198,4 +198,21 @@ ICHY_PI="$tmpd/bin/pi" bash "$S" set pdm --model beta-model --check >/dev/null |
   fail "--check without provider accepts any listed provider"
 assert_eq "beta-model" "$(get_value pdm model)" "--check works for a model-only role"
 
+# --- launch と show は壊れた保存値をコマンド行にしない ---
+printf 'pdm_model=$(id)\n' >"$tmpd/poison-launch.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" bash "$S" launch pdm >"$tmpd/launch.out" 2>"$tmpd/launch.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "launch rejects an invalid stored model"
+assert_not_contains "$(cat "$tmpd/launch.out")" 'pi --model $(id)' "launch does not print a shell command"
+assert_contains "$(cat "$tmpd/launch.err")" "invalid" "launch explains the bad value"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" bash "$S" show >"$tmpd/show.out" 2>"$tmpd/show.err"
+ec=$?
+set -e
+assert_status 0 "$ec" "show still prints the table for an invalid value"
+assert_not_contains "$(cat "$tmpd/show.out")" 'pi --model $(id)' "show does not print a shell command"
+assert_contains "$(cat "$tmpd/show.out")" 'skipped' "show says the launch command was skipped"
+
 echo "test-ichy-models: OK"
