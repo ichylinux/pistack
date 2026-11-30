@@ -215,7 +215,6 @@ assert_status 0 "$ec" "show still prints the table for an invalid value"
 assert_not_contains "$(cat "$tmpd/show.out")" 'pi --model $(id)' "show does not print a shell command"
 assert_contains "$(cat "$tmpd/show.out")" 'skipped' "show says the launch command was skipped"
 
-# --- cursor_model ----------------------------------------------------------
 export ICHY_SETUP_CONFIG="$tmpd/cursor.conf"
 
 out="$(bash "$S" launch implementer --host cursor)"

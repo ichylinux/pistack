@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# link.sh が pi の extensions と、Cursor の skills / agents をリンクすることの回帰テスト
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 fail() {
-  echo "test-link-extensions: FAIL: $*" >&2
+  echo "test-link: FAIL: $*" >&2
   exit 1
 }
 
@@ -59,7 +58,6 @@ fi
 printf '%s' "$out" | grep -qF "skip: $ext_link" || fail "missing skip message: $out"
 rm -f "$ext_link"
 
-# エージェントのリンク先が実ファイルならスキップして exit 1
 agent_real="$CURSOR_AGENTS_DIR/ichy-execute.md"
 rm -f "$agent_real"
 printf 'not a symlink\n' >"$agent_real"
@@ -75,4 +73,4 @@ grep -qF 'PI_EXTENSIONS_DIR' "$ROOT/README.md" || fail "README should mention PI
 grep -qF 'CURSOR_SKILLS_DIR' "$ROOT/README.md" || fail "README should mention CURSOR_SKILLS_DIR"
 grep -qF 'CURSOR_AGENTS_DIR' "$ROOT/README.md" || fail "README should mention CURSOR_AGENTS_DIR"
 
-echo "test-link-extensions: OK"
+echo "test-link: OK"

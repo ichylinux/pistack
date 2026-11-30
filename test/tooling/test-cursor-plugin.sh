@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Cursor プラグインとプロジェクト内リンクの構造を確認する。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -26,10 +25,10 @@ front_name() {
   ' "$1"
 }
 
-json_field() { # <file> <python-expr printing one line>
+run_py() {
   local file="$1" expr="$2" out
   if ! out="$(python3 -c "$expr" "$file" 2>&1)"; then
-    fail "$file is not JSON ($out)"
+    fail "$file: python failed ($out)"
   fi
   printf '%s\n' "$out"
 }
@@ -39,10 +38,10 @@ market_json="$ROOT/.cursor-plugin/marketplace.json"
 [[ -f "$plugin_json" ]] || fail "missing $plugin_json"
 [[ -f "$market_json" ]] || fail "missing $market_json"
 
-plugin_name="$(json_field "$plugin_json" 'import json,sys; print(json.load(open(sys.argv[1]))["name"])')"
+plugin_name="$(run_py "$plugin_json" 'import json,sys; print(json.load(open(sys.argv[1]))["name"])')"
 [[ "$plugin_name" == "pistack" ]] || fail "plugin name: $plugin_name"
 
-market_meta="$(json_field "$market_json" 'import json,sys
+market_meta="$(run_py "$market_json" 'import json,sys
 d=json.load(open(sys.argv[1]))
 p=d["plugins"][0]
 print("%s\t%s\t%s" % (d["name"], p["source"], p["name"]))')"
@@ -54,8 +53,8 @@ market_plugin="${market_rest#*$'\t'}"
 [[ "$market_source" == "." ]] || fail "marketplace source: $market_source"
 [[ "$market_plugin" == "pistack" ]] || fail "marketplace plugin name: $market_plugin"
 
-skills_rel="$(json_field "$plugin_json" 'import json,sys; print(json.load(open(sys.argv[1]))["skills"])')"
-agents_rel="$(json_field "$plugin_json" 'import json,sys; print(json.load(open(sys.argv[1]))["agents"])')"
+skills_rel="$(run_py "$plugin_json" 'import json,sys; print(json.load(open(sys.argv[1]))["skills"])')"
+agents_rel="$(run_py "$plugin_json" 'import json,sys; print(json.load(open(sys.argv[1]))["agents"])')"
 [[ -d "$ROOT/$skills_rel" ]] || fail "plugin skills path is not a directory: $skills_rel"
 [[ -d "$ROOT/$agents_rel" ]] || fail "plugin agents path is not a directory: $agents_rel"
 
