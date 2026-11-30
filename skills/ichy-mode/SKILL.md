@@ -73,12 +73,14 @@ Cursor では Task で起動する。`run_in_background` は false。`tmp/pistac
    - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの SKILL.md 不在）/ `4` ネスト起動 / `124` タイムアウト / それ以外は子の失敗。
 4. **結果を検証する**（PdM の仕事）
    - 子の要約だけで完了と言わない。レポートのパスが返っているか、ファイルが存在するかを確認する。
-   - 残 open は `skills/ichy-fix/scripts/list-findings.sh <report> --open` で数える（PdM が読むのは TSV の数行まで）。同じタイトルのセッションには SPEC と REVIEW が混在しうるので、残件を数えるときは `*-REVIEW.md` を見る（`*-SPEC.md` は数えない）。
+   - 残件は `skills/ichy-fix/scripts/list-findings.sh <report> --open` と `--must-fix` で数える（PdM が読むのは TSV の数行まで）。同じタイトルのセッションには SPEC と REVIEW が混在しうるので、残件を数えるときは `*-REVIEW.md` を見る（`*-SPEC.md` は数えない）。
    - `ichy-fix` の結果は `## 対応ログ` の検証コマンドと結果まで見る。「検証していない fixed」は未完了として扱う。
    - 判断待ち（`question`）は要約してユーザに返す。PdM が勝手に決めない。
 5. **反復する**
    - `review` → `fix` → 同タイトルで `review`（再レビュー）までを基本1周とする。新規実装は `execute` から始める。
-   - **最大3周**。残 open が 0 になったら止める。減らない/同じ指摘が残るなら、周回を重ねず理由を添えて報告する。
+   - 次の周の `fix` を起動するのは、最新の `*-REVIEW.md` に対する `list-findings.sh --must-fix` が1行以上のときだけ。空なら `--open` に行が残っていても止め、その行を報告する。
+   - 「指摘に対応して」は重要度に関係なく `fix` を1回だけ起動し、戻ったら止める。
+   - 最大3周。前の周の `--must-fix` と比べて ID が減らないとき、または同じ ID が残るときは、周を重ねず理由を添えて報告する。
 6. **報告する**（12行以内）
    - 実行した役割と順序、各結果1〜2行、レポートの絶対パス、残タスク、次の判断。
    - パッチ・指摘本文・子の要約の丸写しはしない。
@@ -87,10 +89,10 @@ Cursor では Task で起動する。`run_in_background` は false。`tmp/pistac
 
 | 依頼 | 動かす順序 | ゲート |
 | --- | --- | --- |
-| レビューして | `review` | 指摘0なら終了。あれば残 open と重要度を返す |
-| 指摘に対応して（既存レポート） | レポート特定 → `fix` | 残 open 0 で終了。`question` はユーザへ |
-| レビューして直して | `review` → `fix` → `review`（同タイトル） | 再レビューで open 0。旧レポートが `superseded` か確認 |
-| 実装して（新機能・初回実装） | `execute` → `review` → `fix` → `review`（同タイトル） | blocking な仕様質問が残れば実装せずユーザへ。実装後は残 open 0 まで |
+| レビューして | `review` | 終了。残件と重要度を返す |
+| 指摘に対応して（既存レポート） | レポート特定 → `fix` | `fix` が返ったら終了。周回しない。`question` はユーザへ |
+| レビューして直して | `review` → `fix` → `review`（同タイトル） | `--must-fix` が空なら終了。空でなければ最大3周。旧レポートが `superseded` か確認 |
+| 実装して（新機能・初回実装） | `execute` → `review` → `fix` → `review`（同タイトル） | blocking な仕様質問が残れば実装せずユーザへ。実装後は `--must-fix` が空なら終了。最大3周 |
 | 仕様だけ先に | `execute`（仕様のみ）→ `review` | SPEC を承認してから `execute`（実装）へ。SPEC のパスを引き継ぐ |
 | 解決済みを掃除して | `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 削除件数をユーザに確認してから apply。PdM が直接削除しない |
 
@@ -144,7 +146,7 @@ Cursor では Task で起動する。`run_in_background` は false。`tmp/pistac
 ## ichy-mode
 - 依頼: <1行>
 - 実行: review → fix → review
-- 結果: <各役割1行。件数・残 open・question>
+- 結果: <各役割1行。must-fix 件数・残 open・question>
 - レポート: /abs/path/to/report.md
 - 残: <なし / 項目>
 - 次: <ユーザに求める判断。無ければ「なし」>

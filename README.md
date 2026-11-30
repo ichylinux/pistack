@@ -194,7 +194,7 @@ Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`
 プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。
 
 - 呼び出し: Pi は `/skill:ichy-mode <依頼>`、Cursor は `/ichy-mode`。または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼。Cursor では Task のワーカーサブエージェントを起動する。Pi では `dispatch.sh`。
-- 標準フロー: 新規実装は `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。既存の指摘対応は `fix` → `review`。レビュータイトルは途中で変えない（同タイトル＝1セッション）
+- 標準フロー: 新規実装は `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。次の `fix` は `list-findings.sh --must-fix` が1行以上のときだけ起動する。low と info だけでは周を重ねない。既存の指摘対応は `fix` を1回で終える。レビュータイトルは途中で変えない（同タイトル＝1セッション）
 - 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
   - `--title` は `review` / `fix` で必須（無いと exit 2）。`execute` / `cleanup` では任意
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
@@ -203,7 +203,7 @@ Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`
   - 子のモデルは `ichy-setup` のロール設定（`execute`→`implementer`、`review`/`fix`/`cleanup`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる。Cursor の `model` は `ICHY_MODE_CURSOR_MODEL`、ロールの `cursor_model`、省略（親を継承）の順。`dispatch.sh` には入れない
   - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める
   - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト / `124` タイムアウト / それ以外は子の終了コード
-- 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件だけ数える。残件は `*-REVIEW.md` で数える（同じセッションの `*-SPEC.md` は数えない）
+- 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件を数え、`--must-fix` が空なら周回を止める。残件は `*-REVIEW.md` で数える（同じセッションの `*-SPEC.md` は数えない）
 - コミット・プッシュはしない。`cleanup --apply` はドライラン結果をユーザに確認してからサブエージェントに渡す
 
 ### ichy-setup

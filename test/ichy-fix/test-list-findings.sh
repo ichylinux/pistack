@@ -807,4 +807,85 @@ set -e
 [[ "$out" == $'R-001\thigh\tfixed\tcrlf' ]] || fail "CRLF state is fixed (got $(printf '%q' "$out"))"
 assert_not_contains "$(cat "$tmpd/crlf.err")" "unknown" "CRLF fixed is a known state"
 
+# --must-fix は open のうち low / info 以外。周回を続けるかの判定に使う。
+cat >"$tmpd/gate.md" <<'EOF'
+### R-001 [critical] data loss
+
+- 状態: open
+
+### R-002 [high] already fixed
+
+- 状態: fixed
+
+### R-003 [medium] wrong result
+
+- 状態: open
+
+### R-004 [low] rename
+
+- 状態: open
+
+### R-005 [info] note
+
+- 状態: open
+
+### R-006 [Low] case
+
+- 状態: open
+
+### R-007 [nit] unknown severity
+
+- 状態: open
+EOF
+out="$("$LF" "$tmpd/gate.md" --must-fix)"
+assert_contains "$out" $'R-001\tcritical\topen\t' "critical stays in --must-fix"
+assert_contains "$out" $'R-003\tmedium\topen\t' "medium stays in --must-fix"
+assert_contains "$out" $'R-007\tnit\topen\t' "unknown severity stays in --must-fix"
+assert_not_contains "$out" "R-002" "fixed high is outside --must-fix"
+assert_not_contains "$out" "R-004" "low is outside --must-fix"
+assert_not_contains "$out" "R-005" "info is outside --must-fix"
+assert_not_contains "$out" "R-006" "Low is outside --must-fix"
+[[ "$(echo "$out" | wc -l)" -eq 3 ]] || fail "--must-fix should list three findings"
+
+out="$("$LF" "$tmpd/gate.md" --open)"
+assert_contains "$out" "R-004" "--open still lists low"
+assert_contains "$out" "R-006" "--open still lists Low"
+
+cat >"$tmpd/nits.md" <<'EOF'
+### R-001 [low] optional
+
+- 状態: open
+
+### R-002 [info] fyi
+
+- 状態: open
+EOF
+set +e
+out="$("$LF" "$tmpd/nits.md" --must-fix 2>"$tmpd/nits.err")"
+ec=$?
+set -e
+[[ "$ec" -eq 0 ]] || fail "low/info only --must-fix should exit 0 (got $ec)"
+[[ -z "$out" ]] || fail "low/info only --must-fix should be empty"
+out="$("$LF" "$tmpd/nits.md" --open)"
+[[ "$(echo "$out" | wc -l)" -eq 2 ]] || fail "--open should still list both nits"
+
+# --strict --must-fix は low の欠落を警告せず、must-fix の欠落は警告する
+cat >"$tmpd/strict-gate.md" <<'EOF'
+### R-001 [low] nit missing place
+
+- 問題: cosmetic
+
+- 状態: open
+
+### R-002 [medium] real gap
+
+- 問題: wrong
+
+- 状態: open
+EOF
+warn="$("$LF" "$tmpd/strict-gate.md" --strict --must-fix 2>&1)"
+assert_contains "$warn" "R-002" "strict --must-fix warns on medium"
+assert_contains "$warn" "missing 場所" "strict --must-fix warns on a missing place"
+assert_not_contains "$warn" "R-001" "strict --must-fix does not warn on low"
+
 echo "test-list-findings: all passed"

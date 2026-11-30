@@ -13,11 +13,12 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    ```bash
    bash <skill-dir>/scripts/list-findings.sh tmp     # dir を渡すと最新の *-REVIEW.md を選ぶ
    bash <skill-dir>/scripts/list-findings.sh <report.md> --all
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --must-fix # --open のうち重要度が low / info 以外
    bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question 以外も警告（exit は通常どおり）
    bash <skill-dir>/scripts/list-findings.sh tmp --include-closed # superseded も選択対象に含める
    ```
    - 出力は `ID / 重要度 / 状態 / タイトル` の TSV。ディレクトリ指定時は `status: superseded` を除外して mtime 最新を選ぶ（`fixed` / `ok` などは除外せず選ばれうる。`--open` が空なら対応不要としてよい）。同秒タイブレークはファイル名の辞書順。引数 `tmp`・`tmp/`・`./tmp` は同じで、`tmp/pistack/` のみを非再帰で探索する。自動選択の対象は `*-REVIEW.md` のみで、同じディレクトリの `*-SPEC.md` は対象外（触らない）。`tmp/pistack/` が無い、または新形式の SPEC も REVIEW も無い場合は `LIST_FINDINGS_TMP_DIR`（既定 `/tmp`）配下の `pistack/` へフォールバックし、stderr にその旨を出す。新形式の SPEC があるときはフォールバックしない。旧 `tmp/` 直下は見ない（読みたいときはパスを直接渡す）。
-   - `--strict` の警告は `--open` 時は未対応ブロックのみ、`--all` 時は全ブロックを検査する（未知の状態値は常に stderr に警告）。
+   - `--strict` の警告は `--open` と `--must-fix` では未対応ブロックのみ（`--must-fix` は low / info を除く）。`--all` では全ブロックを検査する（未知の状態値は常に stderr に警告）。
    - 明示パスは名前検証せず読む（読み取り専用のため）。削除する `cleanup-reviews.sh` は明示パスにも新形式名を要求する。この非対称は意図的。
    - **exit 3** は異常ではなく「レポートに `### R-###` 指摘ブロックが0件」の正常系（未記入テンプレート含む）。このときは対応不要と返してよい。
    - 複数レポートがあり対象が曖昧なら、推測せず1問だけ確認する。

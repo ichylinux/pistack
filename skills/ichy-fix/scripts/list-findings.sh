@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # List findings in an ichy-review report.
 #
-#   list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]
+#   list-findings.sh <report.md|dir> [--open|--all|--must-fix] [--strict] [--include-closed]
+#
+# --must-fix lists open findings whose severity is not low or info.
+# An empty stdout means those severities are the only open rows, or none are open.
 #
 # Directory: newest *-REVIEW.md by mtime among non-superseded reports
 # (tie: basename lexicographic). Use --include-closed to include superseded.
@@ -15,7 +18,7 @@ set -euo pipefail
 fallback_dir="${LIST_FINDINGS_TMP_DIR:-/tmp}"
 
 if [[ $# -lt 1 || -z "${1// /}" ]]; then
-  echo "usage: $(basename "$0") <report.md|dir> [--open|--all] [--strict] [--include-closed]" >&2
+  echo "usage: $(basename "$0") <report.md|dir> [--open|--all|--must-fix] [--strict] [--include-closed]" >&2
   exit 1
 fi
 
@@ -26,7 +29,7 @@ strict=0
 include_closed=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --open | --all) mode="$1" ;;
+    --open | --all | --must-fix) mode="$1" ;;
     --strict) strict=1 ;;
     --include-closed) include_closed=1 ;;
     *)
@@ -233,9 +236,24 @@ function state_is_openish() {
   if (has_state_line && !state_empty && !state_is_known(state)) return 1
   return 0
 }
+function sev_is_must_fix(s, t) {
+  t = tolower(s)
+  gsub(/^[ \t]+/, "", t)
+  gsub(/[ \t]+$/, "", t)
+  return t != "low" && t != "info"
+}
 function strict_warns() {
-  sw = strict && (mode == "--all" || state == "open" || state == "" || (has_state_line && !state_empty && !state_is_known(state)))
-  return sw
+  if (!strict) return 0
+  if (mode == "--all") return 1
+  if (!state_is_openish()) return 0
+  if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
+  return 1
+}
+function emit_row() {
+  if (mode == "--all") return 1
+  if (!state_is_openish()) return 0
+  if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
+  return 1
 }
 function flush() {
   if (id == "") return
@@ -250,7 +268,7 @@ function flush() {
     if (!has_state_line) printf "list-findings: warning: %s missing 状態\n", id > "/dev/stderr"
     else if (state_empty) printf "list-findings: warning: %s empty 状態\n", id > "/dev/stderr"
   }
-  if (mode == "--all" || state_is_openish()) {
+  if (emit_row()) {
     printf "%s\t%s\t%s\t%s\n", id, sev, (state == "" ? "open" : state), title
   }
   id = ""
