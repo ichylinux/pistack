@@ -4,10 +4,11 @@
 #   new-review-file.sh "<review title>"
 #
 # Naming: <YYYY-MM-DD>-<slug>-<NNN>-REVIEW.md
-# One title = one review/fix session. NNN is that session's own sequence: the
-# max NNN among files with the same slug + 1, starting at 001. A new title starts
-# a new session and restarts at 001. Only the current naming is counted; files in
-# the old <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md form are ignored.
+# One title = one review/fix session. NNN is that session's own sequence and is
+# shared with the SPEC files: the max NNN among the files with the same slug
+# (both -SPEC.md and -REVIEW.md) + 1, starting at 001. A new title starts a new
+# session and restarts at 001. Only the current naming is counted; files in the
+# old <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md form are ignored.
 # Location: <current dir>/tmp/pistack if <current dir>/tmp exists, otherwise
 # $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack). The namespace directory is
 # created on demand. Numbering counts only the reports in that directory; legacy
@@ -29,7 +30,8 @@ slug="$(
     tr -s '[:space:]' '-' |
     sed -e 's#[/\\:*?"<>|]#-#g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//'
 )"
-slug="${slug:0:20}"
+# slug は最大60文字（超過分は切り捨て）。new-spec-file.sh と同じ規則・同じ上限。
+slug="${slug:0:60}"
 [[ -n "$slug" ]] || slug="review"
 
 fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
@@ -42,10 +44,11 @@ mkdir -p "$dir"
 
 max=0
 shopt -s nullglob
-for existing in "$dir"/*-REVIEW.md; do
+# 採番は SPEC と REVIEW で共有する（SPEC 001 の後の REVIEW は 002）。
+for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md; do
   base="${existing##*/}"
-  # <YYYY-MM-DD>-<slug>-<NNN>-REVIEW.md（slug は貪欲に取り、末尾の数字を NNN とする）
-  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-REVIEW\.md$ ]] || continue
+  # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW).md（slug は貪欲に取り、末尾の数字を NNN とする）
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
   [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
   n=$((10#${BASH_REMATCH[2]}))
   ((n > max)) && max=$n

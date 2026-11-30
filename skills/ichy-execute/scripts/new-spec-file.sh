@@ -3,17 +3,23 @@
 #
 #   new-spec-file.sh "<spec title>" [--dir <dir>] [--no-touch-old]
 #
-# Naming: <YYYY-MM-DD>-<slug>.md. A second spec with the same title on the
-# same day gets -002, -003, ... Its frontmatter records `number` and
-# `supersedes` (the previous file), and the previous file's `status` becomes
-# `superseded` unless --no-touch-old is given.
-# Location, in order:
+# Naming: <YYYY-MM-DD>-<slug>-<NNN>-SPEC.md, in the same namespace as the
+# ichy-review reports. NNN is shared by SPEC and REVIEW: it is the max NNN
+# among the files with the same slug (both -SPEC.md and -REVIEW.md) + 1,
+# starting at 001, even across different dates.
+# Revision: if a SPEC with the same slug already exists, the new file records
+# it in `supersedes` and the old SPEC's `status` becomes `superseded` unless
+# --no-touch-old is given. REVIEW files are never modified. If the old SPEC has
+# no `status:` line, the script fails instead of leaving a half-superseded pair.
+# Location, in order (same rule as new-review-file.sh):
 #   1. --dir <dir>
 #   2. $SPEC_DIR
-#   3. <cwd>/docs/specs if it exists
-#   4. <cwd>/specs if it exists
-#   5. <cwd>/docs/specs (created)
-# Run it from the project root; do not cd into the skill directory.
+#   3. <cwd>/tmp/pistack if <cwd>/tmp exists
+#   4. $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack)
+# The namespace directory is created on demand. Numbering counts only the files
+# in that directory.
+# Run it from the project root (the directory holding tmp/); do not cd into the
+# skill directory.
 set -euo pipefail
 
 usage() {
@@ -22,15 +28,19 @@ Create an empty SPEC file with a deterministic name and print its path.
 
   new-spec-file.sh "<spec title>" [--dir <dir>] [--no-touch-old]
 
-Naming: <YYYY-MM-DD>-<slug>.md. A second spec with the same title on the same
-day gets -002, -003, ... and records the replaced file in `supersedes`.
-Location, in order:
+Naming: <YYYY-MM-DD>-<slug>-<NNN>-SPEC.md in the same namespace as the ichy-review
+reports. NNN is shared by SPEC and REVIEW (max NNN among the same-slug SPEC and
+REVIEW files + 1), starting at 001.
+Revision: a new SPEC with the same slug records the previous SPEC in `supersedes`
+and sets the old SPEC's `status` to `superseded` unless --no-touch-old is given.
+REVIEW files are never modified.
+Location, in order (same rule as new-review-file.sh):
   1. --dir <dir>
   2. $SPEC_DIR
-  3. <cwd>/docs/specs if it exists
-  4. <cwd>/specs if it exists
-  5. <cwd>/docs/specs (created)
-Run it from the project root; do not cd into the skill directory.
+  3. <cwd>/tmp/pistack if <cwd>/tmp exists
+  4. $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack)
+Run it from the project root (the directory holding tmp/); do not cd into the
+skill directory.
 EOF
 }
 
@@ -83,12 +93,11 @@ fi
 
 dir="${dir_arg:-${SPEC_DIR:-}}"
 if [[ -z "$dir" ]]; then
-  if [[ -d "$PWD/docs/specs" ]]; then
-    dir="$PWD/docs/specs"
-  elif [[ -d "$PWD/specs" ]]; then
-    dir="$PWD/specs"
+  fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
+  if [[ -d "$PWD/tmp" ]]; then
+    dir="$PWD/tmp/pistack"
   else
-    dir="$PWD/docs/specs"
+    dir="$fallback_tmp/pistack"
   fi
 fi
 mkdir -p "$dir"
@@ -102,7 +111,8 @@ slug="$(
     tr -s '[:space:]' '-' |
     sed -e 's#[/\\:*?"<>|]#-#g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//'
 )"
-slug="${slug:0:20}"
+# slug は最大60文字（超過分は切り捨て）。new-review-file.sh と同じ規則・同じ上限。
+slug="${slug:0:60}"
 [[ -n "$slug" ]] || slug="spec"
 
 # YAML double-quoted scalar: fold line breaks/tabs to spaces, escape \ and ".
@@ -113,23 +123,29 @@ yaml_escape() {
 # Headings and the changelog stay on one line even for an accidental newline.
 display_title="$(printf '%s' "$title" | tr '\n\r\t' '   ')"
 
-base="$dir/$date_str-$slug.md"
-rev=1
+# NNN is shared by SPEC and REVIEW: count both forms with the same slug.
+# The previous SPEC (highest NNN among SPEC files) is the one to supersede.
+max=0
 prev=""
-candidate="$base"
-if [[ -e "$base" ]]; then
-  rev=2
-  prev="$base"
-  while :; do
-    printf -v suffix '%03d' "$rev"
-    next="$dir/$date_str-$slug-$suffix.md"
-    [[ -e "$next" ]] || break
-    prev="$next"
-    rev=$((rev + 1))
-  done
-  candidate="$next"
-fi
-printf -v rev_str '%03d' "$rev"
+shopt -s nullglob
+for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md; do
+  base="${existing##*/}"
+  # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW).md（slug は貪欲に取り、末尾の数字を NNN とする）
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
+  [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
+  n=$((10#${BASH_REMATCH[2]}))
+  if [[ "${BASH_REMATCH[3]}" == "SPEC" ]] && [[ -z "$prev" || "$n" -gt "$((10#${prev_n:-0}))" ]]; then
+    prev="$existing"
+    prev_n="$n"
+  fi
+  ((n > max)) && max=$n
+done
+printf -v rev '%03d' $((max + 1))
+candidate="$dir/$date_str-$slug-$rev-SPEC.md"
+while [[ -e "$candidate" ]]; do
+  printf -v rev '%03d' $((10#$rev + 1))
+  candidate="$dir/$date_str-$slug-$rev-SPEC.md"
+done
 
 if [[ -n "$prev" ]]; then
   supersedes="[\"${prev##*/}\"]"
@@ -137,6 +153,13 @@ if [[ -n "$prev" ]]; then
 else
   supersedes="[]"
   change_note="初版"
+fi
+
+# 旧 SPEC に status 行が無いと supersede できない（supersedes だけ書いて旧版が
+# superseded にならない不整合を残さない）。新 SPEC を作る前に検出して止める。
+if [[ -n "$prev" && "$touch_old" -eq 1 ]] && ! grep -q '^status: ' "$prev"; then
+  echo "new-spec-file: old SPEC has no status line: ${prev##*/}" >&2
+  exit 1
 fi
 
 owner="${SPEC_OWNER:-${PI_AGENT_NAME:-agent}}"
@@ -232,7 +255,7 @@ blocking が1件でもあれば status: blocked にして実装しない。
 
 | 日付 | 版 | 変更 |
 | --- | --- | --- |
-| $date_str | $rev_str | $change_note |
+| $date_str | $rev | $change_note |
 EOF
 
 if [[ -n "$prev" && "$touch_old" -eq 1 ]]; then

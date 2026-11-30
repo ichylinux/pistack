@@ -15,6 +15,14 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
 - 1依頼 = 1 PdM 実行。**レビュータイトルは途中で変えない**（同タイトル＝1セッション。再レビューは同じタイトルで加番）。
 - コミット・プッシュはしない。ユーザが明示したときだけ、その指示をサブエージェントへの制約として渡す。
 
+## モデル設定
+
+子（実装者・レビューワ）の provider / model / effort は `ichy-setup` のロール設定に従う。`dispatch.sh` は **明示 env（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）→ ロール設定 → 親の `PI_*`** の順で解決する。
+
+- ロール対応: `execute` → `implementer`、`review` / `fix` / `cleanup` → `reviewer`。`pdm` はこのプロセス自身。
+- 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
+- PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
+
 ## 手順
 
 1. **依頼を受け取る**
@@ -38,7 +46,7 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
    - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの SKILL.md 不在）/ `4` ネスト起動 / `124` タイムアウト / それ以外は子の失敗。
 4. **結果を検証する**（PdM の仕事）
    - 子の要約だけで完了と言わない。レポートのパスが返っているか、ファイルが存在するかを確認する。
-   - 残 open は `skills/ichy-fix/scripts/list-findings.sh <report> --open` で数える（PdM が読むのは TSV の数行まで）。
+   - 残 open は `skills/ichy-fix/scripts/list-findings.sh <report> --open` で数える（PdM が読むのは TSV の数行まで）。同じタイトルのセッションには SPEC と REVIEW が混在しうるので、残件を数えるときは `*-REVIEW.md` を見る（`*-SPEC.md` は数えない）。
    - `ichy-fix` の結果は `## 対応ログ` の検証コマンドと結果まで見る。「検証していない fixed」は未完了として扱う。
    - 判断待ち（`question`）は要約してユーザに返す。PdM が勝手に決めない。
 5. **反復する**

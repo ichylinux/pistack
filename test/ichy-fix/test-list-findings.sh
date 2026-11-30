@@ -93,6 +93,24 @@ out="$("$LF" "$tmpd/sametime" --all)"
 assert_contains "$out" "seq 010" "same mtime tie-break picks the larger sequence"
 assert_not_contains "$out" "seq 002" "same mtime tie-break ignores the smaller sequence"
 
+# R-002: SPEC が同居しても *-REVIEW.md だけを選ぶ（SPEC の mtime が新しくても）
+mkdir -p "$tmpd/spec-mixed"
+cat >"$tmpd/spec-mixed/2026-01-01-mix-001-REVIEW.md" <<'EOF'
+### R-001 [high] review wins over spec
+
+- 状態: open
+EOF
+cat >"$tmpd/spec-mixed/2026-01-01-mix-002-SPEC.md" <<'EOF'
+### R-001 [high] spec must not be listed
+
+- 状態: open
+EOF
+touch -t 202601010000 "$tmpd/spec-mixed/2026-01-01-mix-001-REVIEW.md"
+touch -t 202601020000 "$tmpd/spec-mixed/2026-01-01-mix-002-SPEC.md"
+out="$("$LF" "$tmpd/spec-mixed" --all)"
+assert_contains "$out" "review wins over spec" "REVIEW is selected next to a newer SPEC"
+assert_not_contains "$out" "spec must not be listed" "*-SPEC.md is never scanned as a report"
+
 # R-001: 新形式でない *-REVIEW.md は探索対象にしない（mtime が最新でも選ばない）
 mkdir -p "$tmpd/noise"
 cat >"$tmpd/noise/2026-01-01-real-001-REVIEW.md" <<'EOF'

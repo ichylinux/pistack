@@ -62,6 +62,28 @@ out="$(cd "$d" && "$NF" "topic 1")"
 [[ "$out" == "$d/tmp/pistack/$today-topic-1-002-REVIEW.md" ]] ||
   fail "sibling slug must not be counted (got $out)"
 
+# --- FR-002: 日付をまたいでも連番を継続する（採番 glob は日付を含まない） ---
+d="$tmpd/date-rollover"
+mkdir -p "$d/tmp/pistack"
+: >"$d/tmp/pistack/2020-01-01-roll-001-SPEC.md"
+: >"$d/tmp/pistack/2020-01-02-roll-002-REVIEW.md"
+out="$(cd "$d" && "$NF" "roll")"
+[[ "$out" == "$d/tmp/pistack/$today-roll-003-REVIEW.md" ]] ||
+  fail "fixed-date SPEC/REVIEW must continue today's sequence (got $out)"
+
+# SPEC と連番を共有する（001-SPEC.md があれば次の REVIEW は 002）
+d="$tmpd/shared-seq"
+mkdir -p "$d/tmp/pistack"
+: >"$d/tmp/pistack/$today-shared-001-SPEC.md"
+out="$(cd "$d" && "$NF" "shared")"
+[[ "$out" == "$d/tmp/pistack/$today-shared-002-REVIEW.md" ]] ||
+  fail "same-slug SPEC should contribute to the REVIEW sequence (got $out)"
+# SPEC が別 slug なら数えない
+: >"$d/tmp/pistack/$today-other-005-SPEC.md"
+out="$(cd "$d" && "$NF" "shared")"
+[[ "$out" == "$d/tmp/pistack/$today-shared-003-REVIEW.md" ]] ||
+  fail "a SPEC with a different slug must not be counted (got $out)"
+
 # 旧形式だけがあるときは 001 から
 d="$tmpd/legacy-only"
 mkdir -p "$d/tmp/pistack"
@@ -83,6 +105,27 @@ out2="$(cd "$d" && NEW_REVIEW_TMP_DIR="$fb" "$NF" "fallback title")"
 [[ "$out2" == "$fb/pistack/$today-fallback-title-002-REVIEW.md" ]] ||
   fail "fallback numbering should continue inside pistack/ (got $out2)"
 [[ ! -e "$d/tmp" ]] || fail "must not create tmp/ when it did not exist"
+
+# --- R-001: 20文字を超える slug でも SPEC/REVIEW の共有連番が続く ---
+d="$tmpd/long-slug"
+mkdir -p "$d/tmp/pistack"
+long_slug="long-slug-session-title-that-exceeds-twenty-chars"
+: >"$d/tmp/pistack/$today-$long_slug-001-SPEC.md"
+: >"$d/tmp/pistack/$today-$long_slug-002-REVIEW.md"
+out="$(cd "$d" && "$NF" "long slug session title that exceeds twenty chars")"
+[[ "$out" == "$d/tmp/pistack/$today-$long_slug-003-REVIEW.md" ]] ||
+  fail "a slug longer than 20 chars must continue the existing session (got $out)"
+[[ "$(ls "$d/tmp/pistack" | wc -l | tr -d ' ')" -eq 3 ]] ||
+  fail "a long slug must not start a second filename series"
+
+# --- NNN は 999 の次が 1000（3桁ゼロ埋めは最小幅） ---
+d="$tmpd/big-seq"
+mkdir -p "$d/tmp/pistack"
+: >"$d/tmp/pistack/$today-big-999-REVIEW.md"
+out="$(cd "$d" && "$NF" "big")"
+[[ "$out" == "$d/tmp/pistack/$today-big-1000-REVIEW.md" ]] ||
+  fail "999 should be followed by 1000 (got $out)"
+assert_contains "$(cat "$out")" 'number: 1000' "number rolls over to four digits"
 
 # --- 引数なしは usage エラー ---
 set +e

@@ -53,6 +53,8 @@ export FAKE_PI_ARGS="$tmpd/args.txt"
 export FAKE_PI_PWD="$tmpd/pwd.txt"
 export FAKE_PI_SYS="$tmpd/sys.md"
 export PATH="$tmpd/bin:$PATH"
+# Isolate the ichy-setup role config from the developer's real settings.
+export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 
 # --- dry-run: role, skill dir, inherited model args -------------------------
 out="$(
@@ -67,11 +69,83 @@ assert_contains "$out" $'arg=--no-skills' "dry-run isolates skills"
 assert_contains "$out" $'arg=--provider' "dry-run provider flag"
 assert_contains "$out" $'arg=test-provider' "dry-run provider value"
 assert_contains "$out" $'arg=test-model' "dry-run model value"
+assert_contains "$out" "cfg_role=reviewer" "dry-run cfg role"
+assert_contains "$out" "provider=test-provider" "dry-run resolved provider"
 assert_contains "$out" $'arg=--thinking' "dry-run thinking flag"
 assert_contains "$out" $'arg=read,bash,edit,write,grep,find,ls' "tool allowlist"
 assert_contains "$out" $'arg=--' "dry-run prompt separator"
 assert_contains "$out" $'arg=@' "dry-run task file prompt"
 [[ ! -e "$FAKE_PI_ARGS" ]] || fail "dry-run must not start the child"
+
+# --- per-role model config from ichy-setup --------------------------------
+cat >"$tmpd/models.conf" <<'CONF'
+pdm_provider=cfg-pdm-provider
+pdm_model=cfg-pdm-model
+pdm_thinking=low
+implementer_provider=cfg-impl-provider
+implementer_model=cfg-impl-model
+implementer_thinking=medium
+reviewer_provider=cfg-rev-provider
+reviewer_model=cfg-rev-model
+reviewer_thinking=xhigh
+CONF
+
+for case_role in review fix execute cleanup; do
+  case_args=(--task "config run" --dry-run)
+  case "$case_role" in
+    review | fix) case_args+=(--title "Cfg") ;;
+  esac
+  out="$(bash "$D" "$case_role" "${case_args[@]}")"
+  if [[ "$case_role" == "execute" ]]; then
+    assert_contains "$out" "cfg_role=implementer" "$case_role cfg role"
+    assert_contains "$out" $'arg=cfg-impl-provider' "$case_role provider from config"
+    assert_contains "$out" $'arg=cfg-impl-model' "$case_role model from config"
+    assert_contains "$out" $'arg=medium' "$case_role effort from config"
+  else
+    assert_contains "$out" "cfg_role=reviewer" "$case_role cfg role"
+    assert_contains "$out" $'arg=cfg-rev-provider' "$case_role provider from config"
+    assert_contains "$out" $'arg=cfg-rev-model' "$case_role model from config"
+    assert_contains "$out" $'arg=xhigh' "$case_role effort from config"
+  fi
+done
+
+# --- explicit ICHY_MODE_* beats the role config ----------------------------
+out="$(
+  ICHY_MODE_PROVIDER=env-provider ICHY_MODE_MODEL=env-model ICHY_MODE_THINKING=max \
+    bash "$D" review --title "Env" --task "env run" --dry-run
+)"
+assert_contains "$out" $'arg=env-provider' "env provider overrides config"
+assert_contains "$out" $'arg=env-model' "env model overrides config"
+assert_contains "$out" $'arg=max' "env effort overrides config"
+assert_not_contains "$out" $'arg=cfg-rev-model' "config model must not leak"
+
+# --- provider-only config is ignored (pi needs --model with --provider) ---
+printf 'reviewer_provider=cfg-only-provider\n' >"$tmpd/provider-only.conf"
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  ICHY_SETUP_CONFIG="$tmpd/provider-only.conf" \
+    bash "$D" review --title "P" --task "x" --dry-run
+) >"$tmpd/po2.txt" 2>"$tmpd/pe2.txt"
+assert_not_contains "$(cat "$tmpd/po2.txt")" 'arg=cfg-only-provider' "provider-only config is ignored"
+assert_not_contains "$(cat "$tmpd/po2.txt")" $'arg=--provider' "no provider flag without model"
+
+# --- inherited PI_* is the last resort -------------------------------------
+out="$(
+  ICHY_SETUP_CONFIG="$tmpd/empty.conf" PI_PROVIDER=parent-provider PI_MODEL=parent-model \
+    PI_REASONING_LEVEL=minimal bash "$D" review --title "Inherit" --task "x" --dry-run
+)"
+assert_contains "$out" $'arg=parent-provider' "parent provider fallback"
+assert_contains "$out" $'arg=parent-model' "parent model fallback"
+assert_contains "$out" $'arg=minimal' "parent effort fallback"
+
+# --- an invalid config value cannot inject argv ---------------------------
+printf 'reviewer_model=--offline\n' >"$tmpd/inject.conf"
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  ICHY_SETUP_CONFIG="$tmpd/inject.conf" \
+    bash "$D" review --title "I" --task "x" --dry-run
+) >"$tmpd/inj.txt" 2>/dev/null
+assert_not_contains "$(cat "$tmpd/inj.txt")" $'arg=--offline' "invalid config is not passed as argv"
 
 # --- real run: stdout is the child summary, cwd and sys prompt are passed ---
 (

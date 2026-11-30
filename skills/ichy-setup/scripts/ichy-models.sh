@@ -1,0 +1,356 @@
+#!/usr/bin/env bash
+# Manage the per-role model settings used by ichy-mode dispatch.
+#
+#   ichy-models.sh show
+#   ichy-models.sh path
+#   ichy-models.sh get <role> <provider|model|thinking|effort>
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--check]
+#   ichy-models.sh unset <role>
+#   ichy-models.sh launch <role>
+#   ichy-models.sh validate
+#
+# Roles: pdm (ichy-mode) / implementer (ichy-execute) /
+#        reviewer (ichy-review, ichy-fix, ichy-cleanup)
+# Config: ${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}
+#
+# Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
+#       3 prerequisite missing (pi for --check)
+set -euo pipefail
+
+ROLES="pdm implementer reviewer"
+FIELDS="provider model thinking"
+THINKING_LEVELS="off minimal low medium high xhigh max"
+
+usage() {
+  sed -n '2,17p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+}
+
+die() {
+  printf 'ichy-models: %s\n' "$*" >&2
+  exit 2
+}
+
+config_path() {
+  if [[ -n "${ICHY_SETUP_CONFIG:-}" ]]; then
+    printf '%s\n' "$ICHY_SETUP_CONFIG"
+  elif [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+    printf '%s/pistack/models.conf\n' "$XDG_CONFIG_HOME"
+  else
+    printf '%s/.config/pistack/models.conf\n' "$HOME"
+  fi
+}
+
+is_role() {
+  case " $ROLES " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+is_field() {
+  case " $FIELDS " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+is_thinking() {
+  case " $THINKING_LEVELS " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+# Values come from a shell-like file but are never sourced. Restrict them to a
+# safe token set so a hand-edited config cannot smuggle in an argv option.
+check_token() { # <value>
+  case "$1" in
+    -* | *[!A-Za-z0-9._:/@+-]*) return 1 ;;
+  esac
+  return 0
+}
+
+check_thinking() { # <value>
+  is_thinking "$1"
+}
+
+valid_token() { # <label> <value>
+  check_token "$2" || die "$1 has invalid characters: $2"
+}
+
+read_value() { # <role> <field>; fails when unset/empty
+  local role="$1" field="$2" file line
+  file="$(config_path)"
+  [[ -r "$file" ]] || return 1
+  line="$(grep -E "^${role}_${field}=" "$file" | tail -n 1 || true)"
+  [[ -n "$line" ]] || return 1
+  line="${line#*=}"
+  [[ -n "$line" ]] || return 1
+  printf '%s\n' "$line"
+}
+
+ensure_file() {
+  local file
+  file="$(config_path)"
+  mkdir -p "$(dirname "$file")"
+  if [[ ! -f "$file" ]]; then
+    printf '# ichy-setup: role model settings (managed by ichy-models.sh).\n' >"$file"
+  fi
+}
+
+write_value() { # <role> <field> <value>; an empty value removes the key
+  local role="$1" field="$2" value="$3" file dir tmp key
+  file="$(config_path)"
+  dir="$(dirname "$file")"
+  key="${role}_${field}"
+  ensure_file
+  tmp="$(mktemp "$dir/.models.conf.XXXXXX")"
+  {
+    grep -v -E "^${key}=" "$file" || true
+    if [[ -n "$value" ]]; then
+      printf '%s=%s\n' "$key" "$value"
+    fi
+  } >"$tmp"
+  mv -- "$tmp" "$file"
+}
+
+launch_line() { # <role>
+  local role="$1" p m t line
+  p="$(read_value "$role" provider || true)"
+  m="$(read_value "$role" model || true)"
+  t="$(read_value "$role" thinking || true)"
+  line="pi"
+  if [[ -n "$p" && -n "$m" ]]; then
+    line="$line --provider $p"
+  fi
+  if [[ -n "$m" ]]; then
+    line="$line --model $m"
+  fi
+  if [[ -n "$t" ]]; then
+    line="$line --thinking $t"
+  fi
+  printf '%s\n' "$line"
+}
+
+cmd_show() {
+  local file role p m t
+  file="$(config_path)"
+  printf 'config: %s\n' "$file"
+  if [[ -f "$file" ]]; then
+    printf 'status: found\n'
+  else
+    printf 'status: missing (unset roles inherit the parent session)\n'
+  fi
+  printf '\n%-12s %-16s %-40s %-8s\n' role provider model effort
+  for role in $ROLES; do
+    p="$(read_value "$role" provider || true)"
+    m="$(read_value "$role" model || true)"
+    t="$(read_value "$role" thinking || true)"
+    printf '%-12s %-16s %-40s %-8s\n' "$role" "${p:--}" "${m:--}" "${t:--}"
+  done
+  printf '\n優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
+  m="$(read_value pdm model || true)"
+  if [[ -n "$m" ]]; then
+    printf 'PdM 起動コマンド: %s\n' "$(launch_line pdm)"
+  else
+    printf 'PdM: 設定なし（現在のセッション設定を継承）。設定例: ichy-models.sh set pdm --model <provider/model> --thinking <level>\n'
+  fi
+}
+
+cmd_launch() {
+  local role
+  [[ $# -ge 1 ]] || die "launch needs a role (pdm|implementer|reviewer)"
+  role="$1"
+  is_role "$role" || die "unknown role: $role (expected: $ROLES)"
+  launch_line "$role"
+}
+
+cmd_get() {
+  local role field value
+  [[ $# -ge 2 ]] || die "get needs <role> <field>"
+  role="$1"
+  field="$2"
+  [[ "$field" == "effort" ]] && field="thinking"
+  is_role "$role" || die "unknown role: $role (expected: $ROLES)"
+  is_field "$field" || die "unknown field: $field (expected: provider model thinking)"
+  if ! value="$(read_value "$role" "$field")"; then
+    exit 1
+  fi
+  if [[ "$field" == "thinking" ]]; then
+    check_thinking "$value" || die "invalid ${role}_thinking: $value"
+  else
+    check_token "$value" || die "invalid ${role}_${field}: $value"
+  fi
+  printf '%s\n' "$value"
+}
+
+cmd_set() {
+  local role p_set m_set t_set p_val m_val t_val check
+  local p m t pi_bin
+
+  [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer)"
+  role="$1"
+  shift
+  is_role "$role" || die "unknown role: $role (expected: $ROLES)"
+
+  p_set=0
+  m_set=0
+  t_set=0
+  p_val=""
+  m_val=""
+  t_val=""
+  check=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --provider)
+        [[ $# -ge 2 ]] || die "--provider needs a value"
+        p_val="$2"
+        p_set=1
+        shift 2
+        ;;
+      --provider=*)
+        p_val="${1#*=}"
+        p_set=1
+        shift
+        ;;
+      --model)
+        [[ $# -ge 2 ]] || die "--model needs a value"
+        m_val="$2"
+        m_set=1
+        shift 2
+        ;;
+      --model=*)
+        m_val="${1#*=}"
+        m_set=1
+        shift
+        ;;
+      --thinking | --effort)
+        [[ $# -ge 2 ]] || die "$1 needs a value"
+        t_val="$2"
+        t_set=1
+        shift 2
+        ;;
+      --thinking=* | --effort=*)
+        t_val="${1#*=}"
+        t_set=1
+        shift
+        ;;
+      --check)
+        check=1
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        die "unknown option: $1"
+        ;;
+    esac
+  done
+
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort)"
+
+  if [[ $p_set -eq 1 ]]; then p="$p_val"; else p="$(read_value "$role" provider || true)"; fi
+  if [[ $m_set -eq 1 ]]; then m="$m_val"; else m="$(read_value "$role" model || true)"; fi
+  if [[ $t_set -eq 1 ]]; then t="$t_val"; else t="$(read_value "$role" thinking || true)"; fi
+
+  [[ -z "$p" ]] || valid_token "provider" "$p"
+  [[ -z "$m" ]] || valid_token "model" "$m"
+  [[ -z "$t" ]] || check_thinking "$t" || die "invalid effort: $t (expected: $THINKING_LEVELS)"
+  [[ -z "$p" || -n "$m" ]] || die "provider requires model (pi: --provider needs --model)"
+
+  if [[ $check -eq 1 ]]; then
+    [[ -n "$m" ]] || die "--check needs a model"
+    pi_bin="${ICHY_PI:-pi}"
+    if ! command -v "$pi_bin" >/dev/null 2>&1; then
+      printf 'ichy-models: pi not found for --check (set ICHY_PI)\n' >&2
+      exit 3
+    fi
+    if ! "$pi_bin" --list-models 2>/dev/null |
+      awk -v p="$p" -v m="$m" 'NR > 1 && $2 == m && (p == "" || $1 == p) { found = 1 } END { exit(found ? 0 : 1) }'; then
+      die "model not found in pi --list-models: ${p:+$p/}$m"
+    fi
+  fi
+
+  if [[ $p_set -eq 1 ]]; then write_value "$role" provider "$p"; fi
+  if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
+  if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
+
+  printf 'updated %s: provider=%s model=%s effort=%s\n' "$role" "${p:--}" "${m:--}" "${t:--}"
+}
+
+cmd_unset() {
+  local role file dir tmp
+  [[ $# -ge 1 ]] || die "unset needs a role (pdm|implementer|reviewer)"
+  role="$1"
+  is_role "$role" || die "unknown role: $role (expected: $ROLES)"
+  file="$(config_path)"
+  if [[ ! -f "$file" ]]; then
+    printf 'no settings: %s\n' "$file"
+    return 0
+  fi
+  dir="$(dirname "$file")"
+  tmp="$(mktemp "$dir/.models.conf.XXXXXX")"
+  grep -v -E "^${role}_(provider|model|thinking)=" "$file" >"$tmp" || true
+  mv -- "$tmp" "$file"
+  printf 'cleared %s: %s\n' "$role" "$file"
+}
+
+cmd_validate() {
+  local file role p m t errors
+  file="$(config_path)"
+  if [[ ! -f "$file" ]]; then
+    printf 'no config: %s\n' "$file"
+    return 0
+  fi
+  errors=0
+  for role in $ROLES; do
+    p="$(read_value "$role" provider || true)"
+    m="$(read_value "$role" model || true)"
+    t="$(read_value "$role" thinking || true)"
+    if [[ -n "$p" ]] && ! check_token "$p"; then
+      printf 'invalid %s_provider: %s\n' "$role" "$p" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$m" ]] && ! check_token "$m"; then
+      printf 'invalid %s_model: %s\n' "$role" "$m" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$t" ]] && ! check_thinking "$t"; then
+      printf 'invalid %s_thinking: %s\n' "$role" "$t" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$p" && -z "$m" ]]; then
+      printf 'invalid %s: provider without model\n' "$role" >&2
+      errors=$((errors + 1))
+    fi
+  done
+  [[ $errors -eq 0 ]] || exit 2
+  printf 'ok: %s\n' "$file"
+}
+
+cmd="${1:-}"
+if [[ $# -gt 0 ]]; then shift; fi
+case "$cmd" in
+  show) cmd_show ;;
+  path) config_path ;;
+  get) cmd_get "$@" ;;
+  set) cmd_set "$@" ;;
+  unset) cmd_unset "$@" ;;
+  launch) cmd_launch "$@" ;;
+  validate) cmd_validate ;;
+  -h | --help)
+    usage
+    exit 0
+    ;;
+  "")
+    usage
+    exit 2
+    ;;
+  *)
+    die "unknown command: $cmd"
+    ;;
+esac

@@ -21,6 +21,10 @@ assert_not_contains() {
   [[ "$1" != *"$2"* ]] || fail "$3"
 }
 
+assert_status() { # <expected> <actual> <msg>
+  [[ "$2" -eq "$1" ]] || fail "$3 (expected $1, got $2)"
+}
+
 # mk_report <file> <status|-> [<ID>:<severity>:<state> ...]
 mk_report() {
   local file="$1" status="$2" spec id rest sev state
@@ -198,6 +202,29 @@ assert_contains "$out" 'deleted 1 report(s); 2 left in tmp/pistack' "only resolv
 sed -i -e 's/^status: open/status: fixed/' -e 's/^- 状態: open/- 状態: fixed/' "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md"
 out="$(cd "$d" && "$CR" --apply)"
 assert_contains "$out" 'deleted 2 report(s); 0 left in tmp/pistack' "resolved session deleted from 001"
+
+# --- R-002: 同じディレクトリの *-SPEC.md は一覧にも削除対象にもならない ---
+d="$tmpd/spec-mixed"
+mkdir -p "$d/tmp"
+mk_case "$d" withspec fixed R-001:high:fixed
+cat >"$d/tmp/pistack/2025-01-01-withspec-002-SPEC.md" <<'EOF'
+---
+status: implemented
+---
+### R-001 [high] spec must not be listed
+
+- 状態: open
+EOF
+# コマンド置換の非0終了で無言終了しないよう、rc を取って診断する（R-003）
+set +e
+out="$(cd "$d" && "$CR" --apply)"
+rc=$?
+set -e
+assert_status 0 "$rc" "cleanup should succeed with a SPEC next to a REVIEW"
+assert_contains "$out" 'deleted 1 report(s); 0 left in tmp/pistack' "only the REVIEW is deleted next to a SPEC"
+assert_not_contains "$out" 'SPEC.md' "*-SPEC.md must not be listed"
+[[ ! -e "$d/tmp/pistack/2025-01-01-withspec-001-REVIEW.md" ]] || fail "resolved REVIEW should be deleted"
+[[ -f "$d/tmp/pistack/2025-01-01-withspec-002-SPEC.md" ]] || fail "*-SPEC.md must survive --apply"
 
 # --- 旧 tmp/ 直下は対象外（一覧に出さず、絶対に消さない） ---
 d="$tmpd/legacy-skipped"

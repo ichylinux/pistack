@@ -12,7 +12,7 @@ description: Delete finished ichy-review sessions — a session (all reports sha
 ## 手順
 
 1. **対象を確定**
-   - レポートはカレントの `tmp/pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` のみ（無いときだけ `CLEANUP_REVIEWS_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
+   - レポートはカレントの `tmp/pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` のみ（無いときだけ `CLEANUP_REVIEWS_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。削除対象は `*-REVIEW.md` のみで、同じディレクトリの `*-SPEC.md` は対象外。
    - `tmp` / `tmp/` / `./tmp` は同じ扱い。ディレクトリを再帰探索しない。旧 `tmp/` 直下のレポートは対象外。
    - 明示パスも `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` の形が必要。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）。
 2. **ドライラン**

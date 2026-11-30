@@ -18,12 +18,17 @@
 # (`<skill-dir>` resolves to that skill's real directory), a restricted tool
 # list, and ICHY_MODE_SUBAGENT=1 so it cannot dispatch another subagent.
 #
+# Model (first match wins): ICHY_MODE_PROVIDER / ICHY_MODE_MODEL /
+# ICHY_MODE_THINKING, then the ichy-setup role config (execute=implementer,
+# review/fix/cleanup=reviewer), then the parent's PI_PROVIDER / PI_MODEL /
+# PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv; ICHY_PI overrides pi.
+#
 # Exit: 0 ok / 2 usage / 3 prerequisite missing (pi or the target SKILL.md) /
 #       4 nested dispatch / 124 timeout / otherwise the child's exit status.
 set -euo pipefail
 
 usage() {
-  sed -n '2,22p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,27p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # Dispatch is flat: a subagent may not start another one.
@@ -127,6 +132,12 @@ case "$role" in
     ;;
 esac
 
+# Map the dispatch role onto an ichy-setup role for model settings.
+case "$role" in
+  execute) cfg_role="implementer" ;;
+  *) cfg_role="reviewer" ;;
+esac
+
 case "$role" in
   review | fix)
     if [[ -z "$title" ]]; then
@@ -142,6 +153,18 @@ skill_dir="$skills_root/$skill"
 [[ -f "$skill_dir/SKILL.md" ]] || {
   echo "dispatch: missing $skill_dir/SKILL.md" >&2
   exit 3
+}
+
+# ichy-setup is optional: a missing script simply means no role config.
+models_sh="$script_dir/../../ichy-setup/scripts/ichy-models.sh"
+config_get() { # <role> <field>; prints the value, fails when unset
+  local out
+  [[ -x "$models_sh" ]] || return 1
+  if ! out="$("$models_sh" get "$1" "$2" 2>/dev/null)"; then
+    return 1
+  fi
+  [[ -n "$out" ]] || return 1
+  printf '%s\n' "$out"
 }
 
 [[ -d "$cwd" ]] || { echo "dispatch: --cwd is not a directory: $cwd" >&2; exit 2; }
@@ -200,18 +223,39 @@ args=(--mode text --print --no-session --no-mcp --no-approve --no-skills)
 args+=(--append-system-prompt "$sys_prompt")
 args+=(--tools "read,bash,edit,write,grep,find,ls")
 
-provider="${ICHY_MODE_PROVIDER:-${PI_PROVIDER:-}}"
-model="${ICHY_MODE_MODEL:-${PI_MODEL:-}}"
+# precedence: explicit ICHY_MODE_* > ichy-setup role config > inherited PI_*
+provider=""
+model=""
+if [[ -n "${ICHY_MODE_MODEL:-}" ]]; then
+  provider="${ICHY_MODE_PROVIDER:-}"
+  model="$ICHY_MODE_MODEL"
+elif [[ -n "${ICHY_MODE_PROVIDER:-}" ]]; then
+  provider="$ICHY_MODE_PROVIDER"
+elif model="$(config_get "$cfg_role" model)"; then
+  provider="$(config_get "$cfg_role" provider || true)"
+elif [[ -n "${PI_MODEL:-}" ]]; then
+  provider="${PI_PROVIDER:-}"
+  model="$PI_MODEL"
+fi
+if [[ -z "$model" && -n "$provider" ]]; then
+  echo "dispatch: ignoring provider without model (pi requires --model with --provider)" >&2
+  provider=""
+fi
 if [[ -n "$model" ]]; then
   if [[ -n "$provider" ]]; then
     args+=(--provider "$provider")
   fi
   args+=(--model "$model")
-elif [[ -n "$provider" ]]; then
-  echo "dispatch: ignoring provider without model (pi requires --model with --provider)" >&2
 fi
-if [[ -n "${PI_REASONING_LEVEL:-}" ]]; then
-  args+=(--thinking "$PI_REASONING_LEVEL")
+thinking="${ICHY_MODE_THINKING:-}"
+if [[ -z "$thinking" ]]; then
+  thinking="$(config_get "$cfg_role" thinking || true)"
+fi
+if [[ -z "$thinking" && -n "${PI_REASONING_LEVEL:-}" ]]; then
+  thinking="$PI_REASONING_LEVEL"
+fi
+if [[ -n "$thinking" ]]; then
+  args+=(--thinking "$thinking")
 fi
 
 if [[ -n "${ICHY_MODE_PI_ARGS:-}" ]]; then
@@ -229,9 +273,13 @@ args+=(-- "@$prompt_file")
 
 if [[ "$dry_run" -eq 1 ]]; then
   printf 'role=%s\n' "$role"
+  printf 'cfg_role=%s\n' "$cfg_role"
   printf 'skill_dir=%s\n' "$skill_dir"
   printf 'cwd=%s\n' "$cwd"
   printf 'title=%s\n' "$title"
+  printf 'provider=%s\n' "$provider"
+  printf 'model=%s\n' "$model"
+  printf 'thinking=%s\n' "$thinking"
   printf 'timeout=%s\n' "$timeout_s"
   if [[ "$keep_tmp" -eq 1 ]]; then
     printf 'tmp_dir=%s\n' "$tmp_dir"

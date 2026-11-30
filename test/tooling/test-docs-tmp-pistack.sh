@@ -25,6 +25,24 @@ for skill in ichy-review ichy-fix ichy-cleanup ichy-mode; do
 done
 has README.md 'tmp/pistack'
 
+# SPEC も REVIEW と同じ tmp/pistack/・同じ連番を使う（docs/specs の既定は廃止）
+has skills/ichy-execute/SKILL.md 'tmp/pistack'
+has skills/ichy-execute/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'
+has README.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'
+lacks skills/ichy-execute/SKILL.md 'docs/specs/YYYY-MM-DD-<slug>.md'
+lacks README.md 'docs/specs/YYYY-MM-DD-<slug>.md'
+lacks skills/ichy-execute/SKILL.md '5. <cwd>/docs/specs (created)'
+
+# 旧既定 docs/specs の SPEC は自動移行されない旨と移行手順を README に残す — R-002
+has README.md 'docs/specs'
+has README.md '自動移行されない'
+has README.md '--dir docs/specs'
+
+# slug の上限（60文字）を README と SPEC/REVIEW の SKILL.md に明記する — R-001
+has README.md '最大60文字'
+has skills/ichy-review/SKILL.md '最大60文字'
+has skills/ichy-execute/SKILL.md '最大60文字'
+
 lacks README.md 'レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`'
 lacks README.md '既定の対象: カレントの `tmp/`（無ければ `/tmp/`）で最新の'
 lacks README.md 'カレントの `tmp/` 配下のみ（`tmp/` が無いときだけ `/tmp/`）'
@@ -41,6 +59,11 @@ lacks skills/ichy-review/SKILL.md 'レポートは `tmp/` 配下に置く。'
 lacks skills/ichy-fix/SKILL.md 'レポートは `tmp/` 配下のまま。'
 lacks skills/ichy-cleanup/SKILL.md 'レポートはカレントの `tmp/` 配下のみ'
 lacks skills/ichy-mode/SKILL.md '子のレポートはそのディレクトリの `tmp/` に出る'
+
+# SPEC は REVIEW と同じ場所に残る（cleanup の削除対象・ichy-mode の残件数は REVIEW のみ）— R-003
+has README.md '*-SPEC.md'
+has skills/ichy-cleanup/SKILL.md '*-SPEC.md'
+has skills/ichy-mode/SKILL.md '*-SPEC.md'
 
 # レポート名は YYYY-MM-DD-<slug>-<NNN>-REVIEW.md（REVIEW は末尾）
 has README.md 'YYYY-MM-DD-<slug>-<NNN>-REVIEW.md'

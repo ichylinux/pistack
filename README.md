@@ -21,7 +21,7 @@ pistack/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
 ├── tmp/
-│   └── pistack/                # レビューレポート出力先（git 管理外）
+│   └── pistack/                # レビュー / SPEC 出力先（git 管理外）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -53,8 +53,9 @@ pistack/
 
 - 呼び出し: `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
-- レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/pistack/`、なければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。ディレクトリは自動作成
+- レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/pistack/`、なければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。ディレクトリは自動作成。`tmp/` を持たないプロジェクトは同じ `/tmp/pistack` を共有する（同名 slug の別プロジェクトと混ざるので、分けたいときは `NEW_REVIEW_TMP_DIR` を設定する）
 - ファイル名: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`
+  - `slug` はタイトルの正規化で、**最大60文字（超過分は切り捨て）**。SPEC と REVIEW で同じ上限・同じ規則
   - 例: `2026-11-29-レビュー内容のタイトル-001-REVIEW.md`
   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は探索されない（後方互換なし）。旧レポートを残すなら、次のようにリネームする:
     ```bash
@@ -84,7 +85,7 @@ pistack/
     ```
     - 対象は保存先と同じ規則で決める（`tmp/pistack/` があればそこ、無ければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。`tmp/` を持たないプロジェクトでも旧レポートが探索される。
     - 移動先の新形式が既にある場合は上書きせず `skip (exists)` を出して残す（どちらが現行かは日付と内容で判断する）。移行対象が 0 件のときは `移行対象の旧形式レポートはありません: <dir>`、1 件も移行できなかったときは `移行したレポートはありません（すべて移動先が存在）: <dir>` を stderr に出して終了する（無言で終わらせない）。
-  - `NNN` は**タイトルごとの連番**（001, 002, ...）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `pistack/` 内だけで数える
+  - `NNN` は**タイトルごとの連番**（001, 002, ...）で、3桁ゼロ埋め（1000 以上は4桁）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `pistack/` 内だけで数える。SPEC も同じ連番を共有する（`001-SPEC` の後の REVIEW は `002-REVIEW`）
   - 生成は `skills/ichy-review/scripts/new-review-file.sh "<タイトル>"` を使う（手で組み立てない）
 - 観点に **テストと UAT** を含む。手動 UAT を前提にせず、自動化可能な検証は自動テスト（unit / integration / e2e）で担保することを要求。自動化できない残余だけ UAT に残す（理由・手順・合格条件を書かせる）
 - レポートはフロントマター付き（`number`, `status`, `severity`, `supersedes`）で、他エージェントが状態を追記・更新できる
@@ -106,6 +107,7 @@ pistack/
 
 - 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
+- 削除対象は `*-REVIEW.md` のみ。同じディレクトリの `*-SPEC.md` は一覧にも削除対象にも出ず、`--apply` 後も残る（掃除したいときは手動で）
 - 明示パスも `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` の形が必要。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
 - 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE` / `KEEP`（残す理由付き）を一覧し、`--apply` で削除する
 - 解決済みの定義: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
@@ -119,7 +121,8 @@ pistack/
 依頼を仕様（SPEC）に落とし、その仕様から初回実装する。PdM フェーズ（要件・スコープ・受け入れ基準・未解決質問）とエンジニアフェーズ（最小実装・自動テスト・検証）を分けて進める。
 
 - 呼び出し: `/skill:ichy-execute <依頼>`、または「実装して」「新機能を作って」系の依頼。主に `ichy-mode` の `execute` ロールとして起動する
-- 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `docs/specs/YYYY-MM-DD-<slug>.md` を作る（`specs/` があればそこ、`--dir` / `SPEC_DIR` で変更可）。同日同タイトルは `-002` で改版し、`number` / `supersedes` を記録、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持）
+- 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-SPEC.md` を作る（`tmp/` が無ければ `NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。`--dir` / `SPEC_DIR` で変更可）。`NNN` は SPEC と REVIEW の**共有連番**（同 slug の SPEC/REVIEW の最大 + 1、001 始まり、3桁ゼロ埋めで 1000 以上は4桁）。`slug` は**最大60文字（超過分は切り捨て）**で、REVIEW と同じ上限・同じ規則。採番は保存先ディレクトリ内で閉じるので、`--dir` / `SPEC_DIR` を既定と変えると REVIEW とは別系列になる。同 slug の直前 SPEC があれば `supersedes` に記録し、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持。REVIEW の `status` は変えない）
+- 旧既定 `docs/specs/` の SPEC は**自動移行されない**（`tmp/pistack/` は `docs/specs/` を探索しない）。系列を揃えるには、`mv docs/specs/<date>-<slug>.md tmp/pistack/<date>-<slug>-001-SPEC.md` のように手で移す。移さずに旧系列へ置き続けるときは `new-spec-file.sh "<タイトル>" --dir docs/specs` を指定する（採番は保存先内で閉じる。移行しないまま新既定を使うと同じタイトルでも 001 から振り直される）
 - フロントマター `status`: `draft` → `implementing` → `implemented`。blocking な質問ありは `blocked`、仕様のみ完了は `ready`
 - Phase 1 ではコードを書かない。blocking な未解決質問があれば実装せず、質問を最大3件返す
 - Phase 2 は SPEC の `AC-###` を満たす最小実装 + 自動テスト。リポジトリの検証コマンドを実行し、結果を SPEC の「実装メモ」に書く
@@ -136,11 +139,34 @@ pistack/
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
   - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `tmp/pistack/` に出る。PdM も同じ `--cwd` で残件を探す
   - 子は `--mode text -p --no-session --no-mcp --no-approve --no-skills --tools read,bash,edit,write,grep,find,ls` で起動し、対象スキルの `SKILL.md` を system prompt に追加する（`<skill-dir>` は実パスに解決）。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする
-  - 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` を子へ引き継ぐ。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる
+  - 子のモデルは `ichy-setup` のロール設定（`execute`→`implementer`、`review`/`fix`/`cleanup`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる
   - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める
   - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト / `124` タイムアウト / それ以外は子の終了コード
-- 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件だけ数える
+- 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件だけ数える。残件は `*-REVIEW.md` で数える（同じセッションの `*-SPEC.md` は数えない）
 - コミット・プッシュはしない。`cleanup --apply` はドライラン結果をユーザに確認してからサブエージェントに渡す
+
+### ichy-setup
+
+PdM / 実装者 / レビューワの各ロールが使う **provider / model / effort（pi の thinking level）** を設定する。値は設定ファイルに保存し、`ichy-mode` の `dispatch.sh` が子プロセス起動時に読む。
+
+- 呼び出し: `/skill:ichy-setup`、または「ロールごとのモデルを設定して」「エフォートを変えたい」系の依頼
+- 設定ファイル: `${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}`。`source` せず、`role_field=value` の行として読む
+- ロールと対応:
+
+  | ロール | 使うスキル | 適用方法 |
+  | --- | --- | --- |
+  | `pdm` | `ichy-mode` 本体（親プロセス） | 次に PdM を起動するときの `pi` 引数（実行中は `/model`） |
+  | `implementer` | `dispatch.sh execute` → `ichy-execute` | 子プロセスの `--provider` / `--model` / `--thinking` |
+  | `reviewer` | `dispatch.sh review` / `fix` / `cleanup` → `ichy-review` / `ichy-fix` / `ichy-cleanup` | 子プロセスの `--provider` / `--model` / `--thinking` |
+
+- 操作: `skills/ichy-setup/scripts/ichy-models.sh show | path | get <role> <field> | set <role> [--provider P] [--model M] [--thinking L] [--check] | unset <role> | launch <role> | validate`
+  - effort は `--thinking`（別名 `--effort`）で指定する。値は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`
+  - `--check` は `pi --list-models` と突き合わせて provider / model の実在を確認する（pi 不在なら exit 3）
+  - `provider` を設定するときは `model` も必要（pi の制約）。空文字を渡すとそのキーを消す
+  - `show` はロール表と PdM の起動コマンド（`pi --provider ... --model ... --thinking ...`）を表示する
+- 優先順位: `dispatch.sh` 呼び出し時の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` > ロール設定 > 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`
+- PdM は実行中のプロセスなので、`pdm` の設定は**次に PdM を起動するとき**に効く。実行中のセッションは `/model` / `/thinking` で変える
+- 設定はユーザー単位（プロジェクト単位ではない）。プロジェクトごとに分けたいときは `ICHY_SETUP_CONFIG` を切り替える
 
 ## スキルを追加する
 
