@@ -3,26 +3,27 @@
 #
 #   ichy-models.sh show
 #   ichy-models.sh path
-#   ichy-models.sh get <role> <provider|model|thinking|effort>
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--check]
+#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model>
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--check]
 #   ichy-models.sh unset <role>
-#   ichy-models.sh launch <role>
+#   ichy-models.sh launch <role> [--host pi|cursor]
 #   ichy-models.sh validate
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute) /
 #        reviewer (ichy-review, ichy-fix, ichy-cleanup)
 # Config: ${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}
+# cursor_model is one Cursor model slug. Empty --cursor-model deletes the key.
 #
 # Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
 #       3 prerequisite missing (pi for --check)
 set -euo pipefail
 
 ROLES="pdm implementer reviewer"
-FIELDS="provider model thinking"
+FIELDS="provider model thinking cursor_model"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 
 usage() {
-  sed -n '2,17p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,18p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 die() {
@@ -133,19 +134,21 @@ launch_line() { # <role>
 }
 
 launch_line_if_safe() {
-  local role="$1" p m t
+  local role="$1" p m t c
   p="$(read_value "$role" provider || true)"
   m="$(read_value "$role" model || true)"
   t="$(read_value "$role" thinking || true)"
+  c="$(read_value "$role" cursor_model || true)"
   [[ -z "$p" ]] || check_token "$p" || return 1
   [[ -z "$m" ]] || check_token "$m" || return 1
   [[ -z "$t" ]] || check_thinking "$t" || return 1
+  [[ -z "$c" ]] || check_token "$c" || return 1
   [[ -z "$p" || -n "$m" ]] || return 1
   launch_line "$role"
 }
 
 cmd_show() {
-  local file role p m t line
+  local file role p m t c line
   file="$(config_path)"
   printf 'config: %s\n' "$file"
   if [[ -f "$file" ]]; then
@@ -171,17 +174,54 @@ cmd_show() {
   else
     printf 'PdM: 設定なし（現在のセッション設定を継承）。設定例: ichy-models.sh set pdm --model <provider/model> --thinking <level>\n'
   fi
+  printf '\ncursor_model\n'
+  for role in $ROLES; do
+    c="$(read_value "$role" cursor_model || true)"
+    printf '%s %s\n' "$role" "${c:--}"
+  done
+  printf 'Cursor 優先順位: ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent\n'
 }
 
 cmd_launch() {
-  local role line
+  local role host line c
   [[ $# -ge 1 ]] || die "launch needs a role (pdm|implementer|reviewer)"
   role="$1"
+  shift
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
+  host="pi"
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --host)
+        [[ $# -ge 2 ]] || die "--host needs a value"
+        host="$2"
+        shift 2
+        ;;
+      --host=*)
+        host="${1#*=}"
+        shift
+        ;;
+      *)
+        die "unknown option: $1"
+        ;;
+    esac
+  done
+  case "$host" in
+    pi | cursor) ;;
+    *) die "unknown host: $host (expected: pi cursor)" ;;
+  esac
   if ! line="$(launch_line_if_safe "$role")"; then
     die "invalid stored value for $role"
   fi
-  printf '%s\n' "$line"
+  if [[ "$host" == "pi" ]]; then
+    printf '%s\n' "$line"
+    return 0
+  fi
+  c="$(read_value "$role" cursor_model || true)"
+  if [[ -n "$c" ]]; then
+    printf 'cursor-model: %s\n' "$c"
+  else
+    printf 'cursor-model: inherit\n'
+  fi
 }
 
 cmd_get() {
@@ -191,7 +231,7 @@ cmd_get() {
   field="$2"
   [[ "$field" == "effort" ]] && field="thinking"
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
-  is_field "$field" || die "unknown field: $field (expected: provider model thinking)"
+  is_field "$field" || die "unknown field: $field (expected: $FIELDS)"
   if ! value="$(read_value "$role" "$field")"; then
     exit 1
   fi
@@ -204,8 +244,8 @@ cmd_get() {
 }
 
 cmd_set() {
-  local role p_set m_set t_set p_val m_val t_val check
-  local p m t pi_bin
+  local role p_set m_set t_set c_set p_val m_val t_val c_val check
+  local p m t c pi_bin
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer)"
   role="$1"
@@ -215,9 +255,11 @@ cmd_set() {
   p_set=0
   m_set=0
   t_set=0
+  c_set=0
   p_val=""
   m_val=""
   t_val=""
+  c_val=""
   check=0
 
   while [[ $# -gt 0 ]]; do
@@ -255,6 +297,17 @@ cmd_set() {
         t_set=1
         shift
         ;;
+      --cursor-model)
+        [[ $# -ge 2 ]] || die "--cursor-model needs a value"
+        c_val="$2"
+        c_set=1
+        shift 2
+        ;;
+      --cursor-model=*)
+        c_val="${1#*=}"
+        c_set=1
+        shift
+        ;;
       --check)
         check=1
         shift
@@ -269,16 +322,18 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort)"
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model)"
 
   if [[ $p_set -eq 1 ]]; then p="$p_val"; else p="$(read_value "$role" provider || true)"; fi
   if [[ $m_set -eq 1 ]]; then m="$m_val"; else m="$(read_value "$role" model || true)"; fi
   if [[ $t_set -eq 1 ]]; then t="$t_val"; else t="$(read_value "$role" thinking || true)"; fi
+  if [[ $c_set -eq 1 ]]; then c="$c_val"; else c="$(read_value "$role" cursor_model || true)"; fi
 
   [[ -z "$p" ]] || valid_token "provider" "$p"
   [[ -z "$m" ]] || valid_token "model" "$m"
   [[ -z "$t" ]] || check_thinking "$t" || die "invalid effort: $t (expected: $THINKING_LEVELS)"
+  [[ -z "$c" ]] || valid_token "cursor_model" "$c"
   [[ -z "$p" || -n "$m" ]] || die "provider requires model (pi: --provider needs --model)"
 
   if [[ $check -eq 1 ]]; then
@@ -297,8 +352,10 @@ cmd_set() {
   if [[ $p_set -eq 1 ]]; then write_value "$role" provider "$p"; fi
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
+  if [[ $c_set -eq 1 ]]; then write_value "$role" cursor_model "$c"; fi
 
-  printf 'updated %s: provider=%s model=%s effort=%s\n' "$role" "${p:--}" "${m:--}" "${t:--}"
+  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s\n' \
+    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}"
 }
 
 cmd_unset() {
@@ -313,13 +370,13 @@ cmd_unset() {
   fi
   dir="$(dirname "$file")"
   tmp="$(mktemp "$dir/.models.conf.XXXXXX")"
-  grep -v -E "^${role}_(provider|model|thinking)=" "$file" >"$tmp" || true
+  grep -v -E "^${role}_(provider|model|thinking|cursor_model)=" "$file" >"$tmp" || true
   mv -- "$tmp" "$file"
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
 cmd_validate() {
-  local file role p m t errors
+  local file role p m t c errors
   file="$(config_path)"
   if [[ ! -f "$file" ]]; then
     printf 'no config: %s\n' "$file"
@@ -330,6 +387,7 @@ cmd_validate() {
     p="$(read_value "$role" provider || true)"
     m="$(read_value "$role" model || true)"
     t="$(read_value "$role" thinking || true)"
+    c="$(read_value "$role" cursor_model || true)"
     if [[ -n "$p" ]] && ! check_token "$p"; then
       printf 'invalid %s_provider: %s\n' "$role" "$p" >&2
       errors=$((errors + 1))
@@ -340,6 +398,10 @@ cmd_validate() {
     fi
     if [[ -n "$t" ]] && ! check_thinking "$t"; then
       printf 'invalid %s_thinking: %s\n' "$role" "$t" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$c" ]] && ! check_token "$c"; then
+      printf 'invalid %s_cursor_model: %s\n' "$role" "$c" >&2
       errors=$((errors + 1))
     fi
     if [[ -n "$p" && -z "$m" ]]; then
