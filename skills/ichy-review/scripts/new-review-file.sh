@@ -5,8 +5,8 @@
 #
 # Naming: <YYYY-MM-DD>-<slug>-<NNN>-REVIEW.md
 # One title = one review/fix session. NNN is that session's own sequence and is
-# shared with the SPEC files: the max NNN among the files with the same slug
-# (both -SPEC.md and -REVIEW.md) + 1, starting at 001. A new title starts a new
+# shared with the SPEC and ASK files: the max NNN among the files with the same
+# slug (-SPEC.md, -REVIEW.md and -ASK.md) + 1, starting at 001. A new title starts a new
 # session and restarts at 001. Only the current naming is counted; files in the
 # old <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md form are ignored.
 # Location: <current dir>/tmp/pistack if <current dir>/tmp exists, otherwise
@@ -67,11 +67,11 @@ fi
 
 max=0
 shopt -s nullglob
-# 採番は SPEC と REVIEW で共有する（SPEC 001 の後の REVIEW は 002）。
-for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md; do
+# 採番は SPEC / REVIEW / ASK で共有する（SPEC 001 の後の REVIEW は 002）。
+for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md "$dir"/*-ASK.md; do
   base="${existing##*/}"
-  # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW).md（slug は貪欲に取り、末尾の数字を NNN とする）
-  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
+  # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW|ASK).md（slug は貪欲に取り、末尾の数字を NNN とする）
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW|ASK)\.md$ ]] || continue
   [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
   seq_n="${BASH_REMATCH[2]}"
   if [[ ! "$seq_n" =~ ^[0-9]{1,15}$ ]]; then

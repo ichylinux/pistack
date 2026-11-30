@@ -46,7 +46,7 @@ Cursor では Task で起動する。`run_in_background` は false。`tmp/pistac
 
 `<skill-dir>` は、親が読んでいるこの ichy-mode の SKILL.md から解決する。ワーカーの SKILL.md は同じ `skills/<name>/SKILL.md` で、その絶対パスを子に渡す。子にホームディレクトリを探させない。
 
-上の subagent_type が無いときは、作業をインラインで代行しない。pistack プラグイン、またはリポジトリの `.cursor/agents` リンクが無い、とユーザに伝える。Pi の exit 3 と同じ。
+上の subagent_type が無いときは、作業をインラインで代行しない。リポジトリの `.cursor/agents` リンク（`/ichy-mode` のワーカー定義）が無い、とユーザに伝える。Pi の exit 3 と同じ。
 
 ## 手順
 

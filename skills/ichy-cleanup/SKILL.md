@@ -5,7 +5,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 # ichy-cleanup
 
-`ichy-review` / `ichy-execute` が `tmp/pistack/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、SPEC を含むセッションの全ファイルを削除する。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
+`ichy-review` / `ichy-execute` が `tmp/pistack/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、セッションの SPEC / REVIEW をすべて削除する（ASK は残す）。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
 
 **SPEC だけのセッションは、`superseded` 以外の SPEC を含む限り削除しない。** REVIEW が1件もない SPEC は未レビューの仕様として残す（`status` が `draft` / `implementing` / `blocked` / `implemented` のいずれでも同じ扱い）。ただし `--keep-latest` 指定時はこの限りではなく、セッション内の最新1件だけを残す。また、そのセッションの SPEC が**すべて `superseded`**（置換済み）なら、残しても次の cleanup で `spec only` として永久に残るだけなので削除対象にする。
 
@@ -19,6 +19,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - カレントの `tmp/pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`（無いときだけ `CLEANUP_REVIEWS_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
    - `tmp` / `tmp/` / `./tmp` は同じ扱い。ディレクトリを再帰探索しない。旧 `tmp/` 直下のファイルは対象外。
    - 名前検証は新形式のみ。旧形式（例: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`）や新形式でない `*-REVIEW.md` / `*-SPEC.md` は探索・削除しない。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring ...` を stderr に出す。
+   - **ASK ファイル（`*-ASK.md`）は対象外。** `ichy-ask` の質問と回答の記録であり、セッションの作業レポートではない。探索も削除もしない（明示パスで渡すと `not a report name: ...` で exit 1）。
    - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。**渡したファイルの同じディレクトリ・同じ slug のセッション全体**を対象にする（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非新形式名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）。
 2. **ドライラン**
    ```bash
@@ -47,7 +48,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 | セッション / ファイルの状態 | 既定 | 意味 |
 | --- | --- | --- |
-| セッションに未解決の REVIEW が1件でもある | 残す | SPEC を含む全ファイルを残す。未解決が解消するまで対象外 |
+| セッションに未解決の REVIEW が1件でもある | 残す | セッションの SPEC / REVIEW をすべて残す（ASK は対象外）。未解決が解消するまで対象外 |
 | セッションに REVIEW が1件もない（SPEC のみ・`superseded` 以外を含む） | 残す | 未レビューの仕様を消さない。`status` は問わない（`--keep-latest` 時は最新1件だけ残す） |
 | セッションに REVIEW が1件もなく、SPEC がすべて `superseded` | 削除 | 置換済みのみ。残すと永久に `spec only` で残るため削除する（`--keep-superseded` で残せる） |
 | セッションの最新ファイルが `superseded` でない SPEC | 残す | 解決済み REVIEW の後に作られた未レビューの SPEC。レビューされるまでセッションごと残す（`--keep-latest` 時は最新1件だけ残す） |
@@ -68,6 +69,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 ## やらないこと
 
 - 指摘の修正（`ichy-fix`）、レポート / SPEC の書き換え・採番・再レビュー（`ichy-review` / `ichy-execute`）。
+- `ichy-ask` の ASK ファイルの削除（知識の記録として残す。消すときはユーザに確認して手で消す）。
 - セッションに属さないファイル、空ディレクトリの削除。
 - `list-findings.sh` の変更（SPEC を指摘レポートとして扱わない）。
 - `git rm` / コミット。削除は作業ツリーのファイルのみ。

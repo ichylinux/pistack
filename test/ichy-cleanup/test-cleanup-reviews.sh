@@ -741,4 +741,24 @@ set -e
 assert_contains "$(cat "$tmpd/huge.err")" "sequence out of range" "oversized sequence message"
 [[ -f "$d/tmp/pistack/2025-01-01-huge-001-REVIEW.md" ]] || fail "cleanup must not delete when a sequence is out of range"
 
+# --- ASK は形状が違うので探索対象外。セッションを消しても ASK は残す ---
+d="$tmpd/ask-untouched"
+mkdir -p "$d/tmp/pistack"
+mk_report "$d/tmp/pistack/2025-01-01-ask-untouched-001-SPEC.md" implemented
+mk_report "$d/tmp/pistack/2025-01-01-ask-untouched-002-REVIEW.md" fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/tmp/pistack/2025-01-01-ask-untouched-003-ASK.md"
+out="$(cd "$d" && "$CR" tmp --apply)"
+assert_contains "$out" "deleted 2 file(s)" "ASK must not be counted as a session file"
+[[ ! -e "$d/tmp/pistack/2025-01-01-ask-untouched-001-SPEC.md" ]] || fail "SPEC should be deleted"
+[[ ! -e "$d/tmp/pistack/2025-01-01-ask-untouched-002-REVIEW.md" ]] || fail "REVIEW should be deleted"
+[[ -f "$d/tmp/pistack/2025-01-01-ask-untouched-003-ASK.md" ]] || fail "ASK must survive cleanup"
+
+# --- ASK を明示パスで渡すと対象外として拒否する ---
+set +e
+out="$(cd "$d" && "$CR" tmp/pistack/2025-01-01-ask-untouched-003-ASK.md 2>"$tmpd/ask.err")"
+ec=$?
+set -e
+assert_status 1 "$ec" "ASK path should be rejected"
+assert_contains "$(cat "$tmpd/ask.err")" "not a report name" "ASK rejection message"
+
 echo "test-cleanup-reviews: OK"

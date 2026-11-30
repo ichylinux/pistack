@@ -14,12 +14,8 @@ pstack はスキルを1ディレクトリに集積し、エージェントプラ
 
 ```
 pistack/
-├── .cursor-plugin/
-│   ├── plugin.json             # Cursor プラグインマニフェスト
-│   └── marketplace.json        # GitHub からのインストール用
 ├── .cursor/
-│   ├── skills/                 # ../../skills/<name> へのリンク
-│   └── agents/                 # ../../agents/<worker>.md へのリンク（ワーカー4つ）
+│   └── agents/                 # ../../agents/<worker>.md へのリンク（ワーカー4つ、Cloud Agents 用）
 ├── agents/
 │   ├── ichy-execute.md
 │   ├── ichy-review.md
@@ -34,7 +30,7 @@ pistack/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
 ├── tmp/
-│   └── pistack/                # レビュー / SPEC 出力先（git 管理外）
+│   └── pistack/                # レビュー / SPEC / ASK 出力先（git 管理外）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -63,13 +59,13 @@ pistack/
 
 ## Cursor
 
-このリポジトリは Cursor プラグインでもある（`.cursor-plugin/plugin.json`）。インストールすると `skills/` と `agents/` が登録される。
+Cursor プラグイン（`.cursor-plugin`）としては配布しない。配るのは `link.sh` のユーザーディレクトリリンクと、リポジトリ内の `.cursor/agents` リンクだけ。
 
-このリポジトリを Cursor で開くと、`.cursor/skills` と `.cursor/agents` のシンボリックリンクからスキルとワーカーが読まれる。
+このリポジトリを Cursor で開いた場合、スキルは `~/.cursor/skills` / `~/.agents/skills` のリンクから読まれる。リポジトリ内に `.cursor/skills` は置かない（他人のリポジトリには効かないプロジェクトローカルの複製を増やさないため）。`.cursor/agents` だけは Cloud Agents 用にリポジトリ内リンクを残す。
 
-`link.sh` はローカルエディタ向けに `~/.cursor/skills`（`CURSOR_SKILLS_DIR`）と `~/.cursor/agents`（`CURSOR_AGENTS_DIR`）へもリンクする。Cursor は `~/.agents/skills` も読むので、両方にリンクするとローカルのメニューに同じスキルが2回出ることがある。プラグインを入れるなら、ユーザディレクトリ側のリンクは外してよい。Cloud Agents はホームディレクトリのサブエージェントを読まない。プラグインか、プロジェクトの `.cursor/agents` リンクが必要。
+`link.sh` はローカルエディタ向けに `~/.cursor/skills`（`CURSOR_SKILLS_DIR`）と `~/.cursor/agents`（`CURSOR_AGENTS_DIR`）へもリンクする。Cursor は `~/.agents/skills` も読むので、両方にリンクするとローカルのメニューに同じスキルが 2 回出ることがある。Cloud Agents はホームディレクトリのサブエージェントを読まないので、プロジェクトの `.cursor/agents` リンクが必要。
 
-Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`/ichy-fix`、`/ichy-cleanup`、`/ichy-setup`。Pi は `/skill:<name>` のまま。
+Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`/ichy-fix`、`/ichy-cleanup`、`/ichy-setup`、`/ichy-ask`。Pi は `/skill:<name>` のまま。
 
 `ichy-mode` は Cursor では4つのワーカーサブエージェントを起動する。Pi では `dispatch.sh` のまま。
 
@@ -105,7 +101,7 @@ Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
 - レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/pistack/`、なければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。ディレクトリは自動作成。`tmp/` を持たないプロジェクトは同じ `/tmp/pistack` を共有する（同名 slug の別プロジェクトと混ざるので、分けたいときは `NEW_REVIEW_TMP_DIR` を設定する）
 - ファイル名: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`
-  - `slug` はタイトルの正規化で、**最大60文字（超過分は切り捨て）**。SPEC と REVIEW で同じ上限・同じ規則
+  - `slug` はタイトルの正規化で、**最大60文字（超過分は切り捨て）**。SPEC / REVIEW / ASK で同じ上限・同じ規則
   - 例: `2026-11-29-レビュー内容のタイトル-001-REVIEW.md`
   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は探索されない（後方互換なし）。旧レポートを残すなら、次のようにリネームする:
     ```bash
@@ -135,7 +131,7 @@ Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`
     ```
     - 対象は保存先と同じ規則で決める（`tmp/pistack/` があればそこ、無ければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。`tmp/` を持たないプロジェクトでも旧レポートが探索される。
     - 移動先の新形式が既にある場合は上書きせず `skip (exists)` を出して残す（どちらが現行かは日付と内容で判断する）。移行対象が 0 件のときは `移行対象の旧形式レポートはありません: <dir>`、1 件も移行できなかったときは `移行したレポートはありません（すべて移動先が存在）: <dir>` を stderr に出して終了する（無言で終わらせない）。
-  - `NNN` は**タイトルごとの連番**（001, 002, ...）で、3桁ゼロ埋め（1000 以上は4桁）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `pistack/` 内だけで数える。SPEC も同じ連番を共有する（`001-SPEC` の後の REVIEW は `002-REVIEW`）
+  - `NNN` は**タイトルごとの連番**（001, 002, ...）で、3桁ゼロ埋め（1000 以上は4桁）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `pistack/` 内だけで数える。SPEC と ASK も同じ連番を共有する（`001-SPEC` の後の REVIEW は `002-REVIEW`）
   - 生成は `skills/ichy-review/scripts/new-review-file.sh "<タイトル>"` を使う（手で組み立てない）
 - 観点に **テストと UAT** を含む。手動 UAT を前提にせず、自動化可能な検証は自動テスト（unit / integration / e2e）で担保することを要求。自動化できない残余だけ UAT に残す（理由・手順・合格条件を書かせる）
 - レポートはフロントマター付き（`number`, `status`, `severity`, `supersedes`）で、他エージェントが状態を追記・更新できる
@@ -157,8 +153,8 @@ Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`
 
 - 呼び出し: Pi は `/skill:ichy-cleanup`、Cursor は `/ichy-cleanup`。または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
-- 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring <name> (not ...)` を stderr に出して無視する
-- 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時は SPEC を含むセッションの全ファイルを削除する。REVIEW が1件もなく SPEC がすべて `superseded` のセッションも削除する。REVIEW が1件もないセッションは、SPEC に `superseded` 以外が残るなら削除しない（`spec only; no REVIEW in session`。`--keep-latest` 指定時は最新1件だけ残す）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない（`superseded` かどうかの判定と表示にだけ使う）
+- 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring <name> (not ...)` を stderr に出して無視する。`ichy-ask` の `*-ASK.md` は知識の記録なので探索も削除もしない（明示パスで渡すと `not a report name: ...` で exit 1）
+- 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時はセッションの SPEC / REVIEW をすべて削除する（ASK は残す）。REVIEW が1件もなく SPEC がすべて `superseded` のセッションも削除する。REVIEW が1件もないセッションは、SPEC に `superseded` 以外が残るなら削除しない（`spec only; no REVIEW in session`。`--keep-latest` 指定時は最新1件だけ残す）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない（`superseded` かどうかの判定と表示にだけ使う）
 - 解決済み REVIEW の後に作られた未レビューの SPEC があるセッションは、レビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す（`newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)`）。`--keep-latest` 指定時は最新1件（= その SPEC）だけを残す
 - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。渡したファイルの**同じディレクトリ・同じ slug のセッション全体**が対象（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
 - 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC 行は指摘数を出さない。集計は SPEC を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）、削除対象が無いときは `nothing to delete (N file(s) checked)`。
@@ -169,12 +165,24 @@ Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`
 - `--keep-latest` でセッション内の最新1件（上記の順序）だけ残せる（SPEC / REVIEW を問わず、REVIEW が1件もない SPEC のみのセッションでも同じ。履歴を残したいとき）。`--keep-superseded` は SPEC / REVIEW の `superseded` を残す。どちらかで `superseded` の SPEC だけが残ったセッションは、次のフラグなし cleanup で削除できる（SPEC がすべて `superseded` のため）
 - 判定は REVIEW のフロントマターの `status` と各指摘の `状態` のみ。SPEC の status や本文を読んで推測しない
 
+### ichy-ask
+
+質問をして回答を集めるだけのスキル。聞いたことと答えを **ASK ファイル**に残し、チャットには要約だけを返す。実装・レビュー・修正はしない。
+
+- 呼び出し: Pi は `/skill:ichy-ask [話題]`、Cursor は `/ichy-ask`。または「質問して」「要件を聞き出して」「インタビューして」系の依頼
+- 対話専用: `ichy-mode` のサブエージェントとしては起動しない（子プロセスはユーザに質問できない）。依頼がエージェント経由なら、ASK を書いて質問を返す
+- ファイル: `skills/ichy-ask/scripts/new-ask-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-ASK.md` を作る（保存先の解決は REVIEW / SPEC と同じ。`--dir` / `ASK_DIR` で変更可）。`NNN` は SPEC / REVIEW / ASK の**共有連番**、`slug` は**最大60文字（超過分は切り捨て）**
+- 記録: `## 目的` / `## 前提` / `## 質問と回答`（`Q-###` ブロック: なぜ聞くか・選択肢・回答・確度・反映先）/ `## わかったこと` / `## 未解決・追加で聞きたいこと` / `## 次のアクション`。1問答えるごとに追記する
+- フロントマター `status`: `in-progress` → `done` / `abandoned`。未回答は未回答のまま残す（確度 `確定` / `暫定` / `未回答`）。回答を捏造しない
+- 1問ずつ聞く。読めば分かることは聞かない（README / コード / 既存 SPEC を先に読む）
+- `ichy-cleanup` の対象外（ASK は作業レポートではなく知識の記録）。SPEC 化は `ichy-execute`、レビュー判断への反映は `ichy-review` に ASK のパスを渡す
+
 ### ichy-execute
 
 依頼を仕様（SPEC）に落とし、その仕様から初回実装する。PdM フェーズ（要件・スコープ・受け入れ基準・未解決質問）とエンジニアフェーズ（最小実装・自動テスト・検証）を分けて進める。
 
 - 呼び出し: Pi は `/skill:ichy-execute <依頼>`、Cursor は `/ichy-execute`。または「実装して」「新機能を作って」系の依頼。主に `ichy-mode` の `execute` ロールとして起動する
-- 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-SPEC.md` を作る（`tmp/` が無ければ `NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。`--dir` / `SPEC_DIR` で変更可）。`NNN` は SPEC と REVIEW の**共有連番**（同 slug の SPEC/REVIEW の最大 + 1、001 始まり、3桁ゼロ埋めで 1000 以上は4桁）。`slug` は**最大60文字（超過分は切り捨て）**で、REVIEW と同じ上限・同じ規則。採番は保存先ディレクトリ内で閉じるので、`--dir` / `SPEC_DIR` を既定と変えると REVIEW とは別系列になる。同 slug の直前 SPEC があれば `supersedes` に記録し、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持。REVIEW の `status` は変えない）
+- 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-SPEC.md` を作る（`tmp/` が無ければ `NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。`--dir` / `SPEC_DIR` で変更可）。`NNN` は SPEC / REVIEW / ASK の**共有連番**（同 slug の SPEC/REVIEW/ASK の最大 + 1、001 始まり、3桁ゼロ埋めで 1000 以上は4桁）。`slug` は**最大60文字（超過分は切り捨て）**で、REVIEW / ASK と同じ上限・同じ規則。採番は保存先ディレクトリ内で閉じるので、`--dir` / `SPEC_DIR` を既定と変えると REVIEW とは別系列になる。同 slug の直前 SPEC があれば `supersedes` に記録し、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持。REVIEW の `status` は変えない）
 - 旧既定 `docs/specs/` の SPEC は**自動移行されない**（`tmp/pistack/` は `docs/specs/` を探索しない）。系列を揃えるには、`mv docs/specs/<date>-<slug>.md tmp/pistack/<date>-<slug>-001-SPEC.md` のように手で移す。移さずに旧系列へ置き続けるときは `new-spec-file.sh "<タイトル>" --dir docs/specs` を指定する（採番は保存先内で閉じる。移行しないまま新既定を使うと同じタイトルでも 001 から振り直される）
 - フロントマター `status`: `draft` → `implementing` → `implemented`。blocking な質問ありは `blocked`、仕様のみ完了は `ready`
 - Phase 1 ではコードを書かない。blocking な未解決質問があれば実装せず、質問を最大3件返す

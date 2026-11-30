@@ -4,8 +4,8 @@
 #   new-spec-file.sh "<spec title>" [--dir <dir>] [--no-touch-old]
 #
 # Naming: <YYYY-MM-DD>-<slug>-<NNN>-SPEC.md, in the same namespace as the
-# ichy-review reports. NNN is shared by SPEC and REVIEW: it is the max NNN
-# among the files with the same slug (both -SPEC.md and -REVIEW.md) + 1,
+# ichy-review reports. NNN is shared by SPEC, REVIEW and ASK: it is the max NNN
+# among the files with the same slug (-SPEC.md, -REVIEW.md and -ASK.md) + 1,
 # starting at 001, even across different dates.
 # Revision: if a SPEC with the same slug already exists, the new file records
 # it in `supersedes` and the old SPEC's `status` becomes `superseded` unless
@@ -29,8 +29,8 @@ Create an empty SPEC file with a deterministic name and print its path.
   new-spec-file.sh "<spec title>" [--dir <dir>] [--no-touch-old]
 
 Naming: <YYYY-MM-DD>-<slug>-<NNN>-SPEC.md in the same namespace as the ichy-review
-reports. NNN is shared by SPEC and REVIEW (max NNN among the same-slug SPEC and
-REVIEW files + 1), starting at 001.
+reports. NNN is shared by SPEC, REVIEW and ASK (max NNN among the same-slug
+SPEC, REVIEW and ASK files + 1), starting at 001.
 Revision: a new SPEC with the same slug records the previous SPEC in `supersedes`
 and sets the old SPEC's `status` to `superseded` unless --no-touch-old is given.
 REVIEW files are never modified.
@@ -138,15 +138,15 @@ yaml_escape() {
 # Headings and the changelog stay on one line even for an accidental newline.
 display_title="$(printf '%s' "$title" | tr '\n\r\t' '   ')"
 
-# NNN is shared by SPEC and REVIEW: count both forms with the same slug.
+# NNN is shared by SPEC, REVIEW and ASK: count all three forms with the same slug.
 # The previous SPEC (highest NNN among SPEC files) is the one to supersede.
 max=0
 prev=""
 shopt -s nullglob
-for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md; do
+for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md "$dir"/*-ASK.md; do
   base="${existing##*/}"
-  # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW).md（slug は貪欲に取り、末尾の数字を NNN とする）
-  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
+  # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW|ASK).md（slug は貪欲に取り、末尾の数字を NNN とする）
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW|ASK)\.md$ ]] || continue
   [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
   seq_n="${BASH_REMATCH[2]}"
   kind_n="${BASH_REMATCH[3]}"

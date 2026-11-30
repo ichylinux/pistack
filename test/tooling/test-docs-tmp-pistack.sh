@@ -43,6 +43,17 @@ has README.md '最大60文字'
 has skills/ichy-review/SKILL.md '最大60文字'
 has skills/ichy-execute/SKILL.md '最大60文字'
 
+# ASK も tmp/pistack/・同じ共有連番・同じ slug 上限を使う
+has skills/ichy-ask/SKILL.md 'tmp/pistack'
+has skills/ichy-ask/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
+has skills/ichy-ask/SKILL.md '最大60文字'
+has skills/ichy-ask/SKILL.md '共有連番'
+has README.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
+has README.md 'ichy-ask'
+# ASK は cleanup の探索・削除対象外（知識の記録）
+has skills/ichy-cleanup/SKILL.md '*-ASK.md'
+has README.md '*-ASK.md'
+
 lacks README.md 'レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`'
 lacks README.md '既定の対象: カレントの `tmp/`（無ければ `/tmp/`）で最新の'
 lacks README.md 'カレントの `tmp/` 配下のみ（`tmp/` が無いときだけ `/tmp/`）'

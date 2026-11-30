@@ -9,9 +9,10 @@
 # 探索は非再帰で、旧 tmp/ 直下は見ない（明示パスを渡したときを除く）。
 # 探索 glob は *-REVIEW.md と *-SPEC.md だが、YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md
 # の形を満たすものだけを対象にする。旧形式（*-REVIEW-*.md）は対象外。
+# ASK（*-ASK.md）は知識の記録なので、探索も削除もしない。
 # 見つけたら stderr に移行ヒントを出す。
 # セッション = 同じ slug の SPEC / REVIEW の集合。削除条件は「REVIEW が1件以上あり、
-# その REVIEW がすべて解決済み」。解決済みなら SPEC を含むセッション全ファイルを削除する。
+# その REVIEW がすべて解決済み」。解決済みならセッションの SPEC / REVIEW をすべて削除する（ASK は残す）。
 # SPEC のみ（REVIEW なし）のセッションは、--keep-latest 指定時を除いて削除しない
 # （未レビューの仕様を消さない）。ただし同一セッションの SPEC がすべて superseded
 # （置換済み）なら、REVIEW が無くても削除対象にする（残すと次の cleanup でも
