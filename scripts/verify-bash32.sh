@@ -18,6 +18,6 @@ fi
 
 # コンテナ内は root なので、マウントした repo の所有権差を safe.directory で許可する
 exec docker run --rm -v "$ROOT":/repo -w /repo "$IMAGE" sh -c '
-  apk add --no-cache git >/dev/null &&
+  apk add --no-cache git nodejs >/dev/null &&
   git config --global --add safe.directory /repo &&
   bash ./scripts/verify.sh'

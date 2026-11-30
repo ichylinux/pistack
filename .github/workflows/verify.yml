@@ -12,6 +12,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # 拡張の回帰テスト（test/tooling/test-pistack-title.sh）は node 22.6+ の
+      # TypeScript stripping を使う。ランナー既定の node に依存しない。
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: ./scripts/verify.sh
       - name: README links (non-blocking)
         run: ./scripts/verify.sh --links-only

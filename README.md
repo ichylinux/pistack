@@ -42,7 +42,7 @@ pistack/
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
 - 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
 - 反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
-- `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。手元で確かめるには:
+- `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。拡張の回帰テストは node 22.6+（TypeScript stripping）を要求する。手元で確かめるには:
 
   ```bash
   ./scripts/verify-bash32.sh   # docker 必須。コンテナ内で verify.sh を実行する
@@ -57,10 +57,12 @@ pistack/
 π - pistack · ichy-review      # ichy-review 実行中
 ```
 
-- 対象はこのリポジトリの `skills/<name>/SKILL.md` を持つスキルだけ（`gsd-*` など他のスキルは出さない）
-- `/skill:<name>` で明示起動したときと、モデルが `skills/<name>/SKILL.md` を読んだとき（暗黙起動）に出す
-- エージェントが落ち着いたら（`agent_settled`）既定タイトルに戻す。複数ターンにまたがる実行中は付け直す
-- pi はセッション切替・`/name`・`/reload` でタイトルを書き戻すので、その直後のターンで付け直される
+- 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ（`gsd-*` など他のスキルは出さない）。スキルがリンクされていないセッションでは出ない
+- pi が展開する `/skill:<name>` を送ったとき（run が始まってから出すので、認証エラーなどで実行されなかった入力では出ない）と、モデルがその `SKILL.md` の read に成功したとき（暗黙起動）に出す。失敗した read では出ない
+- エージェントが落ち着いたら（`agent_settled`）既定タイトルに戻す。複数ターンにまたがる実行中はそのまま出る
+- `/name` はその場で（`session_info_changed`）付け直す。セッション切替・`/reload` は新しい拡張インスタンスになるので付け直し不要
+- 「実行中」は `/skill:` 起動と `SKILL.md` の read による近似なので、モデルが説明のために `SKILL.md` を読んだだけでも出る
+- 待機時のタイトルは pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では待機時のタイトルが pi と異なる
 - `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親はずっと `ichy-mode` を出す
 - 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
 
