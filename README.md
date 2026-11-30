@@ -57,21 +57,12 @@ pistack/
   ./scripts/verify-bash32.sh   # docker 必須。コンテナ内で verify.sh を実行する
   ```
 
-## Cursor
+Cursor 向けの補足:
 
-Cursor プラグイン（`.cursor-plugin`）としては配布しない。配るのは `link.sh` のユーザーディレクトリリンクと、リポジトリ内の `.cursor/agents` リンクだけ。
-
-このリポジトリを Cursor で開いた場合、スキルは `~/.cursor/skills` / `~/.agents/skills` のリンクから読まれる。リポジトリ内に `.cursor/skills` は置かない（他人のリポジトリには効かないプロジェクトローカルの複製を増やさないため）。`.cursor/agents` だけは Cloud Agents 用にリポジトリ内リンクを残す。
-
-`link.sh` はローカルエディタ向けに `~/.cursor/skills`（`CURSOR_SKILLS_DIR`）と `~/.cursor/agents`（`CURSOR_AGENTS_DIR`）へもリンクする。Cursor は `~/.agents/skills` も読むので、両方にリンクするとローカルのメニューに同じスキルが 2 回出ることがある。Cloud Agents はホームディレクトリのサブエージェントを読まないので、プロジェクトの `.cursor/agents` リンクが必要。
-
-Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`/ichy-fix`、`/ichy-cleanup`、`/ichy-setup`、`/ichy-ask`。Pi は `/skill:<name>` のまま。
-
-`ichy-mode` は Cursor では4つのワーカーサブエージェントを起動する。Pi では `dispatch.sh` のまま。
-
-ターミナルタイトルの拡張（`extensions/pistack-title.ts`）は Pi 専用。
-
-`cursor_model` は Cursor のモデル slug。Pi の provider / model / thinking は変えない。
+- `.cursor-plugin` としては配布しない。`link.sh` のユーザーディレクトリリンクと、リポジトリ内 `.cursor/agents/` のシンボリックリンクだけを配る
+- スキルはリポジトリ内に `.cursor/skills` を置かない（clone 先に効かない複製を増やさない）。`link.sh` 後は `~/.cursor/skills` と `~/.agents/skills` のリンクから読まれる
+- Cloud Agents は `~/.cursor/agents` を読まない。ワーカー用 `.md` はプロジェクトの `.cursor/agents/` リンクが必要（上記 `CURSOR_AGENTS_DIR` へのリンクはローカルエディタ向け）
+- Cursor は `~/.agents/skills` も読む。両方へリンクするとローカルのスキルメニューに同じ名前が 2 回出ることがある。呼び出しは各スキル見出しの通り（Pi は `/skill:<name>`、Cursor は `/ichy-*`）
 
 ## 実行中スキルの表示
 
