@@ -100,7 +100,22 @@ if [[ -z "$dir" ]]; then
     dir="$fallback_tmp/pistack"
   fi
 fi
-mkdir -p "$dir"
+if [[ -L "$dir" ]]; then
+  echo "new-spec-file: refusing symlink: $dir" >&2
+  exit 1
+fi
+created=0
+if [[ ! -d "$dir" ]]; then
+  mkdir -p "$dir"
+  created=1
+fi
+if [[ -L "$dir" || ! -d "$dir" ]]; then
+  echo "new-spec-file: refusing symlink: $dir" >&2
+  exit 1
+fi
+if [[ "$created" -eq 1 ]]; then
+  chmod 700 "$dir"
+fi
 dir="$(cd "$dir" && pwd)"
 
 date_str="$(date +%Y-%m-%d)"
@@ -113,7 +128,7 @@ slug="$(
 )"
 # slug は最大60文字（超過分は切り捨て）。new-review-file.sh と同じ規則・同じ上限。
 slug="${slug:0:60}"
-[[ -n "$slug" ]] || slug="spec"
+[[ -n "$slug" ]] || slug="untitled"
 
 # YAML double-quoted scalar: fold line breaks/tabs to spaces, escape \ and ".
 yaml_escape() {
@@ -133,8 +148,14 @@ for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md; do
   # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW).md（slug は貪欲に取り、末尾の数字を NNN とする）
   [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
   [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
-  n=$((10#${BASH_REMATCH[2]}))
-  if [[ "${BASH_REMATCH[3]}" == "SPEC" ]] && [[ -z "$prev" || "$n" -gt "$((10#${prev_n:-0}))" ]]; then
+  seq_n="${BASH_REMATCH[2]}"
+  kind_n="${BASH_REMATCH[3]}"
+  if [[ ! "$seq_n" =~ ^[0-9]{1,15}$ ]]; then
+    echo "new-spec-file: sequence out of range: $base" >&2
+    exit 1
+  fi
+  n=$((10#$seq_n))
+  if [[ "$kind_n" == "SPEC" ]] && [[ -z "$prev" || "$n" -gt "$((10#${prev_n:-0}))" ]]; then
     prev="$existing"
     prev_n="$n"
   fi
@@ -155,11 +176,31 @@ else
   change_note="初版"
 fi
 
-# 旧 SPEC に status 行が無いと supersede できない（supersedes だけ書いて旧版が
-# superseded にならない不整合を残さない）。新 SPEC を作る前に検出して止める。
-if [[ -n "$prev" && "$touch_old" -eq 1 ]] && ! grep -q '^status: ' "$prev"; then
-  echo "new-spec-file: old SPEC has no status line: ${prev##*/}" >&2
-  exit 1
+has_frontmatter() {
+  awk 'NR == 1 && /^---\r?$/ { found = 1 } END { exit(found ? 0 : 1) }' "$1"
+}
+frontmatter_has_status() {
+  awk '
+    NR == 1 && /^---\r?$/ { in_fm = 1; next }
+    in_fm && /^---\r?$/ { exit }
+    in_fm && /^status: / { found = 1; exit }
+    END { exit(found ? 0 : 1) }
+  ' "$1"
+}
+if [[ -n "$prev" && "$touch_old" -eq 1 ]]; then
+  if [[ -L "$prev" ]]; then
+    echo "new-spec-file: refusing to update a symlink: ${prev##*/}" >&2
+    exit 1
+  fi
+  if has_frontmatter "$prev"; then
+    frontmatter_has_status "$prev" || {
+      echo "new-spec-file: old SPEC has no status line: ${prev##*/}" >&2
+      exit 1
+    }
+  elif ! grep -q '^status: ' "$prev"; then
+    echo "new-spec-file: old SPEC has no status line: ${prev##*/}" >&2
+    exit 1
+  fi
 fi
 
 owner="${SPEC_OWNER:-${PI_AGENT_NAME:-agent}}"
@@ -167,7 +208,7 @@ owner="${SPEC_OWNER:-${PI_AGENT_NAME:-agent}}"
 cat >"$candidate" <<EOF
 ---
 title: "$(yaml_escape "$title")"
-slug: $slug
+slug: "$(yaml_escape "$slug")"
 number: $rev
 date: $date_str
 owner: "$(yaml_escape "$owner")"
@@ -261,12 +302,16 @@ EOF
 if [[ -n "$prev" && "$touch_old" -eq 1 ]]; then
   old_tmp="$prev.ichy-tmp.$$"
   awk '
-    BEGIN { done = 0 }
-    done == 0 && /^status: / { print "status: superseded"; done = 1; next }
+    BEGIN { in_fm = 0; done = 0; saw_fm = 0 }
+    NR == 1 && /^---\r?$/ { in_fm = 1; saw_fm = 1; print; next }
+    in_fm && /^---\r?$/ { in_fm = 0; print; next }
+    saw_fm == 1 && in_fm && done == 0 && /^status: / { print "status: superseded"; done = 1; next }
+    saw_fm == 0 && done == 0 && /^status: / { print "status: superseded"; done = 1; next }
     { print }
   ' "$prev" >"$old_tmp"
   cat "$old_tmp" >"$prev"
   rm -f "$old_tmp"
 fi
 
+chmod 600 "$candidate"
 printf '%s\n' "$candidate"

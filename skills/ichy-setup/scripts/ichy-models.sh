@@ -132,8 +132,20 @@ launch_line() { # <role>
   printf '%s\n' "$line"
 }
 
+launch_line_if_safe() {
+  local role="$1" p m t
+  p="$(read_value "$role" provider || true)"
+  m="$(read_value "$role" model || true)"
+  t="$(read_value "$role" thinking || true)"
+  [[ -z "$p" ]] || check_token "$p" || return 1
+  [[ -z "$m" ]] || check_token "$m" || return 1
+  [[ -z "$t" ]] || check_thinking "$t" || return 1
+  [[ -z "$p" || -n "$m" ]] || return 1
+  launch_line "$role"
+}
+
 cmd_show() {
-  local file role p m t
+  local file role p m t line
   file="$(config_path)"
   printf 'config: %s\n' "$file"
   if [[ -f "$file" ]]; then
@@ -151,18 +163,25 @@ cmd_show() {
   printf '\n優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
   m="$(read_value pdm model || true)"
   if [[ -n "$m" ]]; then
-    printf 'PdM 起動コマンド: %s\n' "$(launch_line pdm)"
+    if line="$(launch_line_if_safe pdm)"; then
+      printf 'PdM 起動コマンド: %s\n' "$line"
+    else
+      printf 'PdM 起動コマンド: skipped (invalid stored value)\n'
+    fi
   else
     printf 'PdM: 設定なし（現在のセッション設定を継承）。設定例: ichy-models.sh set pdm --model <provider/model> --thinking <level>\n'
   fi
 }
 
 cmd_launch() {
-  local role
+  local role line
   [[ $# -ge 1 ]] || die "launch needs a role (pdm|implementer|reviewer)"
   role="$1"
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
-  launch_line "$role"
+  if ! line="$(launch_line_if_safe "$role")"; then
+    die "invalid stored value for $role"
+  fi
+  printf '%s\n' "$line"
 }
 
 cmd_get() {

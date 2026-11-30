@@ -116,7 +116,7 @@ pistack/
 `ichy-review` のレポートを読み、`状態: open` の指摘を実際に直す。指摘ごとに修正 → 検証 → レポートへの記録まで行う。
 
 - 呼び出し: `/skill:ichy-fix [レポート]`、または「レビュー対応して」「指摘を直して」系の依頼
-- 既定の対象: カレントの `tmp/pistack/`（無ければ `$LIST_FINDINGS_TMP_DIR`、既定 `/tmp` の `pistack/`）で最新の `*-REVIEW.md`。`tmp` を渡すと同じ場所を指す。旧 `tmp/` 直下は見ない
+- 既定の対象: カレントの `tmp/pistack/`（ディレクトリが無い、または新形式の SPEC も REVIEW も無いときだけ `$LIST_FINDINGS_TMP_DIR`、既定 `/tmp` の `pistack/`）で最新の `*-REVIEW.md`。新形式の SPEC があるときはフォールバックしない。`tmp` を渡すと同じ場所を指す。旧 `tmp/` 直下は見ない
 - 指摘の一覧: `skills/ichy-fix/scripts/list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]`（TSV で `ID / 重要度 / 状態 / タイトル`）。`--strict` は場所・問題・状態の欠落/空値を警告（`--open` 時は open のみ）。ディレクトリ指定時は superseded を除き mtime 最新を自動選択（`fixed` / `ok` は残りうる。`--open` が空なら対応不要）
 - レポートは**指摘本文を書き換えない**。更新するのは各指摘の `状態`、`## 対応ログ`、フロントマターの `status` のみ
 - 検証はレポートの `確認方法` / `合格条件` をそのまま実行。テスト指摘は自動テストを足すまで `fixed` にしない

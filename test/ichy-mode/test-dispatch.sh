@@ -269,7 +269,8 @@ assert_contains "$(cat "$tmpd/e8b")" "child produced no output" "empty stdout wa
 # --- provider without model is not passed (pi requires them together) ------
 (
   unset PI_PROVIDER PI_MODEL
-  ICHY_MODE_PROVIDER="only-provider" bash "$D" review --title t --task "x" --dry-run
+  ICHY_SETUP_CONFIG="$tmpd/no-config.conf" \
+    ICHY_MODE_PROVIDER="only-provider" bash "$D" review --title t --task "x" --dry-run
 ) >"$tmpd/po.txt" 2>"$tmpd/pe.txt"
 assert_not_contains "$(cat "$tmpd/po.txt")" $'arg=--provider' "provider requires model"
 assert_contains "$(cat "$tmpd/pe.txt")" "ignoring provider without model" "provider warning"

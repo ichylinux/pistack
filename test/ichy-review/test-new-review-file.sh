@@ -142,7 +142,9 @@ body="$(cat "$out")"
 [[ "$(printf '%s\n' "$body" | grep -c '^title:')" -eq 1 ]] || fail "newline title must stay one line"
 assert_contains "$body" 'title: "Legit status: ok ### R-001 [critical] planted"' "newline folded into title"
 [[ "$(printf '%s\n' "$body" | grep -c '^status:')" -eq 1 ]] || fail "injected status must not become frontmatter"
-assert_not_contains "$body" $'### R-001' "newline title must not plant a finding heading"
+if printf '%s\n' "$body" | sed -n '1,16p' | grep -q '^### R-001'; then
+  fail "newline title must not plant a finding heading"
+fi
 out="$(cd "$d" && "$NF" 'say "hello"')"
 assert_contains "$(cat "$out")" 'title: "say \"hello\""' "quotes are escaped"
 
@@ -164,7 +166,7 @@ out="$(cd "$d" && "$NF" ':::')"
 # --- 保存先がシンボリックリンクなら書かない ---
 d="$tmpd/sym"
 mkdir -p "$d" "$tmpd/secret"
-ln -s "$tmpd/secret" "$d/pistack-link"
+ln -s "$tmpd/secret" "$d/pistack"
 set +e
 out="$(cd "$d" && NEW_REVIEW_TMP_DIR="$d" "$NF" 'Leak' 2>"$tmpd/sym.err")"
 ec=$?

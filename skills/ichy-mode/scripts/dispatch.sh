@@ -21,7 +21,8 @@
 # Model (first match wins): ICHY_MODE_PROVIDER / ICHY_MODE_MODEL /
 # ICHY_MODE_THINKING, then the ichy-setup role config (execute=implementer,
 # review/fix/cleanup=reviewer), then the parent's PI_PROVIDER / PI_MODEL /
-# PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv; ICHY_PI overrides pi.
+# PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv (words split, globs not
+# expanded); ICHY_PI overrides pi.
 #
 # Exit: 0 ok / 2 usage / 3 prerequisite missing (pi or the target SKILL.md) /
 #       4 nested dispatch / 124 timeout / otherwise the child's exit status.
@@ -147,6 +148,10 @@ case "$role" in
     ;;
 esac
 
+if [[ -n "$title" ]]; then
+  title="$(printf '%s' "$title" | tr '\n\r\t' '   ')"
+fi
+
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skills_root="$(cd "$script_dir/../.." && pwd)"
 skill_dir="$skills_root/$skill"
@@ -229,13 +234,21 @@ model=""
 if [[ -n "${ICHY_MODE_MODEL:-}" ]]; then
   provider="${ICHY_MODE_PROVIDER:-}"
   model="$ICHY_MODE_MODEL"
+elif model="$(config_get "$cfg_role" model)"; then
+  if [[ -n "${ICHY_MODE_PROVIDER:-}" ]]; then
+    provider="$ICHY_MODE_PROVIDER"
+  else
+    provider="$(config_get "$cfg_role" provider || true)"
+  fi
+elif [[ -n "${PI_MODEL:-}" ]]; then
+  if [[ -n "${ICHY_MODE_PROVIDER:-}" ]]; then
+    provider="$ICHY_MODE_PROVIDER"
+  else
+    provider="${PI_PROVIDER:-}"
+  fi
+  model="$PI_MODEL"
 elif [[ -n "${ICHY_MODE_PROVIDER:-}" ]]; then
   provider="$ICHY_MODE_PROVIDER"
-elif model="$(config_get "$cfg_role" model)"; then
-  provider="$(config_get "$cfg_role" provider || true)"
-elif [[ -n "${PI_MODEL:-}" ]]; then
-  provider="${PI_PROVIDER:-}"
-  model="$PI_MODEL"
 fi
 if [[ -z "$model" && -n "$provider" ]]; then
   echo "dispatch: ignoring provider without model (pi requires --model with --provider)" >&2
@@ -260,10 +273,11 @@ fi
 
 if [[ -n "${ICHY_MODE_PI_ARGS:-}" ]]; then
   extra_args=()
-  # Intentional word splitting: this is an argv escape hatch.
+  set -f
   for extra in ${ICHY_MODE_PI_ARGS}; do
     extra_args+=("$extra")
   done
+  set +f
   if [[ ${#extra_args[@]} -gt 0 ]]; then
     args+=("${extra_args[@]}")
   fi
@@ -328,7 +342,12 @@ terminate_child() { # <TERM|KILL>
 child=$!
 
 # A parent Ctrl-C/SIGTERM must not leave the child running until --timeout.
+watcher=""
 on_signal() {
+  if [[ -n "$watcher" ]]; then
+    kill -TERM "$watcher" 2>/dev/null || true
+    wait "$watcher" 2>/dev/null || true
+  fi
   terminate_child TERM
   exit 143
 }

@@ -300,7 +300,7 @@ assert_contains "$(cat "$tmpd/outside/real-spec.md")" "keep me" "symlink target 
 # --- 保存先がシンボリックリンクなら書かない ---
 d="$tmpd/symdir"
 mkdir -p "$d" "$tmpd/secret-spec"
-ln -s "$tmpd/secret-spec" "$d/pistack-link"
+ln -s "$tmpd/secret-spec" "$d/pistack"
 set +e
 (cd "$d" && NEW_REVIEW_TMP_DIR="$d" bash "$NS" 'Leak' >/dev/null 2>"$tmpd/e7")
 ec=$?
