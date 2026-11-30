@@ -53,6 +53,13 @@ EOF
   total_cr="$(printf '%s\n' "$line" | sed -n 's/.*open \([0-9]*\)\/\([0-9]*\).*/\2/p')"
   [[ -n "$open_cr" && -n "$total_cr" ]] || fail "$name: cannot parse cleanup counts"
 
+  # SPEC 行には指摘件数（open n/m）を出さない
+  spec_line="$(printf '%s\n' "$out" | grep '2025-01-01-contract-002-SPEC.md' || true)"
+  [[ -n "$spec_line" ]] || fail "$name: cleanup printed no SPEC line"
+  if printf '%s\n' "$spec_line" | grep -q 'open '; then
+    fail "$name: SPEC line must not show findings counts: $spec_line"
+  fi
+
   # list-findings 側: 指摘ブロックが0件なら exit 3（正常系）なので || true で受ける
   open_lf="$("$LF" "$report" --open 2>/dev/null || true)"
   total_lf="$("$LF" "$report" --all 2>/dev/null || true)"

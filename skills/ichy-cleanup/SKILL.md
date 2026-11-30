@@ -1,13 +1,15 @@
 ---
 name: ichy-cleanup
-description: Delete finished ichy-review / ichy-execute sessions — a session (all SPEC and REVIEW files sharing one title, 001..NNN) is deleted only after every REVIEW in it is resolved; unresolved sessions and SPEC-only sessions are never touched. Use when asked to clean up or delete finished review reports and their specs (解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて). Fixing findings is ichy-fix, not this skill.
+description: Delete finished ichy-review / ichy-execute sessions — a session (all SPEC and REVIEW files sharing one title, 001..NNN) is deleted only after every REVIEW in it is resolved; unresolved sessions and SPEC-only sessions that still need review are never touched, except that a SPEC-only session whose SPECs are all superseded is deleted. Use when asked to clean up or delete finished review reports and their specs (解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて). Fixing findings is ichy-fix, not this skill.
 ---
 
 # ichy-cleanup
 
 `ichy-review` / `ichy-execute` が `tmp/pistack/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、SPEC を含むセッションの全ファイルを削除する。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
 
-**SPEC だけのセッションは削除しない。** REVIEW が1件もない SPEC は未レビューの仕様として残す（`status` が `draft` / `implementing` / `blocked` / `implemented` のいずれでも同じ扱い）。
+**SPEC だけのセッションは、`superseded` 以外の SPEC を含む限り削除しない。** REVIEW が1件もない SPEC は未レビューの仕様として残す（`status` が `draft` / `implementing` / `blocked` / `implemented` のいずれでも同じ扱い）。ただし `--keep-latest` 指定時はこの限りではなく、セッション内の最新1件だけを残す。また、そのセッションの SPEC が**すべて `superseded`**（置換済み）なら、残しても次の cleanup で `spec only` として永久に残るだけなので削除対象にする。
+
+**解決済み REVIEW の後に作られた SPEC も消さない。** セッションの最新ファイル（`NNN` の数値順 → 同一 `NNN` なら日付 → SPEC 優先）が `superseded` でない SPEC なら、その SPEC はまだレビューされていないのでセッションごと残す（`newer SPEC pending review`）。日付が逆転していても `NNN` が大きい SPEC を新しいとみなす。ただし `--keep-latest` 指定時は、最新1件（= その SPEC）だけを残す通常動作にする。
 
 セッション内に未解決の REVIEW が1件でも残っている間は、そのセッションの SPEC / REVIEW を `001` からすべて残す（古いファイルだけ先に消さない）。
 
@@ -27,6 +29,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `DELETE` 行だけが削除対象。`KEEP` 行は理由を読み、消すべきものが残っていないか確認する。
    - `session unresolved (see <report>)` は「同じセッションの REVIEW が未解決」の意味。SPEC も一緒に残る。そのセッションは `ichy-fix` で片付けるまで一切触らない。
    - `spec only; no REVIEW in session` は「SPEC だけでレビューされていないセッション」。未レビューの仕様を守るため残す。
+   - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
    - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
 4. **ユーザーに確認**
    - 削除は取り消せない（`tmp/` 配下は通常 git 管理外）。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。SPEC も消えることを伝える。
@@ -35,7 +38,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    ```bash
    bash <skill-dir>/scripts/cleanup-reviews.sh tmp --apply
    ```
-   集計は `deleted N file(s); M left in <dir>`、ドライランは `dry run: N file(s) would be deleted`。件数は SPEC を含むファイル数（明示パス時は対象セッション内のファイル数）。
+   集計は `deleted N file(s); M left in <dir>`、ドライランは `dry run: N file(s) would be deleted`、削除対象が無いときは `nothing to delete (N file(s) checked)`。件数は SPEC を含むファイル数（明示パス時は対象セッション内のファイル数）。
 6. **報告** — 削除件数、残件数、残した理由の要点を5行以内で返す。
 
 ## 判定
@@ -45,16 +48,19 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 | セッション / ファイルの状態 | 既定 | 意味 |
 | --- | --- | --- |
 | セッションに未解決の REVIEW が1件でもある | 残す | SPEC を含む全ファイルを残す。未解決が解消するまで対象外 |
-| セッションに REVIEW が1件もない（SPEC のみ） | 残す | 未レビューの仕様を消さない。`status` は問わない |
+| セッションに REVIEW が1件もない（SPEC のみ・`superseded` 以外を含む） | 残す | 未レビューの仕様を消さない。`status` は問わない（`--keep-latest` 時は最新1件だけ残す） |
+| セッションに REVIEW が1件もなく、SPEC がすべて `superseded` | 削除 | 置換済みのみ。残すと永久に `spec only` で残るため削除する（`--keep-superseded` で残せる） |
+| セッションの最新ファイルが `superseded` でない SPEC | 残す | 解決済み REVIEW の後に作られた未レビューの SPEC。レビューされるまでセッションごと残す（`--keep-latest` 時は最新1件だけ残す） |
 | REVIEW の指摘0件（`status` が既知） | 削除 | 対応完了・対応不要・未記入テンプレート |
 | REVIEW が `ok` | 削除 | 指摘なし |
 | REVIEW が `fixed` | 削除 | open 指摘なし |
 | REVIEW が `superseded` | 削除 | 新レポートに置換済み＝セッション終了（残すなら `--keep-superseded`） |
 | REVIEW が `open` / `partial`（指摘あり） | 残す | 未対応あり |
 | REVIEW の status が不明・欠落 | 残す | 手で直す |
-| SPEC の `status` / 指摘 | 判定に使わない | REVIEW が解決済みなら SPEC も一緒に削除する |
+| SPEC の `status` / 指摘 | 解決判定には使わない | `--keep-superseded` の `superseded` 判定と表示には使う。REVIEW が解決済みなら SPEC も一緒に削除する |
 
-- 既定は「完了したセッションはすべて削除」（`superseded` の SPEC / REVIEW も削除対象）。履歴を残したいときだけ `--keep-latest`（**セッション内でファイル名順の最新1件**を残す。SPEC / REVIEW を問わない）、`superseded` のファイルだけ残したいときは `--keep-superseded`（SPEC / REVIEW の両方に効く）。
+- 既定は「完了したセッションはすべて削除」（`superseded` の SPEC / REVIEW も削除対象）。履歴を残したいときだけ `--keep-latest`（**セッション内で `NNN` の数値順 → 同一 `NNN` なら日付 → SPEC 優先の最新1件**を残す。SPEC / REVIEW を問わず、SPEC のみのセッションにも効く）、`superseded` のファイルだけ残したいときは `--keep-superseded`（SPEC / REVIEW の両方に効く）。
+- `--keep-latest` / `--keep-superseded` で `superseded` の SPEC だけが残ったセッションは、次の cleanup（フラグなし）で削除できる（SPEC がすべて `superseded` のため）。
 - `superseded` を消すと新レポートの `supersedes` は履歴参照として宙に浮く。これは既定で許容する（旧ファイルの内容は新ファイルと git 履歴に残る）。
 - フロントマターが `fixed` でも `状態: open` の指摘が1件でもあれば、そのセッションは未解決として残す。
 - git 管理下のファイルは SPEC / REVIEW とも既定で削除しない（`--allow-tracked` で許可）。誤コミットしたレポートや SPEC を消すときに使う。

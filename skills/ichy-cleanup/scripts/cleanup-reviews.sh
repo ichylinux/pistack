@@ -12,9 +12,17 @@
 # 見つけたら stderr に移行ヒントを出す。
 # セッション = 同じ slug の SPEC / REVIEW の集合。削除条件は「REVIEW が1件以上あり、
 # その REVIEW がすべて解決済み」。解決済みなら SPEC を含むセッション全ファイルを削除する。
-# SPEC のみ（REVIEW なし）のセッションは削除しない（未レビューの仕様を消さない）。
+# SPEC のみ（REVIEW なし）のセッションは、--keep-latest 指定時を除いて削除しない
+# （未レビューの仕様を消さない）。ただし同一セッションの SPEC がすべて superseded
+# （置換済み）なら、REVIEW が無くても削除対象にする（残すと次の cleanup でも
+# spec only として永久に残るため）。
+# セッションの最新ファイルが superseded でない SPEC なら、その SPEC はまだレビューされて
+# いないので、セッションごと残す（newer SPEC pending review）。ただし --keep-latest 指定時は
+# 最新1件（= その SPEC）だけを残す通常動作にする。
 # 解決済み = status が ok / fixed で未対応指摘が0件、指摘が0件、または superseded。
 # SPEC の status と指摘は解決判定に使わない（SPEC は指摘レポートではない）。
+# 最新判定は NNN の数値順を第一キーにし、同一 NNN では日付 → SPEC 優先
+# （NNN は 3 桁ゼロ詰めだが 1000 以上は 4 桁。日付は共有連番より優先しない）。
 # セッションに未解決の REVIEW が1件でも残れば、そのセッションの 001 以降はすべて残す。
 # superseded はセッションが解決済みなら既定で削除（--keep-superseded で SPEC / REVIEW とも残す）。
 # git 管理下は --allow-tracked のときだけ対象になる（SPEC も同じ）。
@@ -27,7 +35,8 @@ usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
   (no dir)              tmp/pistack if it exists, else $CLEANUP_REVIEWS_TMP_DIR/pistack
   --apply               actually delete (default: dry run)
   --keep-superseded     keep superseded SPEC/REVIEW files (default: delete them)
-  --keep-latest         keep the newest file of each session (SPEC or REVIEW)
+  --keep-latest         keep the newest file of each session (SPEC or REVIEW,
+                        even when the session has no REVIEW)
   --allow-tracked       allow deleting files tracked by git
 EOF
 }
@@ -75,9 +84,27 @@ if [[ -z "$target" || "$target" == "tmp" ]]; then
 fi
 
 # 新形式のセッションファイル名か（探索対象を名前で検証する）
-is_session_file_name() {
+# YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md を1か所で解析し、
+# SESSION_DATE / SESSION_SLUG / SESSION_SEQ / SESSION_KIND に格納する。
+session_name_re='^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-([0-9]+)-(REVIEW|SPEC)\.md$'
+SESSION_DATE=""
+SESSION_SLUG=""
+SESSION_SEQ=""
+SESSION_KIND=""
+parse_session() {
   local base="${1##*/}"
-  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]]
+  if [[ "$base" =~ $session_name_re ]]; then
+    SESSION_DATE="${BASH_REMATCH[1]}"
+    SESSION_SLUG="${BASH_REMATCH[2]}"
+    SESSION_SEQ="${BASH_REMATCH[3]}"
+    SESSION_KIND="${BASH_REMATCH[4]}"
+    return 0
+  fi
+  return 1
+}
+
+is_session_file_name() {
+  parse_session "$1"
 }
 
 # 旧形式のレポート名か（YYYY-MM-DD-REVIEW-<slug>-<NNN>.md）
@@ -108,24 +135,47 @@ warn_legacy() {
 }
 
 # YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md -> <slug>
+# slug は貪欲に取り、末尾の数字を NNN とする（slug 内の数字列に騙されない）
 slug_of() {
-  local base="${1##*/}"
-  # slug は貪欲に取り、末尾の数字を NNN とする（slug 内の数字列に騙されない）
-  if [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]]; then
-    printf '%s\n' "${BASH_REMATCH[1]}"
-    return 0
-  fi
-  return 1
+  parse_session "$1" || return 1
+  printf '%s\n' "$SESSION_SLUG"
 }
 
 # YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md -> REVIEW / SPEC
 kind_of() {
-  local base="${1##*/}"
-  if [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]]; then
-    printf '%s\n' "${BASH_REMATCH[2]}"
-    return 0
+  parse_session "$1" || return 1
+  printf '%s\n' "$SESSION_KIND"
+}
+
+# <a> が <b> より新しいか（mtime に依存しない。セッション内の一貫した全順序）
+# 1) NNN の数値順（共有連番なのでセッション内の論理順はこれで決まる）
+# 2) 同一 NNN なら日付（文字列）
+# 3) 同一日付なら SPEC を REVIEW より新しく扱う（新しい SPEC を消さない安全側）
+# 4) それも同じならファイル名（同値でも最新を1件に定めるため）
+# 日付が逆転していても NNN が大きいファイルを新しいとみなす（R-001）。
+is_newer() {
+  local da db sa sb ka kb
+  parse_session "$1" || return 1
+  da="$SESSION_DATE"
+  sa="$SESSION_SEQ"
+  ka="$SESSION_KIND"
+  parse_session "$2" || return 1
+  db="$SESSION_DATE"
+  sb="$SESSION_SEQ"
+  kb="$SESSION_KIND"
+  if ((10#$sa != 10#$sb)); then
+    ((10#$sa > 10#$sb))
+    return
   fi
-  return 1
+  if [[ "$da" != "$db" ]]; then
+    [[ "$da" > "$db" ]]
+    return
+  fi
+  if [[ "$ka" != "$kb" ]]; then
+    [[ "$ka" == "SPEC" ]]
+    return
+  fi
+  [[ "${1##*/}" > "${2##*/}" ]]
 }
 
 dir_mode=0
@@ -256,12 +306,14 @@ is_review_resolved() {
 count=${#files[@]}
 slugs=()
 kinds=()
+statuses=()
 resolved=()
 newest=()
 i=0
 while ((i < count)); do
   slugs[i]="$(slug_of "${files[i]}")"
   kinds[i]="$(kind_of "${files[i]}")"
+  statuses[i]="$(report_status "${files[i]}")"
   if [[ "${kinds[i]}" == "REVIEW" ]] && is_review_resolved "${files[i]}"; then
     resolved[i]=1
   else
@@ -275,9 +327,9 @@ while ((i < count)); do
   best=$i
   j=0
   while ((j < count)); do
-    # 同一セッション（同一 slug）ではファイル名の辞書順最大が最新
-    # （NNN は 3 桁前提、mtime に依存しない。SPEC / REVIEW を問わない）
-    if [[ "${slugs[j]}" == "${slugs[i]}" ]] && [[ "${files[j]##*/}" > "${files[best]##*/}" ]]; then
+    # 同一セッション（同一 slug）では NNN → 日付 → SPEC の数値順の最大が最新
+    # （NNN は 3 桁ゼロ詰めだが 1000 以上は 4 桁なので文字列比較では逆転する）
+    if [[ "${slugs[j]}" == "${slugs[i]}" ]] && is_newer "${files[j]}" "${files[best]}"; then
       best=$j
     fi
     j=$((j + 1))
@@ -293,7 +345,7 @@ i=0
 while ((i < count)); do
   f="${files[i]}"
   kind="${kinds[i]}"
-  st="$(report_status "$f")"
+  st="${statuses[i]}"
   total=""
   open=""
   if [[ "$kind" == "REVIEW" ]]; then
@@ -317,6 +369,28 @@ while ((i < count)); do
     j=$((j + 1))
   done
 
+  # セッションの最新ファイルが superseded でない SPEC = 未レビューの新しい SPEC
+  newest_i="${newest[i]}"
+  pending_spec=""
+  if [[ "${kinds[newest_i]}" == "SPEC" ]] && [[ "${statuses[newest_i]}" != "superseded" ]]; then
+    pending_spec="${files[newest_i]}"
+  fi
+
+  # REVIEW が無いセッションでも、SPEC がすべて superseded なら置換済みとして削除可能
+  all_spec_superseded=0
+  if ((has_review == 0)); then
+    all_spec_superseded=1
+    j=0
+    while ((j < count)); do
+      if [[ "${slugs[j]}" == "${slugs[i]}" ]] && [[ "${kinds[j]}" == "SPEC" ]] &&
+        [[ "${statuses[j]}" != "superseded" ]]; then
+        all_spec_superseded=0
+        break
+      fi
+      j=$((j + 1))
+    done
+  fi
+
   if [[ "$blocker" == "$f" ]]; then
     case "$st" in
       "") reason="no status in frontmatter" ;;
@@ -325,8 +399,16 @@ while ((i < count)); do
     esac
   elif [[ -n "$blocker" ]]; then
     reason="session unresolved (see ${blocker##*/})"
-  elif ((has_review == 0)); then
+  elif ((has_review == 0)) && ((all_spec_superseded == 0)) && ((keep_latest == 0)); then
+    # --keep-latest は SPEC のみのセッションにも効く（最新1件だけ残す）
     reason="spec only; no REVIEW in session"
+  elif [[ -n "$pending_spec" ]] && ((keep_latest == 0)); then
+    # 解決済み REVIEW より後に作られた未レビューの SPEC は消さない（セッションごと残す）
+    if [[ "$pending_spec" == "$f" ]]; then
+      reason="newer SPEC pending review"
+    else
+      reason="session has newer SPEC pending review (see ${pending_spec##*/})"
+    fi
   elif [[ "$st" == "superseded" ]] && ((keep_superseded)); then
     reason="superseded; kept by --keep-superseded"
   elif ((keep_latest)) && ((newest[i] == i)); then

@@ -124,18 +124,20 @@ pistack/
 
 ### ichy-cleanup
 
-`ichy-review` / `ichy-execute` のセッション（同じタイトルの SPEC と REVIEW、`001`〜`NNN`）を単位に判定し、REVIEW がすべて解決済みになったセッションだけを削除する。未解決の REVIEW が1件でも残るセッションは SPEC を含め `001` から一切消さない。SPEC だけのセッションは未レビューの仕様として残す。
+`ichy-review` / `ichy-execute` のセッション（同じタイトルの SPEC と REVIEW、`001`〜`NNN`）を単位に判定し、REVIEW がすべて解決済みになったセッションだけを削除する。未解決の REVIEW が1件でも残るセッションは SPEC を含め `001` から一切消さない。SPEC だけのセッションは未レビューの仕様として残す（ただし SPEC がすべて `superseded` なら置換済みとして削除対象）。解決済み REVIEW の後に作られた未レビューの SPEC も残す。
 
 - 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
-- 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外
-- 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時は SPEC を含むセッションの全ファイルを削除する。REVIEW が1件もない SPEC のみのセッションは削除しない（`spec only; no REVIEW in session`）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない
+- 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring <name> (not ...)` を stderr に出して無視する
+- 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時は SPEC を含むセッションの全ファイルを削除する。REVIEW が1件もなく SPEC がすべて `superseded` のセッションも削除する。REVIEW が1件もないセッションは、SPEC に `superseded` 以外が残るなら削除しない（`spec only; no REVIEW in session`。`--keep-latest` 指定時は最新1件だけ残す）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない（`superseded` かどうかの判定と表示にだけ使う）
+- 解決済み REVIEW の後に作られた未レビューの SPEC があるセッションは、レビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す（`newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)`）。`--keep-latest` 指定時は最新1件（= その SPEC）だけを残す
 - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。渡したファイルの**同じディレクトリ・同じ slug のセッション全体**が対象（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
-- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC 行は指摘数を出さない。集計は SPEC を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）
+- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC 行は指摘数を出さない。集計は SPEC を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）、削除対象が無いときは `nothing to delete (N file(s) checked)`。
 - 解決済みの定義（REVIEW のみ）: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
-- 残すもの: セッション内に未解決の REVIEW が残るファイル（`session unresolved (see <report>)` と表示）、SPEC のみのセッション、REVIEW の `status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
+- 残すもの: セッション内に未解決の REVIEW が残るファイル（`session unresolved (see <report>)` と表示）、未レビューの SPEC（`superseded` 以外。SPEC のみのセッション、または解決済み REVIEW の後に作られた SPEC）、REVIEW の `status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
 - 安全弁: REVIEW が `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイルは SPEC / REVIEW とも既定で残す（`--allow-tracked` で許可）
-- `--keep-latest` でセッション内のファイル名順の最新1件だけ残せる（SPEC / REVIEW を問わない。履歴を残したいとき）。`--keep-superseded` は SPEC / REVIEW の `superseded` を残す
+- 最新判定は `NNN` の数値順を第一キーにし、同一 `NNN` では日付（文字列）→ SPEC 優先（`999` より `1000` が新しい。日付が逆転していても `NNN` が大きい SPEC を未レビューとして扱う）
+- `--keep-latest` でセッション内の最新1件（上記の順序）だけ残せる（SPEC / REVIEW を問わず、REVIEW が1件もない SPEC のみのセッションでも同じ。履歴を残したいとき）。`--keep-superseded` は SPEC / REVIEW の `superseded` を残す。どちらかで `superseded` の SPEC だけが残ったセッションは、次のフラグなし cleanup で削除できる（SPEC がすべて `superseded` のため）
 - 判定は REVIEW のフロントマターの `status` と各指摘の `状態` のみ。SPEC の status や本文を読んで推測しない
 
 ### ichy-execute

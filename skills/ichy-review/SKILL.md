@@ -71,7 +71,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 - 同じ題材を再レビューするときは新しい番号でファイルを作り、旧ファイルの `status` を `superseded`、新ファイルの `supersedes` に旧ファイル名を書く。`new-review-file.sh` は `supersedes` を書かず、旧レポートの `status` も変えない（旧レポートの `status` と新レポートの `supersedes` は自分で更新する）。
 - 別エージェントはレポートを読んで対応する。指摘本文は書き換えず、`## 対応ログ` に追記し、該当指摘の `状態` を `open` → `fixed` / `wontfix` / `question` に更新する。
 - 依頼が「前回のレビューの対応確認」なら、既存レポートを読み、各 `R-###` の状態を検証して新しいレポートに結果を書く。
-- セッション（同じタイトル）の全レポートが解決済みになったら `ichy-cleanup` で `tmp/pistack/` を掃除する。未解決が残るセッションは削除対象にならない。
+- セッション（同じタイトル）の REVIEW がすべて解決済みになったら `ichy-cleanup` で `tmp/pistack/` を掃除する。REVIEW と SPEC がまとめて削除され、未解決の REVIEW が残るセッションと、`superseded` 以外の SPEC を含むセッション（SPEC のみで未レビューのもの、解決済み REVIEW より後に作られたもの）は削除対象にならない。SPEC がすべて `superseded` の SPEC のみセッションは削除対象になる。
 
 ## 注意
 
