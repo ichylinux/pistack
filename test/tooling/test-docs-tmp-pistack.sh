@@ -49,6 +49,12 @@ has skills/ichy-ask/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
 has skills/ichy-ask/SKILL.md '最大60文字'
 has skills/ichy-ask/SKILL.md '共有連番'
 has README.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
+# ASK の記録はスクリプト経由（チャットにだけ残る経路を塞ぐ）— 追記・確定の必須化
+has skills/ichy-ask/SKILL.md 'append-ask-answer.sh'
+has skills/ichy-ask/SKILL.md 'finalize-ask.sh'
+has README.md 'append-ask-answer.sh'
+has README.md 'finalize-ask.sh'
+has skills/ichy-ask/SKILL.md '最初の質問より前に'
 grep -qxF -- '### ichy-ask' README.md || fail "README.md should mention: ### ichy-ask"
 # README と SKILL.md の Q ブロック要素語彙を集合比較する。
 # テンプレート側は test/ichy-ask/test-new-ask-file.sh。002-REVIEW R-002

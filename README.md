@@ -164,6 +164,9 @@ Cursor 向けの補足:
 - 対話専用: `ichy-mode` のサブエージェントとしては起動しない（子プロセスはユーザに質問できない）。依頼がエージェント経由なら、ASK を書いて質問を返す
 - ファイル: `skills/ichy-ask/scripts/new-ask-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-ASK.md` を作る（保存先の解決は REVIEW / SPEC と同じ。`--dir` / `ASK_DIR` で変更可）。`NNN` は SPEC / REVIEW / ASK の**共有連番**、`slug` は**最大60文字（超過分は切り捨て）**
 - 記録: `## 目的` / `## 前提` / `## 質問と回答`（`Q-###` ブロック: なぜ聞くか・選択肢・回答・確度・反映先・備考）/ `## わかったこと` / `## 未解決・追加で聞きたいこと` / `## 次のアクション`。1問答えるごとに追記する
+- 先にファイル: 最初の質問より前に `new-ask-file.sh` を実行する。失敗したら質問を始めない（記録できないインタビューをしない）。`<cwd>/tmp` が無いときは `mkdir -p tmp` してから実行し、`/tmp/pistack/` に落ちたときは再起動で消えることをユーザに伝える
+- 追記: `skills/ichy-ask/scripts/append-ask-answer.sh <ASK パス> --question "..." --answer "..." [--why ...] [--options ...] [--confidence 確定|暫定|未回答] [--target ...] [--notes ...]` が、空いている `Q-###`（テンプレートの `Q-001`）を穴埋めし、埋まっていれば次の番号を `## わかったこと` の前に追加する。追記した `Q-###` を stdout に出す
+- 確定: `skills/ichy-ask/scripts/finalize-ask.sh <ASK パス> --status done|abandoned|in-progress` がフロントマターを更新する（`done` は未回答 0 件のときだけ。閉じた記録への追記は拒否し、`in-progress` で再開できる）。`--check` は status と件数を表示し、未回答があれば exit 1
 - フロントマター `status`: `in-progress` → `done` / `abandoned`。未回答は未回答のまま残す（確度 `確定` / `暫定` / `未回答`）。回答を捏造しない
 - 1問ずつ聞く。読めば分かることは聞かない（README / コード / 既存 SPEC を先に読む）
 - `ichy-cleanup` の対象外（ASK は作業レポートではなく知識の記録）。SPEC 化は `ichy-execute`、レビュー判断への反映は `ichy-review` に ASK のパスを渡す
