@@ -20,7 +20,8 @@ pistack/
 ├── test/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
-├── tmp/                        # レビューレポート出力先（git 管理外）
+├── tmp/
+│   └── pistack/                # レビューレポート出力先（git 管理外）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -52,10 +53,10 @@ pistack/
 
 - 呼び出し: `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
-- レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`
+- レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/pistack/`、なければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。ディレクトリは自動作成
 - ファイル名: `YYYY-MM-DD-REVIEW-<レビュータイトル>-<NNN>.md`
   - 例: `2026-11-29-REVIEW-レビュー内容のタイトル-001.md`
-  - `NNN` は**タイトルごとの連番**（001, 002, ...）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る
+  - `NNN` は**タイトルごとの連番**（001, 002, ...）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `pistack/` 内だけで数える
   - 生成は `skills/ichy-review/scripts/new-review-file.sh "<タイトル>"` を使う（手で組み立てない）
 - 観点に **テストと UAT** を含む。手動 UAT を前提にせず、自動化可能な検証は自動テスト（unit / integration / e2e）で担保することを要求。自動化できない残余だけ UAT に残す（理由・手順・合格条件を書かせる）
 - レポートはフロントマター付き（`number`, `status`, `severity`, `supersedes`）で、他エージェントが状態を追記・更新できる
@@ -65,7 +66,7 @@ pistack/
 `ichy-review` のレポートを読み、`状態: open` の指摘を実際に直す。指摘ごとに修正 → 検証 → レポートへの記録まで行う。
 
 - 呼び出し: `/skill:ichy-fix [レポート]`、または「レビュー対応して」「指摘を直して」系の依頼
-- 既定の対象: カレントの `tmp/`（無ければ `/tmp/`）で最新の `*-REVIEW-*.md`
+- 既定の対象: カレントの `tmp/pistack/`（無ければ `$LIST_FINDINGS_TMP_DIR`、既定 `/tmp` の `pistack/`）で最新の `*-REVIEW-*.md`。`tmp` を渡すと同じ場所を指す。旧 `tmp/` 直下は見ない
 - 指摘の一覧: `skills/ichy-fix/scripts/list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]`（TSV で `ID / 重要度 / 状態 / タイトル`）。`--strict` は場所・問題・状態の欠落/空値を警告（`--open` 時は open のみ）。ディレクトリ指定時は superseded を除き mtime 最新を自動選択（`fixed` / `ok` は残りうる。`--open` が空なら対応不要）
 - レポートは**指摘本文を書き換えない**。更新するのは各指摘の `状態`、`## 対応ログ`、フロントマターの `status` のみ
 - 検証はレポートの `確認方法` / `合格条件` をそのまま実行。テスト指摘は自動テストを足すまで `fixed` にしない
@@ -76,13 +77,41 @@ pistack/
 `ichy-review` のレポートをセッション（同じタイトルの `001`〜`NNN`）単位で判定し、解決済みのセッションだけを削除する。未解決のレポートが1件でも残るセッションは `001` から一切消さない。
 
 - 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
-- 既定の対象: カレントの `tmp/` 配下のみ（`tmp/` が無いときだけ `/tmp/`）。再帰探索はしない
+- 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
 - 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE` / `KEEP`（残す理由付き）を一覧し、`--apply` で削除する
 - 解決済みの定義: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
 - 残すもの: セッション内に未解決が残るレポート（`session unresolved (see <report>)` と表示）、`status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
 - 安全弁: `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイル（`--allow-tracked`）も既定で残す
 - `--keep-latest` で同じタイトルの最新レポートを1件だけ残せる（履歴を残したいとき）。`--keep-superseded` は `superseded` のファイルだけ残す
 - 判定はフロントマターの `status` と各指摘の `状態` のみ。本文を読んで推測しない
+
+### ichy-execute
+
+依頼を仕様（SPEC）に落とし、その仕様から初回実装する。PdM フェーズ（要件・スコープ・受け入れ基準・未解決質問）とエンジニアフェーズ（最小実装・自動テスト・検証）を分けて進める。
+
+- 呼び出し: `/skill:ichy-execute <依頼>`、または「実装して」「新機能を作って」系の依頼。主に `ichy-mode` の `execute` ロールとして起動する
+- 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `docs/specs/YYYY-MM-DD-<slug>.md` を作る（`specs/` があればそこ、`--dir` / `SPEC_DIR` で変更可）。同日同タイトルは `-002` で改版し、`number` / `supersedes` を記録、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持）
+- フロントマター `status`: `draft` → `implementing` → `implemented`。blocking な質問ありは `blocked`、仕様のみ完了は `ready`
+- Phase 1 ではコードを書かない。blocking な未解決質問があれば実装せず、質問を最大3件返す
+- Phase 2 は SPEC の `AC-###` を満たす最小実装 + 自動テスト。リポジトリの検証コマンドを実行し、結果を SPEC の「実装メモ」に書く
+- 完了後は `ichy-review` に SPEC のパスと差分を渡す。指摘修正は `ichy-fix`
+
+### ichy-mode
+
+プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント（別プロセスの pi）**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。
+
+- 呼び出し: `/skill:ichy-mode <依頼>`、または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼
+- 標準フロー: 新規実装は `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。既存の指摘対応は `fix` → `review`。レビュータイトルは途中で変えない（同タイトル＝1セッション）
+- 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
+  - `--title` は `review` / `fix` で必須（無いと exit 2）。`execute` / `cleanup` では任意
+  - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
+  - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `tmp/pistack/` に出る。PdM も同じ `--cwd` で残件を探す
+  - 子は `--mode text -p --no-session --no-mcp --no-approve --no-skills --tools read,bash,edit,write,grep,find,ls` で起動し、対象スキルの `SKILL.md` を system prompt に追加する（`<skill-dir>` は実パスに解決）。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする
+  - 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` を子へ引き継ぐ。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる
+  - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める
+  - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト / `124` タイムアウト / それ以外は子の終了コード
+- 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件だけ数える
+- コミット・プッシュはしない。`cleanup --apply` はドライラン結果をユーザに確認してからサブエージェントに渡す
 
 ## スキルを追加する
 

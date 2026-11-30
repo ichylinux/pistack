@@ -7,7 +7,10 @@
 # One title = one review/fix session. NNN is that session's own sequence: the
 # max NNN among files with the same slug + 1, starting at 001. A new title starts
 # a new session and restarts at 001.
-# Location: <current dir>/tmp if it exists, otherwise /tmp
+# Location: <current dir>/tmp/pistack if <current dir>/tmp exists, otherwise
+# $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack). The namespace directory is
+# created on demand. Numbering counts only the reports in that directory; legacy
+# reports left in tmp/ do not affect the sequence.
 # Run it from the project root (the directory holding tmp/); do not cd elsewhere.
 set -euo pipefail
 
@@ -28,11 +31,13 @@ slug="$(
 slug="${slug:0:60}"
 [[ -n "$slug" ]] || slug="review"
 
+fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
 if [[ -d "$PWD/tmp" ]]; then
-  dir="$PWD/tmp"
+  dir="$PWD/tmp/pistack"
 else
-  dir="/tmp"
+  dir="$fallback_tmp/pistack"
 fi
+mkdir -p "$dir"
 
 max=0
 shopt -s nullglob

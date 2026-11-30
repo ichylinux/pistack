@@ -16,7 +16,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question 以外も警告（exit は通常どおり）
    bash <skill-dir>/scripts/list-findings.sh tmp --include-closed # superseded も選択対象に含める
    ```
-   - 出力は `ID / 重要度 / 状態 / タイトル` の TSV。ディレクトリ指定時は `status: superseded` を除外して mtime 最新を選ぶ（`fixed` / `ok` などは除外せず選ばれうる。`--open` が空なら対応不要としてよい）。同秒タイブレークはファイル名の辞書順。引数 `tmp`・`tmp/`・`./tmp` は同じ。カレントに `tmp/` が無い、または中に `*-REVIEW-*.md` が無い場合は `/tmp`（または `LIST_FINDINGS_TMP_DIR`）へフォールバックし、stderr にその旨を出す。
+   - 出力は `ID / 重要度 / 状態 / タイトル` の TSV。ディレクトリ指定時は `status: superseded` を除外して mtime 最新を選ぶ（`fixed` / `ok` などは除外せず選ばれうる。`--open` が空なら対応不要としてよい）。同秒タイブレークはファイル名の辞書順。引数 `tmp`・`tmp/`・`./tmp` は同じで、`tmp/pistack/` のみを非再帰で探索する。`tmp/pistack/` にレポートが無い場合は `LIST_FINDINGS_TMP_DIR`（既定 `/tmp`）配下の `pistack/` へフォールバックし、stderr にその旨を出す。旧 `tmp/` 直下は見ない（読みたいときはパスを直接渡す）。
    - `--strict` の警告は `--open` 時は未対応ブロックのみ、`--all` 時は全ブロックを検査する（未知の状態値は常に stderr に警告）。
    - **exit 3** は異常ではなく「レポートに `### R-###` 指摘ブロックが0件」の正常系（未記入テンプレート含む）。このときは対応不要と返してよい。
    - 複数レポートがあり対象が曖昧なら、推測せず1問だけ確認する。
@@ -40,7 +40,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
      - フロントマターの `status`
    - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。`superseded` は変更しない。
    - `wontfix` は理由が明確なときだけ。理由を対応ログに必ず書く。
-   - レポートは `tmp/` 配下のまま。コミットしない。試験用の `new-review-file.sh` 生成物は作業後に削除する（`tmp/` は自動選択の対象のため）。
+   - レポートは `tmp/pistack/` 配下のまま。コミットしない。試験用の `new-review-file.sh` 生成物は作業後に削除する（自動選択の対象のため）。
 6. **要約を返す**
    - 12行以内。対応した ID と結果、実行した検証と結果、残 open 件数、判断待ち（question）の内容。
    - パッチ全文や指摘本文の引用は貼らない。求められたときだけ該当箇所を出す。

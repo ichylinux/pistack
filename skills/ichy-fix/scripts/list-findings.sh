@@ -5,6 +5,8 @@
 #
 # Directory: newest *-REVIEW-*.md by mtime among non-superseded reports
 # (tie: basename lexicographic). Use --include-closed to include superseded.
+# The `tmp` alias means tmp/pistack, falling back to $LIST_FINDINGS_TMP_DIR/pistack
+# (default /tmp/pistack). Only that directory is scanned (no legacy tmp/, no recursion).
 # Exit 3 when the report contains no ### R-### finding blocks.
 set -euo pipefail
 
@@ -35,20 +37,35 @@ done
 
 [[ "$target" == "./tmp" ]] && target="tmp"
 
-if [[ "$target" == "tmp" ]]; then
-  if [[ -d tmp ]]; then
-    shopt -s nullglob
-    files=(tmp/*-REVIEW-*.md)
+# <dir> 直下の *-REVIEW-*.md を files に足す（非再帰）
+collect_reports() {
+  local d="$1" f
+  shopt -s nullglob
+  for f in "$d"/*-REVIEW-*.md; do
+    files+=("$f")
+  done
+  shopt -u nullglob
+}
+
+# <dir> に *-REVIEW-*.md が1件でもあるか
+has_reports() {
+  local d="$1" f
+  [[ -d "$d" ]] || return 1
+  shopt -s nullglob
+  for f in "$d"/*-REVIEW-*.md; do
     shopt -u nullglob
-    if ((${#files[@]} == 0)); then
-      if [[ -d "$fallback_dir" ]]; then
-        echo "list-findings: tmp/ has no *-REVIEW-*.md, using $fallback_dir" >&2
-        target="$fallback_dir"
-      fi
-    fi
-  elif [[ -d "$fallback_dir" ]]; then
-    echo "list-findings: no tmp/, using $fallback_dir" >&2
-    target="$fallback_dir"
+    return 0
+  done
+  shopt -u nullglob
+  return 1
+}
+
+files=()
+if [[ "$target" == "tmp" ]]; then
+  target="tmp/pistack"
+  if ! has_reports "$target"; then
+    target="$fallback_dir/pistack"
+    echo "list-findings: no *-REVIEW-*.md in tmp/pistack/, using $target" >&2
   fi
 fi
 
@@ -86,14 +103,23 @@ pick_newer() {
   fi
 }
 
-if [[ -d "$target" ]]; then
-  shopt -s nullglob
-  files=("$target"/*-REVIEW-*.md)
-  shopt -u nullglob
-  if ((${#files[@]} == 0)); then
-    echo "no *-REVIEW-*.md in $target" >&2
+if [[ -n "$target" ]]; then
+  if [[ -d "$target" ]]; then
+    files=()
+    collect_reports "$target"
+    if ((${#files[@]} == 0)); then
+      echo "no *-REVIEW-*.md in $target" >&2
+      exit 1
+    fi
+  elif [[ ! -f "$target" ]]; then
+    echo "not found: $target" >&2
     exit 1
   fi
+fi
+
+if [[ -f "$target" ]]; then
+  : # 単一レポート指定: そのまま解析する
+else
   candidates=()
   for f in "${files[@]}"; do
     st="$(report_fm_status "$f")"

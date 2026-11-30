@@ -4,7 +4,9 @@
 #   cleanup-reviews.sh [dir|report.md] [--apply] [--keep-superseded]
 #                      [--keep-latest] [--allow-tracked]
 #
-# dir 省略時は tmp/（無ければ /tmp）。既定はドライランで、--apply のときだけ削除する。
+# dir 省略時は tmp/pistack/（無ければ $CLEANUP_REVIEWS_TMP_DIR 配下の pistack/）。
+# 既定はドライランで、--apply のときだけ削除する。
+# 探索は非再帰で、旧 tmp/ 直下は見ない（明示パスを渡したときを除く）。
 # 削除対象は、セッション（同じタイトル）のレポートがすべて解決済みのものだけ。
 # 解決済み = status が ok / fixed で未対応指摘が0件、指摘が0件、または superseded。
 # セッションに未解決が1件でも残れば、そのセッションの 001 以降はすべて残す。
@@ -15,7 +17,7 @@ set -euo pipefail
 usage() {
   cat >&2 <<'EOF'
 usage: cleanup-reviews.sh [dir|report.md] [--apply] [--keep-superseded] [--keep-latest] [--allow-tracked]
-  (no dir)              tmp/ if it exists, else /tmp
+  (no dir)              tmp/pistack if it exists, else $CLEANUP_REVIEWS_TMP_DIR/pistack
   --apply               actually delete (default: dry run)
   --keep-superseded     keep superseded reports (default: delete them)
   --keep-latest         keep the newest report of each title
@@ -53,8 +55,16 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ "$target" == "./tmp" ]] && target="tmp"
-if [[ -z "$target" ]]; then
-  if [[ -d tmp ]]; then target="tmp"; else target="${CLEANUP_REVIEWS_TMP_DIR:-/tmp}"; fi
+
+# 探索対象の決定
+#   - 引数なし / tmp / ./tmp: tmp/pistack。無ければ fallback/pistack
+#   - ディレクトリ: その直下のみ
+#   - ファイル: そのファイルのみ
+if [[ -z "$target" || "$target" == "tmp" ]]; then
+  target="tmp/pistack"
+  if [[ ! -d "$target" ]]; then
+    target="${CLEANUP_REVIEWS_TMP_DIR:-/tmp}/pistack"
+  fi
 fi
 
 if [[ -d "$target" ]]; then
@@ -66,7 +76,7 @@ elif [[ -f "$target" ]]; then
   dir="$(dirname "$target")"
   files=("$target")
 else
-  echo "not found: $target" >&2
+  echo "not found: ${target:-tmp}" >&2
   exit 1
 fi
 

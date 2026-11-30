@@ -12,8 +12,8 @@ description: Delete finished ichy-review sessions — a session (all reports sha
 ## 手順
 
 1. **対象を確定**
-   - レポートはカレントの `tmp/` 配下のみ（カレントに `tmp/` が無いときだけ `/tmp`）。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
-   - `tmp` / `tmp/` / `./tmp` は同じ扱い。ディレクトリを再帰探索しない。
+   - レポートはカレントの `tmp/pistack/` 配下のみ（無いときだけ `CLEANUP_REVIEWS_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
+   - `tmp` / `tmp/` / `./tmp` は同じ扱い。ディレクトリを再帰探索しない。旧 `tmp/` 直下のレポートは対象外（明示パスを渡したときを除く）。
 2. **ドライラン**
    ```bash
    bash <skill-dir>/scripts/cleanup-reviews.sh tmp
@@ -24,7 +24,7 @@ description: Delete finished ichy-review sessions — a session (all reports sha
    - `session unresolved (see <report>)` は「同じタイトルの別レポートが未解決」の意味。そのセッションは `ichy-fix` で片付けるまで一切触らない。
    - `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
 4. **ユーザーに確認**
-   - 削除は取り消せない（`tmp/` は通常 git 管理外）。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。
+   - 削除は取り消せない（`tmp/` 配下は通常 git 管理外）。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。
    - 依頼が「消して」と明確なら確認を飛ばしてよい。曖昧なら1問だけ聞く。
 5. **削除**
    ```bash

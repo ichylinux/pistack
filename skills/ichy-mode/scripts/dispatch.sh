@@ -1,0 +1,329 @@
+#!/usr/bin/env bash
+# Run an ichy-* skill as an isolated subagent (child pi process).
+#
+#   dispatch.sh <review|fix|execute|cleanup> [options]
+#
+# Options:
+#   --task <text>        Task text for the subagent. If omitted, read stdin.
+#   --task-file <path>   Read the task text from a file.
+#   --title <title>      Review title; required for review/fix. Embedded in the
+#                        child's instructions.
+#   --cwd <dir>          Working directory for the child. Default: current dir.
+#   --timeout <seconds>  Hard timeout. Default: $ICHY_MODE_TIMEOUT or 1800.
+#   --dry-run            Print the resolved invocation; start nothing.
+#   --keep-tmp           Keep the temp dir (instructions/task/stdout/stderr).
+#   --verbose            Print the argv and the child's stderr tail.
+#
+# The child gets the target skill's SKILL.md as an appended system prompt
+# (`<skill-dir>` resolves to that skill's real directory), a restricted tool
+# list, and ICHY_MODE_SUBAGENT=1 so it cannot dispatch another subagent.
+#
+# Exit: 0 ok / 2 usage / 3 prerequisite missing (pi or the target SKILL.md) /
+#       4 nested dispatch / 124 timeout / otherwise the child's exit status.
+set -euo pipefail
+
+usage() {
+  sed -n '2,22p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+}
+
+# Dispatch is flat: a subagent may not start another one.
+if [[ "${ICHY_MODE_SUBAGENT:-}" == "1" ]]; then
+  echo "dispatch: refusing nested dispatch (subagents cannot dispatch)" >&2
+  exit 4
+fi
+
+role=""
+task=""
+task_set=0
+task_file=""
+title=""
+cwd="$PWD"
+timeout_s="${ICHY_MODE_TIMEOUT:-1800}"
+dry_run=0
+keep_tmp=0
+verbose=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --task)
+      [[ $# -ge 2 ]] || { echo "dispatch: --task needs a value" >&2; exit 2; }
+      task="$2"
+      task_set=1
+      shift 2
+      ;;
+    --task=*)
+      task="${1#*=}"
+      task_set=1
+      shift
+      ;;
+    --task-file)
+      [[ $# -ge 2 ]] || { echo "dispatch: --task-file needs a value" >&2; exit 2; }
+      task_file="$2"
+      shift 2
+      ;;
+    --title)
+      [[ $# -ge 2 ]] || { echo "dispatch: --title needs a value" >&2; exit 2; }
+      title="$2"
+      shift 2
+      ;;
+    --cwd)
+      [[ $# -ge 2 ]] || { echo "dispatch: --cwd needs a value" >&2; exit 2; }
+      cwd="$2"
+      shift 2
+      ;;
+    --timeout)
+      [[ $# -ge 2 ]] || { echo "dispatch: --timeout needs a value" >&2; exit 2; }
+      timeout_s="$2"
+      shift 2
+      ;;
+    --dry-run)
+      dry_run=1
+      shift
+      ;;
+    --verbose)
+      verbose=1
+      shift
+      ;;
+    --keep-tmp)
+      keep_tmp=1
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "dispatch: unknown option: $1" >&2
+      usage
+      exit 2
+      ;;
+    *)
+      if [[ -z "$role" ]]; then
+        role="$1"
+      elif [[ "$task_set" -eq 0 ]]; then
+        task="$1"
+        task_set=1
+      else
+        echo "dispatch: unexpected argument: $1" >&2
+        exit 2
+      fi
+      shift
+      ;;
+  esac
+done
+
+case "$role" in
+  review) skill="ichy-review" ;;
+  fix) skill="ichy-fix" ;;
+  execute) skill="ichy-execute" ;;
+  cleanup) skill="ichy-cleanup" ;;
+  *)
+    echo "dispatch: unknown role: ${role:-<empty>} (expected review|fix|execute|cleanup)" >&2
+    exit 2
+    ;;
+esac
+
+case "$role" in
+  review | fix)
+    if [[ -z "$title" ]]; then
+      echo "dispatch: --title is required for $role" >&2
+      exit 2
+    fi
+    ;;
+esac
+
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+skills_root="$(cd "$script_dir/../.." && pwd)"
+skill_dir="$skills_root/$skill"
+[[ -f "$skill_dir/SKILL.md" ]] || {
+  echo "dispatch: missing $skill_dir/SKILL.md" >&2
+  exit 3
+}
+
+[[ -d "$cwd" ]] || { echo "dispatch: --cwd is not a directory: $cwd" >&2; exit 2; }
+cwd="$(cd "$cwd" && pwd)"
+
+case "$timeout_s" in
+  '' | *[!0-9]*) echo "dispatch: --timeout must be a positive integer" >&2; exit 2 ;;
+esac
+[[ "$timeout_s" -gt 0 ]] || { echo "dispatch: --timeout must be a positive integer" >&2; exit 2; }
+
+if [[ "$task_set" -eq 0 && -n "$task_file" ]]; then
+  [[ -r "$task_file" ]] || { echo "dispatch: cannot read --task-file: $task_file" >&2; exit 2; }
+  task="$(cat "$task_file")"
+  task_set=1
+fi
+if [[ "$task_set" -eq 0 && ! -t 0 ]]; then
+  task="$(cat)"
+  task_set=1
+fi
+if [[ "$task_set" -eq 0 || -z "${task//[[:space:]]/}" ]]; then
+  echo "dispatch: task text is required (--task, --task-file, or stdin)" >&2
+  exit 2
+fi
+
+pi_bin="${ICHY_PI:-pi}"
+if [[ "$dry_run" -ne 1 ]] && ! command -v "$pi_bin" >/dev/null 2>&1; then
+  echo "dispatch: pi not found (set ICHY_PI or put pi on PATH)" >&2
+  exit 3
+fi
+
+tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ichy-mode.XXXXXX")"
+trap 'if [[ "$keep_tmp" -eq 1 ]]; then printf "dispatch: kept %s\n" "$tmp_dir" >&2; else rm -rf "$tmp_dir"; fi' EXIT
+
+sys_prompt="$tmp_dir/instructions.md"
+{
+  printf '# ichy-mode subagent\n\n'
+  printf -- '- role: %s\n' "$skill"
+  printf -- '- skill directory: %s\n' "$skill_dir"
+  printf -- '- working directory: %s\n' "$cwd"
+  if [[ -n "$title" ]]; then
+    printf -- '- review title: %s\n' "$title"
+  fi
+  printf '\nIn the instructions below, `<skill-dir>` means `%s`.\n' "$skill_dir"
+  printf 'Return only the summary described by the skill (12 lines at most).\n'
+  printf 'Do not start another ichy-mode subagent; dispatch is flat.\n\n---\n\n'
+  cat "$skill_dir/SKILL.md"
+} >"$sys_prompt"
+
+prompt_file="$tmp_dir/task.md"
+{
+  printf '## Task\n\n'
+  printf '%s\n' "$task"
+} >"$prompt_file"
+
+args=(--mode text --print --no-session --no-mcp --no-approve --no-skills)
+args+=(--append-system-prompt "$sys_prompt")
+args+=(--tools "read,bash,edit,write,grep,find,ls")
+
+provider="${ICHY_MODE_PROVIDER:-${PI_PROVIDER:-}}"
+model="${ICHY_MODE_MODEL:-${PI_MODEL:-}}"
+if [[ -n "$model" ]]; then
+  if [[ -n "$provider" ]]; then
+    args+=(--provider "$provider")
+  fi
+  args+=(--model "$model")
+elif [[ -n "$provider" ]]; then
+  echo "dispatch: ignoring provider without model (pi requires --model with --provider)" >&2
+fi
+if [[ -n "${PI_REASONING_LEVEL:-}" ]]; then
+  args+=(--thinking "$PI_REASONING_LEVEL")
+fi
+
+if [[ -n "${ICHY_MODE_PI_ARGS:-}" ]]; then
+  extra_args=()
+  # Intentional word splitting: this is an argv escape hatch.
+  for extra in ${ICHY_MODE_PI_ARGS}; do
+    extra_args+=("$extra")
+  done
+  if [[ ${#extra_args[@]} -gt 0 ]]; then
+    args+=("${extra_args[@]}")
+  fi
+fi
+
+args+=(-- "@$prompt_file")
+
+if [[ "$dry_run" -eq 1 ]]; then
+  printf 'role=%s\n' "$role"
+  printf 'skill_dir=%s\n' "$skill_dir"
+  printf 'cwd=%s\n' "$cwd"
+  printf 'title=%s\n' "$title"
+  printf 'timeout=%s\n' "$timeout_s"
+  if [[ "$keep_tmp" -eq 1 ]]; then
+    printf 'tmp_dir=%s\n' "$tmp_dir"
+  fi
+  for a in ${args[@]+"${args[@]}"}; do
+    printf 'arg=%s\n' "$a"
+  done
+  exit 0
+fi
+
+if [[ "$verbose" -eq 1 ]]; then
+  printf 'dispatch: %s (cwd=%s, timeout=%ss)\n' "$role" "$cwd" "$timeout_s" >&2
+  printf 'dispatch: argv:' >&2
+  for a in ${args[@]+"${args[@]}"}; do
+    printf ' %q' "$a" >&2
+  done
+  printf '\n' >&2
+fi
+
+stdout_file="$tmp_dir/stdout"
+stderr_file="$tmp_dir/stderr"
+marker="$tmp_dir/timed-out"
+
+# Run the child in its own process group when setsid(1) is available, so a
+# timeout or parent signal can take its tool subprocesses with it.
+use_setsid=0
+if command -v setsid >/dev/null 2>&1; then
+  use_setsid=1
+fi
+
+terminate_child() { # <TERM|KILL>
+  if [[ "$use_setsid" -eq 1 ]]; then
+    kill "-$1" "-$child" 2>/dev/null && return 0
+  fi
+  kill "-$1" "$child" 2>/dev/null || true
+}
+
+(
+  cd "$cwd" || exit 1
+  export ICHY_MODE_SUBAGENT=1
+  if [[ "$use_setsid" -eq 1 ]]; then
+    exec setsid "$pi_bin" ${args[@]+"${args[@]}"} </dev/null
+  fi
+  exec "$pi_bin" ${args[@]+"${args[@]}"} </dev/null
+) >"$stdout_file" 2>"$stderr_file" &
+child=$!
+
+# A parent Ctrl-C/SIGTERM must not leave the child running until --timeout.
+on_signal() {
+  terminate_child TERM
+  exit 143
+}
+trap on_signal INT TERM
+
+(
+  sleeper=""
+  trap 'if [[ -n "$sleeper" ]]; then kill "$sleeper" 2>/dev/null; fi; exit 0' TERM INT
+  sleep "$timeout_s" &
+  sleeper=$!
+  wait "$sleeper" || exit 0
+  : >"$marker"
+  terminate_child TERM
+  n=0
+  while kill -0 "$child" 2>/dev/null && [[ "$n" -lt 10 ]]; do
+    sleep 0.5
+    n=$((n + 1))
+  done
+  terminate_child KILL
+) &
+watcher=$!
+
+set +e
+wait "$child"
+status=$?
+set -e
+
+kill -TERM "$watcher" 2>/dev/null || true
+wait "$watcher" 2>/dev/null || true
+
+if [[ -f "$marker" ]]; then
+  echo "dispatch: $role timed out after ${timeout_s}s" >&2
+  status=124
+fi
+
+if [[ -s "$stdout_file" ]]; then
+  cat "$stdout_file"
+fi
+if [[ -s "$stderr_file" && ( "$verbose" -eq 1 || "$status" -ne 0 ) ]]; then
+  tail -n 20 "$stderr_file" >&2
+fi
+if [[ ! -s "$stdout_file" && "$status" -eq 0 ]]; then
+  echo "dispatch: child produced no output" >&2
+fi
+
+exit "$status"

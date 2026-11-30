@@ -1,0 +1,250 @@
+#!/usr/bin/env bash
+# dispatch.sh の契約テスト。実 pi は使わず、argv と終了コードだけを検証する。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+D="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+
+fail() {
+  echo "test-dispatch: FAIL: $*" >&2
+  exit 1
+}
+
+assert_contains() {
+  local haystack="$1" needle="$2" msg="$3"
+  [[ "$haystack" == *"$needle"* ]] || fail "$msg"
+}
+
+assert_not_contains() {
+  local haystack="$1" needle="$2" msg="$3"
+  [[ "$haystack" != *"$needle"* ]] || fail "$msg"
+}
+
+assert_status() { # <expected> <actual> <msg>
+  [[ "$2" -eq "$1" ]] || fail "$3 (expected $1, got $2)"
+}
+
+mkdir -p "$tmpd/bin" "$tmpd/work"
+
+cat >"$tmpd/bin/pi" <<'FAKE'
+#!/usr/bin/env bash
+printf '%s\n' "$@" >"$FAKE_PI_ARGS"
+pwd >"$FAKE_PI_PWD"
+prev=""
+for a in "$@"; do
+  if [[ "$prev" == "--append-system-prompt" ]]; then
+    cp "$a" "$FAKE_PI_SYS"
+  fi
+  prev="$a"
+done
+if [[ -n "${FAKE_PI_SLEEP:-}" ]]; then
+  sleep "$FAKE_PI_SLEEP"
+fi
+if [[ "${FAKE_PI_SILENT:-0}" != "1" ]]; then
+  printf 'child summary line\n'
+fi
+exit "${FAKE_PI_EXIT:-0}"
+FAKE
+chmod +x "$tmpd/bin/pi"
+
+export FAKE_PI_ARGS="$tmpd/args.txt"
+export FAKE_PI_PWD="$tmpd/pwd.txt"
+export FAKE_PI_SYS="$tmpd/sys.md"
+export PATH="$tmpd/bin:$PATH"
+
+# --- dry-run: role, skill dir, inherited model args -------------------------
+out="$(
+  PI_PROVIDER="test-provider" PI_MODEL="test-model" PI_REASONING_LEVEL=high \
+    bash "$D" review --task "review it" --title "T1" --cwd "$tmpd/work" --dry-run
+)"
+assert_contains "$out" "role=review" "dry-run role"
+assert_contains "$out" "skill_dir=$ROOT/skills/ichy-review" "dry-run skill dir"
+assert_contains "$out" "cwd=$tmpd/work" "dry-run cwd"
+assert_contains "$out" "title=T1" "dry-run title"
+assert_contains "$out" $'arg=--no-skills' "dry-run isolates skills"
+assert_contains "$out" $'arg=--provider' "dry-run provider flag"
+assert_contains "$out" $'arg=test-provider' "dry-run provider value"
+assert_contains "$out" $'arg=test-model' "dry-run model value"
+assert_contains "$out" $'arg=--thinking' "dry-run thinking flag"
+assert_contains "$out" $'arg=read,bash,edit,write,grep,find,ls' "tool allowlist"
+assert_contains "$out" $'arg=--' "dry-run prompt separator"
+assert_contains "$out" $'arg=@' "dry-run task file prompt"
+[[ ! -e "$FAKE_PI_ARGS" ]] || fail "dry-run must not start the child"
+
+# --- real run: stdout is the child summary, cwd and sys prompt are passed ---
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  bash "$D" review --task "review the change" --title "Smoke" --cwd "$tmpd/work"
+) >"$tmpd/out.txt" 2>"$tmpd/err.txt"
+assert_contains "$(cat "$tmpd/out.txt")" "child summary line" "child stdout passthrough"
+assert_contains "$(cat "$tmpd/pwd.txt")" "$tmpd/work" "child runs in --cwd"
+sys="$(cat "$FAKE_PI_SYS")"
+assert_contains "$sys" "# ichy-review" "skill body is appended"
+assert_contains "$sys" "skill directory: $ROOT/skills/ichy-review" "skill dir is resolved"
+assert_contains "$sys" "review title: Smoke" "title is embedded"
+args="$(cat "$FAKE_PI_ARGS")"
+assert_contains "$args" "--append-system-prompt" "sys prompt flag"
+assert_contains "$args" "--tools" "tools are restricted"
+assert_contains "$args" "--no-skills" "skills are not discovered in the child"
+
+# --- verbose prints the resolved argv --------------------------------------
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  bash "$D" review --task "verbose run" --title "Verbose" --verbose
+) >"$tmpd/vo.txt" 2>"$tmpd/ve.txt"
+assert_contains "$(cat "$tmpd/ve.txt")" "dispatch: review (cwd=" "verbose header"
+assert_contains "$(cat "$tmpd/ve.txt")" "dispatch: argv:" "verbose argv header"
+assert_contains "$(cat "$tmpd/ve.txt")" "--append-system-prompt" "verbose argv body"
+
+# --- fix role loads ichy-fix (title is required) ---------------------------
+bash "$D" fix --task "fix it" --title "Fix" --dry-run >"$tmpd/fix.txt"
+assert_contains "$(cat "$tmpd/fix.txt")" "skill_dir=$ROOT/skills/ichy-fix" "fix role"
+
+# --- cleanup / execute roles do not require a title ------------------------
+bash "$D" cleanup --task "clean up" --dry-run >"$tmpd/cleanup.txt"
+assert_contains "$(cat "$tmpd/cleanup.txt")" "skill_dir=$ROOT/skills/ichy-cleanup" "cleanup role"
+
+bash "$D" execute --task "build it" --dry-run >"$tmpd/execute.txt"
+assert_contains "$(cat "$tmpd/execute.txt")" "skill_dir=$ROOT/skills/ichy-execute" "execute role"
+
+# --- keep-tmp keeps the instructions and task files -----------------------
+keep_out="$(bash "$D" review --task "keep it" --title "Keep" --dry-run --keep-tmp 2>"$tmpd/keep.err")"
+assert_contains "$keep_out" "tmp_dir=" "keep-tmp reports tmp_dir"
+keep_dir="$(printf '%s\n' "$keep_out" | sed -n 's/^tmp_dir=//p')"
+[[ -d "$keep_dir" ]] || fail "keep-tmp directory should exist"
+[[ -f "$keep_dir/instructions.md" ]] || fail "keep-tmp should keep instructions.md"
+assert_contains "$(cat "$keep_dir/instructions.md")" "- role: ichy-review" "kept sys prompt"
+rm -rf "$keep_dir"
+
+# --- errors ----------------------------------------------------------------
+set +e
+bash "$D" --task "x" --dry-run 2>"$tmpd/e1"; ec=$?
+set -e
+assert_status 2 "$ec" "missing role"
+assert_contains "$(cat "$tmpd/e1")" "unknown role" "missing role message"
+
+set +e
+bash "$D" bogus --task "x" --dry-run 2>"$tmpd/e2"; ec=$?
+set -e
+assert_status 2 "$ec" "unknown role"
+
+set +e
+bash "$D" review --task "x" --dry-run 2>"$tmpd/e3a"; ec=$?
+set -e
+assert_status 2 "$ec" "review without title"
+assert_contains "$(cat "$tmpd/e3a")" "--title is required for review" "review title message"
+
+set +e
+bash "$D" fix --task "x" --dry-run 2>"$tmpd/e3b"; ec=$?
+set -e
+assert_status 2 "$ec" "fix without title"
+assert_contains "$(cat "$tmpd/e3b")" "--title is required for fix" "fix title message"
+
+set +e
+bash "$D" review --title t --dry-run 2>"$tmpd/e3c" </dev/null; ec=$?
+set -e
+assert_status 2 "$ec" "missing task"
+assert_contains "$(cat "$tmpd/e3c")" "task text is required" "missing task message"
+
+set +e
+bash "$D" review --title t --task "x" --cwd "$tmpd/nope" --dry-run 2>"$tmpd/e4"; ec=$?
+set -e
+assert_status 2 "$ec" "bad cwd"
+
+set +e
+bash "$D" review --title t --task "x" --timeout 0 --dry-run 2>"$tmpd/e5"; ec=$?
+set -e
+assert_status 2 "$ec" "bad timeout"
+
+set +e
+bash "$D" review --title t --task "x" --timeout abc --dry-run 2>"$tmpd/e5b"; ec=$?
+set -e
+assert_status 2 "$ec" "non-numeric timeout"
+
+set +e
+bash "$D" review --title t --task-file "$tmpd/nope" 2>"$tmpd/e5c"; ec=$?
+set -e
+assert_status 2 "$ec" "unreadable task-file"
+assert_contains "$(cat "$tmpd/e5c")" "cannot read --task-file" "task-file message"
+
+# nested guard runs before anything else
+set +e
+ICHY_MODE_SUBAGENT=1 bash "$D" review --task "x" --dry-run 2>"$tmpd/e6"; ec=$?
+set -e
+assert_status 4 "$ec" "nested dispatch"
+assert_contains "$(cat "$tmpd/e6")" "nested dispatch" "nested message"
+
+# pi not found
+set +e
+ICHY_PI="$tmpd/no-such-pi" bash "$D" review --title t --task "x" 2>"$tmpd/e7"; ec=$?
+set -e
+assert_status 3 "$ec" "pi not found"
+
+# child failure is propagated
+set +e
+FAKE_PI_EXIT=7 bash "$D" review --title t --task "x" >"$tmpd/o8" 2>"$tmpd/e8"; ec=$?
+set -e
+assert_status 7 "$ec" "child exit status"
+
+# child with no stdout warns
+FAKE_PI_SILENT=1 bash "$D" review --title t --task "x" >"$tmpd/o8b" 2>"$tmpd/e8b"
+assert_contains "$(cat "$tmpd/e8b")" "child produced no output" "empty stdout warning"
+
+# --- provider without model is not passed (pi requires them together) ------
+(
+  unset PI_PROVIDER PI_MODEL
+  ICHY_MODE_PROVIDER="only-provider" bash "$D" review --title t --task "x" --dry-run
+) >"$tmpd/po.txt" 2>"$tmpd/pe.txt"
+assert_not_contains "$(cat "$tmpd/po.txt")" $'arg=--provider' "provider requires model"
+assert_contains "$(cat "$tmpd/pe.txt")" "ignoring provider without model" "provider warning"
+
+# --- extra argv escape hatch ----------------------------------------------
+ICHY_MODE_PI_ARGS="--offline --name extra" \
+  bash "$D" review --title t --task "x" --dry-run >"$tmpd/extra.txt"
+extra="$(cat "$tmpd/extra.txt")"
+assert_contains "$extra" $'arg=--offline' "ICHY_MODE_PI_ARGS offline"
+assert_contains "$extra" $'arg=--name' "ICHY_MODE_PI_ARGS name"
+assert_contains "$extra" $'arg=extra' "ICHY_MODE_PI_ARGS value"
+
+# --- task from file -------------------------------------------------------
+printf 'from file\n' >"$tmpd/task.md"
+bash "$D" review --title t --task-file "$tmpd/task.md" --dry-run >"$tmpd/tf.txt"
+assert_contains "$(cat "$tmpd/tf.txt")" "role=review" "task-file"
+
+# --- timeout ---------------------------------------------------------------
+set +e
+FAKE_PI_SLEEP=10 bash "$D" review --title t --task "x" --timeout 1 >"$tmpd/o9" 2>"$tmpd/e9"; ec=$?
+set -e
+assert_status 124 "$ec" "timeout"
+assert_contains "$(cat "$tmpd/e9")" "timed out" "timeout message"
+
+# --- timeout kills the child's subprocesses too (setsid group kill) --------
+if command -v pgrep >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1; then
+  set +e
+  FAKE_PI_SLEEP=37 bash "$D" review --title t --task "x" --timeout 1 >/dev/null 2>&1
+  set -e
+  sleep 0.3
+  if pgrep -f "sleep 37" >/dev/null 2>&1; then
+    pkill -f "sleep 37" 2>/dev/null || true
+    fail "timed-out child left a grandchild running"
+  fi
+fi
+
+# --- optional real-pi integration (explicit gate) -------------------------
+if [[ "${ICHY_MODE_REAL_PI_TEST:-0}" == "1" ]]; then
+  real_pi="$(command -v pi || true)"
+  [[ -n "$real_pi" ]] || fail "ICHY_MODE_REAL_PI_TEST=1 but pi is not on PATH"
+  mkdir -p "$tmpd/real/tmp"
+  printf 'x\n' >"$tmpd/real/doc.md"
+  ICHY_PI="$real_pi" bash "$D" review \
+    --cwd "$tmpd/real" \
+    --title "dispatch real smoke" \
+    --timeout 180 \
+    --task "対象: doc.md のみ。指摘が無ければ「指摘なし」とだけ返し、レポートは作らない。" \
+    >"$tmpd/real/out" 2>"$tmpd/real/err" ||
+    fail "real pi integration failed: $(tail -n 5 "$tmpd/real/err")"
+fi
+
+echo "test-dispatch: OK"
