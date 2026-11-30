@@ -15,8 +15,10 @@ pstack はスキルを1ディレクトリに集積し、エージェントプラ
 ```
 pistack/
 ├── scripts/
-│   ├── link.sh                 # skills/* を ~/.agents/skills へリンク
+│   ├── link.sh                 # skills/* と extensions/* を pi のユーザーディレクトリへリンク
 │   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
+├── extensions/
+│   └── pistack-title.ts        # 実行中の pistack スキルをターミナルタイトルに出す
 ├── test/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
@@ -38,12 +40,29 @@ pistack/
 ```
 
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
+- 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
 - 反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
 - `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。手元で確かめるには:
 
   ```bash
   ./scripts/verify-bash32.sh   # docker 必須。コンテナ内で verify.sh を実行する
   ```
+
+## 実行中スキルの表示
+
+`extensions/pistack-title.ts` は、実行中の pistack スキルをターミナルのウィンドウタイトルに出す。
+
+```text
+π - pistack                    # 待機中（pi の既定タイトル）
+π - pistack · ichy-review      # ichy-review 実行中
+```
+
+- 対象はこのリポジトリの `skills/<name>/SKILL.md` を持つスキルだけ（`gsd-*` など他のスキルは出さない）
+- `/skill:<name>` で明示起動したときと、モデルが `skills/<name>/SKILL.md` を読んだとき（暗黙起動）に出す
+- エージェントが落ち着いたら（`agent_settled`）既定タイトルに戻す。複数ターンにまたがる実行中は付け直す
+- pi はセッション切替・`/name`・`/reload` でタイトルを書き戻すので、その直後のターンで付け直される
+- `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親はずっと `ichy-mode` を出す
+- 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
 
 ## スキル一覧
 
@@ -103,18 +122,19 @@ pistack/
 
 ### ichy-cleanup
 
-`ichy-review` のレポートをセッション（同じタイトルの `001`〜`NNN`）単位で判定し、解決済みのセッションだけを削除する。未解決のレポートが1件でも残るセッションは `001` から一切消さない。
+`ichy-review` / `ichy-execute` のセッション（同じタイトルの SPEC と REVIEW、`001`〜`NNN`）を単位に判定し、REVIEW がすべて解決済みになったセッションだけを削除する。未解決の REVIEW が1件でも残るセッションは SPEC を含め `001` から一切消さない。SPEC だけのセッションは未レビューの仕様として残す。
 
 - 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
-- 削除対象は `*-REVIEW.md` のみ。同じディレクトリの `*-SPEC.md` は一覧にも削除対象にも出ず、`--apply` 後も残る（掃除したいときは手動で）
-- 明示パスも `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` の形が必要。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
-- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE` / `KEEP`（残す理由付き）を一覧し、`--apply` で削除する
-- 解決済みの定義: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
-- 残すもの: セッション内に未解決が残るレポート（`session unresolved (see <report>)` と表示）、`status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
-- 安全弁: `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイル（`--allow-tracked`）も既定で残す
-- `--keep-latest` で同じタイトルの最新レポートを1件だけ残せる（履歴を残したいとき）。`--keep-superseded` は `superseded` のファイルだけ残す
-- 判定はフロントマターの `status` と各指摘の `状態` のみ。本文を読んで推測しない
+- 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外
+- 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時は SPEC を含むセッションの全ファイルを削除する。REVIEW が1件もない SPEC のみのセッションは削除しない（`spec only; no REVIEW in session`）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない
+- 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。渡したファイルの**同じディレクトリ・同じ slug のセッション全体**が対象（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
+- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC 行は指摘数を出さない。集計は SPEC を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）
+- 解決済みの定義（REVIEW のみ）: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
+- 残すもの: セッション内に未解決の REVIEW が残るファイル（`session unresolved (see <report>)` と表示）、SPEC のみのセッション、REVIEW の `status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
+- 安全弁: REVIEW が `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイルは SPEC / REVIEW とも既定で残す（`--allow-tracked` で許可）
+- `--keep-latest` でセッション内のファイル名順の最新1件だけ残せる（SPEC / REVIEW を問わない。履歴を残したいとき）。`--keep-superseded` は SPEC / REVIEW の `superseded` を残す
+- 判定は REVIEW のフロントマターの `status` と各指摘の `状態` のみ。SPEC の status や本文を読んで推測しない
 
 ### ichy-execute
 

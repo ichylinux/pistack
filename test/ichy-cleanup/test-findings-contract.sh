@@ -34,7 +34,18 @@ for fixture in "$FIXTURES"/*.md; do
   report="$d/tmp/pistack/2025-01-01-contract-001-REVIEW.md"
   cp "$fixture" "$report"
 
-  # cleanup 側: レポート1件の状況行 "open <未対応>/<総数>" から読む
+  # SPEC は指摘レポートではない。同じセッションに open 指摘を持つ SPEC を置いても
+  # REVIEW の件数（open/total）を変えないことを確かめる。
+  cat >"$d/tmp/pistack/2025-01-01-contract-002-SPEC.md" <<'EOF'
+---
+status: implemented
+---
+### R-001 [high] spec finding must not be counted
+
+- 状態: open
+EOF
+
+  # cleanup 側: REVIEW の状況行 "open <未対応>/<総数>" から読む（SPEC 行には出ない）
   out="$(cd "$d" && "$CR")"
   line="$(printf '%s\n' "$out" | grep -m1 -E 'open [0-9]+/[0-9]+' || true)"
   [[ -n "$line" ]] || fail "$name: cleanup printed no counts"

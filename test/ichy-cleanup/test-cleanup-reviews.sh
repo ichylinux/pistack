@@ -71,15 +71,22 @@ mk_seq() { # <dir> <slug> <nnn> <status|-> [findings...]
   mk_report "$dir/tmp/pistack/2025-01-01-$slug-$nnn-REVIEW.md" "$@"
 }
 
+mk_spec() { # <dir> <slug> <nnn> <status|-> [findings...]
+  local dir="$1" slug="$2" nnn="$3"
+  shift 3
+  mkdir -p "$dir/tmp/pistack"
+  mk_report "$dir/tmp/pistack/2025-01-01-$slug-$nnn-SPEC.md" "$@"
+}
+
 # --- ドライランは何も消さない ---
 d="$tmpd/dry"
 mkdir -p "$d/tmp"
 mk_case "$d" ok ok
 mk_case "$d" done fixed R-001:high:fixed
 out="$(cd "$d" && "$CR")"
-assert_contains "$out" 'DELETE [ok' "ok should be a delete candidate"
-assert_contains "$out" 'DELETE [fixed' "fixed should be a delete candidate"
-assert_contains "$out" 'dry run: 2 report(s) would be deleted' "dry run summary"
+assert_contains "$out" 'DELETE [REVIEW][ok' "ok should be a delete candidate"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "fixed should be a delete candidate"
+assert_contains "$out" 'dry run: 2 file(s) would be deleted' "dry run summary"
 [[ -f "$d/tmp/pistack/2025-01-01-ok-001-REVIEW.md" ]] || fail "dry run must not delete"
 
 # dir 引数なし + tmp/ 自動選択
@@ -97,7 +104,7 @@ mk_case "$d" inconsistent fixed R-001:high:open
 mk_case "$d" nostatus - R-001:high:fixed
 mk_case "$d" replaced superseded R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply)"
-assert_contains "$out" 'deleted 4 report(s); 4 left in tmp/pistack' "default delete set"
+assert_contains "$out" 'deleted 4 file(s); 4 left in tmp/pistack' "default delete set"
 for gone in ok done nosfindings replaced; do
   [[ ! -e "$d/tmp/pistack/2025-01-01-$gone-001-REVIEW.md" ]] || fail "$gone should be deleted"
 done
@@ -121,6 +128,20 @@ out="$(cd "$d" && "$CR" --keep-superseded --apply)"
 assert_contains "$out" 'nothing to delete' "superseded kept with flag"
 [[ -f "$d/tmp/pistack/2025-01-01-replaced-001-REVIEW.md" ]] || fail "--keep-superseded must keep the file"
 
+# --- superseded SPEC も --keep-superseded で残す ---
+d="$tmpd/superseded-spec"
+mkdir -p "$d/tmp"
+mk_seq "$d" title 001 fixed R-001:high:fixed
+mk_spec "$d" title 002 superseded
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'DELETE [SPEC][superseded' "superseded SPEC is a delete target by default"
+out="$(cd "$d" && "$CR" --keep-superseded)"
+assert_contains "$out" 'KEEP   [SPEC][superseded' "superseded SPEC is labelled SPEC"
+assert_contains "$out" 'superseded; kept by --keep-superseded' "SPEC keep-superseded reason"
+out="$(cd "$d" && "$CR" --keep-superseded --apply)"
+assert_contains "$out" 'deleted 1 file(s); 1 left in tmp/pistack' "only the REVIEW is deleted with --keep-superseded"
+[[ -f "$d/tmp/pistack/2025-01-01-title-002-SPEC.md" ]] || fail "--keep-superseded must keep the superseded SPEC"
+
 # --- --keep-latest は同じタイトル（同 slug）の最新だけ残す ---
 d="$tmpd/latest"
 mkdir -p "$d/tmp"
@@ -131,7 +152,7 @@ out="$(cd "$d" && "$CR" --keep-latest --apply)"
 [[ ! -e "$d/tmp/pistack/2025-01-01-title-001-REVIEW.md" ]] || fail "older report should be deleted"
 [[ -f "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" ]] || fail "newest report should be kept"
 [[ -f "$d/tmp/pistack/2025-01-01-other-001-REVIEW.md" ]] || fail "newest of another title should be kept"
-assert_contains "$out" 'newest report for this title (--keep-latest)' "keep-latest reason"
+assert_contains "$out" 'newest file for this session (--keep-latest)' "keep-latest reason"
 
 # 同一 mtime でもゼロ詰め NNN の辞書順で 010 を最新とする
 # （002 vs 010 の比較なので、数値比較ではなく文字列比較でも正しく動く）
@@ -143,7 +164,7 @@ touch -t 202501010000 "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" "$d/tmp/pi
 out="$(cd "$d" && "$CR" --keep-latest --apply)"
 [[ ! -e "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" ]] || fail "same-mtime older sequence should be deleted"
 [[ -f "$d/tmp/pistack/2025-01-01-title-010-REVIEW.md" ]] || fail "same-mtime larger sequence should be kept"
-assert_contains "$out" 'newest report for this title (--keep-latest)' "same-mtime keep-latest reason"
+assert_contains "$out" 'newest file for this session (--keep-latest)' "same-mtime keep-latest reason"
 
 # R-005: 生成側と掃除側で slug 解析が一致する（同じタイトルが同セッションになる）
 d="$tmpd/cross-parse"
@@ -153,7 +174,7 @@ mkdir -p "$d/tmp"
 out="$(cd "$d" && "$CR" --keep-latest --apply)"
 [[ ! -e "$d/tmp/pistack/$(date +%Y-%m-%d)-topic-2-001-REVIEW.md" ]] || fail "new-review-file and cleanup should agree on the slug"
 [[ -f "$d/tmp/pistack/$(date +%Y-%m-%d)-topic-2-002-REVIEW.md" ]] || fail "newest generated report should be kept"
-assert_contains "$out" 'newest report for this title (--keep-latest)' "cross-script slug agreement"
+assert_contains "$out" 'newest file for this session (--keep-latest)' "cross-script slug agreement"
 
 # slug が部分一致しても別タイトルは巻き込まない（title と title-extra）
 d="$tmpd/slug"
@@ -174,7 +195,30 @@ mk_seq "$d" topic-2 002 fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --keep-latest --apply)"
 [[ ! -e "$d/tmp/pistack/2025-01-01-topic-2-001-REVIEW.md" ]] || fail "numeric slug older report should be deleted"
 [[ -f "$d/tmp/pistack/2025-01-01-topic-2-002-REVIEW.md" ]] || fail "numeric slug newest report should be kept"
-assert_contains "$out" 'newest report for this title (--keep-latest)' "numeric slug keep-latest reason"
+assert_contains "$out" 'newest file for this session (--keep-latest)' "numeric slug keep-latest reason"
+
+# --keep-latest は SPEC / REVIEW を問わずファイル名順の最新1件を残す
+# （001-SPEC + 002-REVIEW -> REVIEW を残す）
+d="$tmpd/latest-spec-old"
+mkdir -p "$d/tmp"
+mk_spec "$d" title 001 implemented
+mk_seq "$d" title 002 fixed R-001:high:fixed
+out="$(cd "$d" && "$CR" --keep-latest --apply)"
+assert_contains "$out" 'deleted 1 file(s); 1 left in tmp/pistack' "latest across SPEC/REVIEW"
+[[ ! -e "$d/tmp/pistack/2025-01-01-title-001-SPEC.md" ]] || fail "older SPEC should be deleted"
+[[ -f "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" ]] || fail "newest REVIEW should be kept"
+assert_contains "$out" 'newest file for this session (--keep-latest)' "newest REVIEW reason"
+
+# （001-REVIEW + 002-SPEC -> SPEC を残す）
+d="$tmpd/latest-spec-new"
+mkdir -p "$d/tmp"
+mk_seq "$d" title 001 fixed R-001:high:fixed
+mk_spec "$d" title 002 implemented
+out="$(cd "$d" && "$CR" --keep-latest --apply)"
+assert_contains "$out" 'deleted 1 file(s); 1 left in tmp/pistack' "latest across REVIEW/SPEC"
+[[ ! -e "$d/tmp/pistack/2025-01-01-title-001-REVIEW.md" ]] || fail "older REVIEW should be deleted"
+[[ -f "$d/tmp/pistack/2025-01-01-title-002-SPEC.md" ]] || fail "newest SPEC should be kept"
+assert_contains "$out" 'KEEP   [SPEC][implemented' "newest SPEC is labelled SPEC"
 
 # --- status ok + open 指摘の不整合も未解決扱い（is_resolved の ok 分岐） ---
 d="$tmpd/ok-open"
@@ -193,7 +237,7 @@ mk_seq "$d" title 002 open R-001:high:open R-002:low:fixed
 mk_case "$d" other fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply)"
 assert_contains "$out" 'session unresolved (see 2025-01-01-title-002-REVIEW.md)' "older report of unresolved session"
-assert_contains "$out" 'deleted 1 report(s); 2 left in tmp/pistack' "only resolved sessions are deleted"
+assert_contains "$out" 'deleted 1 file(s); 2 left in tmp/pistack' "only resolved sessions are deleted"
 [[ -f "$d/tmp/pistack/2025-01-01-title-001-REVIEW.md" ]] || fail "001 of unresolved session must be kept"
 [[ -f "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" ]] || fail "unresolved report must be kept"
 [[ ! -e "$d/tmp/pistack/2025-01-01-other-001-REVIEW.md" ]] || fail "resolved session should be deleted"
@@ -201,9 +245,9 @@ assert_contains "$out" 'deleted 1 report(s); 2 left in tmp/pistack' "only resolv
 # セッションが解決したら 001 からまとめて削除
 sed -i -e 's/^status: open/status: fixed/' -e 's/^- 状態: open/- 状態: fixed/' "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md"
 out="$(cd "$d" && "$CR" --apply)"
-assert_contains "$out" 'deleted 2 report(s); 0 left in tmp/pistack' "resolved session deleted from 001"
+assert_contains "$out" 'deleted 2 file(s); 0 left in tmp/pistack' "resolved session deleted from 001"
 
-# --- R-002: 同じディレクトリの *-SPEC.md は一覧にも削除対象にもならない ---
+# --- 解決済み REVIEW と同じセッションの SPEC はまとめて削除する ---
 d="$tmpd/spec-mixed"
 mkdir -p "$d/tmp"
 mk_case "$d" withspec fixed R-001:high:fixed
@@ -211,7 +255,7 @@ cat >"$d/tmp/pistack/2025-01-01-withspec-002-SPEC.md" <<'EOF'
 ---
 status: implemented
 ---
-### R-001 [high] spec must not be listed
+### R-001 [high] spec findings must not be counted
 
 - 状態: open
 EOF
@@ -221,10 +265,62 @@ out="$(cd "$d" && "$CR" --apply)"
 rc=$?
 set -e
 assert_status 0 "$rc" "cleanup should succeed with a SPEC next to a REVIEW"
-assert_contains "$out" 'deleted 1 report(s); 0 left in tmp/pistack' "only the REVIEW is deleted next to a SPEC"
-assert_not_contains "$out" 'SPEC.md' "*-SPEC.md must not be listed"
+assert_contains "$out" 'deleted 2 file(s); 0 left in tmp/pistack' "REVIEW and SPEC are deleted together"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "DELETE line labels REVIEW"
+assert_contains "$out" 'DELETE [SPEC][implemented' "DELETE line labels SPEC"
+spec_line="$(printf '%s\n' "$out" | grep '2025-01-01-withspec-002-SPEC.md')"
+assert_not_contains "$spec_line" 'open ' "SPEC line must not show findings counts"
 [[ ! -e "$d/tmp/pistack/2025-01-01-withspec-001-REVIEW.md" ]] || fail "resolved REVIEW should be deleted"
-[[ -f "$d/tmp/pistack/2025-01-01-withspec-002-SPEC.md" ]] || fail "*-SPEC.md must survive --apply"
+[[ ! -e "$d/tmp/pistack/2025-01-01-withspec-002-SPEC.md" ]] || fail "SPEC of a resolved session should be deleted"
+
+# --- SPEC のみのセッションは削除しない（未レビューの仕様を消さない） ---
+d="$tmpd/spec-only"
+mkdir -p "$d/tmp"
+mk_spec "$d" only 001 draft
+mk_spec "$d" blocked 001 blocked
+mk_spec "$d" done 001 implemented
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'KEEP   [SPEC][draft' "draft SPEC is kept"
+assert_contains "$out" 'KEEP   [SPEC][blocked' "blocked SPEC is kept"
+assert_contains "$out" 'KEEP   [SPEC][implemented' "implemented SPEC is kept without a REVIEW"
+assert_contains "$out" 'spec only; no REVIEW in session' "spec-only reason"
+assert_contains "$out" 'nothing to delete (3 file(s) checked)' "spec-only session is not deleted"
+[[ -f "$d/tmp/pistack/2025-01-01-only-001-SPEC.md" ]] || fail "draft SPEC must survive --apply"
+[[ -f "$d/tmp/pistack/2025-01-01-blocked-001-SPEC.md" ]] || fail "blocked SPEC must survive --apply"
+[[ -f "$d/tmp/pistack/2025-01-01-done-001-SPEC.md" ]] || fail "implemented SPEC must survive without a REVIEW"
+
+# --- SPEC の status は解決判定に混ぜない（draft でも REVIEW が解決済みなら削除） ---
+d="$tmpd/spec-draft-resolved"
+mkdir -p "$d/tmp"
+mk_seq "$d" title 001 fixed R-001:high:fixed
+mk_spec "$d" title 002 draft
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'deleted 2 file(s); 0 left in tmp/pistack' "SPEC status does not block a resolved session"
+assert_contains "$out" 'DELETE [SPEC][draft' "draft SPEC is labelled and deleted"
+[[ ! -e "$d/tmp/pistack/2025-01-01-title-001-REVIEW.md" ]] || fail "resolved REVIEW should be deleted"
+[[ ! -e "$d/tmp/pistack/2025-01-01-title-002-SPEC.md" ]] || fail "draft SPEC of a resolved session should be deleted"
+
+# --- 未解決 REVIEW と同じセッションの SPEC は status にかかわらず残す ---
+d="$tmpd/spec-unresolved"
+mkdir -p "$d/tmp"
+mk_spec "$d" title 001 implemented
+mk_seq "$d" title 002 open R-001:high:open
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'KEEP   [SPEC][implemented' "SPEC line labels SPEC"
+assert_contains "$out" 'session unresolved (see 2025-01-01-title-002-REVIEW.md)' "SPEC is kept with an unresolved session"
+assert_contains "$out" 'nothing to delete (2 file(s) checked)' "unresolved session keeps every file"
+[[ -f "$d/tmp/pistack/2025-01-01-title-001-SPEC.md" ]] || fail "SPEC must be kept with an open REVIEW"
+[[ -f "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" ]] || fail "open REVIEW must be kept"
+
+# --- 新形式でない *-SPEC.md は探索しない ---
+d="$tmpd/spec-noise"
+mkdir -p "$d/tmp/pistack"
+mk_report "$d/tmp/pistack/notes-SPEC.md" implemented
+mk_case "$d" normal fixed R-001:high:fixed
+out="$(cd "$d" && "$CR" --apply 2>"$tmpd/spec-noise-err")"
+assert_contains "$out" 'deleted 1 file(s); 0 left in tmp/pistack' "misnamed *-SPEC.md is not counted"
+assert_contains "$(cat "$tmpd/spec-noise-err")" 'ignoring notes-SPEC.md' "misnamed *-SPEC.md warns"
+[[ -f "$d/tmp/pistack/notes-SPEC.md" ]] || fail "misnamed *-SPEC.md must not be deleted"
 
 # --- 旧 tmp/ 直下は対象外（一覧に出さず、絶対に消さない） ---
 d="$tmpd/legacy-skipped"
@@ -233,7 +329,7 @@ mk_report "$d/tmp/2025-01-01-legacy-001-REVIEW.md" fixed R-001:high:fixed
 mk_report "$d/tmp/pistack/2025-01-01-title-001-REVIEW.md" open R-001:high:open
 mk_report "$d/tmp/pistack/2025-01-01-other-001-REVIEW.md" fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply)"
-assert_contains "$out" 'deleted 1 report(s); 1 left in tmp/pistack' "only tmp/pistack is scanned"
+assert_contains "$out" 'deleted 1 file(s); 1 left in tmp/pistack' "only tmp/pistack is scanned"
 assert_not_contains "$out" '2025-01-01-legacy-001-REVIEW.md' "legacy tmp/ report is not listed"
 [[ -f "$d/tmp/2025-01-01-legacy-001-REVIEW.md" ]] || fail "legacy tmp/ report must not be deleted"
 [[ -f "$d/tmp/pistack/2025-01-01-title-001-REVIEW.md" ]] || fail "open namespace report must be kept"
@@ -244,7 +340,7 @@ d="$tmpd/oldname-skipped"
 mkdir -p "$d/tmp/pistack"
 mk_report "$d/tmp/pistack/2025-01-01-REVIEW-old-001.md" fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply 2>"$tmpd/oldname-err")"
-assert_contains "$out" 'no *-REVIEW.md in tmp/pistack' "old-format filename is not scanned"
+assert_contains "$out" 'no *-SPEC.md / *-REVIEW.md in tmp/pistack' "old-format filename is not scanned"
 assert_contains "$(cat "$tmpd/oldname-err")" 'legacy report(s) ignored' "old-format filename shows a legacy hint"
 [[ -f "$d/tmp/pistack/2025-01-01-REVIEW-old-001.md" ]] || fail "old-format filename must not be deleted"
 
@@ -254,7 +350,7 @@ mkdir -p "$d/tmp/pistack"
 mk_report "$d/tmp/pistack/2025-01-01-REVIEW-old-001.md" open R-001:high:open
 mk_report "$d/tmp/pistack/2025-01-01-new-001-REVIEW.md" fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply 2>"$tmpd/legacy-mixed-err")"
-assert_contains "$out" 'deleted 1 report(s); 0 left in tmp/pistack' "mixed dir deletes only the new format"
+assert_contains "$out" 'deleted 1 file(s); 0 left in tmp/pistack' "mixed dir deletes only the new format"
 assert_not_contains "$out" 'REVIEW-old-001.md' "legacy report is not listed"
 assert_contains "$(cat "$tmpd/legacy-mixed-err")" 'legacy report(s) ignored' "mixed dir shows a legacy hint"
 [[ -f "$d/tmp/pistack/2025-01-01-REVIEW-old-001.md" ]] || fail "legacy report must survive a mixed-directory cleanup"
@@ -266,7 +362,7 @@ mkdir -p "$d/tmp/pistack"
 mk_report "$d/tmp/pistack/notes-REVIEW-bar.md" fixed R-001:high:fixed
 mk_case "$d" normal fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply 2>"$tmpd/nonlegacy-err")"
-assert_contains "$out" 'deleted 1 report(s); 0 left in tmp/pistack' "valid report is still cleaned"
+assert_contains "$out" 'deleted 1 file(s); 0 left in tmp/pistack' "valid report is still cleaned"
 assert_not_contains "$(cat "$tmpd/nonlegacy-err")" 'legacy report(s) ignored' "non-legacy *-REVIEW-* must not be counted as legacy"
 assert_not_contains "$(cat "$tmpd/nonlegacy-err")" 'ignoring notes-REVIEW-bar.md' "non-legacy *-REVIEW-* is silently ignored"
 [[ -f "$d/tmp/pistack/notes-REVIEW-bar.md" ]] || fail "non-legacy *-REVIEW-* must not be deleted"
@@ -279,7 +375,7 @@ mk_report "$d/tmp/pistack/2025-01-02-REVIEW-beta-001.md" open R-001:high:open
 mk_report "$d/tmp/pistack/notes-REVIEW-bar.md" fixed R-001:high:fixed
 mk_case "$d" current fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" 2>"$tmpd/legacy-count-err")"
-assert_contains "$out" 'dry run: 1 report(s) would be deleted' "only the new-format report is a candidate"
+assert_contains "$out" 'dry run: 1 file(s) would be deleted' "only the new-format report is a candidate"
 assert_contains "$(cat "$tmpd/legacy-count-err")" '2 legacy report(s) ignored' "legacy hint counts only old-format names"
 assert_not_contains "$(cat "$tmpd/legacy-count-err")" '3 legacy report(s) ignored' "legacy hint must not count non-legacy names"
 
@@ -289,7 +385,7 @@ mkdir -p "$fb/pistack" "$tmpd/no-tmp-here"
 mk_report "$fb/2025-01-01-root-001-REVIEW.md" fixed R-001:high:fixed
 mk_report "$fb/pistack/2025-01-01-ns-001-REVIEW.md" fixed R-001:high:fixed
 out="$(cd "$tmpd/no-tmp-here" && CLEANUP_REVIEWS_TMP_DIR="$fb" "$CR" --apply)"
-assert_contains "$out" 'deleted 1 report(s); 0 left in' "fallback uses <dir>/pistack only"
+assert_contains "$out" 'deleted 1 file(s); 0 left in' "fallback uses <dir>/pistack only"
 [[ -f "$fb/2025-01-01-root-001-REVIEW.md" ]] || fail "fallback root report must be left alone"
 [[ ! -e "$fb/pistack/2025-01-01-ns-001-REVIEW.md" ]] || fail "pistack fallback report should be deleted"
 
@@ -311,7 +407,7 @@ mkdir -p "$d/tmp"
 mk_seq "$d" title 001 superseded R-001:high:open
 mk_seq "$d" title 002 fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply)"
-assert_contains "$out" 'deleted 2 report(s); 0 left in tmp/pistack' "superseded deleted in resolved session"
+assert_contains "$out" 'deleted 2 file(s); 0 left in tmp/pistack' "superseded deleted in resolved session"
 
 # セッションが未解決なら superseded も残す
 d="$tmpd/session-superseded-blocked"
@@ -339,7 +435,33 @@ if command -v git >/dev/null 2>&1; then
   assert_contains "$out" 'tracked by git; pass --allow-tracked to delete' "tracked reason"
   [[ -f "$d/tmp/pistack/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked file must be kept"
   out="$(cd "$d" && "$CR" --allow-tracked --apply)"
-  assert_contains "$out" 'deleted 1 report(s); 0 left in tmp/pistack' "tracked file deleted with --allow-tracked"
+  assert_contains "$out" 'deleted 1 file(s); 0 left in tmp/pistack' "tracked file deleted with --allow-tracked"
+
+  # SPEC も git 管理下なら既定で残し、--allow-tracked で削除する
+  d="$tmpd/git-spec"
+  mkdir -p "$d/tmp"
+  mk_spec "$d" tracked 001 implemented
+  (
+    cd "$d"
+    git init -q .
+    git config user.email t@example.com
+    git config user.name t
+    git add -A
+    git commit -qm init
+  )
+  mk_seq "$d" tracked 002 fixed R-001:high:fixed
+  out="$(cd "$d" && "$CR" --apply)"
+  assert_contains "$out" 'KEEP   [SPEC][implemented' "tracked SPEC is labelled SPEC"
+  assert_contains "$out" 'tracked by git; pass --allow-tracked to delete' "tracked SPEC reason"
+  assert_contains "$out" 'deleted 1 file(s); 1 left in tmp/pistack' "only the untracked REVIEW is deleted"
+  [[ -f "$d/tmp/pistack/2025-01-01-tracked-001-SPEC.md" ]] || fail "tracked SPEC must be kept"
+  [[ ! -e "$d/tmp/pistack/2025-01-01-tracked-002-REVIEW.md" ]] || fail "untracked REVIEW should be deleted"
+  # SPEC だけでは未レビュー扱いで消せないので、解決済み REVIEW を足してから許可する
+  mk_seq "$d" tracked 003 fixed R-001:high:fixed
+  out="$(cd "$d" && "$CR" --allow-tracked --apply)"
+  assert_contains "$out" 'deleted 2 file(s); 0 left in tmp/pistack' "tracked SPEC deleted with --allow-tracked"
+  [[ ! -e "$d/tmp/pistack/2025-01-01-tracked-001-SPEC.md" ]] || fail "tracked SPEC should be deleted with --allow-tracked"
+  [[ ! -e "$d/tmp/pistack/2025-01-01-tracked-003-REVIEW.md" ]] || fail "new REVIEW should be deleted with the SPEC"
 else
   echo "test-cleanup-reviews: skip git checks (git not found)" >&2
 fi
@@ -350,12 +472,33 @@ mkdir -p "$d/tmp"
 mk_case "$d" ok ok
 echo 'not a report' >"$d/tmp/pistack/notes.md"
 out="$("$CR" "$d/tmp/pistack/2025-01-01-ok-001-REVIEW.md" --apply)"
-assert_contains "$out" 'deleted 1 report(s); 0' "single file argument"
+assert_contains "$out" 'deleted 1 file(s); 0' "single file argument"
 out="$(cd "$d" && "$CR")"
-assert_contains "$out" 'no *-REVIEW.md in tmp/pistack' "non-review files are ignored"
+assert_contains "$out" 'no *-SPEC.md / *-REVIEW.md in tmp/pistack' "non-review files are ignored"
 mkdir -p "$d/empty"
 out="$("$CR" "$d/empty")"
-assert_contains "$out" 'no *-REVIEW.md' "empty dir message"
+assert_contains "$out" 'no *-SPEC.md / *-REVIEW.md' "empty dir message"
+
+# --- 明示パスは同じディレクトリ・同じ slug のセッション全体を対象にする ---
+d="$tmpd/explicit-session"
+mkdir -p "$d/tmp"
+mk_seq "$d" withspec 001 fixed R-001:high:fixed
+mk_spec "$d" withspec 002 implemented
+mk_seq "$d" other 001 fixed R-001:high:fixed
+out="$(cd "$d" && "$CR" "$d/tmp/pistack/2025-01-01-withspec-002-SPEC.md" --apply)"
+assert_contains "$out" 'deleted 2 file(s); 0 left in' "explicit SPEC targets the whole session"
+[[ ! -e "$d/tmp/pistack/2025-01-01-withspec-001-REVIEW.md" ]] || fail "explicit SPEC should delete the session REVIEW"
+[[ ! -e "$d/tmp/pistack/2025-01-01-withspec-002-SPEC.md" ]] || fail "explicit SPEC should delete itself"
+[[ -f "$d/tmp/pistack/2025-01-01-other-001-REVIEW.md" ]] || fail "another slug must be left alone"
+
+d="$tmpd/explicit-session-review"
+mkdir -p "$d/tmp"
+mk_spec "$d" title 001 implemented
+mk_seq "$d" title 002 fixed R-001:high:fixed
+out="$("$CR" "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" --apply)"
+assert_contains "$out" 'deleted 2 file(s); 0 left in' "explicit REVIEW targets the whole session"
+[[ ! -e "$d/tmp/pistack/2025-01-01-title-001-SPEC.md" ]] || fail "explicit REVIEW should delete the session SPEC"
+[[ ! -e "$d/tmp/pistack/2025-01-01-title-002-REVIEW.md" ]] || fail "explicit REVIEW should delete itself"
 
 # --- R-001: 新形式でない *-REVIEW.md は対象外（削除しない） ---
 d="$tmpd/noise"
@@ -363,7 +506,7 @@ mkdir -p "$d/tmp/pistack"
 mk_report "$d/tmp/pistack/notes-REVIEW.md" ok
 mk_case "$d" normal fixed R-001:high:fixed
 out="$(cd "$d" && "$CR" --apply 2>"$tmpd/noise-err")"
-assert_contains "$out" 'deleted 1 report(s); 0 left in tmp/pistack' "misnamed *-REVIEW.md is not counted"
+assert_contains "$out" 'deleted 1 file(s); 0 left in tmp/pistack' "misnamed *-REVIEW.md is not counted"
 assert_contains "$(cat "$tmpd/noise-err")" 'ignoring notes-REVIEW.md' "misnamed *-REVIEW.md warns"
 [[ -f "$d/tmp/pistack/notes-REVIEW.md" ]] || fail "misnamed *-REVIEW.md must not be deleted"
 [[ ! -e "$d/tmp/pistack/2025-01-01-normal-001-REVIEW.md" ]] || fail "valid resolved report should be deleted"

@@ -60,10 +60,24 @@ lacks skills/ichy-fix/SKILL.md 'レポートは `tmp/` 配下のまま。'
 lacks skills/ichy-cleanup/SKILL.md 'レポートはカレントの `tmp/` 配下のみ'
 lacks skills/ichy-mode/SKILL.md '子のレポートはそのディレクトリの `tmp/` に出る'
 
-# SPEC は REVIEW と同じ場所に残る（cleanup の削除対象・ichy-mode の残件数は REVIEW のみ）— R-003
+# cleanup は同じセッションの SPEC も REVIEW と一緒に削除する — R-003
+# （SPEC は指摘レポートではないので、解決判定と指摘件数には使わない）
 has README.md '*-SPEC.md'
 has skills/ichy-cleanup/SKILL.md '*-SPEC.md'
 has skills/ichy-mode/SKILL.md '*-SPEC.md'
+has README.md 'spec only; no REVIEW in session'
+has README.md '[SPEC]'
+has README.md 'file(s)'
+has skills/ichy-cleanup/SKILL.md 'spec only; no REVIEW in session'
+has skills/ichy-cleanup/SKILL.md '[REVIEW]'
+has skills/ichy-cleanup/SKILL.md '[SPEC]'
+has skills/ichy-cleanup/SKILL.md 'file(s)'
+has skills/ichy-cleanup/SKILL.md 'セッション全体'
+has skills/ichy-cleanup/scripts/cleanup-reviews.sh '*-SPEC.md'
+lacks README.md '削除対象は `*-REVIEW.md` のみ'
+lacks README.md '`*-SPEC.md` は一覧にも削除対象にも出ず'
+lacks skills/ichy-cleanup/SKILL.md '削除対象は `*-REVIEW.md` のみ'
+lacks skills/ichy-cleanup/SKILL.md '`*-SPEC.md` は対象外'
 
 # レポート名は YYYY-MM-DD-<slug>-<NNN>-REVIEW.md（REVIEW は末尾）
 has README.md 'YYYY-MM-DD-<slug>-<NNN>-REVIEW.md'
