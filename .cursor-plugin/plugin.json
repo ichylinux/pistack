@@ -1,0 +1,12 @@
+{
+  "name": "pistack",
+  "displayName": "pistack",
+  "version": "0.1.0",
+  "description": "ichy のレビュー、実装、修正、掃除を Pi と Cursor で回すスキルスタック。",
+  "license": "MIT",
+  "keywords": ["pistack", "ichy", "review", "workflow"],
+  "skills": "./skills/",
+  "agents": "./agents/",
+  "repository": "https://github.com/ichylinux/pistack",
+  "homepage": "https://github.com/ichylinux/pistack"
+}

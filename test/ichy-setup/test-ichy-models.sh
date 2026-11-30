@@ -215,4 +215,137 @@ assert_status 0 "$ec" "show still prints the table for an invalid value"
 assert_not_contains "$(cat "$tmpd/show.out")" 'pi --model $(id)' "show does not print a shell command"
 assert_contains "$(cat "$tmpd/show.out")" 'skipped' "show says the launch command was skipped"
 
+export ICHY_SETUP_CONFIG="$tmpd/cursor.conf"
+
+out="$(bash "$S" launch implementer --host cursor)"
+assert_eq "cursor-model: inherit" "$out" "unset cursor_model inherits the parent"
+[[ ! -e "$tmpd/cursor.conf" ]] || fail "launch must not create the config"
+
+out="$(bash "$S" show)"
+assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence"
+assert_contains "$out" "pdm -" "show prints - for an unset cursor_model"
+assert_contains "$out" "PdM: 設定なし" "missing pi model still uses the pi fallback text"
+
+expect_status 2 "provider still requires a pi model" set pdm --provider only --cursor-model claude-opus-5-5-xhigh
+expect_status 1 "failed set does not write cursor_model" get pdm cursor_model
+[[ ! -e "$tmpd/cursor.conf" ]] || fail "rejected set must not create the config"
+
+expect_status 2 "--cursor-model needs a value" set implementer --cursor-model
+expect_status 2 "--host needs a value" launch implementer --host
+expect_status 2 "unknown host" launch implementer --host wind
+assert_contains "$(cat "$tmpd/last.err")" "unknown host" "unknown host message"
+
+bash "$S" set implementer --cursor-model claude-opus-5-5-xhigh >/dev/null
+assert_eq "claude-opus-5-5-xhigh" "$(get_value implementer cursor_model)" "cursor_model roundtrip"
+expect_status 1 "cursor_model does not require a pi model" get implementer model
+assert_eq "cursor-model: claude-opus-5-5-xhigh" "$(bash "$S" launch implementer --host cursor)" "launch --host cursor prints the slug"
+assert_eq "pi" "$(bash "$S" launch implementer)" "launch without --host stays the pi command"
+assert_eq "pi" "$(bash "$S" launch implementer --host pi)" "--host pi matches launch without --host"
+assert_contains "$(cat "$tmpd/cursor.conf")" "implementer_cursor_model=claude-opus-5-5-xhigh" "config stores cursor_model"
+
+bash "$S" set reviewer --cursor-model=claude-opus-5-5-xhigh >/dev/null
+assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "equals form sets cursor_model"
+
+bash "$S" set implementer --cursor-model "" >/dev/null
+expect_status 1 "empty cursor_model deletes the key" get implementer cursor_model
+assert_not_contains "$(cat "$tmpd/cursor.conf")" "implementer_cursor_model=" "empty value removes the key"
+assert_eq "cursor-model: inherit" "$(bash "$S" launch implementer --host cursor)" "cleared cursor_model inherits"
+assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "clearing one role keeps the other"
+
+for bad in 'has space' 'semi;colon' '$(id)' '`id`' 'quote"x' "single'x" '--offline' 'pipe|x' 'amp&x' 'slug[xhigh]'; do
+  expect_status 2 "unsafe cursor_model rejected: $bad" set reviewer --cursor-model "$bad"
+done
+assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "rejected cursor_model values do not change the config"
+
+printf 'implementer_cursor_model=--offline\n' >"$tmpd/bad-cursor.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-cursor.conf" bash "$S" validate >/dev/null 2>"$tmpd/valc.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "validate rejects an invalid cursor_model"
+assert_contains "$(cat "$tmpd/valc.err")" "invalid implementer_cursor_model" "validate names the bad cursor_model"
+
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-cursor.conf" bash "$S" get implementer cursor_model >/dev/null 2>"$tmpd/getc.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "get rejects an invalid cursor_model"
+assert_contains "$(cat "$tmpd/getc.err")" "invalid implementer_cursor_model" "get names the bad cursor_model"
+
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-cursor.conf" bash "$S" launch implementer --host cursor >"$tmpd/launchc.out" 2>"$tmpd/launchc.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "launch --host cursor rejects an invalid stored slug"
+assert_not_contains "$(cat "$tmpd/launchc.out")" "cursor-model:" "launch does not print an invalid slug"
+assert_contains "$(cat "$tmpd/launchc.err")" "invalid" "launch explains the bad cursor_model"
+
+printf 'pdm_model=anthropic/claude-sonnet-5\npdm_cursor_model=has space\n' >"$tmpd/mix.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/mix.conf" bash "$S" launch pdm >"$tmpd/launchp.out" 2>"$tmpd/launchp.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "launch rejects an invalid stored cursor_model"
+assert_not_contains "$(cat "$tmpd/launchp.out")" "pi --model" "pi launch line is not printed for a bad cursor_model"
+
+set +e
+ICHY_SETUP_CONFIG="$tmpd/mix.conf" bash "$S" show >"$tmpd/showc.out" 2>"$tmpd/showc.err"
+ec=$?
+set -e
+assert_status 0 "$ec" "show still prints when cursor_model is invalid"
+assert_contains "$(cat "$tmpd/showc.out")" "skipped" "show skips the pi launch command"
+assert_not_contains "$(cat "$tmpd/showc.out")" "pi --model anthropic/claude-sonnet-5" "show does not print the pi command when cursor_model is invalid"
+assert_contains "$(cat "$tmpd/showc.out")" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show keeps the cursor precedence line"
+
+printf 'implementer_model=$(id)\nimplementer_cursor_model=claude-opus-5-5-xhigh\n' >"$tmpd/mix-pi.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/mix-pi.conf" bash "$S" launch implementer --host cursor >"$tmpd/launchm.out" 2>"$tmpd/launchm.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "launch --host cursor rejects an invalid stored pi model"
+assert_not_contains "$(cat "$tmpd/launchm.out")" "cursor-model:" "cursor launch does not print when a pi field is invalid"
+
+export ICHY_SETUP_CONFIG="$tmpd/cursor.conf"
+bash "$S" set reviewer --provider cmd --model deepseek/x --thinking high --cursor-model claude-opus-5-5-xhigh >/dev/null
+bash "$S" unset reviewer >/dev/null
+expect_status 1 "unset clears cursor_model" get reviewer cursor_model
+expect_status 1 "unset still clears model" get reviewer model
+assert_not_contains "$(cat "$tmpd/cursor.conf")" "reviewer_cursor_model=" "unset removes the cursor_model key"
+
+expect_status 2 "--check needs a pi model" set pdm --cursor-model claude-opus-5-5-xhigh --check
+expect_status 1 "--check does not write cursor_model when it fails" get pdm cursor_model
+
+cat >"$tmpd/bin/agent" <<'FAKE'
+#!/usr/bin/env bash
+echo "agent invoked" >&2
+exit 99
+FAKE
+chmod +x "$tmpd/bin/agent"
+cat >"$tmpd/bin/cursor" <<'FAKE'
+#!/usr/bin/env bash
+echo "cursor invoked" >&2
+exit 99
+FAKE
+chmod +x "$tmpd/bin/cursor"
+
+PATH="$tmpd/bin:$PATH" bash "$S" set pdm --cursor-model claude-opus-5-5-xhigh >/dev/null ||
+  fail "set --cursor-model should not call agent or cursor"
+assert_eq "claude-opus-5-5-xhigh" "$(get_value pdm cursor_model)" "cursor_model written without an agent CLI"
+
+PATH="$tmpd/bin:$PATH" ICHY_PI="$tmpd/bin/pi" bash "$S" set implementer \
+  --provider alpha --model alpha-model --cursor-model claude-opus-5-5-xhigh --check >/dev/null ||
+  fail "--check should accept a pi model and leave cursor_model unchecked"
+assert_eq "alpha-model" "$(get_value implementer model)" "--check still writes the pi model"
+assert_eq "claude-opus-5-5-xhigh" "$(get_value implementer cursor_model)" "--check still writes cursor_model"
+assert_eq "pi --provider alpha --model alpha-model" "$(bash "$S" launch implementer)" "pi launch line ignores cursor_model"
+assert_eq "cursor-model: claude-opus-5-5-xhigh" "$(bash "$S" launch implementer --host cursor)" "cursor launch prints only the slug"
+
+out="$(bash "$S" show)"
+assert_contains "$out" "PdM: 設定なし" "cursor_model alone does not invent a pi launch command"
+assert_contains "$out" "pdm claude-opus-5-5-xhigh" "show lists the pdm cursor_model"
+assert_contains "$out" "implementer claude-opus-5-5-xhigh" "show lists the implementer cursor_model"
+assert_contains "$out" "reviewer -" "show prints - after unset"
+assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence after writes"
+assert_eq "ok: $tmpd/cursor.conf" "$(bash "$S" validate)" "validate accepts cursor_model"
+
 echo "test-ichy-models: OK"

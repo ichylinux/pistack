@@ -20,7 +20,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 
 ## 入力
 
-- ユーザの依頼（`/skill:ichy-execute <依頼>` の引数、またはタスク文）。
+- ユーザの依頼（`/skill:ichy-execute <依頼>` の引数、Cursor では `/ichy-execute`、またはタスク文）。
 - 作業ディレクトリ。未指定ならカレント。
 - フェーズ指示。既定は「仕様作成 + 初回実装」。`今回の範囲: 仕様のみ` なら Phase 1 で止める。
 - 既存 SPEC が渡されたら、それを改訂するのか新規に起こすのかを従う（指定が無ければ新規）。
