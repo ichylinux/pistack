@@ -6,7 +6,9 @@
 # Directory: newest *-REVIEW.md by mtime among non-superseded reports
 # (tie: basename lexicographic). Use --include-closed to include superseded.
 # The `tmp` alias means tmp/pistack, falling back to $LIST_FINDINGS_TMP_DIR/pistack
-# (default /tmp/pistack). Only that directory is scanned (no legacy tmp/, no recursion).
+# (default /tmp/pistack) only when that directory is missing or has neither a
+# new-format REVIEW nor a new-format SPEC. A SPEC-only namespace stays put.
+# Only that directory is scanned (no legacy tmp/, no recursion).
 # Exit 3 when the report contains no ### R-### finding blocks.
 set -euo pipefail
 
@@ -57,6 +59,22 @@ collect_reports() {
   shopt -u nullglob
 }
 
+# <dir> に新形式の SPEC が1件でもあるか
+has_specs() {
+  local d="$1" f
+  [[ -d "$d" ]] || return 1
+  shopt -s nullglob
+  for f in "$d"/*-SPEC.md; do
+    local base="${f##*/}"
+    if [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-SPEC\.md$ ]]; then
+      shopt -u nullglob
+      return 0
+    fi
+  done
+  shopt -u nullglob
+  return 1
+}
+
 # <dir> に新形式のレポートが1件でもあるか
 has_reports() {
   local d="$1" f
@@ -102,7 +120,10 @@ warn_legacy() {
 files=()
 if [[ "$target" == "tmp" ]]; then
   target="tmp/pistack"
-  if ! has_reports "$target"; then
+  if [[ ! -d "$target" ]]; then
+    target="$fallback_dir/pistack"
+    echo "list-findings: no *-REVIEW.md in tmp/pistack/, using $target" >&2
+  elif ! has_reports "$target" && ! has_specs "$target"; then
     warn_legacy "$target"
     target="$fallback_dir/pistack"
     echo "list-findings: no *-REVIEW.md in tmp/pistack/, using $target" >&2
@@ -198,6 +219,7 @@ awk -v mode="$mode" -v strict="$strict" '
 # region: normal | comment | fence — 見出し・項目は normal のみ評価
 BEGIN { finding_count = 0; region = "normal" }
 function normalize_state(s) {
+  sub(/\r$/, "", s)
   gsub(/[*`_]/, "", s)
   sub(/^[ \t]+/, "", s)
   sub(/[ \t]+$/, "", s)
@@ -234,6 +256,7 @@ function flush() {
   id = ""
 }
 {
+  sub(/\r$/, "")
   if (region == "comment") {
     if ($0 ~ /-->/) region = "normal"
     next

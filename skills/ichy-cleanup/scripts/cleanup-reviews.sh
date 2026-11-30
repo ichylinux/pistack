@@ -238,6 +238,7 @@ findings_summary() {
   awk '
     BEGIN { region = "normal"; total = 0; open = 0; id = "" }
     function norm(s) {
+      sub(/\r$/, "", s)
       gsub(/[*`_]/, "", s)
       sub(/^[ \t]+/, "", s)
       sub(/[ \t]+$/, "", s)
@@ -251,6 +252,7 @@ findings_summary() {
       id = ""
     }
     {
+      sub(/\r$/, "")
       if (region == "comment") { if ($0 ~ /-->/) region = "normal"; next }
       if (region == "fence") { if ($0 ~ /^[ \t]*(`{3,}|~{3,})/) region = "normal"; next }
       if ($0 ~ /<!--/) { region = "comment"; if ($0 ~ /-->/) region = "normal"; next }
@@ -269,7 +271,11 @@ findings_summary() {
         next
       }
     }
-    END { flush(); printf "%d %d\n", total, open }
+    END {
+      flush()
+      bad = (region == "normal" ? 0 : 1)
+      printf "%d %d %d\n", total, open, bad
+    }
   ' "$1"
 }
 
@@ -286,7 +292,8 @@ is_tracked() {
 is_review_resolved() {
   local f="$1" st total open
   st="$(report_status "$f")"
-  read -r total open <<<"$(findings_summary "$f")"
+  read -r total open unclosed <<<"$(findings_summary "$f")"
+  [[ "${unclosed:-0}" == "0" ]] || return 1
   case "$st" in
     ok | fixed) ;;
     superseded) return 0 ;; # 新レポートに置換済み = このセッションは終わっている
@@ -313,6 +320,10 @@ i=0
 while ((i < count)); do
   slugs[i]="$(slug_of "${files[i]}")"
   kinds[i]="$(kind_of "${files[i]}")"
+  if [[ ! "$SESSION_SEQ" =~ ^[0-9]{1,15}$ ]]; then
+    echo "cleanup-reviews: sequence out of range: ${files[i]##*/}" >&2
+    exit 1
+  fi
   statuses[i]="$(report_status "${files[i]}")"
   if [[ "${kinds[i]}" == "REVIEW" ]] && is_review_resolved "${files[i]}"; then
     resolved[i]=1
@@ -348,8 +359,9 @@ while ((i < count)); do
   st="${statuses[i]}"
   total=""
   open=""
+  unclosed=0
   if [[ "$kind" == "REVIEW" ]]; then
-    read -r total open <<<"$(findings_summary "$f")"
+    read -r total open unclosed <<<"$(findings_summary "$f")"
   fi
   reason=""
 
@@ -391,7 +403,9 @@ while ((i < count)); do
     done
   fi
 
-  if [[ "$blocker" == "$f" ]]; then
+  if [[ "$kind" == "REVIEW" && "${unclosed:-0}" != "0" ]]; then
+    reason="unclosed comment or code fence"
+  elif [[ "$blocker" == "$f" ]]; then
     case "$st" in
       "") reason="no status in frontmatter" ;;
       ok | fixed | open | partial) reason="unresolved (status=$st, open $open/$total)" ;;

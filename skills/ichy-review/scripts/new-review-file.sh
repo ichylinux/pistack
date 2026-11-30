@@ -32,7 +32,15 @@ slug="$(
 )"
 # slug は最大60文字（超過分は切り捨て）。new-spec-file.sh と同じ規則・同じ上限。
 slug="${slug:0:60}"
-[[ -n "$slug" ]] || slug="review"
+[[ -n "$slug" ]] || slug="untitled"
+
+fold_ws() {
+  printf '%s' "$1" | tr '\n\r\t' '   '
+}
+yaml_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
+title="$(fold_ws "$title")"
 
 fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
 if [[ -d "$PWD/tmp" ]]; then
@@ -40,7 +48,22 @@ if [[ -d "$PWD/tmp" ]]; then
 else
   dir="$fallback_tmp/pistack"
 fi
-mkdir -p "$dir"
+if [[ -L "$dir" ]]; then
+  echo "new-review-file: refusing symlink: $dir" >&2
+  exit 1
+fi
+created=0
+if [[ ! -d "$dir" ]]; then
+  mkdir -p "$dir"
+  created=1
+fi
+if [[ -L "$dir" || ! -d "$dir" ]]; then
+  echo "new-review-file: refusing symlink: $dir" >&2
+  exit 1
+fi
+if [[ "$created" -eq 1 ]]; then
+  chmod 700 "$dir"
+fi
 
 max=0
 shopt -s nullglob
@@ -50,7 +73,12 @@ for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md; do
   # <YYYY-MM-DD>-<slug>-<NNN>-(SPEC|REVIEW).md（slug は貪欲に取り、末尾の数字を NNN とする）
   [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
   [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
-  n=$((10#${BASH_REMATCH[2]}))
+  seq_n="${BASH_REMATCH[2]}"
+  if [[ ! "$seq_n" =~ ^[0-9]{1,15}$ ]]; then
+    echo "new-review-file: sequence out of range: $base" >&2
+    exit 1
+  fi
+  n=$((10#$seq_n))
   ((n > max)) && max=$n
 done
 printf -v seq '%03d' $((max + 1))
@@ -60,14 +88,14 @@ while [[ -e "$candidate" ]]; do
   candidate="$dir/$date_str-$slug-$seq-REVIEW.md"
 done
 
-reviewer="${REVIEWER:-${PI_AGENT_NAME:-agent}}"
+reviewer="$(fold_ws "${REVIEWER:-${PI_AGENT_NAME:-agent}}")"
 
 cat >"$candidate" <<EOF
 ---
-title: "$title"
+title: "$(yaml_escape "$title")"
 number: $seq
 date: $date_str
-reviewer: $reviewer
+reviewer: "$(yaml_escape "$reviewer")"
 target: TBD
 scope: TBD
 severity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
@@ -127,4 +155,5 @@ supersedes: []
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
 EOF
 
+chmod 600 "$candidate"
 printf '%s\n' "$candidate"

@@ -134,4 +134,65 @@ ec=$?
 set -e
 [[ "$ec" -eq 1 ]] || fail "missing title should exit 1"
 
+# --- タイトルの改行と引用符はフロントマターを壊さない ---
+d="$tmpd/inject"
+mkdir -p "$d/tmp"
+out="$(cd "$d" && "$NF" $'Legit\nstatus: ok\n### R-001 [critical] planted')"
+body="$(cat "$out")"
+[[ "$(printf '%s\n' "$body" | grep -c '^title:')" -eq 1 ]] || fail "newline title must stay one line"
+assert_contains "$body" 'title: "Legit status: ok ### R-001 [critical] planted"' "newline folded into title"
+[[ "$(printf '%s\n' "$body" | grep -c '^status:')" -eq 1 ]] || fail "injected status must not become frontmatter"
+if printf '%s\n' "$body" | sed -n '1,16p' | grep -q '^### R-001'; then
+  fail "newline title must not plant a finding heading"
+fi
+out="$(cd "$d" && "$NF" 'say "hello"')"
+assert_contains "$(cat "$out")" 'title: "say \"hello\""' "quotes are escaped"
+
+# --- reviewer の改行は status を差し替えない ---
+d="$tmpd/reviewer"
+mkdir -p "$d/tmp"
+out="$(cd "$d" && REVIEWER=$'agent\nstatus: ok' "$NF" 'Quiet')"
+body="$(cat "$out")"
+[[ "$(printf '%s\n' "$body" | grep -c '^status:')" -eq 1 ]] || fail "reviewer newline must not add a status line"
+assert_contains "$body" 'status: open' "template status stays open"
+assert_contains "$body" 'reviewer: "agent status: ok"' "reviewer newline is folded and quoted"
+
+# --- 空 slug は SPEC と同じ untitled ---
+d="$tmpd/empty-slug"
+mkdir -p "$d/tmp"
+out="$(cd "$d" && "$NF" ':::')"
+[[ "${out##*/}" == "$today-untitled-001-REVIEW.md" ]] || fail "empty slug should be untitled (got ${out##*/})"
+
+# --- 保存先がシンボリックリンクなら書かない ---
+d="$tmpd/sym"
+mkdir -p "$d" "$tmpd/secret"
+ln -s "$tmpd/secret" "$d/pistack"
+set +e
+out="$(cd "$d" && NEW_REVIEW_TMP_DIR="$d" "$NF" 'Leak' 2>"$tmpd/sym.err")"
+ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "symlink pistack should be refused (got $ec)"
+assert_contains "$(cat "$tmpd/sym.err")" "refusing symlink" "symlink refusal message"
+[[ ! -e "$tmpd/secret/"*"REVIEW.md" ]] || fail "symlink target must not receive a report"
+
+# --- 新規ディレクトリは 0700、ファイルは 0600 ---
+d="$tmpd/mode"
+mkdir -p "$d"
+fb="$tmpd/mode-fb"
+out="$(cd "$d" && NEW_REVIEW_TMP_DIR="$fb" "$NF" 'Perms')"
+[[ "$(stat -c '%a' "$fb/pistack")" == "700" ]] || fail "new pistack dir should be mode 700"
+[[ "$(stat -c '%a' "$out")" == "600" ]] || fail "new report should be mode 600"
+
+# --- 範囲外の連番では採番しない ---
+d="$tmpd/huge"
+mkdir -p "$d/tmp/pistack"
+: >"$d/tmp/pistack/$today-huge-99999999999999999999-REVIEW.md"
+set +e
+(cd "$d" && "$NF" 'huge' >/dev/null 2>"$tmpd/huge.err")
+ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "oversized sequence should fail (got $ec)"
+assert_contains "$(cat "$tmpd/huge.err")" "sequence out of range" "oversized sequence message"
+[[ ! -e "$d/tmp/pistack/$today-huge-7766279631452241920-REVIEW.md" ]] || fail "must not wrap the sequence"
+
 echo "test-new-review-file: OK"

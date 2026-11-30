@@ -273,6 +273,22 @@ set -e
 assert_contains "$out" "namespace only" "namespace-only report is found"
 assert_not_contains "$(cat "$tmpd/nsonly-err")" "using" "no fallback notice when the namespace has reports"
 
+# SPEC だけの tmp/pistack は共有ディレクトリを読まない
+mkdir -p "$tmpd/spec-only/tmp/pistack" "$tmpd/spec-only-fb/pistack"
+printf 'status: draft\n' >"$tmpd/spec-only/tmp/pistack/2025-01-01-only-001-SPEC.md"
+cat >"$tmpd/spec-only-fb/pistack/2025-01-01-foreign-001-REVIEW.md" <<'EOF'
+### R-001 [critical] foreign
+
+- 状態: open
+EOF
+set +e
+out="$(cd "$tmpd/spec-only" && LIST_FINDINGS_TMP_DIR="$tmpd/spec-only-fb" "$LF" tmp --all 2>"$tmpd/spec-only.err")"
+ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "SPEC-only namespace must not fall back (got $ec)"
+assert_not_contains "$out" "foreign" "foreign findings must not be listed"
+assert_not_contains "$(cat "$tmpd/spec-only.err")" "using" "SPEC-only namespace must not announce a fallback"
+
 # 空 tmp/ → LIST_FINDINGS_TMP_DIR/pistack フォールバック（実 /tmp を触らない）
 mkdir -p "$tmpd/fallback-host/pistack" "$tmpd/empty/tmp"
 cp "$FIXTURES/open-one.md" "$tmpd/fallback-host/pistack/1999-01-01-fallback-001-REVIEW.md"
@@ -779,5 +795,16 @@ out="$("$LF" "$tmpd/fence/fence-in-comment.md" --all)"
 [[ "$(echo "$out" | wc -l)" -eq 1 ]] || fail "only real after HTML comment"
 assert_contains "$out" "real after comment" "comment-wrapped fence line ignored"
 assert_not_contains "$out" "inside comment fence" "heading in comment not parsed"
+
+# CRLF の状態は fixed のまま
+mkdir -p "$tmpd/crlf"
+printf '%s\r\n' '### R-001 [high] crlf' '- 状態: fixed' >"$tmpd/crlf/2025-01-01-crlf-001-REVIEW.md"
+set +e
+out="$("$LF" "$tmpd/crlf/2025-01-01-crlf-001-REVIEW.md" --all 2>"$tmpd/crlf.err")"
+ec=$?
+set -e
+[[ "$ec" -eq 0 ]] || fail "CRLF report should list findings (got $ec)"
+[[ "$out" == $'R-001\thigh\tfixed\tcrlf' ]] || fail "CRLF state is fixed (got $(printf '%q' "$out"))"
+assert_not_contains "$(cat "$tmpd/crlf.err")" "unknown" "CRLF fixed is a known state"
 
 echo "test-list-findings: all passed"
