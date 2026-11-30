@@ -54,8 +54,36 @@ pistack/
 - 呼び出し: `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
 - レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/pistack/`、なければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。ディレクトリは自動作成
-- ファイル名: `YYYY-MM-DD-REVIEW-<レビュータイトル>-<NNN>.md`
-  - 例: `2026-11-29-REVIEW-レビュー内容のタイトル-001.md`
+- ファイル名: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`
+  - 例: `2026-11-29-レビュー内容のタイトル-001-REVIEW.md`
+  - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は探索されない（後方互換なし）。旧レポートを残すなら、次のようにリネームする:
+    ```bash
+    pdir=tmp/pistack
+    [[ -d "$pdir" ]] || pdir="${NEW_REVIEW_TMP_DIR:-/tmp}/pistack"
+    seen=0
+    migrated=0
+    for f in "$pdir"/*-REVIEW-*.md; do
+      [[ -e "$f" ]] || continue
+      b=${f##*/}
+      new=$(printf '%s\n' "$b" | sed -E 's/^([0-9]{4}-[0-9]{2}-[0-9]{2})-REVIEW-(.+)-([0-9]+)\.md$/\1-\2-\3-REVIEW.md/')
+      [[ "$new" != "$b" ]] || continue
+      seen=$((seen + 1))
+      if [[ -e "$pdir/$new" ]]; then
+        printf 'skip (exists): %s -> %s\n' "$b" "$new" >&2
+        printf '  新旧どちらも現行に見えます。日付と内容を比べて、不要な方を削除してください: %s\n' "$pdir/$new" >&2
+        continue
+      fi
+      mv -- "$f" "$pdir/$new"
+      migrated=$((migrated + 1))
+    done
+    if [[ "$seen" -eq 0 ]]; then
+      printf '移行対象の旧形式レポートはありません: %s\n' "$pdir" >&2
+    elif [[ "$migrated" -eq 0 ]]; then
+      printf '移行したレポートはありません（すべて移動先が存在）: %s\n' "$pdir" >&2
+    fi
+    ```
+    - 対象は保存先と同じ規則で決める（`tmp/pistack/` があればそこ、無ければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。`tmp/` を持たないプロジェクトでも旧レポートが探索される。
+    - 移動先の新形式が既にある場合は上書きせず `skip (exists)` を出して残す（どちらが現行かは日付と内容で判断する）。移行対象が 0 件のときは `移行対象の旧形式レポートはありません: <dir>`、1 件も移行できなかったときは `移行したレポートはありません（すべて移動先が存在）: <dir>` を stderr に出して終了する（無言で終わらせない）。
   - `NNN` は**タイトルごとの連番**（001, 002, ...）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `pistack/` 内だけで数える
   - 生成は `skills/ichy-review/scripts/new-review-file.sh "<タイトル>"` を使う（手で組み立てない）
 - 観点に **テストと UAT** を含む。手動 UAT を前提にせず、自動化可能な検証は自動テスト（unit / integration / e2e）で担保することを要求。自動化できない残余だけ UAT に残す（理由・手順・合格条件を書かせる）
@@ -66,7 +94,7 @@ pistack/
 `ichy-review` のレポートを読み、`状態: open` の指摘を実際に直す。指摘ごとに修正 → 検証 → レポートへの記録まで行う。
 
 - 呼び出し: `/skill:ichy-fix [レポート]`、または「レビュー対応して」「指摘を直して」系の依頼
-- 既定の対象: カレントの `tmp/pistack/`（無ければ `$LIST_FINDINGS_TMP_DIR`、既定 `/tmp` の `pistack/`）で最新の `*-REVIEW-*.md`。`tmp` を渡すと同じ場所を指す。旧 `tmp/` 直下は見ない
+- 既定の対象: カレントの `tmp/pistack/`（無ければ `$LIST_FINDINGS_TMP_DIR`、既定 `/tmp` の `pistack/`）で最新の `*-REVIEW.md`。`tmp` を渡すと同じ場所を指す。旧 `tmp/` 直下は見ない
 - 指摘の一覧: `skills/ichy-fix/scripts/list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]`（TSV で `ID / 重要度 / 状態 / タイトル`）。`--strict` は場所・問題・状態の欠落/空値を警告（`--open` 時は open のみ）。ディレクトリ指定時は superseded を除き mtime 最新を自動選択（`fixed` / `ok` は残りうる。`--open` が空なら対応不要）
 - レポートは**指摘本文を書き換えない**。更新するのは各指摘の `状態`、`## 対応ログ`、フロントマターの `status` のみ
 - 検証はレポートの `確認方法` / `合格条件` をそのまま実行。テスト指摘は自動テストを足すまで `fixed` にしない
@@ -78,6 +106,7 @@ pistack/
 
 - 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
+- 明示パスも `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` の形が必要。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
 - 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE` / `KEEP`（残す理由付き）を一覧し、`--apply` で削除する
 - 解決済みの定義: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
 - 残すもの: セッション内に未解決が残るレポート（`session unresolved (see <report>)` と表示）、`status` 欠落・不明、`--keep-superseded` 指定時の `superseded`

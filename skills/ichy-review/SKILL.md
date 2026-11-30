@@ -18,7 +18,8 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    ```
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
    - 出力されたパスを控える。保存先はカレントの `tmp/pistack/`（`tmp/` が無ければ `NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。ディレクトリはスクリプトが作る。
-   - 形式: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`。`NNN` は**同タイトル（同slug）の既存レポート数 + 1**（保存先の `pistack/` 内だけで数える）。別タイトルは別セッションとして 001 から。
+   - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`NNN` は**同タイトル（同slug）の既存レポート数 + 1**（保存先の `pistack/` 内だけで数える）。別タイトルは別セッションとして 001 から。
+   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。残したい旧レポートはリネームする（`for f in tmp/pistack/*-REVIEW-*.md; do ... mv ...; done`。手順は README の ichy-review 節）。
    - 自分でファイル名を組み立てない。スクリプトを使う。
 3. **レビューする**
    - 対象を最後まで読む。推測で書かず、根拠は `path:line` で示す。

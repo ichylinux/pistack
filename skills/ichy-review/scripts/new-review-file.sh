@@ -3,10 +3,11 @@
 #
 #   new-review-file.sh "<review title>"
 #
-# Naming: <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md
+# Naming: <YYYY-MM-DD>-<slug>-<NNN>-REVIEW.md
 # One title = one review/fix session. NNN is that session's own sequence: the
 # max NNN among files with the same slug + 1, starting at 001. A new title starts
-# a new session and restarts at 001.
+# a new session and restarts at 001. Only the current naming is counted; files in
+# the old <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md form are ignored.
 # Location: <current dir>/tmp/pistack if <current dir>/tmp exists, otherwise
 # $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack). The namespace directory is
 # created on demand. Numbering counts only the reports in that directory; legacy
@@ -41,20 +42,19 @@ mkdir -p "$dir"
 
 max=0
 shopt -s nullglob
-for existing in "$dir"/*-REVIEW-*.md; do
+for existing in "$dir"/*-REVIEW.md; do
   base="${existing##*/}"
-  rest="${base#*-REVIEW-}"     # <slug>-<NNN>.md
-  [[ "$rest" == "$slug-"* ]] || continue
-  if [[ "$rest" =~ -([0-9]+)\.md$ ]]; then
-    n=$((10#${BASH_REMATCH[1]}))
-    ((n > max)) && max=$n
-  fi
+  # <YYYY-MM-DD>-<slug>-<NNN>-REVIEW.md（slug は貪欲に取り、末尾の数字を NNN とする）
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-REVIEW\.md$ ]] || continue
+  [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
+  n=$((10#${BASH_REMATCH[2]}))
+  ((n > max)) && max=$n
 done
 printf -v seq '%03d' $((max + 1))
-candidate="$dir/$date_str-REVIEW-$slug-$seq.md"
+candidate="$dir/$date_str-$slug-$seq-REVIEW.md"
 while [[ -e "$candidate" ]]; do
   printf -v seq '%03d' $((10#$seq + 1))
-  candidate="$dir/$date_str-REVIEW-$slug-$seq.md"
+  candidate="$dir/$date_str-$slug-$seq-REVIEW.md"
 done
 
 reviewer="${REVIEWER:-${PI_AGENT_NAME:-agent}}"

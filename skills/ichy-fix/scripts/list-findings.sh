@@ -3,7 +3,7 @@
 #
 #   list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]
 #
-# Directory: newest *-REVIEW-*.md by mtime among non-superseded reports
+# Directory: newest *-REVIEW.md by mtime among non-superseded reports
 # (tie: basename lexicographic). Use --include-closed to include superseded.
 # The `tmp` alias means tmp/pistack, falling back to $LIST_FINDINGS_TMP_DIR/pistack
 # (default /tmp/pistack). Only that directory is scanned (no legacy tmp/, no recursion).
@@ -37,35 +37,75 @@ done
 
 [[ "$target" == "./tmp" ]] && target="tmp"
 
-# <dir> 直下の *-REVIEW-*.md を files に足す（非再帰）
+# <dir> 直下の *-REVIEW.md を files に足す（非再帰）
+# ただし YYYY-MM-DD-<slug>-<NNN>-REVIEW.md の形を満たすものだけを対象にする。
+is_report_name() {
+  local base="${1##*/}"
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-REVIEW\.md$ ]]
+}
+
 collect_reports() {
   local d="$1" f
   shopt -s nullglob
-  for f in "$d"/*-REVIEW-*.md; do
-    files+=("$f")
+  for f in "$d"/*-REVIEW.md; do
+    if is_report_name "$f"; then
+      files+=("$f")
+    else
+      printf 'list-findings: ignoring %s (not YYYY-MM-DD-<slug>-<NNN>-REVIEW.md)\n' "${f##*/}" >&2
+    fi
   done
   shopt -u nullglob
 }
 
-# <dir> に *-REVIEW-*.md が1件でもあるか
+# <dir> に新形式のレポートが1件でもあるか
 has_reports() {
   local d="$1" f
   [[ -d "$d" ]] || return 1
   shopt -s nullglob
-  for f in "$d"/*-REVIEW-*.md; do
-    shopt -u nullglob
-    return 0
+  for f in "$d"/*-REVIEW.md; do
+    if is_report_name "$f"; then
+      shopt -u nullglob
+      return 0
+    fi
   done
   shopt -u nullglob
   return 1
+}
+
+# 旧形式のレポート名か（YYYY-MM-DD-REVIEW-<slug>-<NNN>.md）
+is_legacy_name() {
+  local base="${1##*/}"
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-REVIEW-(.+)-[0-9]+\.md$ ]]
+}
+
+# 旧形式（YYYY-MM-DD-REVIEW-<slug>-<NNN>.md）の件数と移行ヒント
+legacy_count() {
+  local d="$1" f n=0
+  shopt -s nullglob
+  for f in "$d"/*.md; do
+    if is_legacy_name "$f"; then
+      n=$((n + 1))
+    fi
+  done
+  shopt -u nullglob
+  printf '%s\n' "$n"
+}
+
+warn_legacy() {
+  local d="$1" n
+  [[ -d "$d" ]] || return 0
+  n="$(legacy_count "$d")"
+  ((n > 0)) || return 0
+  printf 'list-findings: %s legacy report(s) ignored in %s (rename to YYYY-MM-DD-<slug>-<NNN>-REVIEW.md)\n' "$n" "$d" >&2
 }
 
 files=()
 if [[ "$target" == "tmp" ]]; then
   target="tmp/pistack"
   if ! has_reports "$target"; then
+    warn_legacy "$target"
     target="$fallback_dir/pistack"
-    echo "list-findings: no *-REVIEW-*.md in tmp/pistack/, using $target" >&2
+    echo "list-findings: no *-REVIEW.md in tmp/pistack/, using $target" >&2
   fi
 fi
 
@@ -106,9 +146,10 @@ pick_newer() {
 if [[ -n "$target" ]]; then
   if [[ -d "$target" ]]; then
     files=()
+    warn_legacy "$target"
     collect_reports "$target"
     if ((${#files[@]} == 0)); then
-      echo "no *-REVIEW-*.md in $target" >&2
+      echo "no *-REVIEW.md in $target" >&2
       exit 1
     fi
   elif [[ ! -f "$target" ]]; then
@@ -137,7 +178,7 @@ else
     candidates+=("$f")
   done
   if ((${#candidates[@]} == 0)); then
-    echo "no eligible *-REVIEW-*.md in $target (all superseded? use --include-closed)" >&2
+    echo "no eligible *-REVIEW.md in $target (all superseded? use --include-closed)" >&2
     exit 1
   fi
   newest="${candidates[0]}"

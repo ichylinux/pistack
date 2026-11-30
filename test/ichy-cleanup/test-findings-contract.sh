@@ -31,7 +31,7 @@ for fixture in "$FIXTURES"/*.md; do
 
   d="$tmpd/${name%.md}"
   mkdir -p "$d/tmp/pistack"
-  report="$d/tmp/pistack/2025-01-01-REVIEW-contract-001.md"
+  report="$d/tmp/pistack/2025-01-01-contract-001-REVIEW.md"
   cp "$fixture" "$report"
 
   # cleanup 側: レポート1件の状況行 "open <未対応>/<総数>" から読む

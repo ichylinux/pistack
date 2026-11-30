@@ -7,6 +7,8 @@
 # dir 省略時は tmp/pistack/（無ければ $CLEANUP_REVIEWS_TMP_DIR 配下の pistack/）。
 # 既定はドライランで、--apply のときだけ削除する。
 # 探索は非再帰で、旧 tmp/ 直下は見ない（明示パスを渡したときを除く）。
+# 探索 glob は *-REVIEW.md だが、YYYY-MM-DD-<slug>-<NNN>-REVIEW.md の形を満たすものだけを対象にする。
+# 旧形式（*-REVIEW-*.md）は対象外。見つけたら stderr に移行ヒントを出す。
 # 削除対象は、セッション（同じタイトル）のレポートがすべて解決済みのものだけ。
 # 解決済み = status が ok / fixed で未対応指摘が0件、指摘が0件、または superseded。
 # セッションに未解決が1件でも残れば、そのセッションの 001 以降はすべて残す。
@@ -67,13 +69,58 @@ if [[ -z "$target" || "$target" == "tmp" ]]; then
   fi
 fi
 
+# 新形式のレポート名か（探索対象を名前で検証する）
+is_report_name() {
+  local base="${1##*/}"
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-REVIEW\.md$ ]]
+}
+
+# 旧形式のレポート名か（YYYY-MM-DD-REVIEW-<slug>-<NNN>.md）
+is_legacy_name() {
+  local base="${1##*/}"
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-REVIEW-(.+)-[0-9]+\.md$ ]]
+}
+
+# 対象ディレクトリ内の旧形式レポート数（新形式と旧形式以外の *-REVIEW-* は数えない）
+legacy_count() {
+  local d="$1" f n=0
+  shopt -s nullglob
+  for f in "$d"/*.md; do
+    if is_legacy_name "$f"; then
+      n=$((n + 1))
+    fi
+  done
+  shopt -u nullglob
+  printf '%s\n' "$n"
+}
+
+warn_legacy() {
+  local d="$1" n
+  [[ -d "$d" ]] || return 0
+  n="$(legacy_count "$d")"
+  ((n > 0)) || return 0
+  printf 'cleanup-reviews: %s legacy report(s) ignored in %s (rename to YYYY-MM-DD-<slug>-<NNN>-REVIEW.md)\n' "$n" "$d" >&2
+}
+
 if [[ -d "$target" ]]; then
   dir="$target"
+  files=()
   shopt -s nullglob
-  files=("$dir"/*-REVIEW-*.md)
+  for f in "$dir"/*-REVIEW.md; do
+    if is_report_name "$f"; then
+      files+=("$f")
+    else
+      printf 'cleanup-reviews: ignoring %s (not YYYY-MM-DD-<slug>-<NNN>-REVIEW.md)\n' "${f##*/}" >&2
+    fi
+  done
   shopt -u nullglob
+  warn_legacy "$dir"
 elif [[ -f "$target" ]]; then
   dir="$(dirname "$target")"
+  is_report_name "$target" || {
+    echo "not a report name: $target" >&2
+    exit 1
+  }
   files=("$target")
 else
   echo "not found: ${target:-tmp}" >&2
@@ -81,7 +128,7 @@ else
 fi
 
 if ((${#files[@]} == 0)); then
-  echo "no *-REVIEW-*.md in $dir"
+  echo "no *-REVIEW.md in $dir"
   exit 0
 fi
 
@@ -142,12 +189,15 @@ findings_summary() {
   ' "$1"
 }
 
-# YYYY-MM-DD-REVIEW-<slug>-<NNN>.md -> <slug>
+# YYYY-MM-DD-<slug>-<NNN>-REVIEW.md -> <slug>
 slug_of() {
-  local base="${1##*/}" rest
-  rest="${base#*-REVIEW-}"
-  [[ "$rest" == "$base" ]] && { printf '%s\n' "$base"; return; }
-  printf '%s\n' "${rest%-[0-9]*.md}"
+  local base="${1##*/}"
+  # slug は貪欲に取り、末尾の数字を NNN とする（slug 内の数字列に騙されない）
+  if [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-REVIEW\.md$ ]]; then
+    printf '%s\n' "${BASH_REMATCH[1]}"
+    return 0
+  fi
+  return 1
 }
 
 # git 管理下のファイルは既定で削除しない（誤コミットしたレポート対策）
@@ -196,7 +246,7 @@ while ((i < count)); do
   best=$i
   j=0
   while ((j < count)); do
-    # ファイル名は YYYY-MM-DD-REVIEW-<slug>-<NNN>.md なので辞書順の最大が最新（mtime に依存しない）
+    # 同一日付・同一 slug ではファイル名の辞書順最大が最新（NNN は 3 桁前提、mtime に依存しない）
     if [[ "${slug[j]}" == "${slug[i]}" ]] && [[ "${files[j]##*/}" > "${files[best]##*/}" ]]; then
       best=$j
     fi

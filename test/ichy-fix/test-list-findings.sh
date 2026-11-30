@@ -71,10 +71,91 @@ set -e
 
 # ディレクトリ: 日付・NNN で最新
 mkdir -p "$tmpd/reports"
-cp "$FIXTURES/open-one.md" "$tmpd/reports/2026-01-01-REVIEW-a-001.md"
-cp "$FIXTURES/indented-fixed.md" "$tmpd/reports/2026-01-01-REVIEW-a-002.md"
+cp "$FIXTURES/open-one.md" "$tmpd/reports/2026-01-01-a-001-REVIEW.md"
+cp "$FIXTURES/indented-fixed.md" "$tmpd/reports/2026-01-01-a-002-REVIEW.md"
 out="$("$LF" "$tmpd/reports" --all)"
 assert_contains "$out" "fixed" "dir pick should use newest filename"
+
+# 同一 mtime のタイブレーク: NNN のゼロ詰め辞書順で 010 が 002 より新しい
+mkdir -p "$tmpd/sametime"
+cat >"$tmpd/sametime/2026-01-01-a-002-REVIEW.md" <<'EOF'
+### R-001 [high] seq 002
+
+- 状態: open
+EOF
+cat >"$tmpd/sametime/2026-01-01-a-010-REVIEW.md" <<'EOF'
+### R-001 [high] seq 010
+
+- 状態: open
+EOF
+touch -t 202601010000 "$tmpd/sametime/2026-01-01-a-002-REVIEW.md" "$tmpd/sametime/2026-01-01-a-010-REVIEW.md"
+out="$("$LF" "$tmpd/sametime" --all)"
+assert_contains "$out" "seq 010" "same mtime tie-break picks the larger sequence"
+assert_not_contains "$out" "seq 002" "same mtime tie-break ignores the smaller sequence"
+
+# R-001: 新形式でない *-REVIEW.md は探索対象にしない（mtime が最新でも選ばない）
+mkdir -p "$tmpd/noise"
+cat >"$tmpd/noise/2026-01-01-real-001-REVIEW.md" <<'EOF'
+### R-001 [high] real report
+
+- 状態: open
+EOF
+cat >"$tmpd/noise/notes-REVIEW.md" <<'EOF'
+### R-001 [high] noise report
+
+- 状態: open
+EOF
+touch -t 202601010000 "$tmpd/noise/2026-01-01-real-001-REVIEW.md"
+touch -t 202601020000 "$tmpd/noise/notes-REVIEW.md"
+out="$("$LF" "$tmpd/noise" --all 2>"$tmpd/noise-err")"
+assert_contains "$out" "real report" "valid report wins over a misnamed *-REVIEW.md"
+assert_not_contains "$out" "noise report" "misnamed *-REVIEW.md is not scanned"
+assert_contains "$(cat "$tmpd/noise-err")" "ignoring notes-REVIEW.md" "misnamed *-REVIEW.md warns"
+
+# 旧形式 YYYY-MM-DD-REVIEW-<slug>-<NNN>.md は探索しない
+mkdir -p "$tmpd/oldname"
+cp "$FIXTURES/open-one.md" "$tmpd/oldname/2026-01-01-old-002-REVIEW.md"
+cat >"$tmpd/oldname/2026-01-01-REVIEW-old-999.md" <<'EOF'
+### R-001 [high] old format must be ignored
+
+- 状態: open
+EOF
+touch -t 202601010000 "$tmpd/oldname/2026-01-01-old-002-REVIEW.md"
+touch -t 202601020000 "$tmpd/oldname/2026-01-01-REVIEW-old-999.md"
+out="$("$LF" "$tmpd/oldname" --all 2>"$tmpd/oldname-err")"
+assert_contains "$out" "sample open" "new-format report is scanned"
+assert_not_contains "$out" "old format must be ignored" "old-format filename is ignored"
+assert_contains "$(cat "$tmpd/oldname-err")" "legacy report(s) ignored" "old-format filename shows a legacy hint"
+
+# 旧形式しかないディレクトリは「レポートなし」
+mkdir -p "$tmpd/oldname-only"
+cp "$FIXTURES/open-one.md" "$tmpd/oldname-only/2026-01-01-REVIEW-old-only-001.md"
+set +e
+"$LF" "$tmpd/oldname-only" --all 2>"$tmpd/oldname-only-err"
+ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "old-format-only dir should exit 1 (got $ec)"
+assert_contains "$(cat "$tmpd/oldname-only-err")" "no *-REVIEW.md" "old-format-only dir reports no reports"
+assert_contains "$(cat "$tmpd/oldname-only-err")" "legacy report(s) ignored" "old-format-only dir shows a legacy hint"
+
+# R-010: 旧形式でない *-REVIEW-* は legacy として数えない
+mkdir -p "$tmpd/nonlegacy"
+cp "$FIXTURES/open-one.md" "$tmpd/nonlegacy/2026-01-01-nonlegacy-001-REVIEW.md"
+echo 'not a report' >"$tmpd/nonlegacy/notes-REVIEW-bar.md"
+out="$("$LF" "$tmpd/nonlegacy" --all 2>"$tmpd/nonlegacy-err")"
+assert_contains "$out" "sample open" "valid report is scanned"
+assert_not_contains "$(cat "$tmpd/nonlegacy-err")" "legacy report(s) ignored" "non-legacy *-REVIEW-* must not be counted as legacy"
+
+# R-009: 明示パスは名前検証しない（読み取り専用のため。削除する cleanup 側と非対称だが意図的）
+out="$("$LF" "$tmpd/oldname/2026-01-01-REVIEW-old-999.md" --all 2>/dev/null)"
+assert_contains "$out" "old format must be ignored" "explicit legacy path is read without name validation"
+cat >"$tmpd/nonlegacy/notes-REVIEW-bar.md" <<'EOF'
+### R-001 [high] explicit non-report path
+
+- 状態: open
+EOF
+out="$("$LF" "$tmpd/nonlegacy/notes-REVIEW-bar.md" --all 2>/dev/null)"
+assert_contains "$out" "explicit non-report path" "explicit non-report path is read without name validation"
 
 # 指摘0件 → exit 3
 set +e
@@ -96,7 +177,7 @@ set -e
 
 # tmp / tmp/ / ./tmp 正規化（同一ディレクトリ = tmp/pistack）
 mkdir -p "$tmpd/alias/tmp/pistack"
-cp "$FIXTURES/open-one.md" "$tmpd/alias/tmp/pistack/2026-01-01-REVIEW-z-001.md"
+cp "$FIXTURES/open-one.md" "$tmpd/alias/tmp/pistack/2026-01-01-z-001-REVIEW.md"
 for alias in tmp tmp/ ./tmp; do
   out="$(cd "$tmpd/alias" && "$LF" "$alias" --open)"
   assert_contains "$out" "R-001" "alias $alias works"
@@ -104,27 +185,27 @@ done
 
 # 旧 tmp/ 直下は探索しない（mtime が新しくても無視する）
 mkdir -p "$tmpd/legacy-ignore/tmp/pistack"
-cat >"$tmpd/legacy-ignore/tmp/2026-01-01-REVIEW-legacy-001.md" <<'EOF'
+cat >"$tmpd/legacy-ignore/tmp/2026-01-01-legacy-001-REVIEW.md" <<'EOF'
 ### R-001 [high] legacy report
 
 - 状態: open
 EOF
-cat >"$tmpd/legacy-ignore/tmp/pistack/2026-01-02-REVIEW-ns-001.md" <<'EOF'
+cat >"$tmpd/legacy-ignore/tmp/pistack/2026-01-02-ns-001-REVIEW.md" <<'EOF'
 ### R-001 [high] namespace report
 
 - 状態: open
 EOF
-touch -t 202601030000 "$tmpd/legacy-ignore/tmp/2026-01-01-REVIEW-legacy-001.md"
-touch -t 202601020000 "$tmpd/legacy-ignore/tmp/pistack/2026-01-02-REVIEW-ns-001.md"
+touch -t 202601030000 "$tmpd/legacy-ignore/tmp/2026-01-01-legacy-001-REVIEW.md"
+touch -t 202601020000 "$tmpd/legacy-ignore/tmp/pistack/2026-01-02-ns-001-REVIEW.md"
 out="$(cd "$tmpd/legacy-ignore" && "$LF" tmp --all)"
 assert_contains "$out" "namespace report" "tmp/pistack is scanned"
 assert_not_contains "$out" "legacy report" "legacy tmp/ reports are ignored even when newer"
 
 # 旧 tmp/ にだけレポートがあるときは fallback へ行く（legacy は読まない）
 mkdir -p "$tmpd/legacy-only/tmp"
-cp "$FIXTURES/open-one.md" "$tmpd/legacy-only/tmp/2026-01-01-REVIEW-legacy-only-001.md"
+cp "$FIXTURES/open-one.md" "$tmpd/legacy-only/tmp/2026-01-01-legacy-only-001-REVIEW.md"
 mkdir -p "$tmpd/legacy-fb/pistack"
-cat >"$tmpd/legacy-fb/pistack/2026-01-01-REVIEW-fb-001.md" <<'EOF'
+cat >"$tmpd/legacy-fb/pistack/2026-01-01-fb-001-REVIEW.md" <<'EOF'
 ### R-001 [high] fallback wins
 
 - 状態: open
@@ -136,9 +217,32 @@ set -e
 [[ "$ec" -eq 0 ]] || fail "legacy-only tmp should fall back (got $ec)"
 assert_contains "$out" "fallback wins" "legacy tmp/ is not scanned; fallback/pistack is"
 
+# R-014: tmp/pistack に旧形式のみ → ヒントは 1 回だけ・件数一致、fallback の新形式が選ばれる
+mkdir -p "$tmpd/legacy-alias/tmp/pistack" "$tmpd/legacy-alias-fb/pistack"
+cat >"$tmpd/legacy-alias/tmp/pistack/2026-01-01-REVIEW-a-001.md" <<'EOF'
+### R-001 [high] legacy alias alpha
+
+- 状態: open
+EOF
+cat >"$tmpd/legacy-alias/tmp/pistack/2026-01-02-REVIEW-b-002.md" <<'EOF'
+### R-001 [high] legacy alias beta
+
+- 状態: open
+EOF
+cp "$FIXTURES/open-one.md" "$tmpd/legacy-alias-fb/pistack/2026-01-03-alias-fb-001-REVIEW.md"
+set +e
+out="$(cd "$tmpd/legacy-alias" && LIST_FINDINGS_TMP_DIR="$tmpd/legacy-alias-fb" "$LF" tmp --all 2>"$tmpd/legacy-alias-err")"
+ec=$?
+set -e
+[[ "$ec" -eq 0 ]] || fail "legacy-only tmp/pistack should fall back (got $ec)"
+assert_contains "$out" "sample open" "fallback report is listed"
+assert_not_contains "$out" "legacy alias" "legacy reports under tmp/pistack are not listed"
+[[ "$(grep -c 'legacy report(s) ignored' "$tmpd/legacy-alias-err")" -eq 1 ]] || fail "legacy hint must be printed exactly once"
+assert_contains "$(cat "$tmpd/legacy-alias-err")" "2 legacy report(s) ignored in tmp/pistack" "legacy hint counts old-format names"
+
 # tmp/pistack にだけレポートがあるときは fallback に落ちない
 mkdir -p "$tmpd/nsonly/tmp/pistack"
-cat >"$tmpd/nsonly/tmp/pistack/2026-01-01-REVIEW-ns-only-001.md" <<'EOF'
+cat >"$tmpd/nsonly/tmp/pistack/2026-01-01-ns-only-001-REVIEW.md" <<'EOF'
 ### R-001 [high] namespace only
 
 - 状態: open
@@ -153,7 +257,7 @@ assert_not_contains "$(cat "$tmpd/nsonly-err")" "using" "no fallback notice when
 
 # 空 tmp/ → LIST_FINDINGS_TMP_DIR/pistack フォールバック（実 /tmp を触らない）
 mkdir -p "$tmpd/fallback-host/pistack" "$tmpd/empty/tmp"
-cp "$FIXTURES/open-one.md" "$tmpd/fallback-host/pistack/1999-01-01-REVIEW-fallback-001.md"
+cp "$FIXTURES/open-one.md" "$tmpd/fallback-host/pistack/1999-01-01-fallback-001-REVIEW.md"
 set +e
 err="$(cd "$tmpd/empty" && LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" tmp --open 2>&1 >/dev/null)"
 ec=$?
@@ -162,26 +266,26 @@ set -e
 assert_contains "$err" "using $tmpd/fallback-host/pistack" "stderr mentions the fallback pistack dir"
 
 # fallback は <dir>/pistack のみ（<dir> 直下は見ない）
-cat >"$tmpd/fallback-host/2026-01-01-REVIEW-root-001.md" <<'EOF'
+cat >"$tmpd/fallback-host/2026-01-01-root-001-REVIEW.md" <<'EOF'
 ### R-001 [high] fallback root
 
 - 状態: open
 EOF
-touch -t 202601010000 "$tmpd/fallback-host/2026-01-01-REVIEW-root-001.md"
-touch -t 199901010000 "$tmpd/fallback-host/pistack/1999-01-01-REVIEW-fallback-001.md"
+touch -t 202601010000 "$tmpd/fallback-host/2026-01-01-root-001-REVIEW.md"
+touch -t 199901010000 "$tmpd/fallback-host/pistack/1999-01-01-fallback-001-REVIEW.md"
 out="$(cd "$tmpd/empty" && LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" tmp --open)"
 assert_not_contains "$out" "fallback root" "fallback ignores <dir> itself"
 
 # 別 slug: 新しい mtime の beta-001 が alpha-002 より優先
 mkdir -p "$tmpd/cross"
-cp "$FIXTURES/open-one.md" "$tmpd/cross/2026-01-01-REVIEW-alpha-002.md"
-cat >"$tmpd/cross/2026-01-01-REVIEW-beta-001.md" <<'EOF'
+cp "$FIXTURES/open-one.md" "$tmpd/cross/2026-01-01-alpha-002-REVIEW.md"
+cat >"$tmpd/cross/2026-01-01-beta-001-REVIEW.md" <<'EOF'
 ### R-001 [high] beta wins
 
 - 状態: open
 EOF
-touch -t 202601010000 "$tmpd/cross/2026-01-01-REVIEW-alpha-002.md"
-touch -t 202601020000 "$tmpd/cross/2026-01-01-REVIEW-beta-001.md"
+touch -t 202601010000 "$tmpd/cross/2026-01-01-alpha-002-REVIEW.md"
+touch -t 202601020000 "$tmpd/cross/2026-01-01-beta-001-REVIEW.md"
 out="$("$LF" "$tmpd/cross" --all)"
 assert_contains "$out" "beta wins" "newer mtime wins across sessions"
 
@@ -221,7 +325,7 @@ assert_contains "$warn" "missing" "--strict --open still warns"
 
 # superseded は既定で除外（新しい superseded より古い open を選ぶ）
 mkdir -p "$tmpd/sup"
-cat >"$tmpd/sup/2026-01-01-REVIEW-active-001.md" <<'EOF'
+cat >"$tmpd/sup/2026-01-01-active-001-REVIEW.md" <<'EOF'
 ---
 status: open
 ---
@@ -231,7 +335,7 @@ status: open
 - 問題: x
 - 状態: open
 EOF
-cat >"$tmpd/sup/2026-01-01-REVIEW-old-002.md" <<'EOF'
+cat >"$tmpd/sup/2026-01-01-old-002-REVIEW.md" <<'EOF'
 ---
 status: superseded
 ---
@@ -241,8 +345,8 @@ status: superseded
 - 問題: y
 - 状態: fixed
 EOF
-touch -t 202601010000 "$tmpd/sup/2026-01-01-REVIEW-active-001.md"
-touch -t 202601020000 "$tmpd/sup/2026-01-01-REVIEW-old-002.md"
+touch -t 202601010000 "$tmpd/sup/2026-01-01-active-001-REVIEW.md"
+touch -t 202601020000 "$tmpd/sup/2026-01-01-old-002-REVIEW.md"
 out="$("$LF" "$tmpd/sup" --open)"
 assert_contains "$out" "active wins" "superseded excluded despite newer mtime"
 out="$(LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" "$tmpd/sup" --include-closed --all)"
@@ -250,17 +354,17 @@ assert_contains "$out" "superseded loses" "--include-closed sees superseded"
 
 # frontmatter なし + 本文の --- / status: superseded は誤読しない
 mkdir -p "$tmpd/nofm"
-printf '%s\n' '# no frontmatter' '' '---' 'status: superseded' '' '### R-001 [high] body ghost' '' '- 状態: open' >"$tmpd/nofm/2026-01-03-REVIEW-no-fm-001.md"
-cp "$FIXTURES/open-one.md" "$tmpd/nofm/2026-01-01-REVIEW-has-fm-002.md"
-touch -t 202601010000 "$tmpd/nofm/2026-01-01-REVIEW-has-fm-002.md"
-touch -t 202601030000 "$tmpd/nofm/2026-01-03-REVIEW-no-fm-001.md"
+printf '%s\n' '# no frontmatter' '' '---' 'status: superseded' '' '### R-001 [high] body ghost' '' '- 状態: open' >"$tmpd/nofm/2026-01-03-no-fm-001-REVIEW.md"
+cp "$FIXTURES/open-one.md" "$tmpd/nofm/2026-01-01-has-fm-002-REVIEW.md"
+touch -t 202601010000 "$tmpd/nofm/2026-01-01-has-fm-002-REVIEW.md"
+touch -t 202601030000 "$tmpd/nofm/2026-01-03-no-fm-001-REVIEW.md"
 out="$("$LF" "$tmpd/nofm" --open)"
 assert_contains "$out" "body ghost" "no-fm must not be excluded as superseded"
 
 # CRLF・大文字 status: superseded は除外
 mkdir -p "$tmpd/fmcase"
-printf '%s' $'---\r\nstatus: superseded\r\n---\r\n### R-001 [high] crlf loses\r\n\r\n- 状態: fixed\r\n' >"$tmpd/fmcase/2026-01-02-REVIEW-crlf-001.md"
-cat >"$tmpd/fmcase/2026-01-01-REVIEW-capital-002.md" <<'EOF'
+printf '%s' $'---\r\nstatus: superseded\r\n---\r\n### R-001 [high] crlf loses\r\n\r\n- 状態: fixed\r\n' >"$tmpd/fmcase/2026-01-02-crlf-001-REVIEW.md"
+cat >"$tmpd/fmcase/2026-01-01-capital-002-REVIEW.md" <<'EOF'
 ---
 status: Superseded
 ---
@@ -268,7 +372,7 @@ status: Superseded
 
 - 状態: fixed
 EOF
-cat >"$tmpd/fmcase/2026-01-01-REVIEW-active-003.md" <<'EOF'
+cat >"$tmpd/fmcase/2026-01-01-active-003-REVIEW.md" <<'EOF'
 ---
 status: open
 ---
@@ -278,15 +382,15 @@ status: open
 - 問題: x
 - 状態: open
 EOF
-touch -t 202601010000 "$tmpd/fmcase/2026-01-01-REVIEW-capital-002.md"
-touch -t 202601010000 "$tmpd/fmcase/2026-01-01-REVIEW-active-003.md"
-touch -t 202601020000 "$tmpd/fmcase/2026-01-02-REVIEW-crlf-001.md"
+touch -t 202601010000 "$tmpd/fmcase/2026-01-01-capital-002-REVIEW.md"
+touch -t 202601010000 "$tmpd/fmcase/2026-01-01-active-003-REVIEW.md"
+touch -t 202601020000 "$tmpd/fmcase/2026-01-02-crlf-001-REVIEW.md"
 out="$("$LF" "$tmpd/fmcase" --open)"
 assert_contains "$out" "active wins" "CRLF/capital superseded excluded"
 
 # status: "superseded"（引用符）
 mkdir -p "$tmpd/quoted"
-cat >"$tmpd/quoted/2026-01-01-REVIEW-q-001.md" <<'EOF'
+cat >"$tmpd/quoted/2026-01-01-q-001-REVIEW.md" <<'EOF'
 ---
 status: "superseded"
 ---
@@ -294,7 +398,7 @@ status: "superseded"
 
 - 状態: fixed
 EOF
-cat >"$tmpd/quoted/2026-01-01-REVIEW-q-active-002.md" <<'EOF'
+cat >"$tmpd/quoted/2026-01-01-q-active-002-REVIEW.md" <<'EOF'
 ---
 status: open
 ---
@@ -304,8 +408,8 @@ status: open
 - 問題: x
 - 状態: open
 EOF
-touch -t 202601010000 "$tmpd/quoted/2026-01-01-REVIEW-q-001.md"
-touch -t 202601020000 "$tmpd/quoted/2026-01-01-REVIEW-q-active-002.md"
+touch -t 202601010000 "$tmpd/quoted/2026-01-01-q-001-REVIEW.md"
+touch -t 202601020000 "$tmpd/quoted/2026-01-01-q-active-002-REVIEW.md"
 out="$("$LF" "$tmpd/quoted" --open)"
 assert_contains "$out" "quoted active" "quoted superseded excluded"
 
@@ -330,8 +434,8 @@ for status_line in "${trim_superseded[@]}"; do
     echo '### R-001 [high] trim lose'
     echo ''
     echo '- 状態: fixed'
-  } >"$d/2026-01-02-REVIEW-lose-001.md"
-  cat >"$d/2026-01-01-REVIEW-active-002.md" <<'EOF'
+  } >"$d/2026-01-02-lose-001-REVIEW.md"
+  cat >"$d/2026-01-01-active-002-REVIEW.md" <<'EOF'
 ---
 status: open
 ---
@@ -341,8 +445,8 @@ status: open
 - 問題: x
 - 状態: open
 EOF
-  touch -t 202601010000 "$d/2026-01-01-REVIEW-active-002.md"
-  touch -t 202601020000 "$d/2026-01-02-REVIEW-lose-001.md"
+  touch -t 202601010000 "$d/2026-01-01-active-002-REVIEW.md"
+  touch -t 202601020000 "$d/2026-01-02-lose-001-REVIEW.md"
   set +e
   combined="$( "$LF" "$d" --open 2>&1)"
   ec=$?
@@ -353,7 +457,7 @@ EOF
 done
 
 mkdir -p "$tmpd/trim-open"
-cat >"$tmpd/trim-open/2026-01-01-REVIEW-pad-001.md" <<'EOF'
+cat >"$tmpd/trim-open/2026-01-01-pad-001-REVIEW.md" <<'EOF'
 ---
 status: open 
 ---
@@ -362,14 +466,14 @@ status: open
 - 状態: open
 EOF
 set +e
-warn="$( "$LF" "$tmpd/trim-open/2026-01-01-REVIEW-pad-001.md" --open 2>&1 >/dev/null)"
+warn="$( "$LF" "$tmpd/trim-open/2026-01-01-pad-001-REVIEW.md" --open 2>&1 >/dev/null)"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "padded open should exit 0"
 assert_not_contains "$warn" "unknown report status" "status: open with trailing space is known"
 
 mkdir -p "$tmpd/trim-bogus"
-cat >"$tmpd/trim-bogus/2026-01-01-REVIEW-pad-001.md" <<'EOF'
+cat >"$tmpd/trim-bogus/2026-01-01-pad-001-REVIEW.md" <<'EOF'
 ---
 status: bogus 
 ---
@@ -387,7 +491,7 @@ assert_not_contains "$warn" "bogus " "unknown warning uses trimmed status"
 
 # 全件 superseded → exit 1
 mkdir -p "$tmpd/allsup"
-cat >"$tmpd/allsup/2026-01-01-REVIEW-s-001.md" <<'EOF'
+cat >"$tmpd/allsup/2026-01-01-s-001-REVIEW.md" <<'EOF'
 ---
 status: superseded
 ---
@@ -428,7 +532,7 @@ assert_not_contains "$warn" "R-002" "strict --open should not warn on fixed bloc
 
 # 未知 status → 警告しつつ候補に残る
 mkdir -p "$tmpd/bogus"
-cat >"$tmpd/bogus/2026-01-01-REVIEW-bogus-001.md" <<'EOF'
+cat >"$tmpd/bogus/2026-01-01-bogus-001-REVIEW.md" <<'EOF'
 ---
 status: bogus
 ---
@@ -438,7 +542,7 @@ status: bogus
 - 問題: x
 - 状態: open
 EOF
-cat >"$tmpd/bogus/2026-01-01-REVIEW-good-002.md" <<'EOF'
+cat >"$tmpd/bogus/2026-01-01-good-002-REVIEW.md" <<'EOF'
 ---
 status: open
 ---
@@ -448,8 +552,8 @@ status: open
 - 問題: x
 - 状態: open
 EOF
-touch -t 202601010000 "$tmpd/bogus/2026-01-01-REVIEW-bogus-001.md"
-touch -t 202601020000 "$tmpd/bogus/2026-01-01-REVIEW-good-002.md"
+touch -t 202601010000 "$tmpd/bogus/2026-01-01-bogus-001-REVIEW.md"
+touch -t 202601020000 "$tmpd/bogus/2026-01-01-good-002-REVIEW.md"
 set +e
 combined="$( "$LF" "$tmpd/bogus" --open 2>&1)"
 ec=$?
@@ -461,7 +565,7 @@ assert_contains "$combined" "good wins" "bogus does not exclude sibling"
 
 # frontmatter に status 行なし → 未知警告なし
 mkdir -p "$tmpd/nostatus"
-cat >"$tmpd/nostatus/2026-01-01-REVIEW-nost-001.md" <<'EOF'
+cat >"$tmpd/nostatus/2026-01-01-nost-001-REVIEW.md" <<'EOF'
 ---
 title: only title
 ---
@@ -470,7 +574,7 @@ title: only title
 - 状態: open
 EOF
 set +e
-warn="$( "$LF" "$tmpd/nostatus/2026-01-01-REVIEW-nost-001.md" --open 2>&1 >/dev/null)"
+warn="$( "$LF" "$tmpd/nostatus/2026-01-01-nost-001-REVIEW.md" --open 2>&1 >/dev/null)"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "no status key should exit 0"
