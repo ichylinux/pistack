@@ -14,6 +14,19 @@ fail() {
   exit 1
 }
 
+# README の Q ブロック要素一覧。抽出規則は
+# test/tooling/test-docs-tmp-pistack.sh の q_block_elements（README 側）と同じ。
+# ヘルパファイルは置かない（verify.sh は test/<name>/test-*.sh 以外の .sh を拒否する）。
+readme_q_elements() {
+  local marker='`Q-###` ブロック:' hits line rest
+  hits="$(grep -cF -- "$marker" "$ROOT/README.md" || true)"
+  [[ "$hits" -eq 1 ]] || fail "README.md should have exactly one Q-block element list, got $hits"
+  line="$(grep -F -- "$marker" "$ROOT/README.md")"
+  rest="${line#*"$marker"}"
+  rest="$(printf '%s\n' "$rest" | sed 's/）.*//' | sed 's/・/\n/g')"
+  printf '%s\n' "$rest" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | sort -u
+}
+
 assert_contains() { # <haystack> <needle> <msg>
   [[ "$1" == *"$2"* ]] || fail "$3"
 }
@@ -49,10 +62,32 @@ assert_contains "$body" "## 前提" "premises section"
 assert_contains "$body" "## 質問と回答" "Q&A section"
 assert_contains "$body" "### Q-001" "first question block"
 assert_contains "$body" "確度: 未回答" "question starts unanswered"
-assert_contains "$body" "- 備考:" "question block has 備考"
 outside="$(printf '%s\n' "$body" | sed '/^<!--$/,/^-->$/d')"
-[[ "$(printf '%s\n' "$outside" | grep -c '^- 備考:$')" -eq 1 ]] ||
-  fail "備考 should appear once outside the HTML comment"
+expected_q="$(readme_q_elements)"
+[[ -n "$expected_q" ]] || fail "README Q-block element list is empty"
+qblock="$(printf '%s\n' "$outside" | awk '/^### Q-001$/{f=1; next} f && /^## /{exit} f')"
+[[ -n "$qblock" ]] || fail "Q-001 block should exist outside the HTML comment"
+while IFS= read -r element; do
+  [[ -n "$element" ]] || continue
+  count=0
+  while IFS= read -r qline; do
+    if [[ "$qline" == "- ${element}:"* ]]; then
+      count=$((count + 1))
+    fi
+  done <<<"$qblock"
+  [[ "$count" -eq 1 ]] ||
+    fail "$element should appear once in the Q-001 block (got $count)"
+done <<<"$expected_q"
+actual_q="$(
+  printf '%s\n' "$qblock" |
+    sed -n 's/^- \([^:]*\):.*/\1/p' |
+    sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' |
+    sort -u
+)"
+if [[ "$actual_q" != "$expected_q" ]]; then
+  printf 'README:\n%s\nQ-001:\n%s\n' "$expected_q" "$actual_q" >&2
+  fail "Q-001 elements differ from README"
+fi
 assert_contains "$body" "## わかったこと" "findings section"
 assert_contains "$body" "## 未解決・追加で聞きたいこと" "open questions section"
 assert_contains "$body" "## 次のアクション" "next actions section"

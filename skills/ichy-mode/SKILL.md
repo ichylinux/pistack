@@ -21,6 +21,7 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
 
 - ロール対応: `execute` → `implementer`、`review` / `fix` / `cleanup` → `reviewer`。`pdm` はこのプロセス自身。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
+- 設定はホスト別ファイル（`pistack/models-pi.conf` / `pistack/models-cursor.conf`）。`ichy-setup` は実行中ホストの分だけを書き換える。`dispatch.sh` は `ichy-models.sh get` 経由で Pi 側を読む。
 - PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
 
 ## ホスト

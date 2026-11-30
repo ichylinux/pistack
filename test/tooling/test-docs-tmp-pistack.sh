@@ -49,7 +49,35 @@ has skills/ichy-ask/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
 has skills/ichy-ask/SKILL.md '最大60文字'
 has skills/ichy-ask/SKILL.md '共有連番'
 has README.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
-has README.md 'ichy-ask'
+grep -qxF -- '### ichy-ask' README.md || fail "README.md should mention: ### ichy-ask"
+# README と SKILL.md の Q ブロック要素語彙を集合比較する。
+# テンプレート側は test/ichy-ask/test-new-ask-file.sh。002-REVIEW R-002
+q_block_elements() { # <file> <marker>
+  local file="$1" marker="$2" hits line rest
+  hits="$(grep -cF -- "$marker" "$file" || true)"
+  [[ "$hits" -eq 1 ]] || fail "$file should have exactly one Q-block element list, got $hits"
+  line="$(grep -F -- "$marker" "$file")"
+  rest="${line#*"$marker"}"
+  case "$marker" in
+    '`Q-###` ブロック:')
+      rest="$(printf '%s\n' "$rest" | sed 's/）.*//' | sed 's/・/\n/g')"
+      ;;
+    '`Q-###` ブロックを追記する:')
+      rest="$(printf '%s\n' "$rest" | sed 's/。.*//' | sed -e 's/`//g' -e 's/ \/ /\n/g')"
+      ;;
+    *)
+      fail "unknown Q-block marker"
+      ;;
+  esac
+  printf '%s\n' "$rest" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | sort -u
+}
+readme_q="$(q_block_elements README.md '`Q-###` ブロック:')"
+skill_q="$(q_block_elements skills/ichy-ask/SKILL.md '`Q-###` ブロックを追記する:')"
+[[ -n "$readme_q" && -n "$skill_q" ]] || fail "Q-block element list is empty"
+if [[ "$readme_q" != "$skill_q" ]]; then
+  printf 'README:\n%s\nSKILL.md:\n%s\n' "$readme_q" "$skill_q" >&2
+  fail "Q-block element lists differ"
+fi
 # ASK は cleanup の探索・削除対象外（知識の記録）
 has skills/ichy-cleanup/SKILL.md '*-ASK.md'
 has README.md '*-ASK.md'

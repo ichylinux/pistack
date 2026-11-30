@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 # Manage the per-role model settings used by ichy-mode dispatch.
 #
-#   ichy-models.sh show
-#   ichy-models.sh path
-#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model>
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--check]
-#   ichy-models.sh unset <role>
+#   ichy-models.sh show [--host pi|cursor]
+#   ichy-models.sh path [--host pi|cursor]
+#   ichy-models.sh host
+#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model> [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--check] [--host H]
+#   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor]
-#   ichy-models.sh validate
+#   ichy-models.sh validate [--host H]
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute) /
 #        reviewer (ichy-review, ichy-fix, ichy-cleanup)
-# Config: ${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}
+# Hosts: pi (provider/model/thinking) / cursor (cursor_model). Settings are
+#        kept per host; the current host is detected, so a run only ever
+#        touches its own host's file.
+# Config: ${ICHY_SETUP_CONFIG} if set (explicit file, host-agnostic), else
+#         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models-<host>.conf
+#         A legacy pistack/models.conf is migrated to models-pi.conf on first use.
+# Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then Cursor env (cursor).
 # cursor_model is one Cursor model slug. Empty --cursor-model deletes the key.
 #
 # Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
@@ -20,10 +27,11 @@ set -euo pipefail
 
 ROLES="pdm implementer reviewer"
 FIELDS="provider model thinking cursor_model"
+HOSTS="pi cursor"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 
 usage() {
-  sed -n '2,18p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}" >&2
 }
 
 die() {
@@ -31,14 +39,65 @@ die() {
   exit 2
 }
 
+config_dir() {
+  if [[ -n "${ICHY_SETUP_CONFIG_DIR:-}" ]]; then
+    printf '%s\n' "$ICHY_SETUP_CONFIG_DIR"
+  elif [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+    printf '%s/pistack\n' "$XDG_CONFIG_HOME"
+  else
+    printf '%s/.config/pistack\n' "$HOME"
+  fi
+}
+
+detect_host() {
+  if [[ -n "${ICHY_SETUP_HOST:-}" ]]; then
+    printf '%s\n' "$ICHY_SETUP_HOST"
+    return 0
+  fi
+  if [[ -n "${PI_CODING_AGENT:-}${PI_SESSION_ID:-}${PI_MODEL:-}" ]]; then
+    printf 'pi\n'
+    return 0
+  fi
+  case "${TERM_PROGRAM:-}" in
+    [Cc]ursor*) printf 'cursor\n'; return 0 ;;
+  esac
+  if [[ -n "${CURSOR_TRACE_ID:-}${CURSOR_AGENT:-}${CURSOR_SESSION_ID:-}" ]]; then
+    printf 'cursor\n'
+    return 0
+  fi
+  printf 'pi\n'
+}
+
+is_host() {
+  case " $HOSTS " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+# One-time move of the pre-host config into the pi host file.
+migrate_legacy() {
+  local base legacy
+  base="$(config_dir)"
+  legacy="$base/models.conf"
+  [[ "$HOST" == "pi" ]] || return 0
+  [[ -f "$legacy" ]] || return 0
+  [[ -f "$base/models-pi.conf" ]] && return 0
+  mv -- "$legacy" "$base/models-pi.conf"
+  printf 'ichy-models: migrated %s -> %s/models-pi.conf\n' "$legacy" "$base" >&2
+}
+
 config_path() {
   if [[ -n "${ICHY_SETUP_CONFIG:-}" ]]; then
     printf '%s\n' "$ICHY_SETUP_CONFIG"
-  elif [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
-    printf '%s/pistack/models.conf\n' "$XDG_CONFIG_HOME"
-  else
-    printf '%s/.config/pistack/models.conf\n' "$HOME"
+    return 0
   fi
+  migrate_legacy
+  printf '%s/models-%s.conf\n' "$(config_dir)" "$HOST"
+}
+
+host_path() { # <host>
+  printf '%s/models-%s.conf\n' "$(config_dir)" "$1"
 }
 
 is_role() {
@@ -148,22 +207,44 @@ launch_line_if_safe() {
 }
 
 cmd_show() {
-  local file role p m t c line
+  local file role p m t c line other
   file="$(config_path)"
+  printf 'host: %s (detected; override with --host or ICHY_SETUP_HOST)\n' "$HOST"
   printf 'config: %s\n' "$file"
   if [[ -f "$file" ]]; then
     printf 'status: found\n'
   else
     printf 'status: missing (unset roles inherit the parent session)\n'
   fi
-  printf '\n%-12s %-16s %-40s %-8s\n' role provider model effort
+  if [[ -z "${ICHY_SETUP_CONFIG:-}" ]]; then
+    for other in $HOSTS; do
+      [[ "$other" == "$HOST" ]] && continue
+      if [[ -f "$(host_path "$other")" ]]; then
+        printf 'other host: %s -> %s\n' "$other" "$(host_path "$other")"
+      else
+        printf 'other host: %s -> %s (missing)\n' "$other" "$(host_path "$other")"
+      fi
+    done
+  fi
+  if [[ "$HOST" == "cursor" ]]; then
+    printf '\n[cursor] cursor_model（Task の model）\n'
+    for role in $ROLES; do
+      c="$(read_value "$role" cursor_model || true)"
+      printf '%s %s\n' "$role" "${c:--}"
+    done
+    printf 'Cursor 優先順位: ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent\n'
+    printf '\n[pi] provider / model / effort（このホストでは使わない）\n'
+  else
+    printf '\n[pi] provider / model / effort（dispatch.sh の子プロセス）\n'
+  fi
+  printf '%-12s %-16s %-40s %-8s\n' role provider model effort
   for role in $ROLES; do
     p="$(read_value "$role" provider || true)"
     m="$(read_value "$role" model || true)"
     t="$(read_value "$role" thinking || true)"
     printf '%-12s %-16s %-40s %-8s\n' "$role" "${p:--}" "${m:--}" "${t:--}"
   done
-  printf '\n優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
+  printf '優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
   m="$(read_value pdm model || true)"
   if [[ -n "$m" ]]; then
     if line="$(launch_line_if_safe pdm)"; then
@@ -174,12 +255,14 @@ cmd_show() {
   else
     printf 'PdM: 設定なし（現在のセッション設定を継承）。設定例: ichy-models.sh set pdm --model <provider/model> --thinking <level>\n'
   fi
-  printf '\ncursor_model\n'
-  for role in $ROLES; do
-    c="$(read_value "$role" cursor_model || true)"
-    printf '%s %s\n' "$role" "${c:--}"
-  done
-  printf 'Cursor 優先順位: ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent\n'
+  if [[ "$HOST" != "cursor" ]]; then
+    printf '\n[cursor] cursor_model（Task の model、このホストでは使わない）\n'
+    for role in $ROLES; do
+      c="$(read_value "$role" cursor_model || true)"
+      printf '%s %s\n' "$role" "${c:--}"
+    done
+    printf 'Cursor 優先順位: ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent\n'
+  fi
 }
 
 cmd_launch() {
@@ -188,7 +271,7 @@ cmd_launch() {
   role="$1"
   shift
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
-  host="pi"
+  host="${HOST_FLAG:-pi}"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --host)
@@ -349,6 +432,13 @@ cmd_set() {
     fi
   fi
 
+  if [[ "$HOST" == "cursor" && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ) ]]; then
+    printf 'ichy-models: note: provider/model/thinking are not used on the cursor host (use --cursor-model)\n' >&2
+  fi
+  if [[ "$HOST" == "pi" && $c_set -eq 1 ]]; then
+    printf 'ichy-models: note: cursor_model is only read on the cursor host\n' >&2
+  fi
+
   if [[ $p_set -eq 1 ]]; then write_value "$role" provider "$p"; fi
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
@@ -375,9 +465,9 @@ cmd_unset() {
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
-cmd_validate() {
+validate_file() { # <file>
   local file role p m t c errors
-  file="$(config_path)"
+  file="$1"
   if [[ ! -f "$file" ]]; then
     printf 'no config: %s\n' "$file"
     return 0
@@ -409,15 +499,53 @@ cmd_validate() {
       errors=$((errors + 1))
     fi
   done
-  [[ $errors -eq 0 ]] || exit 2
+  [[ $errors -eq 0 ]] || return 2
   printf 'ok: %s\n' "$file"
 }
+
+cmd_validate() {
+  local errors=0 other
+  [[ -n "${ICHY_SETUP_CONFIG:-}" ]] || for other in $HOSTS; do
+    validate_file "$(host_path "$other")" || errors=$((errors + 1))
+  done
+  if [[ -n "${ICHY_SETUP_CONFIG:-}" ]]; then
+    validate_file "$(config_path)" || errors=$((errors + 1))
+  fi
+  [[ $errors -eq 0 ]] || exit 2
+}
+
+# --host <pi|cursor> may appear anywhere; it only overrides detection.
+HOST_ARGS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --host)
+      [[ $# -ge 2 ]] || die "--host needs a value (pi|cursor)"
+      ICHY_SETUP_HOST="$2"
+      shift 2
+      ;;
+    --host=*)
+      ICHY_SETUP_HOST="${1#*=}"
+      shift
+      ;;
+    *)
+      HOST_ARGS+=("$1")
+      shift
+      ;;
+  esac
+done
+set -- 
+if [[ ${#HOST_ARGS[@]} -gt 0 ]]; then set -- "${HOST_ARGS[@]}"; fi
+
+HOST_FLAG="${ICHY_SETUP_HOST:-}"
+HOST="$(detect_host)"
+is_host "$HOST" || die "unknown host: $HOST (expected: $HOSTS)"
 
 cmd="${1:-}"
 if [[ $# -gt 0 ]]; then shift; fi
 case "$cmd" in
   show) cmd_show ;;
   path) config_path ;;
+  host) printf '%s\n' "$HOST" ;;
   get) cmd_get "$@" ;;
   set) cmd_set "$@" ;;
   unset) cmd_unset "$@" ;;

@@ -17,12 +17,20 @@ description: Configure the provider, model, and effort (thinking level) for each
 
 Cursor では3ロールとも `cursor_model` を Task の `model` に使う。`pdm` は親、`implementer` は `ichy-execute`、`reviewer` は `ichy-review` / `ichy-fix` / `ichy-cleanup`。
 
+設定は**ホスト別**。`show` の `host:`（`pi` / `cursor`）が今のホストで、そのホストのファイルだけを書く。
+
 ## 設定ファイル
 
+ホストごとに別ファイル。**ichy-setup を実行しているホストのファイルだけを書く**。
+
 ```text
-${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}
+explicit:  ${ICHY_SETUP_CONFIG}                 # 指定したらホスト分割しない（上級者向け）
+default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models-<host>.conf
+           host = pi | cursor
 ```
 
+- ホスト判定は `ichy-models.sh host`（`ICHY_SETUP_HOST` > `PI_*` env > Cursor env > `pi`）。通常は質問せず、検出結果を使う。
+- 旧 `pistack/models.conf` は初回に `models-pi.conf` へ自動移行する。
 - 形式は `role_field=value` の行（例: `reviewer_model=claude-sonnet-5`）。**source しない**。値は安全な文字種に限定して検証する。
 - `provider` を設定するときは `model` も必須（pi は `--provider` に `--model` を要求する）。
 - `cursor_model` は Cursor のモデル slug を1つ書く（例: `claude-opus-5-5-xhigh`）。空白や括弧付きのパラメータは不可。`--cursor-model` は provider と model を要求しない。Pi の model id は写さない。
@@ -51,16 +59,23 @@ Cursor の Task `model` は `dispatch.sh` では解決しない。次の順で1�
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh show
    ```
-   - `config:` のパス、ロールごとの表、PdM の起動コマンド、`cursor_model` が出る。
-2. **対象ロールを確認する**
-   - ユーザが指定していなければ1問だけ聞く（`pdm` / `implementer` / `reviewer`、複数可）。「全部」と言われたら3ロール。
-3. **値を決める**
-   - ホストを1つ決める。Task と subagent_type `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` があるなら `cursor_model` を書く。無ければ Pi の provider / model / thinking を書く。
-   - ユーザが値を指定したらそれを使う。Pi の model id を `cursor_model` に写さない。slug を作らない。ユーザが slug を言っていなければ1回だけ聞く。
+   - 先頭に `host:`（検出ホスト）と `config:`（今触るファイル）、`other host:` に別ホストのファイルが出る。
+2. **ホストを確定する（質問しない）**
+   - `show` の `host:` をそのまま使う。**今のホストのファイルだけを書き換える**。別ホストのファイルは読むだけで触らない。
+   - 検出が実態と違うとユーザが言ったときだけ `--host pi|cursor` を付ける（この確認のために質問を増やさない）。
+3. **ロールごとに1問ずつ聞く**
+   - 順序は `pdm` → `implementer` → `reviewer`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（3ロールをまとめて聞かない）。
+   - 各質問は3行以内: (a) そのロールが何をするか（`pdm`=ichy-mode 本体 / `implementer`=ichy-execute / `reviewer`=ichy-review・ichy-fix・ichy-cleanup）、(b) 現在値、(c) 候補2〜4件と「変更しない（親継承）」。
+   - そのロールで聞く項目はホストで決まる。
+     - `host: pi` … provider / model / effort。
+     - `host: cursor` … `cursor_model`（Cursor の slug）。slug を知らなければ1回だけ聞く。Pi の model id を写さない。
+   - ユーザが「おまかせ」「残りも同じで」と言ったら、以降のロールは同じ値で埋めて質問を打ち切る。
+4. **値を決める（質問の中で）**
+   - ユーザが値を指定したらそれを使う。推測でモデル ID や slug を作らない。
    - Pi で指定が無ければ `pi --list-models` を実行し、候補を数件に絞って提示する。全件を貼らない。
    - effort は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`。指定が無ければ現状維持（未設定なら親を継承）。
-   - 推測でモデル ID を作らない。`--check` は Pi の model だけを確認する。`cursor_model` は対象外。
-4. **書き込む**
+   - `--check` は Pi の model だけを確認する。`cursor_model` は対象外。
+5. **書き込む**（各ロールの回答直後でよい）
    Pi は次を実行する。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set <role> \
@@ -73,10 +88,10 @@ Cursor の Task `model` は `dispatch.sh` では解決しない。次の順で1�
    - `--thinking` は `--effort` でもよい。
    - provider が不要（`provider/model` 形式の model を使う等）なら `--provider` を省く。
    - `--check` が pi 不在で exit 3 になったら、ユーザに一言断って `--check` なしで書き、`show` で結果を見せる（黙って飛ばさない）。`cursor_model` の確認には使わない。
-5. **確認して伝える**
+6. **確認して伝える**
    - 再度 `show` を実行し、設定したロールの行が意図どおりか確認する。
-   - Pi の子（実装者・レビューワ）は**次回の dispatch から**効く。Cursor の `cursor_model` は次の Task から効く。PdM は実行中に変えられないので、Pi は `show` の起動コマンド（または `/model`）、Cursor は `launch <role> --host cursor` を案内する。
-   - `validate` で設定ファイル全体の整合を確認できる。
+   - Pi の子（実装者・レビューワ）は**次回の dispatch から**効く。Cursor の `cursor_model` は次の Task から効く。PdM は実行中に変えられないので、Pi は `show` の起動コマンド（または `/model`）、Cursor は `launch <role>` を案内する。
+   - `validate` で全ホストの設定ファイルの整合を確認できる。
 
 ## スクリプト
 
@@ -86,20 +101,23 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 | コマンド | 用途 |
 | --- | --- |
-| `show` | 設定パス、ロール表、PdM 起動コマンド、ロールごとの `cursor_model` を表示 |
-| `path` | 設定ファイルのパスだけを表示 |
-| `get <role> <field>` | 値を1つ表示（未設定は exit 1） |
-| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--check]` | 値を書き込む。`--cursor-model` は provider と model を要求しない |
-| `unset <role>` | そのロールのキーを消す（`cursor_model` を含む） |
+| `show [--host H]` | 検出ホスト、今のホストの設定パス、ロール表、PdM 起動コマンド、`cursor_model` を表示 |
+| `host` | 検出したホスト（`pi` / `cursor`）だけを表示 |
+| `path [--host H]` | そのホストの設定ファイルのパスだけを表示 |
+| `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1） |
+| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--check] [--host H]` | 値を書き込む。`--cursor-model` は provider と model を要求しない |
+| `unset <role> [--host H]` | そのロールのキーを消す（`cursor_model` を含む） |
 | `launch <role> [--host pi\|cursor]` | `pi` は `pi` の起動コマンド。`cursor` は `cursor-model: <slug>`、未設定なら `cursor-model: inherit` |
-| `validate` | 設定ファイル全体を検証（不正なら exit 2） |
+| `validate [--host H]` | 全ホストの設定ファイルを検証（不正なら exit 2） |
 
-フィールドは `provider` / `model` / `thinking` / `cursor_model`（`effort` は `thinking` の別名）。`--check` は Pi の model だけを見る。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の pi 不在。
+フィールドは `provider` / `model` / `thinking` / `cursor_model`（`effort` は `thinking` の別名）。`--check` は Pi の model だけを見る。`--host` は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の pi 不在。
 
 ## やらないこと
 
 - `dispatch.sh` や他の SKILL.md を直接編集してモデルを埋め込む（設定はこのスキルに集約する）。
 - ユーザの確認なしに `unset` や上書きをする。
+- 別ホストの設定ファイルを書き換える（`host: pi` の実行で `models-cursor.conf` を触らない、逆向きも同じ）。
+- 1メッセージで複数ロールをまとめて聞く（1問1ロールで進める）。
 - 存在しないモデル ID を `--check` なしで書き込む（pi 不在で確認できないときは、その旨を伝える）。
 - Pi の model id を `cursor_model` に写す。ユーザが slug を言っていなければ作らず、1回だけ聞く。
 - `--check` で `cursor_model` を確認したことにする。`cursor` や `agent` の CLI は呼ばない。
