@@ -17,20 +17,18 @@ description: Configure the provider, model, and effort (thinking level) for each
 
 Cursor では3ロールとも `cursor_model` を Task の `model` に使う。`pdm` は親、`implementer` は `ichy-execute`、`reviewer` は `ichy-review` / `ichy-fix` / `ichy-cleanup`。
 
-設定は**ホスト別**。`show` の `host:`（`pi` / `cursor`）が今のホストで、そのホストのファイルだけを書く。
+設定は**1ファイル**。`show` の `host:`（`pi` / `cursor`）が今のホストで、そのホストのセクションの値だけを変える。
 
 ## 設定ファイル
 
-ホストごとに別ファイル。**ichy-setup を実行しているホストのファイルだけを書く**。
-
 ```text
-explicit:  ${ICHY_SETUP_CONFIG}                 # 指定したらホスト分割しない（上級者向け）
-default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models-<host>.conf
-           host = pi | cursor
+explicit:  ${ICHY_SETUP_CONFIG}
+default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
 ```
 
 - ホスト判定は `ichy-models.sh host`（`ICHY_SETUP_HOST` > `PI_*` env > Cursor env > `pi`）。通常は質問せず、検出結果を使う。
-- 旧 `pistack/models.conf` は初回に `models-pi.conf` へ自動移行する。
+- ファイルは `[pi]` と `[cursor]`。`provider` / `model` / `thinking` は `[pi]`。`cursor_model` は `[cursor]`。`get` と `set` はそのフィールドのセクションを読む。
+- 旧 `models-pi.conf` と `models-cursor.conf` は初回に `models.conf` へ畳み、消す。見出しの無い行は、`*_cursor_model` を `[cursor]`、それ以外を `[pi]` として読む。
 - 形式は `role_field=value` の行（例: `reviewer_model=claude-sonnet-5`）。**source しない**。値は安全な文字種に限定して検証する。
 - `provider` を設定するときは `model` も必須（pi は `--provider` に `--model` を要求する）。
 - `cursor_model` は Cursor のモデル slug を1つ書く（例: `claude-opus-5-5-xhigh`）。空白や括弧付きのパラメータは不可。`--cursor-model` は provider と model を要求しない。Pi の model id は写さない。
@@ -59,9 +57,9 @@ Cursor の Task `model` は `dispatch.sh` では解決しない。次の順で1�
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh show
    ```
-   - 先頭に `host:`（検出ホスト）と `config:`（今触るファイル）、`other host:` に別ホストのファイルが出る。
+   - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。表は `[pi]` と `[cursor]` の両方。
 2. **ホストを確定する（質問しない）**
-   - `show` の `host:` をそのまま使う。**今のホストのファイルだけを書き換える**。別ホストのファイルは読むだけで触らない。
+   - `show` の `host:` をそのまま使う。**今のホストのセクションの値だけを変える**。別セクションの値は読むだけで変えない。
    - 検出が実態と違うとユーザが言ったときだけ `--host pi|cursor` を付ける（この確認のために質問を増やさない）。
 3. **ロールごとに1問ずつ聞く**
    - 順序は `pdm` → `implementer` → `reviewer`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（3ロールをまとめて聞かない）。
@@ -91,7 +89,7 @@ Cursor の Task `model` は `dispatch.sh` では解決しない。次の順で1�
 6. **確認して伝える**
    - 再度 `show` を実行し、設定したロールの行が意図どおりか確認する。
    - Pi の子（実装者・レビューワ）は**次回の dispatch から**効く。Cursor の `cursor_model` は次の Task から効く。PdM は実行中に変えられないので、Pi は `show` の起動コマンド（または `/model`）、Cursor は `launch <role>` を案内する。
-   - `validate` で全ホストの設定ファイルの整合を確認できる。
+   - `validate` で `[pi]` と `[cursor]` の整合を確認できる。
 
 ## スクリプト
 
@@ -103,12 +101,12 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | --- | --- |
 | `show [--host H]` | 検出ホスト、今のホストの設定パス、ロール表、PdM 起動コマンド、`cursor_model` を表示 |
 | `host` | 検出したホスト（`pi` / `cursor`）だけを表示 |
-| `path [--host H]` | そのホストの設定ファイルのパスだけを表示 |
+| `path [--host H]` | 設定ファイルのパスだけを表示（ホストはパスを変えない） |
 | `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1） |
 | `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--check] [--host H]` | 値を書き込む。`--cursor-model` は provider と model を要求しない |
 | `unset <role> [--host H]` | そのロールのキーを消す（`cursor_model` を含む） |
 | `launch <role> [--host pi\|cursor]` | `pi` は `pi` の起動コマンド。`cursor` は `cursor-model: <slug>`、未設定なら `cursor-model: inherit` |
-| `validate [--host H]` | 全ホストの設定ファイルを検証（不正なら exit 2） |
+| `validate [--host H]` | 設定ファイルの両方のセクションを検証（不正なら exit 2） |
 
 フィールドは `provider` / `model` / `thinking` / `cursor_model`（`effort` は `thinking` の別名）。`--check` は Pi の model だけを見る。`--host` は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の pi 不在。
 
@@ -116,7 +114,7 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 - `dispatch.sh` や他の SKILL.md を直接編集してモデルを埋め込む（設定はこのスキルに集約する）。
 - ユーザの確認なしに `unset` や上書きをする。
-- 別ホストの設定ファイルを書き換える（`host: pi` の実行で `models-cursor.conf` を触らない、逆向きも同じ）。
+- 別ホストのセクションの値を変える（`host: pi` の実行で `[cursor]` の値を変えない。逆も同じ）。
 - 1メッセージで複数ロールをまとめて聞く（1問1ロールで進める）。
 - 存在しないモデル ID を `--check` なしで書き込む（pi 不在で確認できないときは、その旨を伝える）。
 - Pi の model id を `cursor_model` に写す。ユーザが slug を言っていなければ作らず、1回だけ聞く。

@@ -73,10 +73,18 @@ assert_eq "deepseek/x" "$(get_value reviewer model)" "model roundtrip"
 assert_eq "high" "$(get_value reviewer thinking)" "thinking roundtrip"
 assert_eq "high" "$(get_value reviewer effort)" "effort is an alias for thinking"
 body="$(cat "$tmpd/models.conf")"
+assert_contains "$body" "[pi]" "config has a pi section"
+assert_contains "$body" "[cursor]" "config has a cursor section"
 assert_contains "$body" "reviewer_provider=cmd" "config stores provider"
 assert_contains "$body" "reviewer_model=deepseek/x" "config stores model"
 assert_contains "$body" "reviewer_thinking=high" "config stores thinking"
 assert_not_contains "$body" "reviewer_effort=" "config does not store effort"
+section="$(awk '
+  /^\[pi\]/ { s = "pi" }
+  /^\[cursor\]/ { s = "cursor" }
+  $0 == "reviewer_model=deepseek/x" { print s }
+' "$tmpd/models.conf")"
+assert_eq "pi" "$section" "model is stored in the pi section"
 
 # --- model-only role is valid; launch omits provider ----------------------
 bash "$S" set pdm --model "anthropic/claude-sonnet-5" --effort low >/dev/null
@@ -347,5 +355,48 @@ assert_contains "$out" "implementer claude-opus-5-5-xhigh" "show lists the imple
 assert_contains "$out" "reviewer -" "show prints - after unset"
 assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence after writes"
 assert_eq "ok: $tmpd/cursor.conf" "$(bash "$S" validate)" "validate accepts cursor_model"
+
+# --- one file, field sections, both hosts --------------------------------
+ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=pi \
+  bash "$S" set implementer --provider cmd --model from-pi --thinking low >/dev/null
+ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=cursor \
+  bash "$S" set implementer --cursor-model from-cursor >/dev/null
+assert_eq "from-pi" "$(ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=cursor bash "$S" get implementer model)" \
+  "cursor host reads the pi section"
+assert_eq "from-cursor" "$(ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=pi bash "$S" get implementer cursor_model)" \
+  "pi host reads the cursor section"
+assert_eq "cmd" "$(ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=cursor bash "$S" get implementer provider)" \
+  "a cursor write leaves the pi provider in place"
+section="$(awk '
+  /^\[pi\]/ { s = "pi" }
+  /^\[cursor\]/ { s = "cursor" }
+  $0 == "implementer_cursor_model=from-cursor" { print s }
+' "$tmpd/sections.conf")"
+assert_eq "cursor" "$section" "cursor_model is stored in the cursor section"
+
+# headerless files still resolve by field, which is what dispatch fixtures use
+printf 'reviewer_model=flat-model\nreviewer_cursor_model=flat-slug\n' >"$tmpd/flat.conf"
+assert_eq "flat-model" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" ICHY_SETUP_HOST=cursor bash "$S" get reviewer model)" \
+  "a headerless model is the pi section"
+assert_eq "flat-slug" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" ICHY_SETUP_HOST=pi bash "$S" get reviewer cursor_model)" \
+  "a headerless cursor_model is the cursor section"
+
+# --- split host files fold into the one file ------------------------------
+mig="$tmpd/mig"
+mkdir -p "$mig/pistack"
+printf 'reviewer_model=mig-model\n' >"$mig/pistack/models-pi.conf"
+printf 'reviewer_cursor_model=mig-slug\n' >"$mig/pistack/models-cursor.conf"
+out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" get reviewer model)"
+assert_eq "mig-model" "$out" "split pi file migrates into the pi section"
+out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" get reviewer cursor_model)"
+assert_eq "mig-slug" "$out" "split cursor file migrates into the cursor section"
+[[ ! -e "$mig/pistack/models-pi.conf" ]] || fail "models-pi.conf is removed after migration"
+[[ ! -e "$mig/pistack/models-cursor.conf" ]] || fail "models-cursor.conf is removed after migration"
+assert_contains "$(cat "$mig/pistack/models.conf")" "[pi]" "migrated file has [pi]"
+assert_contains "$(cat "$mig/pistack/models.conf")" "[cursor]" "migrated file has [cursor]"
+out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" get reviewer model)"
+assert_eq "mig-model" "$out" "the migrated file stays readable"
+out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" path)"
+assert_eq "$mig/pistack/models.conf" "$out" "path is the one models.conf after migration"
 
 echo "test-ichy-models: OK"

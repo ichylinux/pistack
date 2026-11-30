@@ -12,12 +12,14 @@
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute) /
 #        reviewer (ichy-review, ichy-fix, ichy-cleanup)
-# Hosts: pi (provider/model/thinking) / cursor (cursor_model). Settings are
-#        kept per host; the current host is detected, so a run only ever
-#        touches its own host's file.
-# Config: ${ICHY_SETUP_CONFIG} if set (explicit file, host-agnostic), else
-#         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models-<host>.conf
-#         A legacy pistack/models.conf is migrated to models-pi.conf on first use.
+# One file, two sections. [pi] holds provider/model/thinking.
+# [cursor] holds cursor_model. get and set follow the field, not the
+# detected host. The detected host only labels show, launch, and the
+# note printed when a write touches the other host's section.
+# Config: ${ICHY_SETUP_CONFIG} if set, else
+#         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
+#         A headerless file puts *_cursor_model in [cursor] and other keys in [pi].
+#         models-pi.conf and models-cursor.conf are folded into models.conf once.
 # Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then Cursor env (cursor).
 # cursor_model is one Cursor model slug. Empty --cursor-model deletes the key.
 #
@@ -75,29 +77,44 @@ is_host() {
   return 1
 }
 
-# One-time move of the pre-host config into the pi host file.
-migrate_legacy() {
-  local base legacy
-  base="$(config_dir)"
-  legacy="$base/models.conf"
-  [[ "$HOST" == "pi" ]] || return 0
-  [[ -f "$legacy" ]] || return 0
-  [[ -f "$base/models-pi.conf" ]] && return 0
-  mv -- "$legacy" "$base/models-pi.conf"
-  printf 'ichy-models: migrated %s -> %s/models-pi.conf\n' "$legacy" "$base" >&2
-}
-
 config_path() {
   if [[ -n "${ICHY_SETUP_CONFIG:-}" ]]; then
     printf '%s\n' "$ICHY_SETUP_CONFIG"
     return 0
   fi
-  migrate_legacy
-  printf '%s/models-%s.conf\n' "$(config_dir)" "$HOST"
+  migrate_split_files
+  printf '%s/models.conf\n' "$(config_dir)"
 }
 
-host_path() { # <host>
-  printf '%s/models-%s.conf\n' "$(config_dir)" "$1"
+# Fold models-pi.conf / models-cursor.conf into the one sectioned file, then
+# delete the split files. Idempotent. Does not run for ICHY_SETUP_CONFIG.
+migrate_split_files() {
+  local base dest pi_file cursor_file tmp merged
+  base="$(config_dir)"
+  dest="$base/models.conf"
+  pi_file="$base/models-pi.conf"
+  cursor_file="$base/models-cursor.conf"
+  [[ -f "$pi_file" || -f "$cursor_file" ]] || return 0
+  mkdir -p -- "$base"
+  tmp="$(mktemp "$base/.models.conf.XXXXXX")"
+  if [[ -f "$dest" ]]; then
+    cat -- "$dest" >"$tmp"
+  else
+    printf '%s\n' '# ichy-setup: role model settings (managed by ichy-models.sh).' >"$tmp"
+  fi
+  if [[ -f "$pi_file" ]]; then
+    printf '\n[pi]\n' >>"$tmp"
+    cat -- "$pi_file" >>"$tmp"
+  fi
+  if [[ -f "$cursor_file" ]]; then
+    printf '\n[cursor]\n' >>"$tmp"
+    cat -- "$cursor_file" >>"$tmp"
+  fi
+  merged="$(mktemp "$base/.models.conf.XXXXXX")"
+  rewrite_file "$tmp" "$merged" "" "" ""
+  mv -- "$merged" "$dest"
+  rm -f -- "$tmp" "$pi_file" "$cursor_file"
+  printf 'ichy-models: migrated host files -> %s\n' "$dest" >&2
 }
 
 is_role() {
@@ -121,6 +138,28 @@ is_thinking() {
   return 1
 }
 
+section_of_field() { # <field>
+  if [[ "$1" == "cursor_model" ]]; then
+    printf 'cursor\n'
+  else
+    printf 'pi\n'
+  fi
+}
+
+# A headerless key lands in the section that owns its field. After a header,
+# the key stays in that section even when the field belongs elsewhere.
+place_of_key() { # <key> <current-section-or-empty>
+  local key="$1" current="$2"
+  if [[ -n "$current" ]]; then
+    printf '%s\n' "$current"
+    return 0
+  fi
+  case "$key" in
+    *_cursor_model) printf 'cursor\n' ;;
+    *) printf 'pi\n' ;;
+  esac
+}
+
 # Values come from a shell-like file but are never sourced. Restrict them to a
 # safe token set so a hand-edited config cannot smuggle in an argv option.
 check_token() { # <value>
@@ -139,14 +178,27 @@ valid_token() { # <label> <value>
 }
 
 read_value() { # <role> <field>; fails when unset/empty
-  local role="$1" field="$2" file line
+  local role="$1" field="$2" file key section current place line k found
   file="$(config_path)"
   [[ -r "$file" ]] || return 1
-  line="$(grep -E "^${role}_${field}=" "$file" | tail -n 1 || true)"
-  [[ -n "$line" ]] || return 1
-  line="${line#*=}"
-  [[ -n "$line" ]] || return 1
-  printf '%s\n' "$line"
+  key="${role}_${field}"
+  section="$(section_of_field "$field")"
+  current=""
+  found=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^\[(pi|cursor)\][[:space:]]*$ ]]; then
+      current="${BASH_REMATCH[1]}"
+      continue
+    fi
+    [[ "$line" =~ ^([A-Za-z0-9_]+)=(.*)$ ]] || continue
+    k="${BASH_REMATCH[1]}"
+    [[ "$k" == "$key" ]] || continue
+    place="$(place_of_key "$k" "$current")"
+    [[ "$place" == "$section" ]] || continue
+    found="${BASH_REMATCH[2]}"
+  done <"$file"
+  [[ -n "$found" ]] || return 1
+  printf '%s\n' "$found"
 }
 
 ensure_file() {
@@ -154,23 +206,95 @@ ensure_file() {
   file="$(config_path)"
   mkdir -p "$(dirname "$file")"
   if [[ ! -f "$file" ]]; then
-    printf '# ichy-setup: role model settings (managed by ichy-models.sh).\n' >"$file"
+    printf '%s\n' '# ichy-setup: role model settings (managed by ichy-models.sh).' >"$file"
+  fi
+}
+
+# Rewrite src into dst. Drop drop_key from every section. When add_value is
+# non-empty, append it in add_section. Last duplicate key in a section wins.
+# Comments stay in the section (or the preamble) where they were found.
+rewrite_file() { # <src> <dst> <drop_key> <add_section> <add_value>
+  local src="$1" dst="$2" drop_key="$3" add_section="$4" add_value="$5"
+  local line k place current
+  local -a pre_lines=() pi_lines=() cursor_lines=()
+  current=""
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^\[(pi|cursor)\][[:space:]]*$ ]]; then
+      current="${BASH_REMATCH[1]}"
+      continue
+    fi
+    if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
+      k="${BASH_REMATCH[1]}"
+      place="$(place_of_key "$k" "$current")"
+      if [[ "$place" == "cursor" ]]; then
+        cursor_lines+=("$line")
+      else
+        pi_lines+=("$line")
+      fi
+      continue
+    fi
+    [[ -n "$line" ]] || continue
+    if [[ -z "$current" ]]; then
+      pre_lines+=("$line")
+    elif [[ "$current" == "cursor" ]]; then
+      cursor_lines+=("$line")
+    else
+      pi_lines+=("$line")
+    fi
+  done <"$src"
+
+  : >"$dst"
+  emit_preamble "$dst"
+  emit_section "$dst" pi pi_lines "$drop_key" "$add_section" "$add_value"
+  emit_section "$dst" cursor cursor_lines "$drop_key" "$add_section" "$add_value"
+}
+
+emit_preamble() { # <dst>
+  local dst="$1" line
+  local -n lines=pre_lines
+  [[ ${#lines[@]} -gt 0 ]] || return 0
+  for line in "${lines[@]}"; do
+    printf '%s\n' "$line" >>"$dst"
+  done
+}
+
+emit_section() { # <dst> <name> <array> <drop_key> <add_section> <add_value>
+  local dst="$1" name="$2" drop_key="$4" add_section="$5" add_value="$6"
+  local -n lines=$3
+  local -A last=()
+  local i line k
+  printf '[%s]\n' "$name" >>"$dst"
+  if [[ ${#lines[@]} -gt 0 ]]; then
+    for i in "${!lines[@]}"; do
+      line="${lines[$i]}"
+      if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
+        last["${BASH_REMATCH[1]}"]=$i
+      fi
+    done
+    for i in "${!lines[@]}"; do
+      line="${lines[$i]}"
+      if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
+        k="${BASH_REMATCH[1]}"
+        [[ "$k" == "$drop_key" ]] && continue
+        [[ "${last[$k]}" == "$i" ]] || continue
+      fi
+      printf '%s\n' "$line" >>"$dst"
+    done
+  fi
+  if [[ -n "$drop_key" && "$name" == "$add_section" && -n "$add_value" ]]; then
+    printf '%s=%s\n' "$drop_key" "$add_value" >>"$dst"
   fi
 }
 
 write_value() { # <role> <field> <value>; an empty value removes the key
-  local role="$1" field="$2" value="$3" file dir tmp key
+  local role="$1" field="$2" value="$3" file dir tmp key section
   file="$(config_path)"
   dir="$(dirname "$file")"
   key="${role}_${field}"
+  section="$(section_of_field "$field")"
   ensure_file
   tmp="$(mktemp "$dir/.models.conf.XXXXXX")"
-  {
-    grep -v -E "^${key}=" "$file" || true
-    if [[ -n "$value" ]]; then
-      printf '%s=%s\n' "$key" "$value"
-    fi
-  } >"$tmp"
+  rewrite_file "$file" "$tmp" "$key" "$section" "$value"
   mv -- "$tmp" "$file"
 }
 
@@ -215,16 +339,6 @@ cmd_show() {
     printf 'status: found\n'
   else
     printf 'status: missing (unset roles inherit the parent session)\n'
-  fi
-  if [[ -z "${ICHY_SETUP_CONFIG:-}" ]]; then
-    for other in $HOSTS; do
-      [[ "$other" == "$HOST" ]] && continue
-      if [[ -f "$(host_path "$other")" ]]; then
-        printf 'other host: %s -> %s\n' "$other" "$(host_path "$other")"
-      else
-        printf 'other host: %s -> %s (missing)\n' "$other" "$(host_path "$other")"
-      fi
-    done
   fi
   if [[ "$HOST" == "cursor" ]]; then
     printf '\n[cursor] cursor_model（Task の model）\n'
@@ -449,7 +563,7 @@ cmd_set() {
 }
 
 cmd_unset() {
-  local role file dir tmp
+  local role field file
   [[ $# -ge 1 ]] || die "unset needs a role (pdm|implementer|reviewer)"
   role="$1"
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
@@ -458,10 +572,9 @@ cmd_unset() {
     printf 'no settings: %s\n' "$file"
     return 0
   fi
-  dir="$(dirname "$file")"
-  tmp="$(mktemp "$dir/.models.conf.XXXXXX")"
-  grep -v -E "^${role}_(provider|model|thinking|cursor_model)=" "$file" >"$tmp" || true
-  mv -- "$tmp" "$file"
+  for field in provider model thinking cursor_model; do
+    write_value "$role" "$field" ""
+  done
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
@@ -504,14 +617,7 @@ validate_file() { # <file>
 }
 
 cmd_validate() {
-  local errors=0 other
-  [[ -n "${ICHY_SETUP_CONFIG:-}" ]] || for other in $HOSTS; do
-    validate_file "$(host_path "$other")" || errors=$((errors + 1))
-  done
-  if [[ -n "${ICHY_SETUP_CONFIG:-}" ]]; then
-    validate_file "$(config_path)" || errors=$((errors + 1))
-  fi
-  [[ $errors -eq 0 ]] || exit 2
+  validate_file "$(config_path)"
 }
 
 # --host <pi|cursor> may appear anywhere; it only overrides detection.

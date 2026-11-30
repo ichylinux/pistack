@@ -202,7 +202,7 @@ Cursor 向けの補足:
 PdM / 実装者 / レビューワの各ロールが使う **provider / model / effort（pi の thinking level）** を設定する。値は設定ファイルに保存し、`ichy-mode` の `dispatch.sh` が子プロセス起動時に読む。
 
 - 呼び出し: Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`。または「ロールごとのモデルを設定して」「エフォートを変えたい」系の依頼
-- 設定ファイル: `${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}`。`source` せず、`role_field=value` の行として読む
+- 設定ファイル: `${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}`。`[pi]` に provider / model / thinking、`[cursor]` に `cursor_model`。`source` せず、`role_field=value` の行として読む
 - ロールと対応:
 
   | ロール | 使うスキル | 適用方法 |
