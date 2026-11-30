@@ -29,7 +29,7 @@ slug="$(
     tr -s '[:space:]' '-' |
     sed -e 's#[/\\:*?"<>|]#-#g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//'
 )"
-slug="${slug:0:60}"
+slug="${slug:0:20}"
 [[ -n "$slug" ]] || slug="review"
 
 fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
