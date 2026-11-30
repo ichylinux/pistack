@@ -58,6 +58,7 @@ Cursor では Task で起動する。`run_in_background` は false。`tmp/pistac
    - どの役割をどの順で何回動かすかを決める（下の「標準パターン」）。依存があるので既定は逐次。独立したレビューだけなら並列でもよいが、`tmp/pistack/` とレポート採番が共有なので推奨しない。
    - レビュータイトルを1つ決める。依頼の主題を短く表す（例: `ログイン機能レビュー`）。ユーザが指定したらそれを使う。`execute` に渡す仕様タイトルと揃える。
 3. **サブエージェントを起動する**
+   - ホストが Cursor なら、上の「ホスト」の Task で起動する。`dispatch.sh` は実行しない。
    - ホストが Pi のときだけ、次を実行する。
    ```bash
    bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|cleanup> \

@@ -67,9 +67,9 @@ pistack/
 
 このリポジトリを Cursor で開くと、`.cursor/skills` と `.cursor/agents` のシンボリックリンクからスキルとワーカーが読まれる。
 
-`link.sh` はローカルエディタ向けに `~/.cursor/skills`（`CURSOR_SKILLS_DIR`）と `~/.cursor/agents`（`CURSOR_AGENTS_DIR`）へもリンクする。Cloud Agents はホームディレクトリのサブエージェントを読まない。プラグインか、プロジェクトの `.cursor/agents` リンクが必要。
+`link.sh` はローカルエディタ向けに `~/.cursor/skills`（`CURSOR_SKILLS_DIR`）と `~/.cursor/agents`（`CURSOR_AGENTS_DIR`）へもリンクする。Cursor は `~/.agents/skills` も読むので、両方にリンクするとローカルのメニューに同じスキルが2回出ることがある。プラグインを入れるなら、ユーザディレクトリ側のリンクは外してよい。Cloud Agents はホームディレクトリのサブエージェントを読まない。プラグインか、プロジェクトの `.cursor/agents` リンクが必要。
 
-Cursor での呼び出しは `/ichy-mode`、`/ichy-review`、および他のスキル名。Pi は `/skill:<name>` のまま。
+Cursor での呼び出しは `/ichy-mode`、`/ichy-execute`、`/ichy-review`、`/ichy-fix`、`/ichy-cleanup`、`/ichy-setup`。Pi は `/skill:<name>` のまま。
 
 `ichy-mode` は Cursor では4つのワーカーサブエージェントを起動する。Pi では `dispatch.sh` のまま。
 
