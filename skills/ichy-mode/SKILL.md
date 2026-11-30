@@ -10,29 +10,55 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
 ## 原則
 
 - 実務は必ずサブエージェントに渡す。PdM 自身はコード編集・レビュー・レポート作成をしない。読む・数える・確認するだけなら PdM がやってよい。
-- サブエージェントは**1段だけ**。子はさらにサブエージェントを起動できない（`dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否する）。
+- サブエージェントは**1段だけ**。子はさらにサブエージェントを起動できない。Pi は `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否する。Cursor の子には、起動しないことをタスク文で渡す。
 - 受け渡しは**レポートファイル**。PdM はレポート全文をチャットに貼らない。読むのは要約・指摘一覧・残 open まで。
 - 1依頼 = 1 PdM 実行。**レビュータイトルは途中で変えない**（同タイトル＝1セッション。再レビューは同じタイトルで加番）。
 - コミット・プッシュはしない。ユーザが明示したときだけ、その指示をサブエージェントへの制約として渡す。
 
 ## モデル設定
 
-子（実装者・レビューワ）の provider / model / effort は `ichy-setup` のロール設定に従う。`dispatch.sh` は **明示 env（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）→ ロール設定 → 親の `PI_*`** の順で解決する。
+子（実装者・レビューワ）の provider / model / effort は `ichy-setup` のロール設定に従う。`dispatch.sh` は **明示 env（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）→ ロール設定 → 親の `PI_*`** の順で解決する。この節は Pi の `dispatch.sh` 用である。Cursor の `model` は「ホスト」に従う。
 
 - ロール対応: `execute` → `implementer`、`review` / `fix` / `cleanup` → `reviewer`。`pdm` はこのプロセス自身。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
 - PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
 
+## ホスト
+
+1ステップの起動先は1つだけ決める。Task ツールが使え、subagent_type に `ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-cleanup` が揃っているときは Cursor。そうでなければ Pi（`dispatch.sh`）。同じステップで両方は使わない。
+
+Cursor では Task で起動する。`run_in_background` は false。`tmp/pistack/` の採番が共有なので、既定は逐次。
+
+| ステップ | ロール | subagent_type |
+| --- | --- | --- |
+| `execute` | `implementer` | `ichy-execute` |
+| `review` | `reviewer` | `ichy-review` |
+| `fix` | `reviewer` | `ichy-fix` |
+| `cleanup` | `reviewer` | `ichy-cleanup` |
+
+`model` は次の順で1つだけ渡す。
+
+1. `ICHY_MODE_CURSOR_MODEL` が設定されていれば、その値。
+2. 無ければ `bash <ichy-setup-dir>/scripts/ichy-models.sh get <role> cursor_model` が exit 0 のとき、その出力。
+3. それ以外は `model` を省く。子は親のモデルを継承する。
+
+プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とする。パスはワーカー SKILL.md の絶対パスに置き換える。続けて「サブエージェントへのタスク文」のテンプレートを置く。最後に、子はサブエージェントを起動しない、と1行書く。
+
+`<skill-dir>` は、親が読んでいるこの ichy-mode の SKILL.md から解決する。ワーカーの SKILL.md は同じ `skills/<name>/SKILL.md` で、その絶対パスを子に渡す。子にホームディレクトリを探させない。
+
+上の subagent_type が無いときは、作業をインラインで代行しない。pistack プラグイン、またはリポジトリの `.cursor/agents` リンクが無い、とユーザに伝える。Pi の exit 3 と同じ。
+
 ## 手順
 
 1. **依頼を受け取る**
-   - `/skill:ichy-mode <依頼>` の引数、または直前のユーザ発話を依頼とみなす。
+   - `/skill:ichy-mode <依頼>` の引数（Cursor では `/ichy-mode`）、または直前のユーザ発話を依頼とみなす。
    - 目的 / 対象 / 完了条件 / 制約を取り出す。対象が曖昧なら1問だけ確認する。指定がなければ未コミットの変更を既定の対象にする（`git status --short` / `git diff` / `git diff --cached` / 未追跡）。
    - 新規実装・新機能の依頼は `execute` に渡す。PdM は実装しない。仕様を先に確定したいなら `今回の範囲: 仕様のみ` で `execute` を動かし、SPEC を `review` してから実装に進む。
 2. **計画を立てる**
    - どの役割をどの順で何回動かすかを決める（下の「標準パターン」）。依存があるので既定は逐次。独立したレビューだけなら並列でもよいが、`tmp/pistack/` とレポート採番が共有なので推奨しない。
    - レビュータイトルを1つ決める。依頼の主題を短く表す（例: `ログイン機能レビュー`）。ユーザが指定したらそれを使う。`execute` に渡す仕様タイトルと揃える。
 3. **サブエージェントを起動する**
+   - ホストが Pi のときだけ、次を実行する。
    ```bash
    bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|cleanup> \
      --title "<レビュータイトル>" \
@@ -69,7 +95,7 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
 
 - 既存レポートはユーザ指定を優先。無指定ならカレントの `tmp/pistack/` で最新の `*-REVIEW.md`（無ければ `/tmp/` の `pistack/`）。
 - `ichy-cleanup` のドライランは PdM が直接叩いてよい（読み取りのみ）。`--apply` は必ずサブエージェントに渡し、タスク文に「ユーザは削除を承認済み」と明記する（子は非対話で確認できないため）。
-- 子は `-p`（非対話）で動く。確認が必要な事項は子の最終メッセージに `question` として返させる。
+- 子は Pi では `-p`（非対話）で動く。確認が必要な事項は子の最終メッセージに `question` として返させる。
 
 ## サブエージェントへのタスク文（テンプレート）
 

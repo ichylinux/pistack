@@ -1,6 +1,6 @@
 # pistack
 
-ichy の pi (Pi coding agent) 用スキルスタック。スキル本体はこのリポジトリで管理し、`~/.agents/skills/` へシンボリックリンクして使う。
+ichy の Pi と Cursor 用スキルスタック。スキル本体はこのリポジトリで管理する。Pi では `~/.agents/skills/` へシンボリックリンクして使う。
 
 ## 由来
 
@@ -14,11 +14,22 @@ pstack はスキルを1ディレクトリに集積し、エージェントプラ
 
 ```
 pistack/
+├── .cursor-plugin/
+│   ├── plugin.json             # Cursor プラグインマニフェスト
+│   └── marketplace.json        # GitHub からのインストール用
+├── .cursor/
+│   ├── skills/                 # ../../skills/<name> へのリンク
+│   └── agents/                 # ../../agents/<worker>.md へのリンク（ワーカー4つ）
+├── agents/
+│   ├── ichy-execute.md
+│   ├── ichy-review.md
+│   ├── ichy-fix.md
+│   └── ichy-cleanup.md
 ├── scripts/
-│   ├── link.sh                 # skills/* と extensions/* を pi のユーザーディレクトリへリンク
+│   ├── link.sh                 # skills を pi と Cursor へ、agents を Cursor へ、extensions を pi へリンク
 │   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
 ├── extensions/
-│   └── pistack-title.ts        # 実行中の pistack スキルをターミナルタイトルに出す
+│   └── pistack-title.ts        # 実行中の pistack スキルをターミナルタイトルに出す（Pi 専用）
 ├── test/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
@@ -41,12 +52,30 @@ pistack/
 
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
 - 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
-- 反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
+- Cursor スキル: `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR` で変更可）
+- Cursor エージェント: `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR` で変更可）。`link.sh` がワーカー4つの `.md` をリンクする
+- Pi への反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
 - `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。拡張の回帰テストは node 22.6+（TypeScript stripping）を要求する。手元で確かめるには:
 
   ```bash
   ./scripts/verify-bash32.sh   # docker 必須。コンテナ内で verify.sh を実行する
   ```
+
+## Cursor
+
+このリポジトリは Cursor プラグインでもある（`.cursor-plugin/plugin.json`）。インストールすると `skills/` と `agents/` が登録される。
+
+このリポジトリを Cursor で開くと、`.cursor/skills` と `.cursor/agents` のシンボリックリンクからスキルとワーカーが読まれる。
+
+`link.sh` はローカルエディタ向けに `~/.cursor/skills`（`CURSOR_SKILLS_DIR`）と `~/.cursor/agents`（`CURSOR_AGENTS_DIR`）へもリンクする。Cloud Agents はホームディレクトリのサブエージェントを読まない。プラグインか、プロジェクトの `.cursor/agents` リンクが必要。
+
+Cursor での呼び出しは `/ichy-mode`、`/ichy-review`、および他のスキル名。Pi は `/skill:<name>` のまま。
+
+`ichy-mode` は Cursor では4つのワーカーサブエージェントを起動する。Pi では `dispatch.sh` のまま。
+
+ターミナルタイトルの拡張（`extensions/pistack-title.ts`）は Pi 専用。
+
+`cursor_model` は Cursor のモデル slug。Pi の provider / model / thinking は変えない。
 
 ## 実行中スキルの表示
 
@@ -72,7 +101,7 @@ pistack/
 
 コード / diff / 文書 / 設計をレビューし、**詳細は Markdown レポートに保存、チャットには要約のみ**を返す。エージェント間のレビュー受け渡しはレポートファイルで行う。
 
-- 呼び出し: `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
+- 呼び出し: Pi は `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、Cursor は `/ichy-review`。または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
 - レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/pistack/`、なければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。ディレクトリは自動作成。`tmp/` を持たないプロジェクトは同じ `/tmp/pistack` を共有する（同名 slug の別プロジェクトと混ざるので、分けたいときは `NEW_REVIEW_TMP_DIR` を設定する）
 - ファイル名: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`
@@ -115,7 +144,7 @@ pistack/
 
 `ichy-review` のレポートを読み、`状態: open` の指摘を実際に直す。指摘ごとに修正 → 検証 → レポートへの記録まで行う。
 
-- 呼び出し: `/skill:ichy-fix [レポート]`、または「レビュー対応して」「指摘を直して」系の依頼
+- 呼び出し: Pi は `/skill:ichy-fix [レポート]`、Cursor は `/ichy-fix`。または「レビュー対応して」「指摘を直して」系の依頼
 - 既定の対象: カレントの `tmp/pistack/`（ディレクトリが無い、または新形式の SPEC も REVIEW も無いときだけ `$LIST_FINDINGS_TMP_DIR`、既定 `/tmp` の `pistack/`）で最新の `*-REVIEW.md`。新形式の SPEC があるときはフォールバックしない。`tmp` を渡すと同じ場所を指す。旧 `tmp/` 直下は見ない
 - 指摘の一覧: `skills/ichy-fix/scripts/list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]`（TSV で `ID / 重要度 / 状態 / タイトル`）。`--strict` は場所・問題・状態の欠落/空値を警告（`--open` 時は open のみ）。ディレクトリ指定時は superseded を除き mtime 最新を自動選択（`fixed` / `ok` は残りうる。`--open` が空なら対応不要）
 - レポートは**指摘本文を書き換えない**。更新するのは各指摘の `状態`、`## 対応ログ`、フロントマターの `status` のみ
@@ -126,7 +155,7 @@ pistack/
 
 `ichy-review` / `ichy-execute` のセッション（同じタイトルの SPEC と REVIEW、`001`〜`NNN`）を単位に判定し、REVIEW がすべて解決済みになったセッションだけを削除する。未解決の REVIEW が1件でも残るセッションは SPEC を含め `001` から一切消さない。SPEC だけのセッションは未レビューの仕様として残す（ただし SPEC がすべて `superseded` なら置換済みとして削除対象）。解決済み REVIEW の後に作られた未レビューの SPEC も残す。
 
-- 呼び出し: `/skill:ichy-cleanup`、または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
+- 呼び出し: Pi は `/skill:ichy-cleanup`、Cursor は `/ichy-cleanup`。または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
 - 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring <name> (not ...)` を stderr に出して無視する
 - 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時は SPEC を含むセッションの全ファイルを削除する。REVIEW が1件もなく SPEC がすべて `superseded` のセッションも削除する。REVIEW が1件もないセッションは、SPEC に `superseded` 以外が残るなら削除しない（`spec only; no REVIEW in session`。`--keep-latest` 指定時は最新1件だけ残す）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない（`superseded` かどうかの判定と表示にだけ使う）
@@ -144,7 +173,7 @@ pistack/
 
 依頼を仕様（SPEC）に落とし、その仕様から初回実装する。PdM フェーズ（要件・スコープ・受け入れ基準・未解決質問）とエンジニアフェーズ（最小実装・自動テスト・検証）を分けて進める。
 
-- 呼び出し: `/skill:ichy-execute <依頼>`、または「実装して」「新機能を作って」系の依頼。主に `ichy-mode` の `execute` ロールとして起動する
+- 呼び出し: Pi は `/skill:ichy-execute <依頼>`、Cursor は `/ichy-execute`。または「実装して」「新機能を作って」系の依頼。主に `ichy-mode` の `execute` ロールとして起動する
 - 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-SPEC.md` を作る（`tmp/` が無ければ `NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。`--dir` / `SPEC_DIR` で変更可）。`NNN` は SPEC と REVIEW の**共有連番**（同 slug の SPEC/REVIEW の最大 + 1、001 始まり、3桁ゼロ埋めで 1000 以上は4桁）。`slug` は**最大60文字（超過分は切り捨て）**で、REVIEW と同じ上限・同じ規則。採番は保存先ディレクトリ内で閉じるので、`--dir` / `SPEC_DIR` を既定と変えると REVIEW とは別系列になる。同 slug の直前 SPEC があれば `supersedes` に記録し、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持。REVIEW の `status` は変えない）
 - 旧既定 `docs/specs/` の SPEC は**自動移行されない**（`tmp/pistack/` は `docs/specs/` を探索しない）。系列を揃えるには、`mv docs/specs/<date>-<slug>.md tmp/pistack/<date>-<slug>-001-SPEC.md` のように手で移す。移さずに旧系列へ置き続けるときは `new-spec-file.sh "<タイトル>" --dir docs/specs` を指定する（採番は保存先内で閉じる。移行しないまま新既定を使うと同じタイトルでも 001 から振り直される）
 - フロントマター `status`: `draft` → `implementing` → `implemented`。blocking な質問ありは `blocked`、仕様のみ完了は `ready`
@@ -154,16 +183,16 @@ pistack/
 
 ### ichy-mode
 
-プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント（別プロセスの pi）**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。
+プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。
 
-- 呼び出し: `/skill:ichy-mode <依頼>`、または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼
+- 呼び出し: Pi は `/skill:ichy-mode <依頼>`、Cursor は `/ichy-mode`。または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼。Cursor では Task のワーカーサブエージェントを起動する。Pi では `dispatch.sh`。
 - 標準フロー: 新規実装は `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。既存の指摘対応は `fix` → `review`。レビュータイトルは途中で変えない（同タイトル＝1セッション）
 - 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
   - `--title` は `review` / `fix` で必須（無いと exit 2）。`execute` / `cleanup` では任意
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
   - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `tmp/pistack/` に出る。PdM も同じ `--cwd` で残件を探す
   - 子は `--mode text -p --no-session --no-mcp --no-approve --no-skills --tools read,bash,edit,write,grep,find,ls` で起動し、対象スキルの `SKILL.md` を system prompt に追加する（`<skill-dir>` は実パスに解決）。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする
-  - 子のモデルは `ichy-setup` のロール設定（`execute`→`implementer`、`review`/`fix`/`cleanup`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる
+  - 子のモデルは `ichy-setup` のロール設定（`execute`→`implementer`、`review`/`fix`/`cleanup`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる。Cursor の `model` は `ICHY_MODE_CURSOR_MODEL`、ロールの `cursor_model`、省略（親を継承）の順。`dispatch.sh` には入れない
   - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める
   - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト / `124` タイムアウト / それ以外は子の終了コード
 - 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件だけ数える。残件は `*-REVIEW.md` で数える（同じセッションの `*-SPEC.md` は数えない）
@@ -173,7 +202,7 @@ pistack/
 
 PdM / 実装者 / レビューワの各ロールが使う **provider / model / effort（pi の thinking level）** を設定する。値は設定ファイルに保存し、`ichy-mode` の `dispatch.sh` が子プロセス起動時に読む。
 
-- 呼び出し: `/skill:ichy-setup`、または「ロールごとのモデルを設定して」「エフォートを変えたい」系の依頼
+- 呼び出し: Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`。または「ロールごとのモデルを設定して」「エフォートを変えたい」系の依頼
 - 設定ファイル: `${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}`。`source` せず、`role_field=value` の行として読む
 - ロールと対応:
 
@@ -183,12 +212,16 @@ PdM / 実装者 / レビューワの各ロールが使う **provider / model / e
   | `implementer` | `dispatch.sh execute` → `ichy-execute` | 子プロセスの `--provider` / `--model` / `--thinking` |
   | `reviewer` | `dispatch.sh review` / `fix` / `cleanup` → `ichy-review` / `ichy-fix` / `ichy-cleanup` | 子プロセスの `--provider` / `--model` / `--thinking` |
 
-- 操作: `skills/ichy-setup/scripts/ichy-models.sh show | path | get <role> <field> | set <role> [--provider P] [--model M] [--thinking L] [--check] | unset <role> | launch <role> | validate`
+  Cursor では同じロールの `cursor_model` を Task の `model` に使う。
+
+- 操作: `skills/ichy-setup/scripts/ichy-models.sh show | path | get <role> <field> | set <role> [--provider P] [--model M] [--thinking L] [--cursor-model S] [--check] | unset <role> | launch <role> [--host pi|cursor] | validate`
   - effort は `--thinking`（別名 `--effort`）で指定する。値は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`
   - `--check` は `pi --list-models` と突き合わせて provider / model の実在を確認する（pi 不在なら exit 3）
   - `provider` を設定するときは `model` も必要（pi の制約）。空文字を渡すとそのキーを消す
-  - `show` はロール表と PdM の起動コマンド（`pi --provider ... --model ... --thinking ...`）を表示する
-- 優先順位: `dispatch.sh` 呼び出し時の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` > ロール設定 > 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`
+  - `show` はロール表と PdM の起動コマンド（`pi --provider ... --model ... --thinking ...`）を表示する。続けてロールごとの `cursor_model`（未設定は `-`）と Cursor の優先順位（`ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承）を出す
+  - `cursor_model` は Cursor のモデル slug。`set <role> --cursor-model <slug>` で書く。空文字で消す。`--check` は Pi の model だけを見る
+  - `launch <role> --host cursor` は `cursor-model: <slug>`、未設定なら `cursor-model: inherit` を出す。`--host pi` と引数なしは従来の `pi` コマンド
+- 優先順位: `dispatch.sh` 呼び出し時の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` > ロール設定 > 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`。Cursor は `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承
 - PdM は実行中のプロセスなので、`pdm` の設定は**次に PdM を起動するとき**に効く。実行中のセッションは `/model` / `/thinking` で変える
 - 設定はユーザー単位（プロジェクト単位ではない）。プロジェクトごとに分けたいときは `ICHY_SETUP_CONFIG` を切り替える
 
@@ -202,7 +235,7 @@ PdM / 実装者 / レビューワの各ロールが使う **provider / model / e
    - 実行対象は各ディレクトリ直下の `test-*.sh` のみ
    - fixtures は Markdown 等に留め、`test/` 配下に `test-*.sh` 以外の `.sh` や symlink（ファイル・ディレクトリとも）を置かない
    - 上記に違反すると `verify.sh` が FAIL する
-3. `./scripts/link.sh` → `/reload` → `/skill:<skill-name>` で確認
+3. `./scripts/link.sh` のあと、Pi は `/reload` して `/skill:<skill-name>` で確認する。Cursor は `/<skill-name>` で確認する
 4. この README のスキル一覧に追記
 5. `./scripts/verify.sh` で README 一覧・ignore・相対リンク・`test/` 内テストを確認（外部 URL は `--links`。週次は CI `verify-links`）
 
