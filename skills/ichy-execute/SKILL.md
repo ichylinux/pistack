@@ -9,6 +9,8 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 
 同じエージェントが2つの帽子を順に被る。**Phase 1 は PdM（コードを書かない）**、**Phase 2 はエンジニア**。帽子を混ぜない。
 
+ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
 ## 原則
 
 - **Phase 1 ではコードを書かない。** 要件・スコープ・受け入れ基準・未解決の質問を SPEC に書くだけ。
@@ -21,7 +23,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 
 ## 入力
 
-- ユーザの依頼（`/skill:ichy-execute <依頼>` の引数、Cursor では `/ichy-execute`、またはタスク文）。
+- ユーザの依頼（スキル呼び出しの引数、またはタスク文。呼び出し記法は `HOSTS.md`）。
 - 作業ディレクトリ。未指定ならカレント。
 - フェーズ指示。既定は「仕様作成 + 初回実装」。`今回の範囲: 仕様のみ` なら Phase 1 で止める。
 - 既存 SPEC が渡されたら、それを改訂するのか新規に起こすのかを従う（指定が無ければ新規）。

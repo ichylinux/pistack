@@ -7,6 +7,8 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 
 レビューの本体は Markdown ファイルに書き、チャットには要約だけを返す。ファイルが正であり、エージェント間の受け渡しはそのファイルで行う。
 
+ホスト差分（呼び出し記法、子の起動方法、モデル解決、子がユーザに質問できるか、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
 ## 手順
 
 1. **対象を確定する**

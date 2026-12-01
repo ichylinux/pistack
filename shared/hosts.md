@@ -1,0 +1,119 @@
+# ホスト差分（pi / Cursor / Claude Code）
+
+pistack のスキルは3つのホストで動く。呼び出し記法・子の起動方法・モデル解決・ネスト禁止の担保がホストごとに違うので、差分はこのファイルにだけ書く。各 `SKILL.md` は同じディレクトリの `HOSTS.md`（このファイルへの symlink）を先に読む。SKILL.md へホスト差分を戻さない。
+
+## ホスト判定（この順で1つに決める）
+
+`ichy-models.sh detect_host` と同じ順序で、上から見て最初に一致したものを使う。
+
+| 順序 | 信号 | 結果 |
+| --- | --- | --- |
+| 1 | `ICHY_SETUP_HOST` | その値（`pi` / `cursor` / `claude` の上書き） |
+| 2 | `PI_CODING_AGENT` / `PI_SESSION_ID` / `PI_MODEL` のいずれか | `pi` |
+| 3 | `CLAUDECODE` | `claude` |
+| 4 | `TERM_PROGRAM` が `Cursor*`（大小文字を問わない）、または `CURSOR_TRACE_ID` / `CURSOR_AGENT` / `CURSOR_SESSION_ID` のいずれか | `cursor` |
+| 5 | どれでもない | `pi` |
+
+`CLAUDECODE` を Cursor の env より先に見る。Claude も Task + `subagent_type` を持つため、順序を逆にすると Claude を Cursor と誤認する。判定に迷ったら推測で動かさず、ユーザに1行で確認する。
+
+PdM が子の起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
+
+- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`、なければ `[pi]` の provider / model / thinking、なければ親の `PI_*`。
+- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承。
+- `claude`: Task（別名 `Agent`）があり、同じ4つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。
+- `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、子の作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
+
+## 一覧
+
+| 項目 | pi | Cursor | Claude Code |
+| --- | --- | --- | --- |
+| 呼び出し記法 | `/skill:<name> <依頼>` | `/<name> <依頼>` | `/skill-<name> <依頼>` |
+| スキルのリンク先 | `~/.agents/skills/<name>`（`PI_SKILLS_DIR`） | `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR`） | `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR`） |
+| エージェント定義のリンク先 | 使わない | `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR`、Cloud Agents はリポジトリ内 `.cursor/agents/`） | `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR`） |
+| 子の起動方法 | `dispatch.sh <role>` で子 pi プロセスを起動 | in-process の Task ツール | in-process の `Agent` ツール（`Task` は 2.1.63 以降の別名） |
+| `subagent_type` | 使わない（`dispatch.sh` の role） | `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` | 同左（`agents/*.md` の `name`） |
+| `run_in_background` | 使わない | `false` | `false` |
+| Task 単位の `model` | 使わない（`pi --model`） | 渡せる。省略時は親を継承 | 渡せる。省略時は親を継承 |
+| 子のツール集合 | `--tools read,bash,edit,write,grep,find,ls` に固定（`dispatch.sh`） | 定義なし。タスク文の指示だけに従う | 全ツール − `Agent`（`disallowedTools: Agent`） |
+| ネスト禁止の担保 | `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否（exit 4） | タスク文で「サブエージェントを起動しない」と渡す | `agents/*.md` の `disallowedTools: Agent` で機械的に禁止 |
+| 子がユーザに質問できるか | できない（`pi -p`） | できない | できない |
+| 既定の実行 | 逐次 | 逐次 | 逐次 |
+
+## 子の起動方法
+
+### pi
+
+`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` で必須（無ければ exit 2）。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
+
+終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
+
+`dispatch.sh` は子に `--tools read,bash,edit,write,grep,find,ls` を渡す。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする。この固定リストは子の能力の差（一覧の「子のツール集合」）でもある。
+
+### Cursor / Claude Code
+
+Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しない。プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とし、続けて「サブエージェントへのタスク文」を置く。最後に「サブエージェントを起動しない」と1行書く。
+
+| ステップ | ロール | `subagent_type` |
+| --- | --- | --- |
+| `execute` | `implementer` | `ichy-execute` |
+| `review` | `reviewer` | `ichy-review` |
+| `fix` | `reviewer` | `ichy-fix` |
+| `cleanup` | `reviewer` | `ichy-cleanup` |
+
+`run_in_background` は常に `false`。`tmp/pistack/` の採番とレポートは共有なので、既定は逐次。独立したレビューだけなら並列にできるが、採番が衝突しうるので推奨しない。
+
+`subagent_type` が揃っていないときは、子の作業をこのプロセスで代行しない。リンク先（この表）にワーカー定義が無いとユーザに伝える。pi の exit 3 と同じ扱い。
+
+## モデル解決の優先順
+
+### pi（`dispatch.sh`）
+
+1. 明示 env: `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`
+2. `models.conf` の `[pi]`（`ichy-models.sh get <role> provider|model|thinking`）
+3. 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`
+
+`provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。`inherit` は未設定と同じ扱いで argv に入れない。
+
+候補は `pi --list-models` で確認する。`ichy-models.sh set ... --check` は `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。
+
+### Cursor
+
+1. `ICHY_MODE_CURSOR_MODEL`
+2. `models.conf` の `[cursor] <role>_cursor_model`
+3. `model` を省き、親のモデルを継承
+
+### Claude Code
+
+1. `ICHY_MODE_CLAUDE_MODEL`
+2. `models.conf` の `[claude] <role>_claude_model`
+3. `model` を省き、親のモデルを継承
+
+`ichy-models.sh launch <role> --host <host>` は、`pi` なら起動コマンド、`cursor` なら `cursor-model: <slug>`、`claude` なら `claude-model: <slug>`、未設定なら `inherit` を出す。
+
+検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると両方のセクションに書く）。
+
+`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグ（`--cursor-model` / `--claude-model` や `--provider` など）はフィールドのセクションへ書き、検出ホストと違うセクションなら note を出す。`dispatch.sh` は `[pi]` だけを読む。
+
+## ネスト禁止
+
+- pi: `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否する（exit 4）。環境変数で機械的に止まる。
+- Cursor: 子起動を止めるキーが無いので、タスク文に「サブエージェントを起動しない」と書く。子は Task を呼ばない。
+- Claude Code: `agents/*.md` の `disallowedTools: Agent` で `Agent`（Task）を落とす。子は `Agent` を呼べない。
+- 共有の `agents/*.md`: `disallowedTools: Agent` を1行で書く。`tools:` は1行カンマ区切りにしない。Cursor 3.32.10 の frontmatter パーサは各行の最初のコロン右側だけを読み、YAML 配列の `- Read` は捨てる。1行カンマ区切りの `tools:` は Cursor が実際に読んでツールを落としうる。`disallowedTools` は Cursor では未知キーとして捨てられる。
+- 経緯: ASK Q-003 の回答は「Claude の agent 定義に `tools:` を書く（共有ファイル）」だったが、上の Cursor のパーサ都合で `disallowedTools: Agent` を採用した。ASK の回答欄は履歴として書き換えない。根拠は `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`。
+
+## 子の質問
+
+3ホストとも子はユーザに質問できない。`ichy-ask` は対話専用で、サブエージェントから起動しない。序盤ゲートは PdM がインラインで実行し、ASK ファイルだけを PdM が書く。`判断:` の行が無いときだけ、子は確認事項を最終メッセージに question として1つ返す。
+
+## リンク先と配布
+
+`scripts/link.sh` が次へリンクする。`--dry-run` は何も作らず、`--unlink` は symlink だけを外す。
+
+| 種類 | pi | Cursor | Claude Code |
+| --- | --- | --- | --- |
+| skills | `~/.agents/skills/<name>` | `~/.cursor/skills/<name>` | `~/.claude/skills/<name>` |
+| agents | — | `~/.cursor/agents/<stem>.md` | `~/.claude/agents/<stem>.md` |
+| extensions | `~/.pi/agent/extensions/<file>` | — | — |
+
+スキルは `~/.agents/skills/<name>` などのユーザーディレクトリへ symlink で配る。共有ファイルは各スキルディレクトリの中に無いと相対参照できないため、`skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く。このリンクも `link.sh` のスキルリンクに含まれる。

@@ -7,6 +7,8 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 `ichy-review` / `ichy-execute` が `tmp/pistack/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、セッションの SPEC / REVIEW をすべて削除する（ASK は残す）。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
 
+ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
 **SPEC だけのセッションは、`superseded` 以外の SPEC を含む限り削除しない。** REVIEW が1件もない SPEC は未レビューの仕様として残す（`status` が `draft` / `implementing` / `blocked` / `implemented` のいずれでも同じ扱い）。ただし `--keep-latest` 指定時はこの限りではなく、セッション内の最新1件だけを残す。また、そのセッションの SPEC が**すべて `superseded`**（置換済み）なら、残しても次の cleanup で `spec only` として永久に残るだけなので削除対象にする。
 
 **解決済み REVIEW の後に作られた SPEC も消さない。** セッションの最新ファイル（`NNN` の数値順 → 同一 `NNN` なら日付 → SPEC 優先）が `superseded` でない SPEC なら、その SPEC はまだレビューされていないのでセッションごと残す（`newer SPEC pending review`）。日付が逆転していても `NNN` が大きい SPEC を新しいとみなす。ただし `--keep-latest` 指定時は、最新1件（= その SPEC）だけを残す通常動作にする。

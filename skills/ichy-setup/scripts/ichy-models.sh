@@ -1,30 +1,33 @@
 #!/usr/bin/env bash
 # Manage the per-role model settings used by ichy-mode dispatch.
 #
-#   ichy-models.sh show [--host pi|cursor]
-#   ichy-models.sh path [--host pi|cursor]
+#   ichy-models.sh show [--host pi|cursor|claude]
+#   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
-#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model> [--host H]
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--inherit] [--check] [--host H]
+#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model> [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--claude-model S] [--inherit] [--check] [--host H]
 #   ichy-models.sh unset <role> [--host H]
-#   ichy-models.sh launch <role> [--host pi|cursor]
+#   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute) /
 #        reviewer (ichy-review, ichy-fix, ichy-cleanup)
-# One file, two sections. [pi] holds provider/model/thinking.
-# [cursor] holds cursor_model. get and set follow the field, not the
-# detected host. The detected host only labels show, launch, and the
-# note printed when a write touches the other host's section.
+# One file, three sections. [pi] holds provider/model/thinking.
+# [cursor] holds cursor_model, [claude] holds claude_model. get and set follow
+# the field, not the detected host. The detected host only labels show, launch,
+# and the note printed when a write touches another host's section.
 # Config: ${ICHY_SETUP_CONFIG} if set, else
 #         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
-#         A headerless file puts *_cursor_model in [cursor] and other keys in [pi].
+#         A headerless file puts *_cursor_model in [cursor], *_claude_model in
+#         [claude], and other keys in [pi].
 #         models-pi.conf and models-cursor.conf are folded into models.conf once.
-# Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then Cursor env (cursor).
-# cursor_model is one Cursor model slug. Empty --cursor-model deletes the key.
-# The value 'inherit' records "use the parent session" in the file instead of
-# deleting the key: set --inherit writes provider/model/thinking on the pi host
-# and cursor_model on the cursor host. get treats 'inherit' like an unset key
+# Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then CLAUDECODE
+# (claude), then Cursor env (cursor).
+# cursor_model and claude_model are one host model slug each. Empty --cursor-model
+# or --claude-model deletes the key. The value 'inherit' records "use the parent
+# session" in the file instead of deleting the key: set --inherit writes
+# provider/model/thinking on the pi host, cursor_model on the cursor host, and
+# claude_model on the claude host. get treats 'inherit' like an unset key
 # (exit 1) so dispatch.sh falls back to the parent, and launch never puts it in
 # argv. validate accepts it. A concrete provider still needs a concrete
 # model: model=inherit does not satisfy that, and set/validate reject it.
@@ -34,8 +37,8 @@
 set -euo pipefail
 
 ROLES="pdm implementer reviewer"
-FIELDS="provider model thinking cursor_model"
-HOSTS="pi cursor"
+FIELDS="provider model thinking cursor_model claude_model"
+HOSTS="pi cursor claude"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 # A stored value that means "inherit the parent session".
 INHERIT="inherit"
@@ -66,6 +69,10 @@ detect_host() {
   fi
   if [[ -n "${PI_CODING_AGENT:-}${PI_SESSION_ID:-}${PI_MODEL:-}" ]]; then
     printf 'pi\n'
+    return 0
+  fi
+  if [[ -n "${CLAUDECODE:-}" ]]; then
+    printf 'claude\n'
     return 0
   fi
   case "${TERM_PROGRAM:-}" in
@@ -151,11 +158,11 @@ is_inherit() { # <value>
 }
 
 section_of_field() { # <field>
-  if [[ "$1" == "cursor_model" ]]; then
-    printf 'cursor\n'
-  else
-    printf 'pi\n'
-  fi
+  case "$1" in
+    cursor_model) printf 'cursor\n' ;;
+    claude_model) printf 'claude\n' ;;
+    *) printf 'pi\n' ;;
+  esac
 }
 
 # A headerless key lands in the section that owns its field. After a header,
@@ -168,6 +175,7 @@ place_of_key() { # <key> <current-section-or-empty>
   fi
   case "$key" in
     *_cursor_model) printf 'cursor\n' ;;
+    *_claude_model) printf 'claude\n' ;;
     *) printf 'pi\n' ;;
   esac
 }
@@ -198,7 +206,7 @@ read_value() { # <role> <field>; fails when unset/empty
   current=""
   found=""
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" =~ ^\[(pi|cursor)\][[:space:]]*$ ]]; then
+    if [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
       current="${BASH_REMATCH[1]}"
       continue
     fi
@@ -228,10 +236,10 @@ ensure_file() {
 rewrite_file() { # <src> <dst> <drop_key> <add_section> <add_value>
   local src="$1" dst="$2" drop_key="$3" add_section="$4" add_value="$5"
   local line k place current
-  local -a pre_lines=() pi_lines=() cursor_lines=()
+  local -a pre_lines=() pi_lines=() cursor_lines=() claude_lines=()
   current=""
   while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" =~ ^\[(pi|cursor)\][[:space:]]*$ ]]; then
+    if [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
       current="${BASH_REMATCH[1]}"
       continue
     fi
@@ -240,6 +248,8 @@ rewrite_file() { # <src> <dst> <drop_key> <add_section> <add_value>
       place="$(place_of_key "$k" "$current")"
       if [[ "$place" == "cursor" ]]; then
         cursor_lines+=("$line")
+      elif [[ "$place" == "claude" ]]; then
+        claude_lines+=("$line")
       else
         pi_lines+=("$line")
       fi
@@ -250,6 +260,8 @@ rewrite_file() { # <src> <dst> <drop_key> <add_section> <add_value>
       pre_lines+=("$line")
     elif [[ "$current" == "cursor" ]]; then
       cursor_lines+=("$line")
+    elif [[ "$current" == "claude" ]]; then
+      claude_lines+=("$line")
     else
       pi_lines+=("$line")
     fi
@@ -268,6 +280,11 @@ rewrite_file() { # <src> <dst> <drop_key> <add_section> <add_value>
     emit_section "$dst" cursor "$drop_key" "$add_section" "$add_value" "${cursor_lines[@]}"
   else
     emit_section "$dst" cursor "$drop_key" "$add_section" "$add_value"
+  fi
+  if [[ ${#claude_lines[@]} -gt 0 ]]; then
+    emit_section "$dst" claude "$drop_key" "$add_section" "$add_value" "${claude_lines[@]}"
+  else
+    emit_section "$dst" claude "$drop_key" "$add_section" "$add_value"
   fi
 }
 
@@ -343,40 +360,25 @@ launch_line() { # <role>
 }
 
 launch_line_if_safe() {
-  local role="$1" p m t c
+  local role="$1" p m t c d
   p="$(read_value "$role" provider || true)"
   m="$(read_value "$role" model || true)"
   t="$(read_value "$role" thinking || true)"
   c="$(read_value "$role" cursor_model || true)"
+  d="$(read_value "$role" claude_model || true)"
   if [[ -n "$p" ]] && ! is_inherit "$p"; then check_token "$p" || return 1; fi
   if [[ -n "$m" ]] && ! is_inherit "$m"; then check_token "$m" || return 1; fi
   if [[ -n "$t" ]] && ! is_inherit "$t"; then check_thinking "$t" || return 1; fi
   if [[ -n "$c" ]] && ! is_inherit "$c"; then check_token "$c" || return 1; fi
+  if [[ -n "$d" ]] && ! is_inherit "$d"; then check_token "$d" || return 1; fi
   if [[ -n "$p" ]] && ! is_inherit "$p" && { [[ -z "$m" ]] || is_inherit "$m"; }; then return 1; fi
   launch_line "$role"
 }
 
-cmd_show() {
-  local file role p m t c line other
-  file="$(config_path)"
-  printf 'host: %s (detected; override with --host or ICHY_SETUP_HOST)\n' "$HOST"
-  printf 'config: %s\n' "$file"
-  if [[ -f "$file" ]]; then
-    printf 'status: found\n'
-  else
-    printf 'status: missing (unset roles inherit the parent session)\n'
-  fi
-  if [[ "$HOST" == "cursor" ]]; then
-    printf '\n[cursor] cursor_model（Task の model）\n'
-    for role in $ROLES; do
-      c="$(read_value "$role" cursor_model || true)"
-      printf '%s %s\n' "$role" "${c:--}"
-    done
-    printf 'Cursor 優先順位: ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent\n'
-    printf '\n[pi] provider / model / effort（このホストでは使わない）\n'
-  else
-    printf '\n[pi] provider / model / effort（dispatch.sh の子プロセス）\n'
-  fi
+show_pi_section() {
+  local label role p m t
+  label="$1"
+  printf '\n[pi] provider / model / effort（%s）\n' "$label"
   printf '%-12s %-16s %-40s %-8s\n' role provider model effort
   for role in $ROLES; do
     p="$(read_value "$role" provider || true)"
@@ -385,6 +387,70 @@ cmd_show() {
     printf '%-12s %-16s %-40s %-8s\n' "$role" "${p:--}" "${m:--}" "${t:--}"
   done
   printf '優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
+}
+
+show_slug_section() { # <section> <field> <env-name> <label>
+  local section="$1" field="$2" env_name="$3" label="$4" role value
+  printf '\n[%s] %s（Task の model、%s）\n' "$section" "$field" "$label"
+  for role in $ROLES; do
+    value="$(read_value "$role" "$field" || true)"
+    printf '%s %s\n' "$role" "${value:--}"
+  done
+  printf '%s 優先順位: %s > %s > inherit parent\n' "$section" "$env_name" "$field"
+}
+
+# 検出ホストが slug を使うホストのときの PdM 案内。pi の --model 例を出さない。
+show_pdm_slug_line() { # <section>
+  local section="$1" field value
+  if [[ "$section" == "cursor" ]]; then
+    field="cursor_model"
+  else
+    field="claude_model"
+  fi
+  value="$(read_value pdm "$field" || true)"
+  if is_inherit "$value" || [[ -z "$value" ]]; then
+    printf 'PdM: %s-model: inherit（未設定も親のモデルを継承する）\n' "$section"
+    return 0
+  fi
+  if check_token "$value"; then
+    printf 'PdM: %s-model: %s\n' "$section" "$value"
+  else
+    printf 'PdM: %s-model: skipped (invalid stored value)\n' "$section"
+  fi
+}
+
+cmd_show() {
+  local file role m line
+  file="$(config_path)"
+  printf 'host: %s (detected; override with --host or ICHY_SETUP_HOST)\n' "$HOST"
+  printf 'config: %s\n' "$file"
+  if [[ -f "$file" ]]; then
+    printf 'status: found\n'
+  else
+    printf 'status: missing (unset roles inherit the parent session)\n'
+  fi
+  case "$HOST" in
+    cursor)
+      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストで使う'
+      show_pi_section 'このホストでは使わない'
+      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストでは使わない'
+      ;;
+    claude)
+      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストで使う'
+      show_pi_section 'このホストでは使わない'
+      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストでは使わない'
+      ;;
+    *)
+      show_pi_section 'dispatch.sh の子プロセス'
+      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストでは使わない'
+      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストでは使わない'
+      ;;
+  esac
+  # pi 以外は slug で PdM を起動するので、pi の --model 例を出さない。
+  if [[ "$HOST" == "cursor" || "$HOST" == "claude" ]]; then
+    show_pdm_slug_line "$HOST"
+    return 0
+  fi
   m="$(read_value pdm model || true)"
   if is_inherit "$m"; then
     printf 'PdM: 親を継承（pdm_model=inherit を記録済み、現在のセッション設定を使う）\n'
@@ -397,18 +463,10 @@ cmd_show() {
   else
     printf 'PdM: 設定なし（現在のセッション設定を継承）。設定例: ichy-models.sh set pdm --model <provider/model> --thinking <level>\n'
   fi
-  if [[ "$HOST" != "cursor" ]]; then
-    printf '\n[cursor] cursor_model（Task の model、このホストでは使わない）\n'
-    for role in $ROLES; do
-      c="$(read_value "$role" cursor_model || true)"
-      printf '%s %s\n' "$role" "${c:--}"
-    done
-    printf 'Cursor 優先順位: ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent\n'
-  fi
 }
 
 cmd_launch() {
-  local role host line c
+  local role host line c d
   [[ $# -ge 1 ]] || die "launch needs a role (pdm|implementer|reviewer)"
   role="$1"
   shift
@@ -431,14 +489,23 @@ cmd_launch() {
     esac
   done
   case "$host" in
-    pi | cursor) ;;
-    *) die "unknown host: $host (expected: pi cursor)" ;;
+    pi | cursor | claude) ;;
+    *) die "unknown host: $host (expected: pi cursor claude)" ;;
   esac
   if ! line="$(launch_line_if_safe "$role")"; then
     die "invalid stored value for $role"
   fi
   if [[ "$host" == "pi" ]]; then
     printf '%s\n' "$line"
+    return 0
+  fi
+  if [[ "$host" == "claude" ]]; then
+    d="$(read_value "$role" claude_model || true)"
+    if [[ -n "$d" ]]; then
+      printf 'claude-model: %s\n' "$d"
+    else
+      printf 'claude-model: inherit\n'
+    fi
     return 0
   fi
   c="$(read_value "$role" cursor_model || true)"
@@ -473,8 +540,8 @@ cmd_get() {
 }
 
 cmd_set() {
-  local role p_set m_set t_set c_set i_set p_val m_val t_val c_val check
-  local p m t c pi_bin check_provider
+  local role p_set m_set t_set c_set d_set i_set p_val m_val t_val c_val d_val check
+  local p m t c d pi_bin check_provider
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer)"
   role="$1"
@@ -485,11 +552,13 @@ cmd_set() {
   m_set=0
   t_set=0
   c_set=0
+  d_set=0
   i_set=0
   p_val=""
   m_val=""
   t_val=""
   c_val=""
+  d_val=""
   check=0
 
   while [[ $# -gt 0 ]]; do
@@ -538,6 +607,17 @@ cmd_set() {
         c_set=1
         shift
         ;;
+      --claude-model)
+        [[ $# -ge 2 ]] || die "--claude-model needs a value"
+        d_val="$2"
+        d_set=1
+        shift 2
+        ;;
+      --claude-model=*)
+        d_val="${1#*=}"
+        d_set=1
+        shift
+        ;;
       --inherit)
         i_set=1
         shift
@@ -556,9 +636,9 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $i_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --inherit)"
-  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 ) ]]; then
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $i_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --claude-model / --inherit)"
+  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 ) ]]; then
     die "--inherit cannot be combined with field options"
   fi
   if [[ $i_set -eq 1 && $check -eq 1 ]]; then
@@ -569,6 +649,7 @@ cmd_set() {
   if [[ $m_set -eq 1 ]]; then m="$m_val"; else m="$(read_value "$role" model || true)"; fi
   if [[ $t_set -eq 1 ]]; then t="$t_val"; else t="$(read_value "$role" thinking || true)"; fi
   if [[ $c_set -eq 1 ]]; then c="$c_val"; else c="$(read_value "$role" cursor_model || true)"; fi
+  if [[ $d_set -eq 1 ]]; then d="$d_val"; else d="$(read_value "$role" claude_model || true)"; fi
 
   if [[ -n "$p" ]] && ! is_inherit "$p"; then valid_token "provider" "$p"; fi
   if [[ -n "$m" ]] && ! is_inherit "$m"; then valid_token "model" "$m"; fi
@@ -576,6 +657,7 @@ cmd_set() {
     check_thinking "$t" || die "invalid effort: $t (expected: $THINKING_LEVELS)"
   fi
   if [[ -n "$c" ]] && ! is_inherit "$c"; then valid_token "cursor_model" "$c"; fi
+  if [[ -n "$d" ]] && ! is_inherit "$d"; then valid_token "claude_model" "$d"; fi
   # An inherited provider needs no model: dispatch.sh skips it either way.
   # A concrete provider needs a concrete model. model=inherit is not one.
   if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then
@@ -610,7 +692,19 @@ cmd_set() {
   if [[ "$HOST" == "cursor" && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ) ]]; then
     printf 'ichy-models: note: provider/model/thinking are not used on the cursor host (use --cursor-model)\n' >&2
   fi
+  if [[ "$HOST" == "claude" && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ) ]]; then
+    printf 'ichy-models: note: provider/model/thinking are not used on the claude host (use --claude-model)\n' >&2
+  fi
   if [[ "$HOST" == "pi" && $c_set -eq 1 ]]; then
+    printf 'ichy-models: note: cursor_model is only read on the cursor host\n' >&2
+  fi
+  if [[ "$HOST" == "pi" && $d_set -eq 1 ]]; then
+    printf 'ichy-models: note: claude_model is only read on the claude host\n' >&2
+  fi
+  if [[ "$HOST" == "cursor" && $d_set -eq 1 ]]; then
+    printf 'ichy-models: note: claude_model is only read on the claude host\n' >&2
+  fi
+  if [[ "$HOST" == "claude" && $c_set -eq 1 ]]; then
     printf 'ichy-models: note: cursor_model is only read on the cursor host\n' >&2
   fi
 
@@ -618,10 +712,13 @@ cmd_set() {
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
   if [[ $c_set -eq 1 ]]; then write_value "$role" cursor_model "$c"; fi
+  if [[ $d_set -eq 1 ]]; then write_value "$role" claude_model "$d"; fi
   if [[ $i_set -eq 1 ]]; then
     # Record the intent in the current host's section only.
     if [[ "$HOST" == "cursor" ]]; then
       write_value "$role" cursor_model "$INHERIT"
+    elif [[ "$HOST" == "claude" ]]; then
+      write_value "$role" claude_model "$INHERIT"
     else
       write_value "$role" provider "$INHERIT"
       write_value "$role" model "$INHERIT"
@@ -633,8 +730,9 @@ cmd_set() {
   m="$(read_value "$role" model || true)"
   t="$(read_value "$role" thinking || true)"
   c="$(read_value "$role" cursor_model || true)"
-  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s\n' \
-    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}"
+  d="$(read_value "$role" claude_model || true)"
+  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s\n' \
+    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}"
 }
 
 cmd_unset() {
@@ -647,14 +745,14 @@ cmd_unset() {
     printf 'no settings: %s\n' "$file"
     return 0
   fi
-  for field in provider model thinking cursor_model; do
+  for field in provider model thinking cursor_model claude_model; do
     write_value "$role" "$field" ""
   done
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
 validate_file() { # <file>
-  local file role p m t c errors
+  local file role p m t c d errors
   file="$1"
   if [[ ! -f "$file" ]]; then
     printf 'no config: %s\n' "$file"
@@ -666,6 +764,7 @@ validate_file() { # <file>
     m="$(read_value "$role" model || true)"
     t="$(read_value "$role" thinking || true)"
     c="$(read_value "$role" cursor_model || true)"
+    d="$(read_value "$role" claude_model || true)"
     if [[ -n "$p" ]] && ! is_inherit "$p" && ! check_token "$p"; then
       printf 'invalid %s_provider: %s\n' "$role" "$p" >&2
       errors=$((errors + 1))
@@ -680,6 +779,10 @@ validate_file() { # <file>
     fi
     if [[ -n "$c" ]] && ! is_inherit "$c" && ! check_token "$c"; then
       printf 'invalid %s_cursor_model: %s\n' "$role" "$c" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$d" ]] && ! is_inherit "$d" && ! check_token "$d"; then
+      printf 'invalid %s_claude_model: %s\n' "$role" "$d" >&2
       errors=$((errors + 1))
     fi
     if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then
@@ -704,7 +807,7 @@ HOST_ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host)
-      [[ $# -ge 2 ]] || die "--host needs a value (pi|cursor)"
+      [[ $# -ge 2 ]] || die "--host needs a value (pi|cursor|claude)"
       ICHY_SETUP_HOST="$2"
       shift 2
       ;;

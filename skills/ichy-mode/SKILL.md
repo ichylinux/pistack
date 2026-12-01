@@ -5,54 +5,35 @@ description: Act as the product manager for ichy-* work — take a user request,
 
 # ichy-mode
 
-PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント（別プロセス）**として起動し、結果を集約して返す。序盤ゲートの ASK ファイルだけは PdM が書く。
+PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動し、結果を集約して返す。序盤ゲートの ASK ファイルだけは PdM が書く。
+
+ホスト差分（ホスト判定順、呼び出し記法、子の起動方法、Task のパラメータ、モデル解決の優先順、ネスト禁止の担保、子の質問可否、リンク先、既定の逐次実行）は同じディレクトリの `HOSTS.md` を先に読む。
 
 ## 原則
 
 - 実務は必ずサブエージェントに渡す。PdM 自身はコード編集・レビュー・レポート作成をしない。読む・数える・確認するだけなら PdM がやってよい。序盤ゲートは PdM がインラインで実行する。その ASK ファイルだけは PdM が書く。子はユーザに質問できない。
-- サブエージェントは**1段だけ**。子はさらにサブエージェントを起動できない。Pi は `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否する。Cursor の子には、起動しないことをタスク文で渡す。
+- サブエージェントは**1段だけ**。子はさらにサブエージェントを起動できない。担保方法はホストで違う（`HOSTS.md` の「ネスト禁止」）。
 - 受け渡しは**レポートファイル**。PdM はレポート全文をチャットに貼らない。読むのは要約・指摘一覧・残 open まで。
 - 1依頼 = 1 PdM 実行。**レビュータイトルは途中で変えない**（同タイトル＝1セッション。再レビューは同じタイトルで加番）。
 - コミット・プッシュはしない。ユーザが明示したときだけ、その指示をサブエージェントへの制約として渡す。
 
-## モデル設定
+## モデルとホスト
 
-子（実装者・レビューワ）の provider / model / effort は `ichy-setup` のロール設定に従う。`dispatch.sh` は **明示 env（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）→ ロール設定 → 親の `PI_*`** の順で解決する。この節は Pi の `dispatch.sh` 用である。Cursor の `model` は「ホスト」に従う。
+子（実装者・レビューワ）のモデルは `ichy-setup` のロール設定に従う。解決の優先順と、ホストごとのフィールド名は `HOSTS.md` を見る。この節はスキル固有のロール対応だけを持つ。
 
 - ロール対応: `execute` → `implementer`、`review` / `fix` / `cleanup` → `reviewer`。`pdm` はこのプロセス自身。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
-- 設定は1つの `pistack/models.conf`。`[pi]` に provider / model / thinking、`[cursor]` に `cursor_model`。`ichy-setup` は実行中ホストのセクションの値だけを変える。`dispatch.sh` は `ichy-models.sh get` で `[pi]` を読む。
+- 設定は1つの `pistack/models.conf`。`ichy-setup` がどのセクションに書くかは `HOSTS.md` のモデル解決の優先順に従う。
 - PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
 
-## ホスト
-
-1ステップの起動先は1つだけ決める。Task ツールが使え、subagent_type に `ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-cleanup` が揃っているときは Cursor。そうでなければ Pi（`dispatch.sh`）。同じステップで両方は使わない。
-
-Cursor では Task で起動する。`run_in_background` は false。`tmp/pistack/` の採番が共有なので、既定は逐次。
-
-| ステップ | ロール | subagent_type |
-| --- | --- | --- |
-| `execute` | `implementer` | `ichy-execute` |
-| `review` | `reviewer` | `ichy-review` |
-| `fix` | `reviewer` | `ichy-fix` |
-| `cleanup` | `reviewer` | `ichy-cleanup` |
-
-`model` は次の順で1つだけ渡す。
-
-1. `ICHY_MODE_CURSOR_MODEL` が設定されていれば、その値。
-2. 無ければ `bash <ichy-setup-dir>/scripts/ichy-models.sh get <role> cursor_model` が exit 0 のとき、その出力。
-3. それ以外は `model` を省く。子は親のモデルを継承する。
-
-プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とする。パスはワーカー SKILL.md の絶対パスに置き換える。続けて「サブエージェントへのタスク文」のテンプレートを置く。最後に、子はサブエージェントを起動しない、と1行書く。
+1ステップの起動先は1つだけ決める。同じステップで複数ホストは使わない。起動先・子の種別・`model` の決め方は `HOSTS.md` に従う。
 
 `<skill-dir>` は、親が読んでいるこの ichy-mode の SKILL.md から解決する。ワーカーの SKILL.md は同じ `skills/<name>/SKILL.md` で、その絶対パスを子に渡す。子にホームディレクトリを探させない。
-
-上の subagent_type が無いときは、子の作業をこのプロセスで代行しない。リポジトリの `.cursor/agents` リンク（`/ichy-mode` のワーカー定義）が無い、とユーザに伝える。Pi の exit 3 と同じ。
 
 ## 手順
 
 1. **依頼を受け取る**
-   - `/skill:ichy-mode <依頼>` の引数（Cursor では `/ichy-mode`）、または直前のユーザ発話を依頼とみなす。
+   - 呼び出し記法は `HOSTS.md` に従う。その引数、または直前のユーザ発話を依頼とみなす。
    - 目的、対象、完了条件、制約を取り出す。指定がなければ未コミットの変更を既定の対象にする（`git status --short`、`git diff`、`git diff --cached`、未追跡）。
    - `実装して`、`仕様だけ先に`、`レビューして直して`、`指摘に対応して` は、子を起動する前に序盤ゲートを終える。`レビューして` 単独と `cleanup` では序盤ゲートを走らせず、タスクに `判断:` の行を書かない。
    - 新規実装と新機能の依頼は `execute` に渡す。PdM は実装しない。仕様を先に確定したいなら、序盤ゲートのあと `今回の範囲: 仕様のみ` で `execute` を動かし、SPEC を `review` してから実装に進む。同じタイトルの ASK が `status: done` なら、あとの `実装して` はその ASK を使う。序盤ゲートはやり直さない。
@@ -60,20 +41,12 @@ Cursor では Task で起動する。`run_in_background` は false。`tmp/pistac
    - どの役割をどの順で何回動かすかを決める（下の「標準パターン」）。序盤ゲートが必要な依頼では、序盤ゲートが終わってから順序を確定する。依存があるので既定は逐次。独立したレビューだけなら並列でもよいが、`tmp/pistack/` とレポート採番が共有なので推奨しない。
    - レビュータイトルを1つ決める。序盤ゲートで決めたタイトルがあれば、それを使う。無ければ依頼の主題を短く表す（例: `ログイン機能レビュー`）。ユーザが指定したらそれを使う。`execute` に渡す仕様タイトルと揃える。
 3. **サブエージェントを起動する**
-   - ホストが Cursor なら、上の「ホスト」の Task で起動する。`dispatch.sh` は実行しない。
-   - ホストが Pi のときだけ、次を実行する。
-   ```bash
-   bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|cleanup> \
-     --title "<レビュータイトル>" \
-     --task "<自己完結したタスク文>"
-   ```
-   - `<skill-dir>` はこのスキルのディレクトリ（`ichy-mode`）。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。
-   - `--title` は `review` / `fix` で**必須**（無ければ exit 2）。`execute` / `cleanup` では任意。
-   - 役割は `review`、`fix`、`execute`、`cleanup` だけである。`ask` は渡さない。序盤ゲートはサブエージェントにしない。
-   - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `tmp/pistack/` に出る。PdM も同じ `--cwd` で残件を探す。
+   - ホスト判定・子の起動方法・`model` の渡し方は `HOSTS.md` に従う。同じステップで複数ホストは使わない。
+   - プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とする。パスはワーカー SKILL.md の絶対パスに置き換える。続けて「サブエージェントへのタスク文」のテンプレートを置く。最後に、子はサブエージェントを起動しない、と1行書く。
+   - `<skill-dir>` はこのスキルのディレクトリ（`ichy-mode`）。子の役割は `execute` / `review` / `fix` / `cleanup` だけで、`ask` は渡さない。序盤ゲートはサブエージェントにしない。
+   - 子の作業ディレクトリを PdM のカレントと変えると、子のレポートはそのディレクトリの `tmp/pistack/` に出る。PdM も同じ作業ディレクトリで残件を探す。
    - 子の stdout は**スキルが定義した要約**（12行以内）。詳細は子が書いたレポートにある。
-   - 子には `ichy-review` 等の SKILL.md が system prompt として渡り、`<skill-dir>` は実パスに解決される。`--tools` は read/bash/edit/write/grep/find/ls に限定（grep/find/ls は既定無効の組み込みツール）。
-   - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの SKILL.md 不在）/ `4` ネスト起動 / `124` タイムアウト / それ以外は子の失敗。
+   - 終了コードと前提不足の扱いは `HOSTS.md` を見る。
 4. **結果を検証する**（PdM の仕事）
    - 子の要約だけで完了と言わない。レポートのパスが返っているか、ファイルが存在するかを確認する。
    - 残件は `skills/ichy-fix/scripts/list-findings.sh <report> --open` と `--must-fix` で数える（PdM が読むのは TSV の数行まで）。同じタイトルのセッションには SPEC と REVIEW が混在しうるので、残件を数えるときは `*-REVIEW.md` を見る（`*-SPEC.md` は数えない）。
@@ -109,8 +82,8 @@ Cursor では Task で起動する。`run_in_background` は false。`tmp/pistac
 その絶対パスを `判断:` に書き、子を起動する。
 
 序盤ゲートは PdM がインラインで実行する。
-`ichy-ask` を Task のサブエージェントにしない。
-`dispatch.sh` に `ask` を渡さない。
+`ichy-ask` を子のサブエージェントにしない。
+子の起動に `ask` を渡さない。
 序盤ゲートはサブエージェントにしない。
 PdM はコードを編集しない。REVIEW と SPEC は書かない。
 序盤ゲートの ASK ファイルだけは PdM が書く。子はユーザに質問できない。
@@ -160,7 +133,7 @@ execute が `status: blocked` を返したとき、または review か fix が�
 - `ichy-cleanup` のドライランは PdM が直接叩いてよい（読み取りのみ）。`--apply` は必ずサブエージェントに渡し、タスク文に「ユーザは削除を承認済み」と明記する（子は非対話で確認できないため）。
 - 実装完了を依頼されたときだけ、表の「セッション完了まで進め、SPEC と REVIEW を消す」に入る。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言うことである。普通の「実装して」はファイルを残して終わる。
 - その `cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と、そのセッションの最新 `*-REVIEW.md` の絶対パスを書く。子に渡す対象は、その絶対パスだけにする。PdM が直接削除しない。未解決のセッション、ASK、他タイトルは消さない。
-- 子は Pi では `-p`（非対話）で動く。`判断:` の行が無いときだけ、確認が必要な事項を子の最終メッセージに question として1つ返させる。行があるとき、子は question で止めない。
+- 子は非対話で動く。`判断:` の行が無いときだけ、確認が必要な事項を子の最終メッセージに question として1つ返させる。行があるとき、子は question で止めない。
 
 ## サブエージェントへのタスク文（テンプレート）
 
@@ -180,18 +153,20 @@ execute が `status: blocked` を返したとき、または review か fix が�
 返すもの: SKILL.md の「要約」形式（12行以内）と、作成/更新したレポートの絶対パス
 ```
 
-- このプロセスは非対話（`pi -p`）である。`判断:` の行があるとき、子は question で止めない。値が ASK の絶対パスならその回答で閉じる。値が `なし` なら `現状維持` で閉じる。
+- このプロセスは非対話である。`判断:` の行があるとき、子は question で止めない。値が ASK の絶対パスならその回答で閉じる。値が `なし` なら `現状維持` で閉じる。
 - `判断:` の行が無いときだけ、ユーザに聞きたいことを1つにまとめ、実行を止めて最終メッセージに question として返す。
 - 再レビューでは「前回のレポート `<path>` の各 R-### が解消したかを確認し、同タイトルで新しいレポートを作る」と明示する。
 - `fix` にはレポートのパスを必ず渡す。渡さないと子が別レポートを選ぶことがある。
 
 ## 失敗時
 
-| 終了コード | PdM の対応 |
+終了コードの意味は `HOSTS.md` を見る。
+
+| 症状 | PdM の対応 |
 | --- | --- |
-| `3` | 前提不足（`pi` 不在 or 対象スキルの `SKILL.md` 不在）。**PdM がこのプロセスで代行しない**。環境を直すかユーザに返す |
-| `4` | ネスト起動。PdM の呼び方が誤り。1段だけに直す |
-| `124` | タイムアウト。部分的なレポートを確認し、再実行するかユーザに判断を返す |
+| 前提不足（子を起動できない） | **PdM がこのプロセスで代行しない**。環境を直すかユーザに返す |
+| ネスト起動 | PdM の呼び方が誤り。1段だけに直す |
+| タイムアウト | 部分的なレポートを確認し、再実行するかユーザに判断を返す |
 | その他 | 子の stderr tail を1〜3行に要約して報告。勝手にリトライを繰り返さない |
 
 - 子が「レポートを作れなかった」「検証できなかった」と言ったら、失敗として扱う。要約の文言だけで成功にしない。
@@ -200,7 +175,7 @@ execute が `status: blocked` を返したとき、または review か fix が�
 ## やらないこと
 
 - PdM 自身によるコード編集・レビュー・レポートの作成/更新・削除。序盤ゲートの ASK ファイルだけは PdM が書く。
-- `ichy-ask` を Task で起動すること。`dispatch.sh` に `ask` を渡すこと。序盤ゲートはサブエージェントにしない。
+- `ichy-ask` を子として起動すること。子の起動に `ask` を渡すこと。序盤ゲートはサブエージェントにしない。
 - サブエージェントの出力をそのまま貼る、レポートを読まずに「完了」と言う。
 - レビュータイトルを途中で変える（セッションが分裂し、`superseded` と採番が壊れる）。
 - 無限ループ、依頼なしの `git commit` / `git push`。ユーザ確認なしの `cleanup --apply` は、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言い、最新 REVIEW の `--must-fix` が空のときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。PdM が直接削除しない。

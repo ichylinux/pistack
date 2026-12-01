@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# shared/hosts.md（ホスト差分の正本）と、各スキルの HOSTS.md symlink の契約テスト。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+DOC="$ROOT/shared/hosts.md"
+MODELS="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
+
+fail() {
+  echo "test-hosts-doc: FAIL: $*" >&2
+  exit 1
+}
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+[[ -f "$DOC" ]] || fail "missing shared/hosts.md"
+
+need() { # <needle> <label>
+  grep -qF -- "$1" "$DOC" || fail "shared/hosts.md is missing $2: $1"
+}
+
+need 'pi' 'the pi host'
+need 'cursor' 'the cursor host'
+need 'claude' 'the claude host'
+need 'subagent_type' 'the Task subagent type'
+need 'run_in_background' 'the background flag'
+need '`model`' 'the per-task model'
+need 'CLAUDECODE' 'the claude host env'
+need 'disallowedTools: Agent' 'the nesting guard'
+need 'ICHY_MODE_CURSOR_MODEL' 'the cursor model env'
+need 'ICHY_MODE_CLAUDE_MODEL' 'the claude model env'
+need 'cursor_model' 'the cursor model field'
+need 'claude_model' 'the claude model field'
+need '~/.claude/skills' 'the claude skills directory'
+need '~/.claude/agents' 'the claude agents directory'
+need '~/.agents/skills' 'the pi skills directory'
+need '~/.cursor/skills' 'the cursor skills directory'
+need '逐次' 'the sequential default'
+need '/skill-' 'the claude invocation'
+need 'dispatch.sh' 'the pi child spawn'
+need 'Agent' 'the claude child tool'
+need '子のツール集合' 'the child tool set row'
+need '--tools' 'the pi child tool policy'
+need 'ASK Q-003' 'the Q-003 rationale'
+need 'ICHY_SETUP_HOST' 'the host override env'
+need 'TERM_PROGRAM' 'the Cursor terminal signal'
+need 'CURSOR_TRACE_ID' 'the Cursor trace env'
+need 'CURSOR_AGENT' 'the Cursor agent env'
+need 'CURSOR_SESSION_ID' 'the Cursor session env'
+need 'pi --list-models' 'the pi model list command'
+
+# 一覧表: pi / Cursor / Claude Code の3列がヘッダにあり、必須項目の行がすべて埋まっている。
+check_summary_table() { # <doc>
+awk '
+function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+BEGIN {
+  nreq = split("呼び出し記法|子の起動方法|subagent_type|run_in_background|Task 単位の|ネスト禁止の担保|子がユーザに質問できるか|子のツール集合|既定の実行", req, "|")
+  for (i = 1; i <= nreq; i++) need[req[i]] = 1
+}
+/^## 一覧/ { in_table = 1; next }
+in_table && /^## / { exit }
+in_table && /^\|/ {
+  line = $0
+  if (line ~ /^[|][- |]+[|]$/) next
+  n = split(line, c, "|")
+  if (n < 6) { print "row has fewer than 3 host cells: " line > "/dev/stderr"; bad = 1; next }
+  item = trim(c[2]); p = trim(c[3]); cu = trim(c[4]); cl = trim(c[5])
+  if (!header) {
+    header = 1
+    if (p != "pi" || cu != "Cursor" || cl != "Claude Code") {
+      print "unexpected header (want pi / Cursor / Claude Code): " line > "/dev/stderr"
+      bad = 1
+    }
+    next
+  }
+  rows++
+  if (item == "" || p == "" || cu == "" || cl == "") {
+    print "empty cell in table row: " line > "/dev/stderr"
+    bad = 1
+  }
+  for (k in need) if (index(item, k) > 0) found[k] = 1
+}
+END {
+  if (!header) { print "missing 一覧 table header" > "/dev/stderr"; exit 1 }
+  if (rows == 0) { print "no 一覧 table rows" > "/dev/stderr"; exit 1 }
+  for (k in need) if (!(k in found)) { print "missing required 一覧 row: " k > "/dev/stderr"; bad = 1 }
+  if (bad) exit 1
+}
+' "$1"
+}
+
+check_summary_table "$DOC" || fail "shared/hosts.md 一覧 table must have pi / Cursor / Claude Code columns and the required rows filled"
+
+# 検査器が列の欠落を検出できる（Claude Code 列を空にした fixture は FAIL する）
+sed 's/| `[^`]*` |$/|  |/' "$DOC" >"$tmp/table-broken.md"
+if check_summary_table "$tmp/table-broken.md" 2>/dev/null; then
+  fail "table checker did not reject an empty Claude Code cell"
+fi
+
+# ホスト判定順: shared/hosts.md の判定節と detect_host の信号集合・順序が一致する。
+# 節と関数の範囲を固定文字列の前方一致で切り出し、既知の信号が現れる順を比較する。
+HOST_SIGNALS='ICHY_SETUP_HOST PI_CODING_AGENT PI_SESSION_ID PI_MODEL CLAUDECODE TERM_PROGRAM CURSOR_TRACE_ID CURSOR_AGENT CURSOR_SESSION_ID'
+signal_order() { # <file> <start-prefix> <end-prefix>
+  awk -v tokens="$HOST_SIGNALS" -v start="$2" -v end="$3" '
+    BEGIN { n = split(tokens, t, " ") }
+    index($0, start) == 1 { in_section = 1; next }
+    in_section && index($0, end) == 1 { exit }
+    in_section {
+      for (i = 1; i <= n; i++) {
+        if (index($0, t[i]) > 0 && !seen[t[i]]) { print t[i]; seen[t[i]] = 1 }
+      }
+    }
+  ' "$1"
+}
+doc_order="$(signal_order "$DOC" '## ホスト判定' '## ')"
+[[ -n "$doc_order" ]] || fail "shared/hosts.md has no host detection signals"
+[[ -f "$MODELS" ]] || fail "missing $MODELS"
+impl_order="$(signal_order "$MODELS" 'detect_host() {' '}')"
+[[ "$doc_order" == "$impl_order" ]] || fail "host detection order differs from detect_host: doc=[$(printf '%s' "$doc_order" | tr '\n' ' ')] impl=[$(printf '%s' "$impl_order" | tr '\n' ' ')]"
+
+# 実装の挙動: 上書き、PI_* > CLAUDECODE、Cursor env、素の env のフォールバック。
+host_of() { # <env assignments...>
+  env -i PATH="$PATH" HOME="$HOME" "$@" bash "$MODELS" host
+}
+[[ "$(host_of ICHY_SETUP_HOST=claude)" == "claude" ]] || fail "ICHY_SETUP_HOST=claude must be honored"
+[[ "$(host_of ICHY_SETUP_HOST=cursor PI_CODING_AGENT=1)" == "cursor" ]] || fail "ICHY_SETUP_HOST must win over PI_*"
+[[ "$(host_of PI_CODING_AGENT=1 CLAUDECODE=1)" == "pi" ]] || fail "PI_* must win over CLAUDECODE"
+[[ "$(host_of CLAUDECODE=1 TERM_PROGRAM=Cursor)" == "claude" ]] || fail "CLAUDECODE must win over Cursor env"
+[[ "$(host_of TERM_PROGRAM=Cursor)" == "cursor" ]] || fail "TERM_PROGRAM=Cursor must be detected"
+[[ "$(host_of TERM_PROGRAM=cursor)" == "cursor" ]] || fail "TERM_PROGRAM=cursor must be detected case-insensitively"
+[[ "$(host_of CURSOR_TRACE_ID=trace)" == "cursor" ]] || fail "CURSOR_TRACE_ID must be detected"
+[[ "$(host_of CURSOR_AGENT=1)" == "cursor" ]] || fail "CURSOR_AGENT must be detected"
+[[ "$(host_of CURSOR_SESSION_ID=session)" == "cursor" ]] || fail "CURSOR_SESSION_ID must be detected"
+[[ "$(host_of)" == "pi" ]] || fail "plain environment must fall back to pi"
+
+# 7スキルすべてに HOSTS.md symlink があり、shared/hosts.md を指す
+count=0
+for skill_md in "$ROOT"/skills/*/SKILL.md; do
+  [[ -e "$skill_md" ]] || fail "no skills found"
+  skill_dir="$(dirname "$skill_md")"
+  name="$(basename "$skill_dir")"
+  link="$skill_dir/HOSTS.md"
+  [[ -L "$link" ]] || fail "$name/HOSTS.md is not a symlink"
+  target="$(readlink "$link")"
+  [[ "$target" == "../../shared/hosts.md" ]] || fail "unexpected HOSTS.md target: $target"
+  [[ -e "$link" ]] || fail "$name/HOSTS.md is a dangling symlink"
+  resolved="$(cd "$skill_dir/$(dirname "$target")" && pwd -P)/$(basename "$target")"
+  [[ "$resolved" == "$DOC" ]] || fail "$name/HOSTS.md resolves to $resolved, expected $DOC"
+  count=$((count + 1))
+done
+[[ "$count" -eq 7 ]] || fail "expected 7 skills with HOSTS.md, found $count"
+
+# 配布後の経路: ~/.claude/skills/<name>（ディレクトリ symlink）の内側の
+# ../../shared/hosts.md が解決でき、子が HOSTS.md を読めること。
+export PI_SKILLS_DIR="$tmp/pi-skills"
+export PI_EXTENSIONS_DIR="$tmp/pi-extensions"
+export CURSOR_SKILLS_DIR="$tmp/cursor-skills"
+export CURSOR_AGENTS_DIR="$tmp/cursor-agents"
+export CLAUDE_SKILLS_DIR="$tmp/claude-skills"
+export CLAUDE_AGENTS_DIR="$tmp/claude-agents"
+
+"$ROOT/scripts/link.sh" >/dev/null
+for skill_md in "$ROOT"/skills/*/SKILL.md; do
+  name="$(basename "$(dirname "$skill_md")")"
+  distributed="$CLAUDE_SKILLS_DIR/$name/HOSTS.md"
+  [[ -e "$distributed" ]] || fail "$name/HOSTS.md is not readable through CLAUDE_SKILLS_DIR"
+  first="$(head -n 1 "$distributed")"
+  [[ "$first" == '# ホスト差分（pi / Cursor / Claude Code）' ]] || fail "unexpected first line through CLAUDE_SKILLS_DIR: $first"
+done
+"$ROOT/scripts/link.sh" --unlink >/dev/null
+
+# 壊れた相対リンク（../shared/hosts.md）は読めない（テストが配布経路の破損を検出できる）
+mkdir -p "$tmp/bad/ichy-bad"
+ln -s ../shared/hosts.md "$tmp/bad/ichy-bad/HOSTS.md"
+if [[ -e "$tmp/bad/ichy-bad/HOSTS.md" ]]; then
+  fail "fixture with a wrong relative HOSTS.md target must not resolve"
+fi
+
+# PdM の起動先の段落が3ホストを分岐していること（pi を環境不足にしない）。
+# 検査器自体が旧文面（Task の有無だけで Cursor に寄せる1段落）を拒否できることも確かめる。
+spawn_section() { # <file>
+  awk '/PdM が子の起動先を決めるとき/ { f = 1 } f && /^## / { exit } f { print }' "$1"
+}
+check_spawn_section() { # <file>
+  local s
+  s="$(spawn_section "$1")"
+  [[ -n "$s" ]] || { echo "missing the PdM spawn section" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qF -- 'dispatch.sh' || { echo "the spawn section must send pi to dispatch.sh" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qE '^[[:space:]]*-[[:space:]]*`pi`' || { echo "the spawn section needs a pi line" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qE '^[[:space:]]*-[[:space:]]*`cursor`' || { echo "the spawn section needs a cursor line" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qE '^[[:space:]]*-[[:space:]]*`claude`' || { echo "the spawn section needs a claude line" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qF -- 'ICHY_MODE_CURSOR_MODEL' || { echo "the spawn section must name ICHY_MODE_CURSOR_MODEL" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qF -- 'ICHY_MODE_CLAUDE_MODEL' || { echo "the spawn section must name ICHY_MODE_CLAUDE_MODEL" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qF -- 'Agent' || { echo "the spawn section must name the claude Agent tool" >&2; return 1; }
+  # pi の行は明示 env から書き、[pi] と親の PI_* を続ける（cursor / claude の行と揃える）。
+  local pi_line
+  pi_line="$(printf '%s\n' "$s" | grep -E '^[[:space:]]*-[[:space:]]*`pi`')"
+  printf '%s\n' "$pi_line" | grep -qF -- 'ICHY_MODE_PROVIDER' || { echo "the pi line must list ICHY_MODE_PROVIDER before [pi]" >&2; return 1; }
+  printf '%s\n' "$pi_line" | grep -qF -- 'PI_' || { echo "the pi line must fall back to the parent PI_*" >&2; return 1; }
+  # 環境不足の規則はツール欠如を含み、pi には掛からないと書く。
+  local shortage
+  shortage="$(printf '%s\n' "$s" | grep -F -- '環境不足')"
+  [[ -n "$shortage" ]] || { echo "the spawn section must say when to report 環境不足" >&2; return 1; }
+  printf '%s\n' "$shortage" | grep -qF -- 'ツール' || { echo "the 環境不足 rule must cover a missing tool (Task / Agent)" >&2; return 1; }
+  printf '%s\n' "$shortage" | grep -qF -- 'pi' || { echo "the 環境不足 rule must say it does not apply to pi" >&2; return 1; }
+  return 0
+}
+
+# 旧文面（Task の有無だけで Cursor に寄せる1段落）は FAIL する
+printf 'PdM が子の起動先を決めるときは、Task があり、subagent_type に4つ揃っているなら Cursor の Task で起動する。揃っていなければ子の作業を代行せず、環境不足として返す。\n' >"$tmp/old-spawn.md"
+if check_spawn_section "$tmp/old-spawn.md" 2>/dev/null; then
+  fail "checker accepted the old single-branch spawn section"
+fi
+
+# 環境不足の規則からツール欠如を消した fixture は FAIL する
+sed 's/対応するツール（Task \/ `Agent`）が無い、または//' "$DOC" >"$tmp/no-missing-tool.md"
+if check_spawn_section "$tmp/no-missing-tool.md" 2>/dev/null; then
+  fail "checker accepted a 環境不足 rule that ignores a missing tool"
+fi
+
+# pi の行から明示 env を消した fixture は FAIL する
+sed 's/モデルは `ICHY_MODE_PROVIDER` \/ `ICHY_MODE_MODEL` \/ `ICHY_MODE_THINKING`、なければ `\[pi\]`/モデルは `[pi]`/' "$DOC" >"$tmp/no-pi-env.md"
+if check_spawn_section "$tmp/no-pi-env.md" 2>/dev/null; then
+  fail "checker accepted a pi line without the explicit model env"
+fi
+
+check_spawn_section "$DOC" || fail "shared/hosts.md must branch the PdM spawn by host (pi / cursor / claude)"
+
+echo "test-hosts-doc: OK"

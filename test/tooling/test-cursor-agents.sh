@@ -58,6 +58,10 @@ for agent in "$ROOT"/agents/*.md; do
   stem="$(basename "$agent" .md)"
   got="$(front_name "$agent")"
   [[ "$got" == "$stem" ]] || fail "agent frontmatter name '$got' != $stem"
+  # Cursor 3.32 のパーサは1行カンマ区切りの tools を実際に読む。使わない。
+  if grep -qE '^tools:[[:space:]]*[^[:space:]]*,' "$agent"; then
+    fail "$stem.md must not use a one-line comma-separated tools: list"
+  fi
   link="$ROOT/.cursor/agents/$stem.md"
   [[ -L "$link" ]] || fail "$link is not a symlink"
   [[ "$(resolve "$link")" == "$(resolve "$agent")" ]] || fail "$link does not resolve to $agent"

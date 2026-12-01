@@ -7,6 +7,8 @@ description: Read an ichy-review markdown report and resolve open findings — i
 
 review レポートを唯一の入力として、`状態: open` の指摘を実際に直す。レポートは「何を直すか」の正であり、勝手に範囲を広げない。
 
+ホスト差分（呼び出し記法、子の起動方法、モデル解決、子がユーザに質問できるか、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
 ## 手順
 
 1. **レポートを特定する**

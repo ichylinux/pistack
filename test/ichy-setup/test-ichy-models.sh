@@ -55,7 +55,7 @@ export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 assert_eq "$tmpd/models.conf" "$(bash "$S" path)" "path honors ICHY_SETUP_CONFIG"
 
 # --- missing config: show/get behave, nothing is created -------------------
-out="$(bash "$S" show)"
+out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
 assert_contains "$out" "status: missing" "show reports a missing config"
 assert_contains "$out" "pdm" "show lists pdm"
 assert_contains "$out" "implementer" "show lists implementer"
@@ -99,7 +99,7 @@ expect_status 1 "empty thinking clears the field" get implementer thinking
 assert_eq "impl-model" "$(get_value implementer model)" "clearing thinking keeps the model"
 
 # --- show reflects the config --------------------------------------------
-out="$(bash "$S" show)"
+out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
 assert_contains "$out" "status: found" "show reports an existing config"
 assert_contains "$out" "deepseek/x" "show lists the reviewer model"
 assert_contains "$out" "anthropic/claude-sonnet-5" "show lists the pdm model"
@@ -222,7 +222,7 @@ assert_status 2 "$ec" "launch rejects an invalid stored model"
 assert_not_contains "$(cat "$tmpd/launch.out")" 'pi --model $(id)' "launch does not print a shell command"
 assert_contains "$(cat "$tmpd/launch.err")" "invalid" "launch explains the bad value"
 set +e
-ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" bash "$S" show >"$tmpd/show.out" 2>"$tmpd/show.err"
+ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" ICHY_SETUP_HOST=pi bash "$S" show >"$tmpd/show.out" 2>"$tmpd/show.err"
 ec=$?
 set -e
 assert_status 0 "$ec" "show still prints the table for an invalid value"
@@ -235,10 +235,19 @@ out="$(bash "$S" launch implementer --host cursor)"
 assert_eq "cursor-model: inherit" "$out" "unset cursor_model inherits the parent"
 [[ ! -e "$tmpd/cursor.conf" ]] || fail "launch must not create the config"
 
-out="$(bash "$S" show)"
+out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
 assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence"
 assert_contains "$out" "pdm -" "show prints - for an unset cursor_model"
 assert_contains "$out" "PdM: 設定なし" "missing pi model still uses the pi fallback text"
+# pi 以外のホストでは PdM の案内を slug にする（pi の --model 例を出さない）
+assert_contains "$(ICHY_SETUP_HOST=cursor bash "$S" show)" "PdM: cursor-model: inherit" \
+  "cursor host show uses the cursor slug guidance"
+ICHY_SETUP_CONFIG="$tmpd/pdm-claude.conf" ICHY_SETUP_HOST=claude \
+  bash "$S" set pdm --claude-model claude-opus-5-5 >/dev/null
+out="$(ICHY_SETUP_CONFIG="$tmpd/pdm-claude.conf" ICHY_SETUP_HOST=claude bash "$S" show)"
+assert_contains "$out" "PdM: claude-model: claude-opus-5-5" "claude host show prints the pdm slug"
+assert_not_contains "$out" "ichy-models.sh set pdm --model" \
+  "claude host show does not offer the pi model example"
 
 expect_status 2 "provider still requires a pi model" set pdm --provider only --cursor-model claude-opus-5-5-xhigh
 expect_status 1 "failed set does not write cursor_model" get pdm cursor_model
@@ -303,7 +312,7 @@ assert_status 2 "$ec" "launch rejects an invalid stored cursor_model"
 assert_not_contains "$(cat "$tmpd/launchp.out")" "pi --model" "pi launch line is not printed for a bad cursor_model"
 
 set +e
-ICHY_SETUP_CONFIG="$tmpd/mix.conf" bash "$S" show >"$tmpd/showc.out" 2>"$tmpd/showc.err"
+ICHY_SETUP_CONFIG="$tmpd/mix.conf" ICHY_SETUP_HOST=pi bash "$S" show >"$tmpd/showc.out" 2>"$tmpd/showc.err"
 ec=$?
 set -e
 assert_status 0 "$ec" "show still prints when cursor_model is invalid"
@@ -354,7 +363,7 @@ assert_eq "claude-opus-5-5-xhigh" "$(get_value implementer cursor_model)" "--che
 assert_eq "pi --provider alpha --model alpha-model" "$(bash "$S" launch implementer)" "pi launch line ignores cursor_model"
 assert_eq "cursor-model: claude-opus-5-5-xhigh" "$(bash "$S" launch implementer --host cursor)" "cursor launch prints only the slug"
 
-out="$(bash "$S" show)"
+out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
 assert_contains "$out" "PdM: 設定なし" "cursor_model alone does not invent a pi launch command"
 assert_contains "$out" "pdm claude-opus-5-5-xhigh" "show lists the pdm cursor_model"
 assert_contains "$out" "implementer claude-opus-5-5-xhigh" "show lists the implementer cursor_model"
@@ -435,7 +444,7 @@ assert_contains "$body" "implementer_model=inherit" "cursor --inherit does not t
 ICHY_SETUP_HOST=pi bash "$S" set pdm --provider inherit --model inherit --thinking inherit >/dev/null
 assert_contains "$(cat "$tmpd/inherit.conf")" "pdm_model=inherit" "flag form stores inherit"
 assert_eq "pi" "$(bash "$S" launch pdm)" "flag form is omitted from the launch line"
-assert_contains "$(bash "$S" show)" "PdM: 親を継承" "show explains the inherited pdm"
+assert_contains "$(ICHY_SETUP_HOST=pi bash "$S" show)" "PdM: 親を継承" "show explains the inherited pdm"
 ICHY_SETUP_HOST=cursor bash "$S" set pdm --cursor-model inherit >/dev/null
 assert_contains "$(cat "$tmpd/inherit.conf")" "pdm_cursor_model=inherit" "flag form stores cursor inherit"
 
@@ -510,10 +519,129 @@ set -e
 assert_status 2 "$ec" "launch rejects provider with inherited model"
 assert_eq "" "$(cat "$tmpd/hand.out")" "launch does not print a line that drops the provider"
 
+# --- claude ホスト: CLAUDECODE 検出・セクション・CRUD ----------------------
+# CLAUDECODE は pi より後、Cursor env より前に見る（判定順は shared/hosts.md）
+out="$(env -i PATH="$PATH" HOME="$HOME" CLAUDECODE=1 bash "$S" host)"
+assert_eq "claude" "$out" "CLAUDECODE detects the claude host"
+out="$(env -i PATH="$PATH" HOME="$HOME" CLAUDECODE=1 TERM_PROGRAM=cursor bash "$S" host)"
+assert_eq "claude" "$out" "CLAUDECODE wins over the Cursor env"
+# ホスト環境が1つも無ければ pi。Cursor の env を残したまま pi を期待しない
+out="$(env -i PATH="$PATH" HOME="$HOME" bash "$S" host)"
+assert_eq "pi" "$out" "no host env falls back to pi"
+
+export ICHY_SETUP_CONFIG="$tmpd/claude.conf"
+expect_status 1 "claude_model is unset before writing" get implementer claude_model
+
+bash "$S" set implementer --claude-model claude-sonnet-5 >/dev/null
+assert_eq "claude-sonnet-5" "$(get_value implementer claude_model)" "claude_model roundtrip"
+expect_status 1 "claude_model does not require a pi model" get implementer model
+assert_contains "$(cat "$tmpd/claude.conf")" "implementer_claude_model=claude-sonnet-5" "config stores claude_model"
+section="$(awk '
+  /^\[pi\]/ { s = "pi" }
+  /^\[cursor\]/ { s = "cursor" }
+  /^\[claude\]/ { s = "claude" }
+  $0 == "implementer_claude_model=claude-sonnet-5" { print s }
+' "$tmpd/claude.conf")"
+assert_eq "claude" "$section" "claude_model is stored in the claude section"
+assert_eq "claude-model: claude-sonnet-5" "$(bash "$S" launch implementer --host claude)" "launch --host claude prints the slug"
+assert_eq "claude-model: inherit" "$(bash "$S" launch reviewer --host claude)" "unset claude_model inherits the parent"
+assert_contains "$(bash "$S" show)" "[claude] claude_model" "show lists the claude section"
+assert_contains "$(bash "$S" show)" "ICHY_MODE_CLAUDE_MODEL > claude_model > inherit parent" "show states claude precedence"
+assert_contains "$(bash "$S" show)" "implementer claude-sonnet-5" "show lists the claude slug"
+
+# 検出ホストが claude のときは claude 節だけを「このホストで使う」にする
+out="$(ICHY_SETUP_HOST=claude bash "$S" show)"
+assert_contains "$out" "[claude] claude_model（Task の model、このホストで使う）" "claude show marks the claude section as used"
+assert_contains "$out" "[pi] provider / model / effort（このホストでは使わない）" "claude show marks the pi section as unused"
+assert_contains "$out" "[cursor] cursor_model（Task の model、このホストでは使わない）" "claude show marks the cursor section as unused"
+assert_contains "$out" "PdM: claude-model:" "claude show ends with the claude slug guidance"
+assert_not_contains "$out" "ichy-models.sh set pdm --model" "claude show does not suggest the pi model flag"
+
+# 別ホストのフィールドへ書いたときは note を出す（4通り）
+note_case() { # <host> <expected> <args...>
+  local host="$1" expected="$2" cfg
+  shift 2
+  cfg="$tmpd/note-$host.conf"
+  ICHY_SETUP_CONFIG="$cfg" ICHY_SETUP_HOST="$host" bash "$S" "$@" >/dev/null 2>"$cfg.err"
+  assert_contains "$(cat "$cfg.err")" "$expected" "note on $host: $expected"
+}
+note_case claude "provider/model/thinking are not used on the claude host (use --claude-model)" \
+  set implementer --model some-model
+note_case pi "claude_model is only read on the claude host" set implementer --claude-model claude-sonnet-5
+note_case cursor "claude_model is only read on the claude host" set implementer --claude-model claude-sonnet-5
+note_case claude "cursor_model is only read on the cursor host" set implementer --cursor-model claude-sonnet-5
+
+# pi フィールドだけを書いても [claude] の見出しは作る（空の節でも読める）
+printf '' >"$tmpd/pi-only.conf"
+ICHY_SETUP_CONFIG="$tmpd/pi-only.conf" ICHY_SETUP_HOST=pi bash "$S" set pdm --model anthro/x >/dev/null
+grep -q '^\[claude\]$' "$tmpd/pi-only.conf" || fail "pi-only set must keep the claude heading"
+
+bash "$S" set reviewer --claude-model=claude-opus-5-5 >/dev/null
+assert_eq "claude-opus-5-5" "$(get_value reviewer claude_model)" "equals form sets claude_model"
+bash "$S" set implementer --claude-model "" >/dev/null
+expect_status 1 "empty claude_model deletes the key" get implementer claude_model
+assert_not_contains "$(cat "$tmpd/claude.conf")" "implementer_claude_model=" "empty value removes the claude key"
+assert_eq "claude-opus-5-5" "$(get_value reviewer claude_model)" "clearing one role keeps the other"
+bash "$S" unset reviewer >/dev/null
+expect_status 1 "unset clears claude_model" get reviewer claude_model
+
+for bad in 'has space' 'semi;colon' '$(id)' '--offline' 'slug[xhigh]'; do
+  expect_status 2 "unsafe claude_model rejected: $bad" set reviewer --claude-model "$bad"
+done
+
+printf 'implementer_claude_model=--offline\n' >"$tmpd/bad-claude.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-claude.conf" bash "$S" validate >/dev/null 2>"$tmpd/vald.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "validate rejects an invalid claude_model"
+assert_contains "$(cat "$tmpd/vald.err")" "invalid implementer_claude_model" "validate names the bad claude_model"
+
+# claude ホストの --inherit は claude_model にだけ記録する
+ICHY_SETUP_CONFIG="$tmpd/claude.conf" ICHY_SETUP_HOST=pi \
+  bash "$S" set implementer --provider cmd --model keep-pi --thinking low >/dev/null
+ICHY_SETUP_CONFIG="$tmpd/claude.conf" ICHY_SETUP_HOST=claude bash "$S" set implementer --inherit >/dev/null
+body="$(cat "$tmpd/claude.conf")"
+assert_contains "$body" "implementer_claude_model=inherit" "claude --inherit records claude_model"
+assert_contains "$body" "implementer_model=keep-pi" "claude --inherit leaves the pi keys alone"
+assert_eq "keep-pi" "$(ICHY_SETUP_CONFIG="$tmpd/claude.conf" bash "$S" get implementer model)" "claude --inherit keeps the pi model readable"
+expect_status 1 "a recorded claude inherit reads as unset" get implementer claude_model
+assert_eq "claude-model: inherit" \
+  "$(ICHY_SETUP_CONFIG="$tmpd/claude.conf" ICHY_SETUP_HOST=claude bash "$S" launch implementer --host claude)" \
+  "launch --host claude prints inherit for a recorded inherit"
+
+# 見出しの無い旧ファイルの claude_model も claude セクションとして読む
+printf 'reviewer_model=flat-pi\nreviewer_claude_model=flat-claude\n' >"$tmpd/flat-claude.conf"
+assert_eq "flat-claude" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" bash "$S" get reviewer claude_model)" \
+  "a headerless claude_model is the claude section"
+assert_eq "flat-pi" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" ICHY_SETUP_HOST=claude bash "$S" get reviewer model)" \
+  "a headerless model is still the pi section"
+assert_eq "ok: $tmpd/flat-claude.conf" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" bash "$S" validate)" "validate accepts claude_model"
+
 # docs は --inherit と role_field=inherit を両方に書く
 for doc in "$ROOT/README.md" "$ROOT/skills/ichy-setup/SKILL.md"; do
   grep -qF -- '--inherit' "$doc" || fail "$doc should mention: --inherit"
   grep -qF -- 'role_field=inherit' "$doc" || fail "$doc should mention: role_field=inherit"
+done
+
+# README は ichy-mode 起動節と ichy-setup 節の両方で3ホストの優先順を揃える
+n="$(grep -cF -- 'ICHY_MODE_CURSOR_MODEL' "$ROOT/README.md")"
+[[ "$n" -ge 2 ]] || fail "README.md should state the cursor precedence in both sections (found $n)"
+n="$(grep -cF -- 'ICHY_MODE_CLAUDE_MODEL' "$ROOT/README.md")"
+[[ "$n" -ge 2 ]] || fail "README.md should state the claude precedence in both sections (found $n)"
+grep -qF -- 'claude_model' "$ROOT/README.md" || fail "README.md should mention: claude_model"
+
+# R-002: 1つのコードブロックにホスト別フラグを両方入れない（CLI 契約の表は対象外）
+for f in "$ROOT"/skills/*/SKILL.md; do
+  awk '
+    /^[[:space:]]*```/ { inblock = !inblock; c = 0; d = 0; next }
+    inblock {
+      if ($0 ~ /--cursor-model/) c = 1
+      if ($0 ~ /--claude-model/) d = 1
+      if (c && d) { print FILENAME ": a code block runs both host slug flags" > "/dev/stderr"; bad = 1 }
+    }
+    END { exit(bad ? 1 : 0) }
+  ' "$f" || fail "${f##*/} must not run both host slug flags in one code block"
 done
 
 echo "test-ichy-models: OK"
