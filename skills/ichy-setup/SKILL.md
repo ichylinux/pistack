@@ -30,9 +30,12 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - ファイルは `[pi]` と `[cursor]`。`provider` / `model` / `thinking` は `[pi]`。`cursor_model` は `[cursor]`。`get` と `set` はそのフィールドのセクションを読む。
 - 旧 `models-pi.conf` と `models-cursor.conf` は初回に `models.conf` へ畳み、消す。見出しの無い行は、`*_cursor_model` を `[cursor]`、それ以外を `[pi]` として読む。
 - 形式は `role_field=value` の行（例: `reviewer_model=claude-sonnet-5`）。**source しない**。値は安全な文字種に限定して検証する。
-- `provider` を設定するときは `model` も必須（pi は `--provider` に `--model` を要求する）。
+- `provider` を設定するときは `model` も必須（pi は `--provider` に `--model` を要求する）。ただし `provider=inherit` は model を要求しない。
+- provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。
 - `cursor_model` は Cursor のモデル slug を1つ書く（例: `claude-opus-5-5-xhigh`）。空白や括弧付きのパラメータは不可。`--cursor-model` は provider と model を要求しない。Pi の model id は写さない。
 - 空文字を渡すとそのキーを消す（例: `--provider "" --model ""`、`--cursor-model ""`）。ロール単位で消すなら `unset`。
+- 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、`dispatch.sh` は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
+- `inherit` は予約値（同名の model / slug は設定できない）。
 - Pi の設定がないロールは親セッションの `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` を継承する。`cursor_model` が無いロールは Task の `model` を省き、親のモデルを継承する。
 
 ## 優先順位
@@ -74,7 +77,13 @@ Cursor の Task `model` は `dispatch.sh` では解決しない。次の順で1�
    - effort は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`。指定が無ければ現状維持（未設定なら親を継承）。
    - `--check` は Pi の model だけを確認する。`cursor_model` は対象外。
 5. **書き込む**（各ロールの回答直後でよい）
-   Pi は次を実行する。
+   「変更しない（親継承）」を選んだら、継承したことを設定ファイルに残す。
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set <role> --inherit
+   ```
+   - `--inherit` は検出ホストのセクションだけを書く（`pi` は provider / model / thinking、`cursor` は `cursor_model`）。値の指定（`--provider` など）とは併用できない。
+   - `unset` は従来どおりキーを消す。継承の記録を残すのは `--inherit` だけ。
+   値を決めたとき、Pi は次を実行する。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set <role> \
      --provider "<provider>" --model "<model>" --thinking "<level>" --check
@@ -85,7 +94,9 @@ Cursor の Task `model` は `dispatch.sh` では解決しない。次の順で1�
    ```
    - `--thinking` は `--effort` でもよい。
    - provider が不要（`provider/model` 形式の model を使う等）なら `--provider` を省く。
-   - `--check` が pi 不在で exit 3 になったら、ユーザに一言断って `--check` なしで書き、`show` で結果を見せる（黙って飛ばさない）。`cursor_model` の確認には使わない。
+   - 項目単位で継承する（model は決め打ち、effort だけ親）なら、その項目に `inherit` を渡す（例: `--thinking inherit`）。
+   - provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。
+   - `--check` が pi 不在で exit 3 になったら、ユーザに一言断って `--check` なしで書き、`show` で結果を見せる（黙って飛ばさない）。`cursor_model` の確認には使わない。`inherit` は検証対象が無いので `--check` を付けない。
 6. **確認して伝える**
    - 再度 `show` を実行し、設定したロールの行が意図どおりか確認する。
    - Pi の子（実装者・レビューワ）は**次回の dispatch から**効く。Cursor の `cursor_model` は次の Task から効く。PdM は実行中に変えられないので、Pi は `show` の起動コマンド（または `/model`）、Cursor は `launch <role>` を案内する。
@@ -102,18 +113,19 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `show [--host H]` | 検出ホスト、今のホストの設定パス、ロール表、PdM 起動コマンド、`cursor_model` を表示 |
 | `host` | 検出したホスト（`pi` / `cursor`）だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示（ホストはパスを変えない） |
-| `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1） |
-| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--check] [--host H]` | 値を書き込む。`--cursor-model` は provider と model を要求しない |
+| `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1。`inherit` も未設定と同じ exit 1） |
+| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--inherit] [--check] [--host H]` | 値を書き込む。`--cursor-model` は provider と model を要求しない。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可） |
 | `unset <role> [--host H]` | そのロールのキーを消す（`cursor_model` を含む） |
 | `launch <role> [--host pi\|cursor]` | `pi` は `pi` の起動コマンド。`cursor` は `cursor-model: <slug>`、未設定なら `cursor-model: inherit` |
 | `validate [--host H]` | 設定ファイルの両方のセクションを検証（不正なら exit 2） |
 
-フィールドは `provider` / `model` / `thinking` / `cursor_model`（`effort` は `thinking` の別名）。`--check` は Pi の model だけを見る。`--host` は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の pi 不在。
+フィールドは `provider` / `model` / `thinking` / `cursor_model`（`effort` は `thinking` の別名）。どのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は Pi の model だけを見る（`inherit` は検証しない）。`--host` は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の pi 不在。
 
 ## やらないこと
 
 - `dispatch.sh` や他の SKILL.md を直接編集してモデルを埋め込む（設定はこのスキルに集約する）。
 - ユーザの確認なしに `unset` や上書きをする。
+- 親継承を選んだときにキーを消すだけにする（`--inherit` で `inherit` を記録し、意思をファイルに残す）。
 - 別ホストのセクションの値を変える（`host: pi` の実行で `[cursor]` の値を変えない。逆も同じ）。
 - 1メッセージで複数ロールをまとめて聞く（1問1ロールで進める）。
 - 存在しないモデル ID を `--check` なしで書き込む（pi 不在で確認できないときは、その旨を伝える）。

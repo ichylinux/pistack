@@ -405,4 +405,115 @@ assert_eq "mig-model" "$out" "the migrated file stays readable"
 out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" path)"
 assert_eq "$mig/pistack/models.conf" "$out" "path is the one models.conf after migration"
 
+# --- inherit マーカー: 親継承を設定ファイルに残す --------------------------
+export ICHY_SETUP_CONFIG="$tmpd/inherit.conf"
+ICHY_SETUP_HOST=pi bash "$S" set implementer --provider cmd --model m1 --thinking high >/dev/null
+ICHY_SETUP_HOST=pi bash "$S" set implementer --inherit >/dev/null
+body="$(cat "$tmpd/inherit.conf")"
+assert_contains "$body" "implementer_provider=inherit" "--inherit writes the provider"
+assert_contains "$body" "implementer_model=inherit" "--inherit writes the model"
+assert_contains "$body" "implementer_thinking=inherit" "--inherit writes the effort"
+assert_not_contains "$body" "implementer_provider=cmd" "--inherit replaces the concrete values"
+expect_status 1 "an inherited provider resolves to the parent" get implementer provider
+expect_status 1 "an inherited model resolves to the parent" get implementer model
+expect_status 1 "an inherited effort resolves to the parent" get implementer thinking
+row="$(bash "$S" show | awk '$1 == "implementer" && $3 == "inherit" { print $2, $3, $4 }')"
+assert_eq "inherit inherit inherit" "$row" "show marks the inherited cells"
+assert_eq "pi" "$(bash "$S" launch implementer)" "launch omits inherited values"
+assert_eq "cursor-model: inherit" "$(bash "$S" launch implementer --host cursor)" "inherited cursor_model is not a slug"
+
+# cursor ホストでは cursor_model だけを記録し、pi のキーは触らない
+ICHY_SETUP_HOST=pi bash "$S" set reviewer --provider cmd --model keep-me --thinking low >/dev/null
+ICHY_SETUP_HOST=cursor bash "$S" set reviewer --inherit >/dev/null
+body="$(cat "$tmpd/inherit.conf")"
+assert_contains "$body" "reviewer_cursor_model=inherit" "cursor host records cursor_model=inherit"
+assert_contains "$body" "reviewer_model=keep-me" "cursor --inherit leaves the pi keys alone"
+assert_eq "keep-me" "$(get_value reviewer model)" "cursor --inherit keeps the pi model readable"
+assert_contains "$body" "implementer_model=inherit" "cursor --inherit does not touch other roles"
+
+# 項目指定の inherit は --inherit と同じ値を書く
+ICHY_SETUP_HOST=pi bash "$S" set pdm --provider inherit --model inherit --thinking inherit >/dev/null
+assert_contains "$(cat "$tmpd/inherit.conf")" "pdm_model=inherit" "flag form stores inherit"
+assert_eq "pi" "$(bash "$S" launch pdm)" "flag form is omitted from the launch line"
+assert_contains "$(bash "$S" show)" "PdM: 親を継承" "show explains the inherited pdm"
+ICHY_SETUP_HOST=cursor bash "$S" set pdm --cursor-model inherit >/dev/null
+assert_contains "$(cat "$tmpd/inherit.conf")" "pdm_cursor_model=inherit" "flag form stores cursor inherit"
+
+# 部分的な継承: model は具体値、effort だけ継承
+ICHY_SETUP_HOST=pi bash "$S" set implementer --model solo/m --thinking inherit >/dev/null
+assert_eq "pi --model solo/m" "$(bash "$S" launch implementer)" "inherited effort is omitted from the launch line"
+
+# --inherit と他オプションの併用は拒否し、ファイルを書かない
+before="$(cat "$tmpd/inherit.conf")"
+expect_status 2 "--inherit rejects field options" set reviewer --inherit --model x
+assert_contains "$(cat "$tmpd/last.err")" "cannot be combined" "--inherit explains the conflict"
+expect_status 2 "--inherit rejects --check" set reviewer --inherit --check
+assert_contains "$(cat "$tmpd/last.err")" "nothing to check" "--inherit explains the --check conflict"
+assert_eq "$before" "$(cat "$tmpd/inherit.conf")" "rejected --inherit does not change the config"
+
+# --check は inherit を検証しない（pi 不在でも exit 3 にしない）
+sic="$(ICHY_PI="$tmpd/nope-pi" bash "$S" set implementer --provider inherit --model inherit --thinking inherit --check 2>&1)" ||
+  fail "--check must skip an inherited model (got: $sic)"
+assert_contains "$(cat "$tmpd/inherit.conf")" "implementer_model=inherit" "--check still writes the inherit marker"
+
+# validate は inherit を正当値として扱う
+printf 'pdm_provider=inherit\npdm_model=inherit\npdm_thinking=inherit\n' >"$tmpd/inh-ok.conf"
+out="$(ICHY_SETUP_CONFIG="$tmpd/inh-ok.conf" bash "$S" validate)"
+assert_eq "ok: $tmpd/inh-ok.conf" "$out" "validate accepts inherited values"
+printf 'pdm_provider=inherit\n' >"$tmpd/inh-provider.conf"
+out="$(ICHY_SETUP_CONFIG="$tmpd/inh-provider.conf" bash "$S" validate)"
+assert_eq "ok: $tmpd/inh-provider.conf" "$out" "an inherited provider needs no model"
+assert_eq "pi" "$(ICHY_SETUP_CONFIG="$tmpd/inh-provider.conf" bash "$S" launch pdm)" "an inherited provider alone launches pi"
+
+# unset は inherit マーカーも消す（既存の意味を保つ）
+ICHY_SETUP_HOST=pi bash "$S" set reviewer --inherit >/dev/null
+bash "$S" unset reviewer >/dev/null
+assert_not_contains "$(cat "$tmpd/inherit.conf")" "reviewer_provider=" "unset removes the inherit marker"
+expect_status 1 "unset leaves no reviewer model" get reviewer model
+
+# pi の --inherit は cursor のキーを変えない
+ICHY_SETUP_HOST=pi bash "$S" set reviewer --cursor-model slug-1 >/dev/null
+ICHY_SETUP_HOST=pi bash "$S" set reviewer --inherit >/dev/null
+body="$(cat "$tmpd/inherit.conf")"
+assert_contains "$body" "reviewer_cursor_model=slug-1" "pi --inherit leaves cursor_model alone"
+assert_eq "slug-1" "$(get_value reviewer cursor_model)" "pi --inherit keeps cursor_model readable"
+
+# 保存した cursor_model=inherit は未設定と区別して表示する
+ICHY_SETUP_HOST=cursor bash "$S" set pdm --cursor-model inherit >/dev/null
+show="$(ICHY_SETUP_HOST=cursor bash "$S" show)"
+assert_contains "$show" $'pdm inherit\n' "cursor show prints the stored inherit cell"
+assert_eq "cursor-model: inherit" "$(bash "$S" launch pdm --host cursor)" "stored cursor inherit is the launch value"
+
+# 具体 provider + model=inherit は拒否し、ファイルを変えない
+rm -f "$tmpd/pair.conf"
+ICHY_SETUP_CONFIG="$tmpd/pair.conf" expect_status 2 "concrete provider with inherited model" \
+  set reviewer --provider cmd --model inherit
+assert_contains "$(cat "$tmpd/last.err")" "provider requires a concrete model" "set names the concrete model requirement"
+[[ ! -e "$tmpd/pair.conf" ]] || fail "rejected set must not create the config"
+ICHY_SETUP_HOST=pi ICHY_SETUP_CONFIG="$tmpd/pair.conf" bash "$S" set reviewer --inherit >/dev/null
+before="$(cat "$tmpd/pair.conf")"
+ICHY_SETUP_CONFIG="$tmpd/pair.conf" expect_status 2 "concrete provider on an inherited model" \
+  set reviewer --provider cmd2
+assert_contains "$(cat "$tmpd/last.err")" "provider requires a concrete model" "stored inherit model blocks a concrete provider"
+assert_eq "$before" "$(cat "$tmpd/pair.conf")" "rejected provider does not change the config"
+printf 'reviewer_provider=cmd\nreviewer_model=inherit\nreviewer_thinking=high\n' >"$tmpd/hand.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/hand.conf" bash "$S" validate >/dev/null 2>"$tmpd/hand.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "validate rejects provider with inherited model"
+assert_contains "$(cat "$tmpd/hand.err")" "invalid reviewer: provider with inherited model" "validate names the inherited model"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/hand.conf" bash "$S" launch reviewer >"$tmpd/hand.out" 2>"$tmpd/hand.launch.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "launch rejects provider with inherited model"
+assert_eq "" "$(cat "$tmpd/hand.out")" "launch does not print a line that drops the provider"
+
+# docs は --inherit と role_field=inherit を両方に書く
+for doc in "$ROOT/README.md" "$ROOT/skills/ichy-setup/SKILL.md"; do
+  grep -qF -- '--inherit' "$doc" || fail "$doc should mention: --inherit"
+  grep -qF -- 'role_field=inherit' "$doc" || fail "$doc should mention: role_field=inherit"
+done
+
 echo "test-ichy-models: OK"

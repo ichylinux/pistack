@@ -138,6 +138,39 @@ assert_contains "$out" $'arg=parent-provider' "parent provider fallback"
 assert_contains "$out" $'arg=parent-model' "parent model fallback"
 assert_contains "$out" $'arg=minimal' "parent effort fallback"
 
+# --- an explicit inherit marker also falls back to the parent -------------
+printf 'reviewer_provider=inherit\nreviewer_model=inherit\nreviewer_thinking=inherit\n' >"$tmpd/inherit.conf"
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  ICHY_SETUP_CONFIG="$tmpd/inherit.conf" bash "$D" review --title "Inh" --task "x" --dry-run
+) >"$tmpd/inh.txt" 2>/dev/null
+assert_not_contains "$(cat "$tmpd/inh.txt")" 'arg=inherit' "inherit is never passed as argv"
+assert_not_contains "$(cat "$tmpd/inh.txt")" $'arg=--model' "no model flag for an inherited role"
+assert_contains "$(cat "$tmpd/inh.txt")" $'model=\n' "inherit resolves to no model"
+out="$(
+  ICHY_SETUP_CONFIG="$tmpd/inherit.conf" PI_PROVIDER=parent-provider PI_MODEL=parent-model \
+    PI_REASONING_LEVEL=minimal bash "$D" review --title "Inh2" --task "x" --dry-run
+)"
+assert_contains "$out" $'arg=parent-provider' "inherit marker falls back to the parent provider"
+assert_contains "$out" $'arg=parent-model' "inherit marker falls back to the parent model"
+assert_contains "$out" $'arg=minimal' "inherit marker falls back to the parent effort"
+
+# --- concrete provider + inherited model is not an accepted assignment ----
+printf 'reviewer_provider=cmd\nreviewer_model=inherit\nreviewer_thinking=high\n' >"$tmpd/bad-inherit.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-inherit.conf" \
+  bash "$ROOT/skills/ichy-setup/scripts/ichy-models.sh" validate >/dev/null 2>"$tmpd/bad-inherit.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "concrete provider with inherited model is rejected"
+assert_contains "$(cat "$tmpd/bad-inherit.err")" "provider with inherited model" "rejection names the inherited model"
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  ICHY_SETUP_CONFIG="$tmpd/bad-inherit.conf" bash "$D" review --title "BadInh" --task "x" --dry-run
+) >"$tmpd/bad-inh.txt" 2>/dev/null
+assert_not_contains "$(cat "$tmpd/bad-inh.txt")" $'arg=--provider' "rejected pairing is not passed as --provider"
+assert_not_contains "$(cat "$tmpd/bad-inh.txt")" $'arg=cmd' "rejected provider value is not passed"
+
 # --- an invalid config value cannot inject argv ---------------------------
 printf 'reviewer_model=--offline\n' >"$tmpd/inject.conf"
 (

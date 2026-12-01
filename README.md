@@ -207,7 +207,7 @@ Cursor 向けの補足:
 PdM / 実装者 / レビューワの各ロールが使う **provider / model / effort（pi の thinking level）** を設定する。値は設定ファイルに保存し、`ichy-mode` の `dispatch.sh` が子プロセス起動時に読む。
 
 - 呼び出し: Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`。または「ロールごとのモデルを設定して」「エフォートを変えたい」系の依頼
-- 設定ファイル: `${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}`。`[pi]` に provider / model / thinking、`[cursor]` に `cursor_model`。`source` せず、`role_field=value` の行として読む
+- 設定ファイル: `${ICHY_SETUP_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack/models.conf}`。`[pi]` に provider / model / thinking、`[cursor]` に `cursor_model`。`source` せず、`role_field=value` の行として読む。親を継承する選択は `role_field=inherit` として記録する
 - ロールと対応:
 
   | ロール | 使うスキル | 適用方法 |
@@ -218,11 +218,12 @@ PdM / 実装者 / レビューワの各ロールが使う **provider / model / e
 
   Cursor では同じロールの `cursor_model` を Task の `model` に使う。
 
-- 操作: `skills/ichy-setup/scripts/ichy-models.sh show | path | get <role> <field> | set <role> [--provider P] [--model M] [--thinking L] [--cursor-model S] [--check] | unset <role> | launch <role> [--host pi|cursor] | validate`
+- 操作: `skills/ichy-setup/scripts/ichy-models.sh show | path | get <role> <field> | set <role> [--provider P] [--model M] [--thinking L] [--cursor-model S] [--inherit] [--check] | unset <role> | launch <role> [--host pi|cursor] | validate`
   - effort は `--thinking`（別名 `--effort`）で指定する。値は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`
   - `--check` は `pi --list-models` と突き合わせて provider / model の実在を確認する（pi 不在なら exit 3）
-  - `provider` を設定するときは `model` も必要（pi の制約）。空文字を渡すとそのキーを消す
-  - `show` はロール表と PdM の起動コマンド（`pi --provider ... --model ... --thinking ...`）を表示する。続けてロールごとの `cursor_model`（未設定は `-`）と Cursor の優先順位（`ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承）を出す
+  - `provider` を設定するときは `model` も必要（pi の制約）。空文字を渡すとそのキーを消す。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`
+  - 親継承は `inherit` として設定ファイルに残す。`set <role> --inherit` は検出ホストのセクションだけを書き（`pi` は provider / model / thinking、`cursor` は `cursor_model`）、項目単位なら `--thinking inherit` のように値で渡す。`role_field=inherit` の `get` は未設定と同じ exit 1 を返すので、`dispatch.sh` は従来どおり親の `PI_*` にフォールバックする。`unset` は従来どおりキーを消す
+  - `show` はロール表と PdM の起動コマンド（`pi --provider ... --model ... --thinking ...`）を表示する。継承の記録は `inherit` と出し（未設定は `-`）、`pdm_model=inherit` のときは起動コマンドの代わりに親継承であることを出す。続けてロールごとの `cursor_model`（未設定は `-`）と Cursor の優先順位（`ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承）を出す
   - `cursor_model` は Cursor のモデル slug。`set <role> --cursor-model <slug>` で書く。空文字で消す。`--check` は Pi の model だけを見る
   - `launch <role> --host cursor` は `cursor-model: <slug>`、未設定なら `cursor-model: inherit` を出す。`--host pi` と引数なしは従来の `pi` コマンド
 - 優先順位: `dispatch.sh` 呼び出し時の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` > ロール設定 > 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`。Cursor は `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承

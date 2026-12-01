@@ -180,4 +180,10 @@ has skills/ichy-cleanup/SKILL.md 'not a report name'
 has README.md 'not a report name'
 lacks skills/ichy-cleanup/SKILL.md '明示パスを渡したときを除く'
 
+# 親継承の記録（--inherit と role_field=inherit）を README と ichy-setup の両方に書く
+for doc in README.md skills/ichy-setup/SKILL.md; do
+  has "$doc" '--inherit'
+  has "$doc" 'role_field=inherit'
+done
+
 echo "test-docs-tmp-pistack: OK"

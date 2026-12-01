@@ -5,7 +5,7 @@
 #   ichy-models.sh path [--host pi|cursor]
 #   ichy-models.sh host
 #   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model> [--host H]
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--check] [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--inherit] [--check] [--host H]
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor]
 #   ichy-models.sh validate [--host H]
@@ -22,6 +22,12 @@
 #         models-pi.conf and models-cursor.conf are folded into models.conf once.
 # Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then Cursor env (cursor).
 # cursor_model is one Cursor model slug. Empty --cursor-model deletes the key.
+# The value 'inherit' records "use the parent session" in the file instead of
+# deleting the key: set --inherit writes provider/model/thinking on the pi host
+# and cursor_model on the cursor host. get treats 'inherit' like an unset key
+# (exit 1) so dispatch.sh falls back to the parent, and launch never puts it in
+# argv. validate accepts it. A concrete provider still needs a concrete
+# model: model=inherit does not satisfy that, and set/validate reject it.
 #
 # Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
 #       3 prerequisite missing (pi for --check)
@@ -31,6 +37,8 @@ ROLES="pdm implementer reviewer"
 FIELDS="provider model thinking cursor_model"
 HOSTS="pi cursor"
 THINKING_LEVELS="off minimal low medium high xhigh max"
+# A stored value that means "inherit the parent session".
+INHERIT="inherit"
 
 usage() {
   awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}" >&2
@@ -136,6 +144,10 @@ is_thinking() {
     *" $1 "*) return 0 ;;
   esac
   return 1
+}
+
+is_inherit() { # <value>
+  [[ "$1" == "$INHERIT" ]]
 }
 
 section_of_field() { # <field>
@@ -313,6 +325,10 @@ launch_line() { # <role>
   p="$(read_value "$role" provider || true)"
   m="$(read_value "$role" model || true)"
   t="$(read_value "$role" thinking || true)"
+  # An inherited value is not a concrete value; it never reaches argv.
+  if is_inherit "$p"; then p=""; fi
+  if is_inherit "$m"; then m=""; fi
+  if is_inherit "$t"; then t=""; fi
   line="pi"
   if [[ -n "$p" && -n "$m" ]]; then
     line="$line --provider $p"
@@ -332,11 +348,11 @@ launch_line_if_safe() {
   m="$(read_value "$role" model || true)"
   t="$(read_value "$role" thinking || true)"
   c="$(read_value "$role" cursor_model || true)"
-  [[ -z "$p" ]] || check_token "$p" || return 1
-  [[ -z "$m" ]] || check_token "$m" || return 1
-  [[ -z "$t" ]] || check_thinking "$t" || return 1
-  [[ -z "$c" ]] || check_token "$c" || return 1
-  [[ -z "$p" || -n "$m" ]] || return 1
+  if [[ -n "$p" ]] && ! is_inherit "$p"; then check_token "$p" || return 1; fi
+  if [[ -n "$m" ]] && ! is_inherit "$m"; then check_token "$m" || return 1; fi
+  if [[ -n "$t" ]] && ! is_inherit "$t"; then check_thinking "$t" || return 1; fi
+  if [[ -n "$c" ]] && ! is_inherit "$c"; then check_token "$c" || return 1; fi
+  if [[ -n "$p" ]] && ! is_inherit "$p" && { [[ -z "$m" ]] || is_inherit "$m"; }; then return 1; fi
   launch_line "$role"
 }
 
@@ -370,7 +386,9 @@ cmd_show() {
   done
   printf '優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
   m="$(read_value pdm model || true)"
-  if [[ -n "$m" ]]; then
+  if is_inherit "$m"; then
+    printf 'PdM: 親を継承（pdm_model=inherit を記録済み、現在のセッション設定を使う）\n'
+  elif [[ -n "$m" ]]; then
     if line="$(launch_line_if_safe pdm)"; then
       printf 'PdM 起動コマンド: %s\n' "$line"
     else
@@ -442,6 +460,10 @@ cmd_get() {
   if ! value="$(read_value "$role" "$field")"; then
     exit 1
   fi
+  # An inherit marker resolves to the parent, exactly like an absent key.
+  if is_inherit "$value"; then
+    exit 1
+  fi
   if [[ "$field" == "thinking" ]]; then
     check_thinking "$value" || die "invalid ${role}_thinking: $value"
   else
@@ -451,8 +473,8 @@ cmd_get() {
 }
 
 cmd_set() {
-  local role p_set m_set t_set c_set p_val m_val t_val c_val check
-  local p m t c pi_bin
+  local role p_set m_set t_set c_set i_set p_val m_val t_val c_val check
+  local p m t c pi_bin check_provider
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer)"
   role="$1"
@@ -463,6 +485,7 @@ cmd_set() {
   m_set=0
   t_set=0
   c_set=0
+  i_set=0
   p_val=""
   m_val=""
   t_val=""
@@ -515,6 +538,10 @@ cmd_set() {
         c_set=1
         shift
         ;;
+      --inherit)
+        i_set=1
+        shift
+        ;;
       --check)
         check=1
         shift
@@ -529,30 +556,54 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model)"
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $i_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --inherit)"
+  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 ) ]]; then
+    die "--inherit cannot be combined with field options"
+  fi
+  if [[ $i_set -eq 1 && $check -eq 1 ]]; then
+    die "--inherit has nothing to check (use --check with a concrete model)"
+  fi
 
   if [[ $p_set -eq 1 ]]; then p="$p_val"; else p="$(read_value "$role" provider || true)"; fi
   if [[ $m_set -eq 1 ]]; then m="$m_val"; else m="$(read_value "$role" model || true)"; fi
   if [[ $t_set -eq 1 ]]; then t="$t_val"; else t="$(read_value "$role" thinking || true)"; fi
   if [[ $c_set -eq 1 ]]; then c="$c_val"; else c="$(read_value "$role" cursor_model || true)"; fi
 
-  [[ -z "$p" ]] || valid_token "provider" "$p"
-  [[ -z "$m" ]] || valid_token "model" "$m"
-  [[ -z "$t" ]] || check_thinking "$t" || die "invalid effort: $t (expected: $THINKING_LEVELS)"
-  [[ -z "$c" ]] || valid_token "cursor_model" "$c"
-  [[ -z "$p" || -n "$m" ]] || die "provider requires model (pi: --provider needs --model)"
+  if [[ -n "$p" ]] && ! is_inherit "$p"; then valid_token "provider" "$p"; fi
+  if [[ -n "$m" ]] && ! is_inherit "$m"; then valid_token "model" "$m"; fi
+  if [[ -n "$t" ]] && ! is_inherit "$t"; then
+    check_thinking "$t" || die "invalid effort: $t (expected: $THINKING_LEVELS)"
+  fi
+  if [[ -n "$c" ]] && ! is_inherit "$c"; then valid_token "cursor_model" "$c"; fi
+  # An inherited provider needs no model: dispatch.sh skips it either way.
+  # A concrete provider needs a concrete model. model=inherit is not one.
+  if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then
+    die "provider requires model (pi: --provider needs --model)"
+  fi
+  if [[ -n "$p" ]] && ! is_inherit "$p" && is_inherit "$m"; then
+    die "provider requires a concrete model (use --provider inherit to inherit the provider)"
+  fi
 
   if [[ $check -eq 1 ]]; then
     [[ -n "$m" ]] || die "--check needs a model"
-    pi_bin="${ICHY_PI:-pi}"
-    if ! command -v "$pi_bin" >/dev/null 2>&1; then
-      printf 'ichy-models: pi not found for --check (set ICHY_PI)\n' >&2
-      exit 3
-    fi
-    if ! "$pi_bin" --list-models 2>/dev/null |
-      awk -v p="$p" -v m="$m" 'NR > 1 && $2 == m && (p == "" || $1 == p) { found = 1 } END { exit(found ? 0 : 1) }'; then
-      die "model not found in pi --list-models: ${p:+$p/}$m"
+    # Nothing to verify when the model is inherited.
+    if ! is_inherit "$m"; then
+      pi_bin="${ICHY_PI:-pi}"
+      if ! command -v "$pi_bin" >/dev/null 2>&1; then
+        printf 'ichy-models: pi not found for --check (set ICHY_PI)\n' >&2
+        exit 3
+      fi
+      check_provider="$p"
+      # An inherited provider places no constraint on the concrete model.
+      if is_inherit "$check_provider"; then check_provider=""; fi
+      if ! "$pi_bin" --list-models 2>/dev/null |
+        awk -v p="$check_provider" -v m="$m" '
+          NR > 1 && $2 == m && (p == "" || $1 == p) { found = 1 }
+          END { exit(found ? 0 : 1) }
+        '; then
+        die "model not found in pi --list-models: ${check_provider:+$check_provider/}$m"
+      fi
     fi
   fi
 
@@ -567,7 +618,21 @@ cmd_set() {
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
   if [[ $c_set -eq 1 ]]; then write_value "$role" cursor_model "$c"; fi
+  if [[ $i_set -eq 1 ]]; then
+    # Record the intent in the current host's section only.
+    if [[ "$HOST" == "cursor" ]]; then
+      write_value "$role" cursor_model "$INHERIT"
+    else
+      write_value "$role" provider "$INHERIT"
+      write_value "$role" model "$INHERIT"
+      write_value "$role" thinking "$INHERIT"
+    fi
+  fi
 
+  p="$(read_value "$role" provider || true)"
+  m="$(read_value "$role" model || true)"
+  t="$(read_value "$role" thinking || true)"
+  c="$(read_value "$role" cursor_model || true)"
   printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s\n' \
     "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}"
 }
@@ -601,24 +666,28 @@ validate_file() { # <file>
     m="$(read_value "$role" model || true)"
     t="$(read_value "$role" thinking || true)"
     c="$(read_value "$role" cursor_model || true)"
-    if [[ -n "$p" ]] && ! check_token "$p"; then
+    if [[ -n "$p" ]] && ! is_inherit "$p" && ! check_token "$p"; then
       printf 'invalid %s_provider: %s\n' "$role" "$p" >&2
       errors=$((errors + 1))
     fi
-    if [[ -n "$m" ]] && ! check_token "$m"; then
+    if [[ -n "$m" ]] && ! is_inherit "$m" && ! check_token "$m"; then
       printf 'invalid %s_model: %s\n' "$role" "$m" >&2
       errors=$((errors + 1))
     fi
-    if [[ -n "$t" ]] && ! check_thinking "$t"; then
+    if [[ -n "$t" ]] && ! is_inherit "$t" && ! check_thinking "$t"; then
       printf 'invalid %s_thinking: %s\n' "$role" "$t" >&2
       errors=$((errors + 1))
     fi
-    if [[ -n "$c" ]] && ! check_token "$c"; then
+    if [[ -n "$c" ]] && ! is_inherit "$c" && ! check_token "$c"; then
       printf 'invalid %s_cursor_model: %s\n' "$role" "$c" >&2
       errors=$((errors + 1))
     fi
-    if [[ -n "$p" && -z "$m" ]]; then
+    if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then
       printf 'invalid %s: provider without model\n' "$role" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$p" ]] && ! is_inherit "$p" && is_inherit "$m"; then
+      printf 'invalid %s: provider with inherited model\n' "$role" >&2
       errors=$((errors + 1))
     fi
   done
