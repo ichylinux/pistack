@@ -244,43 +244,53 @@ rewrite_file() { # <src> <dst> <drop_key> <add_section> <add_value>
   done <"$src"
 
   : >"$dst"
-  emit_preamble "$dst"
-  emit_section "$dst" pi pi_lines "$drop_key" "$add_section" "$add_value"
-  emit_section "$dst" cursor cursor_lines "$drop_key" "$add_section" "$add_value"
+  if [[ ${#pre_lines[@]} -gt 0 ]]; then
+    emit_preamble "$dst" "${pre_lines[@]}"
+  fi
+  if [[ ${#pi_lines[@]} -gt 0 ]]; then
+    emit_section "$dst" pi "$drop_key" "$add_section" "$add_value" "${pi_lines[@]}"
+  else
+    emit_section "$dst" pi "$drop_key" "$add_section" "$add_value"
+  fi
+  if [[ ${#cursor_lines[@]} -gt 0 ]]; then
+    emit_section "$dst" cursor "$drop_key" "$add_section" "$add_value" "${cursor_lines[@]}"
+  else
+    emit_section "$dst" cursor "$drop_key" "$add_section" "$add_value"
+  fi
 }
 
-emit_preamble() { # <dst>
+# Lines are positional arguments. bash 3.2 has no namerefs.
+emit_preamble() { # <dst> [line...]
   local dst="$1" line
-  local -n lines=pre_lines
-  [[ ${#lines[@]} -gt 0 ]] || return 0
-  for line in "${lines[@]}"; do
+  shift
+  for line in "$@"; do
     printf '%s\n' "$line" >>"$dst"
   done
 }
 
-emit_section() { # <dst> <name> <array> <drop_key> <add_section> <add_value>
-  local dst="$1" name="$2" drop_key="$4" add_section="$5" add_value="$6"
-  local -n lines=$3
-  local -A last=()
-  local i line k
+# A repeated key keeps its last line. bash 3.2 has no associative arrays.
+emit_section() { # <dst> <name> <drop_key> <add_section> <add_value> [line...]
+  local dst="$1" name="$2" drop_key="$3" add_section="$4" add_value="$5"
+  local line k rest later
+  shift 5
   printf '[%s]\n' "$name" >>"$dst"
-  if [[ ${#lines[@]} -gt 0 ]]; then
-    for i in "${!lines[@]}"; do
-      line="${lines[$i]}"
-      if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
-        last["${BASH_REMATCH[1]}"]=$i
-      fi
-    done
-    for i in "${!lines[@]}"; do
-      line="${lines[$i]}"
-      if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
-        k="${BASH_REMATCH[1]}"
-        [[ "$k" == "$drop_key" ]] && continue
-        [[ "${last[$k]}" == "$i" ]] || continue
-      fi
-      printf '%s\n' "$line" >>"$dst"
-    done
-  fi
+  while [[ $# -gt 0 ]]; do
+    line="$1"
+    shift
+    if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
+      k="${BASH_REMATCH[1]}"
+      [[ "$k" == "$drop_key" ]] && continue
+      later=0
+      for rest in "$@"; do
+        if [[ "$rest" =~ ^([A-Za-z0-9_]+)= ]]; then
+          [[ "${BASH_REMATCH[1]}" == "$k" ]] && later=1
+        fi
+        [[ "$later" -eq 1 ]] && break
+      done
+      [[ "$later" -eq 1 ]] && continue
+    fi
+    printf '%s\n' "$line" >>"$dst"
+  done
   if [[ -n "$drop_key" && "$name" == "$add_section" && -n "$add_value" ]]; then
     printf '%s=%s\n' "$drop_key" "$add_value" >>"$dst"
   fi

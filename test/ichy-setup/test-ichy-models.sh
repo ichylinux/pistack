@@ -111,6 +111,12 @@ bash "$S" set reviewer --thinking xhigh >/dev/null
 assert_contains "$(cat "$tmpd/models.conf")" "# hand-written comment" "comments survive a write"
 assert_eq "impl" "$(get_value implementer provider)" "other roles survive a write"
 
+# --- a repeated key keeps the last value after a rewrite ------------------
+printf '%s\n' 'reviewer_model=first' 'reviewer_model=second' >"$tmpd/dup.conf"
+ICHY_SETUP_CONFIG="$tmpd/dup.conf" bash "$S" set reviewer --thinking low >/dev/null
+assert_eq "second" "$(ICHY_SETUP_CONFIG="$tmpd/dup.conf" bash "$S" get reviewer model)" "rewrite keeps the last duplicate key"
+assert_eq "1" "$(grep -c '^reviewer_model=' "$tmpd/dup.conf")" "rewrite drops the earlier duplicate"
+
 # --- unset removes exactly one role -------------------------------------
 bash "$S" unset implementer >/dev/null
 expect_status 1 "unset clears provider" get implementer provider
