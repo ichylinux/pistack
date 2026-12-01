@@ -190,6 +190,7 @@ Cursor 向けの補足:
 - 呼び出し: Pi は `/skill:ichy-mode <依頼>`、Cursor は `/ichy-mode`。または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼。Cursor では Task のワーカーサブエージェントを起動する。Pi では `dispatch.sh`。
 - 標準フローの前に序盤ゲートを1回置く。位置は execute の前、および review と fix の周の前である。対象は `実装して`、`仕様だけ先に`、`レビューして直して`、`指摘に対応して` で、`レビューして` 単独と cleanup では走らない。
 - 新規実装は序盤ゲートのあと `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。次の `fix` は `list-findings.sh --must-fix` が1行以上のときだけ起動する。low と info だけでは周を重ねない。既存の指摘対応は `fix` を1回で終える。レビュータイトルは途中で変えない（同タイトル＝1セッション）
+- 実装完了を依頼されたときだけ、セッション完了後に掃除へ進む。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言うことである。最新 REVIEW の `list-findings.sh --must-fix` が空なら、そのタイトルのセッションだけを `cleanup --apply` する。件数は再確認しない。must-fix が残るときは cleanup しない。普通の「実装して」はファイルを残して終わる。タスク文に「ユーザは削除を承認済み」と、そのセッションの最新 `*-REVIEW.md` の絶対パスを書く。子に渡す対象は、その絶対パスだけにする。PdM が直接削除しない。未解決のセッション、ASK、他タイトルは消さない
 - 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
   - `--title` は `review` / `fix` で必須（無いと exit 2）。`execute` / `cleanup` では任意
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
@@ -199,7 +200,7 @@ Cursor 向けの補足:
   - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める
   - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト / `124` タイムアウト / それ以外は子の終了コード
 - 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件を数え、`--must-fix` が空なら周回を止める。残件は `*-REVIEW.md` で数える（同じセッションの `*-SPEC.md` は数えない）
-- コミット・プッシュはしない。`cleanup --apply` はドライラン結果をユーザに確認してからサブエージェントに渡す
+- コミット・プッシュはしない。「解決済みを掃除して」は、ドライランのあと削除件数をユーザに確認してから `cleanup --apply` をサブエージェントに渡す
 
 ### ichy-setup
 
