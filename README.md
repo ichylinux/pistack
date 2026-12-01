@@ -136,7 +136,7 @@ Cursor 向けの補足:
 - 指摘の一覧: `skills/ichy-fix/scripts/list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]`（TSV で `ID / 重要度 / 状態 / タイトル`）。`--strict` は場所・問題・状態の欠落/空値を警告（`--open` 時は open のみ）。ディレクトリ指定時は superseded を除き mtime 最新を自動選択（`fixed` / `ok` は残りうる。`--open` が空なら対応不要）
 - レポートは**指摘本文を書き換えない**。更新するのは各指摘の `状態`、`## 対応ログ`、フロントマターの `status` のみ
 - 検証はレポートの `確認方法` / `合格条件` をそのまま実行。テスト指摘は自動テストを足すまで `fixed` にしない
-- `wontfix` は理由必須。判断が要るものは `question` で返す。コミットは依頼があったときだけ（指摘1件=1コミット、メッセージに `R-###`）
+- `wontfix` は理由必須。`判断:` が無いときだけ、判断が要るものを `question` で返す。コミットは依頼があったときだけ（指摘1件=1コミット、メッセージに `R-###`）
 
 ### ichy-cleanup
 
@@ -185,10 +185,11 @@ Cursor 向けの補足:
 
 ### ichy-mode
 
-プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。
+プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。序盤ゲートの ASK ファイルだけは PdM が書く。
 
 - 呼び出し: Pi は `/skill:ichy-mode <依頼>`、Cursor は `/ichy-mode`。または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼。Cursor では Task のワーカーサブエージェントを起動する。Pi では `dispatch.sh`。
-- 標準フロー: 新規実装は `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。次の `fix` は `list-findings.sh --must-fix` が1行以上のときだけ起動する。low と info だけでは周を重ねない。既存の指摘対応は `fix` を1回で終える。レビュータイトルは途中で変えない（同タイトル＝1セッション）
+- 標準フローの前に序盤ゲートを1回置く。位置は execute の前、および review と fix の周の前である。対象は `実装して`、`仕様だけ先に`、`レビューして直して`、`指摘に対応して` で、`レビューして` 単独と cleanup では走らない。
+- 新規実装は序盤ゲートのあと `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。次の `fix` は `list-findings.sh --must-fix` が1行以上のときだけ起動する。low と info だけでは周を重ねない。既存の指摘対応は `fix` を1回で終える。レビュータイトルは途中で変えない（同タイトル＝1セッション）
 - 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
   - `--title` は `review` / `fix` で必須（無いと exit 2）。`execute` / `cleanup` では任意
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
