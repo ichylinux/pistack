@@ -19,7 +19,7 @@ lacks() {
   fi
 }
 
-canonical='保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡するかは各リポジトリの判断。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。追跡しないなら、そのリポジトリの .gitignore に `.pistack/` を足す。'
+canonical='保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。'
 for doc in \
   README.md \
   skills/ichy-review/SKILL.md \
@@ -30,6 +30,8 @@ for doc in \
   skills/ichy-mode/SKILL.md
 do
   has "$doc" "$canonical"
+  lacks "$doc" '追跡しないなら、そのリポジトリの .gitignore'
+  lacks "$doc" '追跡するかは各リポジトリの判断'
 done
 
 for doc in README.md skills/*/SKILL.md; do
@@ -54,8 +56,9 @@ do
   has "$script" '<cwd>/.pistack'
 done
 
-has README.md 'git 管理は任意'
+lacks README.md 'git 管理は任意'
 lacks README.md 'git 管理外'
+lacks README.md '追跡しないなら、そのリポジトリの .gitignore'
 has README.md 'pdir=.pistack'
 has README.md '`tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/` で連番は維持される。'
 # bash 3.2 のイメージは BusyBox grep で、grep -o は1行に1件しか出さない。
@@ -94,6 +97,7 @@ has README.md '--dir docs/specs'
 
 has README.md '最大60文字'
 has skills/ichy-review/SKILL.md '最大60文字'
+has skills/ichy-review/SKILL.md '既定の対象から除く'
 has skills/ichy-execute/SKILL.md '最大60文字'
 
 has skills/ichy-ask/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'

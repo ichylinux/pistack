@@ -62,12 +62,14 @@ set -e
 [[ "$ec" -eq 1 ]] || fail "unknown mode should exit 1"
 assert_contains "$(cat "$tmpd/badmode")" "unknown option" "bad option message"
 
-# 引数なし
+# 引数なし: cwd に .pistack が無いときだけ exit 1（リポジトリ直下のレポートに依存しない）
+mkdir -p "$tmpd/no-reports"
 set +e
-"$LF" 2>"$tmpd/usage"
+( cd "$tmpd/no-reports" && "$LF" 2>"$tmpd/usage" )
 ec=$?
 set -e
-[[ "$ec" -eq 1 ]] || fail "missing args should exit 1"
+[[ "$ec" -eq 1 ]] || fail "no-arg without .pistack should exit 1"
+assert_contains "$(cat "$tmpd/usage")" "not found" "no-arg without .pistack says not found"
 
 # ディレクトリ: 日付・NNN で最新
 mkdir -p "$tmpd/reports"
@@ -93,7 +95,7 @@ out="$("$LF" "$tmpd/sametime" --all)"
 assert_contains "$out" "seq 010" "same mtime tie-break picks the larger sequence"
 assert_not_contains "$out" "seq 002" "same mtime tie-break ignores the smaller sequence"
 
-# R-002: SPEC が同居しても *-REVIEW.md だけを選ぶ（SPEC の mtime が新しくても）
+# SPEC が同居しても *-REVIEW.md だけを選ぶ（SPEC の mtime が新しくても）
 mkdir -p "$tmpd/spec-mixed"
 cat >"$tmpd/spec-mixed/2026-01-01-mix-001-REVIEW.md" <<'EOF'
 ### R-001 [high] review wins over spec
@@ -111,7 +113,7 @@ out="$("$LF" "$tmpd/spec-mixed" --all)"
 assert_contains "$out" "review wins over spec" "REVIEW is selected next to a newer SPEC"
 assert_not_contains "$out" "spec must not be listed" "*-SPEC.md is never scanned as a report"
 
-# R-001: 新形式でない *-REVIEW.md は探索対象にしない（mtime が最新でも選ばない）
+# 新形式でない *-REVIEW.md は探索対象にしない（mtime が最新でも選ばない）
 mkdir -p "$tmpd/noise"
 cat >"$tmpd/noise/2026-01-01-real-001-REVIEW.md" <<'EOF'
 ### R-001 [high] real report
@@ -156,7 +158,7 @@ set -e
 assert_contains "$(cat "$tmpd/oldname-only-err")" "no *-REVIEW.md" "old-format-only dir reports no reports"
 assert_contains "$(cat "$tmpd/oldname-only-err")" "legacy report(s) ignored" "old-format-only dir shows a legacy hint"
 
-# R-010: 旧形式でない *-REVIEW-* は legacy として数えない
+# 旧形式でない *-REVIEW-* は legacy として数えない
 mkdir -p "$tmpd/nonlegacy"
 cp "$FIXTURES/open-one.md" "$tmpd/nonlegacy/2026-01-01-nonlegacy-001-REVIEW.md"
 echo 'not a report' >"$tmpd/nonlegacy/notes-REVIEW-bar.md"
@@ -164,7 +166,7 @@ out="$("$LF" "$tmpd/nonlegacy" --all 2>"$tmpd/nonlegacy-err")"
 assert_contains "$out" "sample open" "valid report is scanned"
 assert_not_contains "$(cat "$tmpd/nonlegacy-err")" "legacy report(s) ignored" "non-legacy *-REVIEW-* must not be counted as legacy"
 
-# R-009: 明示パスは名前検証しない（読み取り専用のため。削除する cleanup 側と非対称だが意図的）
+# 明示パスは名前検証しない（読み取り専用のため。削除する cleanup 側と非対称だが意図的）
 out="$("$LF" "$tmpd/oldname/2026-01-01-REVIEW-old-999.md" --all 2>/dev/null)"
 assert_contains "$out" "old format must be ignored" "explicit legacy path is read without name validation"
 cat >"$tmpd/nonlegacy/notes-REVIEW-bar.md" <<'EOF'

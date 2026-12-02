@@ -27,11 +27,11 @@ pistack/
 │   ├── link.sh                 # skills を3ホストへ、agents を Cursor と Claude Code へ、extensions を pi へリンク
 │   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
 ├── extensions/
-│   └── pistack-title.ts        # 実行中の pistack スキルをターミナルタイトルに出す（Pi 専用）
+│   └── pistack-title.ts        # 直近の pistack スキルをターミナルタイトルに出す（Pi 専用）
 ├── test/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
-├── .pistack/                   # レビュー / SPEC / ASK 出力先（git 管理は任意）
+├── .pistack/                   # レビュー / SPEC / ASK 出力先
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -78,21 +78,21 @@ Claude Code 向けの補足:
 - Task 呼び出し単位で `model` を渡せる。優先順は `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。設定は `ichy-setup` の `[claude]` セクションを使う
 - 実機確認済み（2.1.332）: `claude -p` から `Agent` を `subagent_type: ichy-review` / `model: haiku` で1回呼び、子は `NO_NEST`（`Agent` / `Task` を持たず `Read` のみ）を返した。Task 単位の `model` 指定は受理され、`disallowedTools: Agent` は効いている
 
-## 実行中スキルの表示
+## pistack スキルの表示
 
-`extensions/pistack-title.ts` は、実行中の pistack スキルをターミナルのウィンドウタイトルに出す。
+`extensions/pistack-title.ts` は、直近に実行した pistack スキルをターミナルのウィンドウタイトルに出す。実行が終わっても戻さない。
 
 ```text
-π - pistack                    # 待機中（pi の既定タイトル）
-π - pistack · ichy-review      # ichy-review 実行中
+π - pistack                    # スキル未実行（pi の既定タイトル。拡張は触らない）
+π - pistack · ichy-review      # ichy-review の実行中 / 実行後
 ```
 
 - 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ（`gsd-*` など他のスキルは出さない）。スキルがリンクされていないセッションでは出ない
 - pi が展開する `/skill:<name>` を送ったとき（run が始まってから出すので、認証エラーなどで実行されなかった入力では出ない）と、モデルがその `SKILL.md` の read に成功したとき（暗黙起動）に出す。失敗した read では出ない
-- エージェントが落ち着いたら（`agent_settled`）既定タイトルに戻す。複数ターンにまたがる実行中はそのまま出る
+- エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名を出したままにする。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名を書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。pi を終了すると pi の既定タイトルに戻る
 - `/name` はその場で（`session_info_changed`）付け直す。セッション切替・`/reload` は新しい拡張インスタンスになるので付け直し不要
-- 「実行中」は `/skill:` 起動と `SKILL.md` の read による近似なので、モデルが説明のために `SKILL.md` を読んだだけでも出る
-- 待機時のタイトルは pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では待機時のタイトルが pi と異なる
+- 「実行中」は `/skill:` 起動と `SKILL.md` の read による近似なので、モデルが説明のために `SKILL.md` を読んだだけでも出て、そのまま残る
+- スキル名を付けるときの接頭辞は pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では接頭辞が pi と異なり、スキル実行中のタイトルだけ `π - ...` になる
 - `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親はずっと `ichy-mode` を出す
 - 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
 
@@ -104,7 +104,7 @@ Claude Code 向けの補足:
 
 - 呼び出し: Pi は `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、Cursor は `/ichy-review`、Claude Code は `/skill-ichy-review`。または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
-- 保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡するかは各リポジトリの判断。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。追跡しないなら、そのリポジトリの .gitignore に `.pistack/` を足す。
+- 保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
 - ファイル名: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`
   - `slug` はタイトルの正規化で、**最大60文字（超過分は切り捨て）**。SPEC / REVIEW / ASK で同じ上限・同じ規則
   - 例: `2026-11-29-レビュー内容のタイトル-001-REVIEW.md`

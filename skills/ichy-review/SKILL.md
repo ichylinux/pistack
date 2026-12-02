@@ -13,13 +13,13 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 
 1. **対象を確定する**
    - 対象と範囲を決める。ファイル、diff、PR、文書、設計のいずれかである。判断があるときはここで質問しない。判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。`判断:` の行が無い直接のレビューで範囲が曖昧なら、1問だけ確認する。
-   - 指定がなければ未コミットの変更を既定の対象にする: `git status --short`、`git diff`（未ステージ）、`git diff --cached`（ステージ済）、未追跡ファイルは直接読む。`git diff` だけでは未追跡ファイルが出ない点に注意。
+   - 指定がなければ未コミットの変更を既定の対象にする: `git status --short`、`git diff`（未ステージ）、`git diff --cached`（ステージ済）、未追跡ファイルは直接読む。`git diff` だけでは未追跡ファイルが出ない点に注意。`.pistack/` 配下はレポートの出力先なので既定の対象から除く（明示指定されたときだけ読む）。
 2. **レポートファイルを作る**
    ```bash
    bash <skill-dir>/scripts/new-review-file.sh "<レビュータイトル>"
    ```
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
-   - 出力されたパスを控える。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡するかは各リポジトリの判断。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。追跡しないなら、そのリポジトリの .gitignore に `.pistack/` を足す。
+   - 出力されたパスを控える。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
    - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大60文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
    - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。残したい旧レポートはリネームする（`for f in .pistack/*-REVIEW-*.md; do ... mv ...; done`。手順は README の ichy-review 節）。
    - 自分でファイル名を組み立てない。スクリプトを使う。

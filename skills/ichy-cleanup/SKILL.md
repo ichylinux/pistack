@@ -18,7 +18,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 ## 手順
 
 1. **対象を確定**
-   - `<cwd>/.pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡するかは各リポジトリの判断。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。追跡しないなら、そのリポジトリの .gitignore に `.pistack/` を足す。
+   - `<cwd>/.pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
    - ディレクトリを再帰探索しない。`tmp` は `tmp` というディレクトリで、保存先ではない。
    - 名前検証は新形式のみ。旧形式（例: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`）や新形式でない `*-REVIEW.md` / `*-SPEC.md` は探索・削除しない。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring ...` を stderr に出す。
    - **ASK ファイル（`*-ASK.md`）は対象外。** `ichy-ask` の質問と回答の記録であり、セッションの作業レポートではない。探索も削除もしない（明示パスで渡すと `not a report name: ...` で exit 1）。

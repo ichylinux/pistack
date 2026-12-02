@@ -76,8 +76,28 @@ const BASE = `π - ${path.basename(repo)}`;
   await h.agent_start({}, ctx);
   eq(titles, [`${BASE} · ichy-review`], "agent_start promotes the pending skill");
   await h.agent_settled({}, ctx);
-  eq(titles, [`${BASE} · ichy-review`, BASE], "agent_settled restores the base title");
+  eq(titles, [`${BASE} · ichy-review`], "agent_settled keeps the last skill in the title");
   eq(h.turn_start, undefined, "turn_start is not needed (pi does not rewrite the title there)");
+}
+
+// 1b. 終了後の通常の run でも直近のスキル名を残す（別の pistack スキルで差し替わる）
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW, FIX]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.agent_settled({}, ctx);
+  await h.input({ text: "続きを実装して", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.agent_settled({}, ctx);
+  eq(titles.at(-1), `${BASE} · ichy-review`, "a plain run does not clear the last skill");
+  eq(titles.length, 2, "a plain run re-applies the active skill once");
+  await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), `${BASE} · ichy-fix`, "another pistack skill replaces the last one");
+  await h.agent_settled({}, ctx);
+  eq(titles.at(-1), `${BASE} · ichy-fix`, "the replacement also survives agent_settled");
 }
 
 // 2. 起動しなかった入力では出ない（認証エラー・後続拡張の handled など）
@@ -125,6 +145,19 @@ const BASE = `π - ${path.basename(repo)}`;
   await loaded(h, ctx, [REVIEW]);
   await h.input({ text: "/skill:ichy-review", source: "interactive", streamingBehavior: "steer" }, ctx);
   eq(titles, [`${BASE} · ichy-review`], "steered skill commands apply immediately");
+}
+
+// 4b. 同じスキルの steer でも 1 回付け直す（run 中の外部巻き戻しを復帰する）
+{
+  const { ctx, titles } = makeCtx({ idle: false });
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  ctx.ui.setTitle(BASE);
+  const before = titles.length;
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  eq(titles.length - before, 1, "steering the same skill redraws once");
+  eq(titles.at(-1), `${BASE} · ichy-review`, "steering the same skill restores the title");
 }
 
 // 5. 暗黙起動: read が成功したときだけ、ロード済みの SKILL.md に一致したら出す
@@ -182,18 +215,128 @@ const BASE = `π - ${path.basename(repo)}`;
   await h.session_info_changed({}, ctx);
   eq(titles.at(-1), `π - s1 - ${path.basename(repo)} · ichy-review`, "session_info_changed re-applies with the new name");
   await h.agent_settled({}, ctx);
-  eq(titles.at(-1), `π - s1 - ${path.basename(repo)}`, "settling restores the renamed base");
+  eq(titles.at(-1), `π - s1 - ${path.basename(repo)} · ichy-review`, "settling keeps the renamed title with the last skill");
 }
 
-// 8. session_shutdown は状態だけ捨てる（タイトルは書かない）
+// 8. session_shutdown は状態を捨てて既定タイトルへ戻す
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
   await loaded(h, ctx, [REVIEW]);
   await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
-  await h.session_shutdown({}, ctx);
   await h.agent_start({}, ctx);
-  eq(titles, [], "session_shutdown clears state without writing the title");
+  await h.session_shutdown({}, ctx);
+  eq(titles.at(-1), BASE, "session_shutdown restores pi base title");
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), BASE, "after shutdown a plain agent_start stays on base");
+}
+
+// 9. 外部がタイトルを base に戻しても、次の run 開始で直近のスキル名に復帰する
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW, FIX]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  ctx.ui.setTitle(BASE);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), `${BASE} · ichy-review`, "agent_start restores the active skill after an external rewind");
+}
+
+// 10. session_shutdown の後に別スキルを再び出せる
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW, FIX]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.session_shutdown({}, ctx);
+  await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), `${BASE} · ichy-fix`, "a skill after session_shutdown is shown again");
+}
+
+// 11. 同じ /skill: を連続で投げると、run ごとに 1 回ずつ付け直す
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [FIX]);
+  const before = titles.length;
+  await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.length - before, 2, "repeating the same skill command redraws once per run");
+  eq(titles.at(-1), `${BASE} · ichy-fix`, "the repeated skill command keeps the same skill");
+}
+
+// 12. 予約はあるが対象スキルが未ロードなら、直前のスキル名を消さない
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const before = titles.length;
+  await h.input({ text: "/skill:gsd-plan", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.length - before, 1, "an unloaded pending skill redraws the previous title once");
+  eq(titles.at(-1), `${BASE} · ichy-review`, "an unloaded skill command keeps the previous skill");
+}
+
+// 13. スキル未実行の session_info_changed はタイトルを書かない
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.session_info_changed({}, ctx);
+  eq(titles, [], "session_info_changed with no active skill does not write");
+}
+
+// 14. スキル未実行で settled → 通常入力 → agent_start を通しても書かない
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.agent_settled({}, ctx);
+  await h.input({ text: "hello", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles, [], "settled then a plain run with no active skill does not write");
+}
+
+// 拡張由来の入力が挟まると idle の予約は消える
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.input({ text: "x", source: "extension" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles, [], "an extension input between reservation and run cancels the reservation");
+}
+// skills が配列でないときは loaded だけ空にし、active は直近表示として残す
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const before = titles.length;
+  await loaded(h, ctx, undefined);
+  await h.agent_start({}, ctx);
+  eq(titles.length - before, 1, "non-array skills keep redrawing the sticky active skill");
+  eq(titles.at(-1), `${BASE} · ichy-review`, "active survives when loaded is cleared");
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  eq(titles.length, before + 1, "start() ignores names no longer in loaded");
+}
+// 既に別スキルが出ているときの non-idle steer
+{
+  const { ctx, titles } = makeCtx({ idle: false });
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW, FIX]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
+  eq(titles, [`${BASE} · ichy-review`, `${BASE} · ichy-fix`], "non-idle steer switches from one skill to another");
 }
 
 if (failures > 0) {
