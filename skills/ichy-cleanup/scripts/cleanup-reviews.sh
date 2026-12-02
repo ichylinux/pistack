@@ -4,9 +4,10 @@
 #   cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
 #                      [--keep-latest] [--allow-tracked]
 #
-# dir 省略時は tmp/pistack/（無ければ $CLEANUP_REVIEWS_TMP_DIR 配下の pistack/）。
+# dir 省略時、および .pistack / .pistack/ / ./.pistack は <cwd>/.pistack。
+# ディレクトリは作らない。
 # 既定はドライランで、--apply のときだけ削除する。
-# 探索は非再帰で、旧 tmp/ 直下は見ない（明示パスを渡したときを除く）。
+# 探索は非再帰。
 # 探索 glob は *-REVIEW.md と *-SPEC.md だが、YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md
 # の形を満たすものだけを対象にする。旧形式（*-REVIEW-*.md）は対象外。
 # ASK（*-ASK.md）は知識の記録なので、探索も削除もしない。
@@ -33,7 +34,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
                           [--keep-latest] [--allow-tracked]
-  (no dir)              tmp/pistack if it exists, else $CLEANUP_REVIEWS_TMP_DIR/pistack
+  (no dir)              <cwd>/.pistack (also: .pistack, .pistack/, ./.pistack)
   --apply               actually delete (default: dry run)
   --keep-superseded     keep superseded SPEC/REVIEW files (default: delete them)
   --keep-latest         keep the newest file of each session (SPEC or REVIEW,
@@ -71,18 +72,11 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-[[ "$target" == "./tmp" ]] && target="tmp"
-
 # 探索対象の決定
-#   - 引数なし / tmp / ./tmp: tmp/pistack。無ければ fallback/pistack
-#   - ディレクトリ: その直下のみ
 #   - ファイル: 同じディレクトリ・同じ slug のセッション全体（SPEC / REVIEW のどちらでも）
-if [[ -z "$target" || "$target" == "tmp" ]]; then
-  target="tmp/pistack"
-  if [[ ! -d "$target" ]]; then
-    target="${CLEANUP_REVIEWS_TMP_DIR:-/tmp}/pistack"
-  fi
-fi
+case "${target%/}" in
+  "" | .pistack | ./.pistack) target="$PWD/.pistack" ;;
+esac
 
 # 新形式のセッションファイル名か（探索対象を名前で検証する）
 # YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md を1か所で解析し、
@@ -192,7 +186,7 @@ elif [[ -f "$target" ]]; then
   }
   explicit_slug="$(slug_of "$target")"
 else
-  echo "not found: ${target:-tmp}" >&2
+  echo "not found: $target" >&2
   exit 1
 fi
 

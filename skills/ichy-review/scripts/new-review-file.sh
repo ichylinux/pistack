@@ -9,11 +9,10 @@
 # slug (-SPEC.md, -REVIEW.md and -ASK.md) + 1, starting at 001. A new title starts a new
 # session and restarts at 001. Only the current naming is counted; files in the
 # old <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md form are ignored.
-# Location: <current dir>/tmp/pistack if <current dir>/tmp exists, otherwise
-# $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack). The namespace directory is
-# created on demand. Numbering counts only the reports in that directory; legacy
-# reports left in tmp/ do not affect the sequence.
-# Run it from the project root (the directory holding tmp/); do not cd elsewhere.
+# Location: <cwd>/.pistack. This script creates the directory (mode 700 only
+# when this process creates it). Numbering counts only the files in that
+# directory. Legacy names in that directory do not affect the sequence.
+# Run it from the project root; do not cd elsewhere.
 set -euo pipefail
 
 if [[ $# -lt 1 || -z "${*// /}" ]]; then
@@ -42,12 +41,7 @@ yaml_escape() {
 }
 title="$(fold_ws "$title")"
 
-fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
-if [[ -d "$PWD/tmp" ]]; then
-  dir="$PWD/tmp/pistack"
-else
-  dir="$fallback_tmp/pistack"
-fi
+dir="$PWD/.pistack"
 if [[ -L "$dir" ]]; then
   echo "new-review-file: refusing symlink: $dir" >&2
   exit 1

@@ -60,7 +60,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | `fix` | `reviewer` | `ichy-fix` |
 | `cleanup` | `reviewer` | `ichy-cleanup` |
 
-`run_in_background` は常に `false`。`tmp/pistack/` の採番とレポートは共有なので、既定は逐次。独立したレビューだけなら並列にできるが、採番が衝突しうるので推奨しない。
+`run_in_background` は常に `false`。`.pistack/` の採番とレポートは共有なので、既定は逐次。独立したレビューだけなら並列にできるが、採番が衝突しうるので推奨しない。
 
 `subagent_type` が揃っていないときは、子の作業をこのプロセスで代行しない。リンク先（この表）にワーカー定義が無いとユーザに伝える。pi の exit 3 と同じ扱い。
 

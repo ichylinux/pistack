@@ -7,14 +7,13 @@
 # ichy-review reports and the ichy-execute specs. NNN is shared by SPEC, REVIEW
 # and ASK: it is the max NNN among the files with the same slug (all three
 # suffixes) + 1, starting at 001, even across different dates.
-# Location, in order (same rule as new-review-file.sh / new-spec-file.sh):
+# Location, in order:
 #   1. --dir <dir>
-#   2. $ASK_DIR
-#   3. <cwd>/tmp/pistack if <cwd>/tmp exists
-#   4. $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack)
-# The namespace directory is created on demand (mode 700); the file is 0600.
-# Run it from the project root (the directory holding tmp/); do not cd into the
-# skill directory.
+#   2. non-empty $ASK_DIR
+#   3. <cwd>/.pistack
+# This script creates the directory (mode 700 only when this process creates
+# it). The file is 0600. Numbering counts only the files in that directory.
+# Run it from the project root; do not cd into the skill directory.
 set -euo pipefail
 
 usage() {
@@ -26,13 +25,12 @@ Create an empty ASK record with a deterministic name and print its path.
 Naming: <YYYY-MM-DD>-<slug>-<NNN>-ASK.md in the same namespace as the
 ichy-review reports and the ichy-execute specs. NNN is shared by SPEC, REVIEW
 and ASK (max NNN among the same-slug files + 1), starting at 001.
-Location, in order (same rule as new-review-file.sh / new-spec-file.sh):
+Location, in order:
   1. --dir <dir>
-  2. $ASK_DIR
-  3. <cwd>/tmp/pistack if <cwd>/tmp exists
-  4. $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack)
-Run it from the project root (the directory holding tmp/); do not cd into the
-skill directory.
+  2. non-empty $ASK_DIR
+  3. <cwd>/.pistack
+This script creates the directory (mode 700 only when this process creates it).
+Run it from the project root; do not cd into the skill directory.
 EOF
 }
 
@@ -80,12 +78,7 @@ fi
 
 dir="${dir_arg:-${ASK_DIR:-}}"
 if [[ -z "$dir" ]]; then
-  fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
-  if [[ -d "$PWD/tmp" ]]; then
-    dir="$PWD/tmp/pistack"
-  else
-    dir="$fallback_tmp/pistack"
-  fi
+  dir="$PWD/.pistack"
 fi
 if [[ -L "$dir" ]]; then
   echo "new-ask-file: refusing symlink: $dir" >&2

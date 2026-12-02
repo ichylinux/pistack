@@ -28,14 +28,15 @@ assert_status() { # <expected> <actual> <msg>
 
 date_str="$(date +%Y-%m-%d)"
 
-# --- default location: <cwd>/tmp/pistack, no docs/ -------------------------
-mkdir -p "$tmpd/proj1/tmp"
+mkdir -p "$tmpd/proj1"
 out="$(cd "$tmpd/proj1" && bash "$NS" "My Feature")"
-expected="$tmpd/proj1/tmp/pistack/$date_str-my-feature-001-SPEC.md"
+expected="$tmpd/proj1/.pistack/$date_str-my-feature-001-SPEC.md"
 [[ "$out" == "$expected" ]] || fail "stdout should be the absolute path (got $out)"
 [[ -f "$expected" ]] || fail "spec file not created"
 [[ ! -d "$tmpd/proj1/docs" ]] || fail "docs/ must not be created"
 [[ ! -d "$tmpd/proj1/specs" ]] || fail "specs/ must not be created"
+[[ ! -e "$tmpd/proj1/tmp" ]] || fail "writer must not create tmp/"
+[[ ! -e "/tmp/pistack/${expected##*/}" ]] || fail "writer must not write /tmp/pistack"
 body="$(cat "$expected")"
 assert_contains "$body" 'title: "My Feature"' "frontmatter title"
 assert_contains "$body" "number: 001" "frontmatter number is 3-digit"
@@ -52,7 +53,7 @@ assert_contains "$body" "| $date_str | 001 | 初版 |" "first changelog row"
 
 # --- same slug: SPEC and REVIEW share the sequence -------------------------
 out2="$(cd "$tmpd/proj1" && bash "$NS" "My Feature")"
-expected2="$tmpd/proj1/tmp/pistack/$date_str-my-feature-002-SPEC.md"
+expected2="$tmpd/proj1/.pistack/$date_str-my-feature-002-SPEC.md"
 [[ "$out2" == "$expected2" ]] || fail "second spec should be 002 (got $out2)"
 body2="$(cat "$expected2")"
 assert_contains "$body2" "number: 002" "revision number"
@@ -62,64 +63,64 @@ assert_contains "$(cat "$expected")" "status: superseded" "old spec is supersede
 
 # --- --no-touch-old leaves the previous SPEC status alone -----------------
 out3="$(cd "$tmpd/proj1" && bash "$NS" "My Feature" --no-touch-old)"
-expected3="$tmpd/proj1/tmp/pistack/$date_str-my-feature-003-SPEC.md"
+expected3="$tmpd/proj1/.pistack/$date_str-my-feature-003-SPEC.md"
 [[ "$out3" == "$expected3" ]] || fail "third spec should be 003 (got $out3)"
 assert_contains "$(cat "$expected3")" "supersedes: [\"$date_str-my-feature-002-SPEC.md\"]" "chain to 002"
 assert_contains "$(cat "$expected2")" "status: draft" "--no-touch-old keeps 002 draft"
 
 # --- existing 001-SPEC.md: next SPEC is 002 -------------------------------
 d="$tmpd/proj2"
-mkdir -p "$d/tmp/pistack"
-printf 'status: implemented\n' >"$d/tmp/pistack/$date_str-existing-001-SPEC.md"
+mkdir -p "$d/.pistack"
+printf 'status: implemented\n' >"$d/.pistack/$date_str-existing-001-SPEC.md"
 out4="$(cd "$d" && bash "$NS" "Existing")"
-[[ "$out4" == "$d/tmp/pistack/$date_str-existing-002-SPEC.md" ]] ||
+[[ "$out4" == "$d/.pistack/$date_str-existing-002-SPEC.md" ]] ||
   fail "existing 001-SPEC should make the next SPEC 002 (got $out4)"
 assert_contains "$(cat "$out4")" "number: 002" "number continues after 001-SPEC"
-assert_contains "$(cat "$d/tmp/pistack/$date_str-existing-001-SPEC.md")" "status: superseded" "old SPEC superseded"
+assert_contains "$(cat "$d/.pistack/$date_str-existing-001-SPEC.md")" "status: superseded" "old SPEC superseded"
 
 # --- existing 001-SPEC.md + 002-REVIEW.md: next SPEC is 003 --------------
 d="$tmpd/proj3"
-mkdir -p "$d/tmp/pistack"
-printf 'status: implemented\n' >"$d/tmp/pistack/$date_str-mixed-001-SPEC.md"
-printf 'status: open\n' >"$d/tmp/pistack/$date_str-mixed-002-REVIEW.md"
+mkdir -p "$d/.pistack"
+printf 'status: implemented\n' >"$d/.pistack/$date_str-mixed-001-SPEC.md"
+printf 'status: open\n' >"$d/.pistack/$date_str-mixed-002-REVIEW.md"
 out5="$(cd "$d" && bash "$NS" "Mixed")"
-[[ "$out5" == "$d/tmp/pistack/$date_str-mixed-003-SPEC.md" ]] ||
+[[ "$out5" == "$d/.pistack/$date_str-mixed-003-SPEC.md" ]] ||
   fail "SPEC+REVIEW should make the next SPEC 003 (got $out5)"
 assert_contains "$(cat "$out5")" "number: 003" "shared sequence counts REVIEWs"
 assert_contains "$(cat "$out5")" "supersedes: [\"$date_str-mixed-001-SPEC.md\"]" "supersedes the latest SPEC only"
-assert_contains "$(cat "$d/tmp/pistack/$date_str-mixed-001-SPEC.md")" "status: superseded" "old SPEC superseded"
-assert_contains "$(cat "$d/tmp/pistack/$date_str-mixed-002-REVIEW.md")" "status: open" "REVIEW status must not change"
+assert_contains "$(cat "$d/.pistack/$date_str-mixed-001-SPEC.md")" "status: superseded" "old SPEC superseded"
+assert_contains "$(cat "$d/.pistack/$date_str-mixed-002-REVIEW.md")" "status: open" "REVIEW status must not change"
 
 # --- a different slug does not share the sequence ------------------------
 d="$tmpd/proj4"
-mkdir -p "$d/tmp/pistack"
-printf 'status: draft\n' >"$d/tmp/pistack/$date_str-other-001-SPEC.md"
+mkdir -p "$d/.pistack"
+printf 'status: draft\n' >"$d/.pistack/$date_str-other-001-SPEC.md"
 out6="$(cd "$d" && bash "$NS" "Another")"
-[[ "$out6" == "$d/tmp/pistack/$date_str-another-001-SPEC.md" ]] ||
+[[ "$out6" == "$d/.pistack/$date_str-another-001-SPEC.md" ]] ||
   fail "sibling slug must restart at 001 (got $out6)"
 
 # --- FR-002: 日付をまたいでも連番を継続する（採番 glob は日付を含まない） ---
 d="$tmpd/date-rollover"
-mkdir -p "$d/tmp/pistack"
-printf 'status: implemented\n' >"$d/tmp/pistack/2020-01-01-roll-001-SPEC.md"
-printf 'status: open\n' >"$d/tmp/pistack/2020-01-02-roll-002-REVIEW.md"
+mkdir -p "$d/.pistack"
+printf 'status: implemented\n' >"$d/.pistack/2020-01-01-roll-001-SPEC.md"
+printf 'status: open\n' >"$d/.pistack/2020-01-02-roll-002-REVIEW.md"
 out_roll="$(cd "$d" && bash "$NS" "roll")"
-[[ "$out_roll" == "$d/tmp/pistack/$date_str-roll-003-SPEC.md" ]] ||
+[[ "$out_roll" == "$d/.pistack/$date_str-roll-003-SPEC.md" ]] ||
   fail "fixed-date SPEC/REVIEW must continue today's sequence (got $out_roll)"
 assert_contains "$(cat "$out_roll")" "number: 003" "date rollover keeps the shared sequence"
 assert_contains "$(cat "$out_roll")" "supersedes: [\"2020-01-01-roll-001-SPEC.md\"]" "date rollover supersedes the dated SPEC"
-assert_contains "$(cat "$d/tmp/pistack/2020-01-01-roll-001-SPEC.md")" "status: superseded" "dated SPEC is superseded"
-assert_contains "$(cat "$d/tmp/pistack/2020-01-02-roll-002-REVIEW.md")" "status: open" "dated REVIEW status is untouched"
+assert_contains "$(cat "$d/.pistack/2020-01-01-roll-001-SPEC.md")" "status: superseded" "dated SPEC is superseded"
+assert_contains "$(cat "$d/.pistack/2020-01-02-roll-002-REVIEW.md")" "status: open" "dated REVIEW status is untouched"
 
 # --- 数字・日本語 slug でも末尾 NNN を連番として読む --------------------
 d="$tmpd/slug-kinds"
-mkdir -p "$d/tmp/pistack"
-printf 'status: implemented\n' >"$d/tmp/pistack/2020-05-05-回帰テスト-2-003-SPEC.md"
+mkdir -p "$d/.pistack"
+printf 'status: implemented\n' >"$d/.pistack/2020-05-05-回帰テスト-2-003-SPEC.md"
 out_num="$(cd "$d" && bash "$NS" "回帰テスト 2")"
-[[ "$out_num" == "$d/tmp/pistack/$date_str-回帰テスト-2-004-SPEC.md" ]] ||
+[[ "$out_num" == "$d/.pistack/$date_str-回帰テスト-2-004-SPEC.md" ]] ||
   fail "numeric/japanese slug must parse the trailing NNN (got $out_num)"
 assert_contains "$(cat "$out_num")" "number: 004" "numeric/japanese slug number"
-mkdir -p "$tmpd/proj-slug-ja/tmp"
+mkdir -p "$tmpd/proj-slug-ja"
 out_ja="$(cd "$tmpd/proj-slug-ja" && bash "$NS" "日本語 タイトル")"
 [[ "${out_ja##*/}" == "$date_str-日本語-タイトル-001-SPEC.md" ]] ||
   fail "japanese slug generation (got ${out_ja##*/})"
@@ -153,29 +154,32 @@ out8="$(cd "$tmpd/proj6" && SPEC_DIR="$tmpd/envdir" bash "$NS" "Env Dir")"
   fail "SPEC_DIR should win (got $out8)"
 
 # empty SPEC_DIR falls back to the default location
-mkdir -p "$tmpd/proj6b/tmp"
+mkdir -p "$tmpd/proj6b"
 out8b="$(cd "$tmpd/proj6b" && SPEC_DIR="" bash "$NS" "Empty Env")"
-[[ "$out8b" == "$tmpd/proj6b/tmp/pistack/$date_str-empty-env-001-SPEC.md" ]] ||
-  fail "empty SPEC_DIR should fall back (got $out8b)"
+[[ "$out8b" == "$tmpd/proj6b/.pistack/$date_str-empty-env-001-SPEC.md" ]] ||
+  fail "empty SPEC_DIR should use <cwd>/.pistack (got $out8b)"
+[[ ! -e "$tmpd/proj6b/tmp" ]] || fail "empty SPEC_DIR must not create tmp/"
+[[ ! -e "/tmp/pistack/${out8b##*/}" ]] || fail "empty SPEC_DIR must not write /tmp/pistack"
 
-# --- no tmp/: NEW_REVIEW_TMP_DIR/pistack, and tmp/ is not created --------
 mkdir -p "$tmpd/proj7"
 fb="$tmpd/fallback-host"
 out9="$(cd "$tmpd/proj7" && NEW_REVIEW_TMP_DIR="$fb" bash "$NS" "Fallback Title")"
-[[ "$out9" == "$fb/pistack/$date_str-fallback-title-001-SPEC.md" ]] ||
-  fail "fallback should be <NEW_REVIEW_TMP_DIR>/pistack (got $out9)"
-[[ -f "$out9" ]] || fail "fallback spec should exist"
-[[ ! -e "$tmpd/proj7/tmp" ]] || fail "must not create tmp/ when it did not exist"
+[[ "$out9" == "$tmpd/proj7/.pistack/$date_str-fallback-title-001-SPEC.md" ]] ||
+  fail "NEW_REVIEW_TMP_DIR must not change the path (got $out9)"
+[[ -f "$out9" ]] || fail "stale-env spec should exist"
+[[ ! -e "$fb" ]] || fail "NEW_REVIEW_TMP_DIR must not be created"
+[[ ! -e "$tmpd/proj7/tmp" ]] || fail "stale env must not create tmp/"
+[[ ! -e "/tmp/pistack/${out9##*/}" ]] || fail "stale env must not write /tmp/pistack"
 
 # --- title escaping: quotes keep one YAML line ----------------------------
-mkdir -p "$tmpd/proj8/tmp"
+mkdir -p "$tmpd/proj8"
 out10="$(cd "$tmpd/proj8" && bash "$NS" 'A "quoted" title')"
 body10="$(cat "$out10")"
 assert_contains "$body10" 'title: "A \"quoted\" title"' "quotes are escaped"
 [[ "$(printf '%s\n' "$body10" | grep -c '^title:')" -eq 1 ]] || fail "title must stay one line"
 
 # --- title escaping: newlines/tabs are folded ----------------------------
-mkdir -p "$tmpd/proj9/tmp"
+mkdir -p "$tmpd/proj9"
 out11="$(cd "$tmpd/proj9" && bash "$NS" $'T\nstatus: implemented')"
 body11="$(cat "$out11")"
 assert_contains "$body11" 'title: "T status: implemented"' "newline folded into title"
@@ -184,32 +188,32 @@ assert_not_contains "$body11" $'\nstatus: implemented' "newline cannot inject a 
 [[ "$(printf '%s\n' "$body11" | grep -c '^title:')" -eq 1 ]] || fail "newline title must stay one line"
 
 # --- slug sanitization -----------------------------------------------------
-mkdir -p "$tmpd/proj10/tmp"
+mkdir -p "$tmpd/proj10"
 out12="$(cd "$tmpd/proj10" && bash "$NS" "A / B: C?")"
 [[ "${out12##*/}" == "$date_str-a-b-c-001-SPEC.md" ]] || fail "slug sanitization (got ${out12##*/})"
 
 # --- R-001: 20文字を超える slug でも SPEC/REVIEW の共有連番が続く ---
 d="$tmpd/long-slug"
-mkdir -p "$d/tmp/pistack"
+mkdir -p "$d/.pistack"
 long_slug="long-slug-session-title-that-exceeds-twenty-chars"
-printf 'status: implemented\n' >"$d/tmp/pistack/$date_str-$long_slug-001-SPEC.md"
-printf 'status: open\n' >"$d/tmp/pistack/$date_str-$long_slug-002-REVIEW.md"
+printf 'status: implemented\n' >"$d/.pistack/$date_str-$long_slug-001-SPEC.md"
+printf 'status: open\n' >"$d/.pistack/$date_str-$long_slug-002-REVIEW.md"
 out_long="$(cd "$d" && bash "$NS" "long slug session title that exceeds twenty chars")"
-[[ "$out_long" == "$d/tmp/pistack/$date_str-$long_slug-003-SPEC.md" ]] ||
+[[ "$out_long" == "$d/.pistack/$date_str-$long_slug-003-SPEC.md" ]] ||
   fail "a slug longer than 20 chars must continue the existing session (got $out_long)"
-[[ "$(ls "$d/tmp/pistack" | wc -l | tr -d ' ')" -eq 3 ]] ||
+[[ "$(ls "$d/.pistack" | wc -l | tr -d ' ')" -eq 3 ]] ||
   fail "a long slug must not start a second filename series"
 assert_contains "$(cat "$out_long")" "number: 003" "long slug number continues the shared sequence"
 assert_contains "$(cat "$out_long")" "supersedes: [\"$date_str-$long_slug-001-SPEC.md\"]" "long slug supersedes the earlier SPEC"
-assert_contains "$(cat "$d/tmp/pistack/$date_str-$long_slug-001-SPEC.md")" "status: superseded" "long slug old SPEC is superseded"
-assert_contains "$(cat "$d/tmp/pistack/$date_str-$long_slug-002-REVIEW.md")" "status: open" "long slug REVIEW status is untouched"
+assert_contains "$(cat "$d/.pistack/$date_str-$long_slug-001-SPEC.md")" "status: superseded" "long slug old SPEC is superseded"
+assert_contains "$(cat "$d/.pistack/$date_str-$long_slug-002-REVIEW.md")" "status: open" "long slug REVIEW status is untouched"
 
 # --- NNN は 999 の次が 1000（3桁ゼロ埋めは最小幅） ---
 d="$tmpd/big-seq"
-mkdir -p "$d/tmp/pistack"
-printf 'status: implemented\n' >"$d/tmp/pistack/$date_str-big-999-SPEC.md"
+mkdir -p "$d/.pistack"
+printf 'status: implemented\n' >"$d/.pistack/$date_str-big-999-SPEC.md"
 out_big="$(cd "$d" && bash "$NS" "big")"
-[[ "$out_big" == "$d/tmp/pistack/$date_str-big-1000-SPEC.md" ]] ||
+[[ "$out_big" == "$d/.pistack/$date_str-big-1000-SPEC.md" ]] ||
   fail "999 should be followed by 1000 (got $out_big)"
 assert_contains "$(cat "$out_big")" "number: 1000" "number rolls over to four digits"
 
@@ -231,14 +235,14 @@ assert_status 1 "$ec" "unknown option"
 
 # 旧 SPEC に status 行が無いときは supersede せず失敗する（新 SPEC を残さない）
 d="$tmpd/no-status-old"
-mkdir -p "$d/tmp/pistack"
-: >"$d/tmp/pistack/$date_str-no-status-001-SPEC.md"
+mkdir -p "$d/.pistack"
+: >"$d/.pistack/$date_str-no-status-001-SPEC.md"
 set +e
 (cd "$d" && bash "$NS" "No Status") >/dev/null 2>"$tmpd/e4"; ec=$?
 set -e
 assert_status 1 "$ec" "old SPEC without a status line"
 assert_contains "$(cat "$tmpd/e4")" "old SPEC has no status line" "warns about the missing status line"
-[[ ! -e "$d/tmp/pistack/$date_str-no-status-002-SPEC.md" ]] ||
+[[ ! -e "$d/.pistack/$date_str-no-status-002-SPEC.md" ]] ||
   fail "must not create a SPEC that claims an un-superseded old SPEC"
 
 # --- help output is complete ----------------------------------------------
@@ -246,8 +250,10 @@ set +e
 help_out="$(bash "$NS" --help 2>&1)"; ec=$?
 set -e
 assert_status 0 "$ec" "help exit"
-assert_contains "$help_out" "<cwd>/tmp/pistack if <cwd>/tmp exists" "help shows tmp/pistack location"
-assert_contains "$help_out" "NEW_REVIEW_TMP_DIR/pistack" "help shows fallback location"
+assert_contains "$help_out" "3. <cwd>/.pistack" "help shows the default location"
+assert_contains "$help_out" 'non-empty $SPEC_DIR' "help shows SPEC_DIR"
+assert_not_contains "$help_out" "NEW_REVIEW_TMP_DIR" "help must not mention NEW_REVIEW_TMP_DIR"
+assert_not_contains "$help_out" "tmp/pistack" "help must not mention tmp/pistack"
 assert_contains "$help_out" "<YYYY-MM-DD>-<slug>-<NNN>-SPEC.md" "help shows the file name format"
 assert_contains "$help_out" "shared by SPEC, REVIEW and ASK" "help shows the shared sequence"
 assert_contains "$help_out" "Run it from the project root" "help shows cwd note"
@@ -256,8 +262,8 @@ assert_not_contains "$help_out" "docs/specs" "help must not mention docs/specs"
 
 # --- 本文の status 行はフロントマターの代わりにならない ---
 d="$tmpd/body-status"
-mkdir -p "$d/tmp/pistack"
-cat >"$d/tmp/pistack/$date_str-body-status-001-SPEC.md" <<'EOF'
+mkdir -p "$d/.pistack"
+cat >"$d/.pistack/$date_str-body-status-001-SPEC.md" <<'EOF'
 ---
 title: "old"
 ---
@@ -269,25 +275,25 @@ set +e
 ec=$?
 set -e
 assert_status 1 "$ec" "body status line is not frontmatter"
-assert_contains "$(cat "$d/tmp/pistack/$date_str-body-status-001-SPEC.md")" "status: draft" "body line is unchanged"
-[[ ! -e "$d/tmp/pistack/$date_str-body-status-002-SPEC.md" ]] || fail "must not create a SPEC when frontmatter has no status"
+assert_contains "$(cat "$d/.pistack/$date_str-body-status-001-SPEC.md")" "status: draft" "body line is unchanged"
+[[ ! -e "$d/.pistack/$date_str-body-status-002-SPEC.md" ]] || fail "must not create a SPEC when frontmatter has no status"
 
 # --- slug は引用した YAML スカラー ---
-mkdir -p "$tmpd/slugyaml/tmp"
+mkdir -p "$tmpd/slugyaml"
 out_slug="$(cd "$tmpd/slugyaml" && bash "$NS" '{injected}')"
 assert_contains "$(cat "$out_slug")" 'slug: "{injected}"' "slug is a quoted scalar"
 
 # --- 空 slug は REVIEW と同じ untitled ---
-mkdir -p "$tmpd/empty-slug/tmp"
+mkdir -p "$tmpd/empty-slug"
 out_empty="$(cd "$tmpd/empty-slug" && bash "$NS" ':::')"
 [[ "${out_empty##*/}" == "$date_str-untitled-001-SPEC.md" ]] ||
   fail "empty slug should be untitled (got ${out_empty##*/})"
 
 # --- 旧 SPEC がシンボリックリンクなら実体を書き換えない ---
 d="$tmpd/symlink-old"
-mkdir -p "$d/tmp/pistack" "$tmpd/outside"
+mkdir -p "$d/.pistack" "$tmpd/outside"
 printf 'status: draft\nkeep me\n' >"$tmpd/outside/real-spec.md"
-ln -s "$tmpd/outside/real-spec.md" "$d/tmp/pistack/$date_str-symlink-001-SPEC.md"
+ln -s "$tmpd/outside/real-spec.md" "$d/.pistack/$date_str-symlink-001-SPEC.md"
 set +e
 (cd "$d" && bash "$NS" 'symlink' >/dev/null 2>"$tmpd/e6")
 ec=$?
@@ -295,14 +301,14 @@ set -e
 assert_status 1 "$ec" "symlink SPEC is refused"
 assert_contains "$(cat "$tmpd/outside/real-spec.md")" "status: draft" "symlink target is unchanged"
 assert_contains "$(cat "$tmpd/outside/real-spec.md")" "keep me" "symlink target body is unchanged"
-[[ ! -e "$d/tmp/pistack/$date_str-symlink-002-SPEC.md" ]] || fail "must not create a SPEC for a symlink predecessor"
+[[ ! -e "$d/.pistack/$date_str-symlink-002-SPEC.md" ]] || fail "must not create a SPEC for a symlink predecessor"
 
 # --- 保存先がシンボリックリンクなら書かない ---
 d="$tmpd/symdir"
 mkdir -p "$d" "$tmpd/secret-spec"
-ln -s "$tmpd/secret-spec" "$d/pistack"
+ln -s "$tmpd/secret-spec" "$d/.pistack"
 set +e
-(cd "$d" && NEW_REVIEW_TMP_DIR="$d" bash "$NS" 'Leak' >/dev/null 2>"$tmpd/e7")
+(cd "$d" && bash "$NS" 'Leak' >/dev/null 2>"$tmpd/e7")
 ec=$?
 set -e
 assert_status 1 "$ec" "symlink spec dir is refused"
@@ -310,8 +316,8 @@ assert_status 1 "$ec" "symlink spec dir is refused"
 
 # --- 範囲外の連番では採番しない ---
 d="$tmpd/huge-spec"
-mkdir -p "$d/tmp/pistack"
-printf 'status: implemented\n' >"$d/tmp/pistack/$date_str-huge-99999999999999999999-SPEC.md"
+mkdir -p "$d/.pistack"
+printf 'status: implemented\n' >"$d/.pistack/$date_str-huge-99999999999999999999-SPEC.md"
 set +e
 (cd "$d" && bash "$NS" 'huge' >/dev/null 2>"$tmpd/e8")
 ec=$?

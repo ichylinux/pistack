@@ -31,8 +31,7 @@ pistack/
 ├── test/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
-├── tmp/
-│   └── pistack/                # レビュー / SPEC / ASK 出力先（git 管理外）
+├── .pistack/                   # レビュー / SPEC / ASK 出力先（git 管理は任意）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -105,14 +104,13 @@ Claude Code 向けの補足:
 
 - 呼び出し: Pi は `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、Cursor は `/ichy-review`、Claude Code は `/skill-ichy-review`。または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
 - 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
-- レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/pistack/`、なければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。ディレクトリは自動作成。`tmp/` を持たないプロジェクトは同じ `/tmp/pistack` を共有する（同名 slug の別プロジェクトと混ざるので、分けたいときは `NEW_REVIEW_TMP_DIR` を設定する）
+- 保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡するかは各リポジトリの判断。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。追跡しないなら、そのリポジトリの .gitignore に `.pistack/` を足す。
 - ファイル名: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`
   - `slug` はタイトルの正規化で、**最大60文字（超過分は切り捨て）**。SPEC / REVIEW / ASK で同じ上限・同じ規則
   - 例: `2026-11-29-レビュー内容のタイトル-001-REVIEW.md`
   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は探索されない（後方互換なし）。旧レポートを残すなら、次のようにリネームする:
     ```bash
-    pdir=tmp/pistack
-    [[ -d "$pdir" ]] || pdir="${NEW_REVIEW_TMP_DIR:-/tmp}/pistack"
+    pdir=.pistack
     seen=0
     migrated=0
     for f in "$pdir"/*-REVIEW-*.md; do
@@ -135,9 +133,9 @@ Claude Code 向けの補足:
       printf '移行したレポートはありません（すべて移動先が存在）: %s\n' "$pdir" >&2
     fi
     ```
-    - 対象は保存先と同じ規則で決める（`tmp/pistack/` があればそこ、無ければ `$NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。`tmp/` を持たないプロジェクトでも旧レポートが探索される。
+    - `tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/` で連番は維持される。
     - 移動先の新形式が既にある場合は上書きせず `skip (exists)` を出して残す（どちらが現行かは日付と内容で判断する）。移行対象が 0 件のときは `移行対象の旧形式レポートはありません: <dir>`、1 件も移行できなかったときは `移行したレポートはありません（すべて移動先が存在）: <dir>` を stderr に出して終了する（無言で終わらせない）。
-  - `NNN` は**タイトルごとの連番**（001, 002, ...）で、3桁ゼロ埋め（1000 以上は4桁）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `pistack/` 内だけで数える。SPEC と ASK も同じ連番を共有する（`001-SPEC` の後の REVIEW は `002-REVIEW`）
+  - `NNN` は**タイトルごとの連番**（001, 002, ...）で、3桁ゼロ埋め（1000 以上は4桁）。同タイトル＝1つのレビュー/修正セッションで、再レビューは同じタイトルのまま加番。別タイトルになったら 001 に戻る。採番は保存先の `.pistack/` 内だけで数える。SPEC と ASK も同じ連番を共有する（`001-SPEC` の後の REVIEW は `002-REVIEW`）
   - 生成は `skills/ichy-review/scripts/new-review-file.sh "<タイトル>"` を使う（手で組み立てない）
 - 観点に **テストと UAT** を含む。手動 UAT を前提にせず、自動化可能な検証は自動テスト（unit / integration / e2e）で担保することを要求。自動化できない残余だけ UAT に残す（理由・手順・合格条件を書かせる）
 - レポートはフロントマター付き（`number`, `status`, `severity`, `supersedes`）で、他エージェントが状態を追記・更新できる
@@ -147,7 +145,7 @@ Claude Code 向けの補足:
 `ichy-review` のレポートを読み、`状態: open` の指摘を実際に直す。指摘ごとに修正 → 検証 → レポートへの記録まで行う。
 
 - 呼び出し: Pi は `/skill:ichy-fix [レポート]`、Cursor は `/ichy-fix`、Claude Code は `/skill-ichy-fix`。または「レビュー対応して」「指摘を直して」系の依頼
-- 既定の対象: カレントの `tmp/pistack/`（ディレクトリが無い、または新形式の SPEC も REVIEW も無いときだけ `$LIST_FINDINGS_TMP_DIR`、既定 `/tmp` の `pistack/`）で最新の `*-REVIEW.md`。新形式の SPEC があるときはフォールバックしない。`tmp` を渡すと同じ場所を指す。旧 `tmp/` 直下は見ない
+- 既定の対象: `<cwd>/.pistack/` で最新の `*-REVIEW.md`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。`tmp` は `tmp` というディレクトリである
 - 指摘の一覧: `skills/ichy-fix/scripts/list-findings.sh <report.md|dir> [--open|--all] [--strict] [--include-closed]`（TSV で `ID / 重要度 / 状態 / タイトル`）。`--strict` は場所・問題・状態の欠落/空値を警告（`--open` 時は open のみ）。ディレクトリ指定時は superseded を除き mtime 最新を自動選択（`fixed` / `ok` は残りうる。`--open` が空なら対応不要）
 - レポートは**指摘本文を書き換えない**。更新するのは各指摘の `状態`、`## 対応ログ`、フロントマターの `status` のみ
 - 検証はレポートの `確認方法` / `合格条件` をそのまま実行。テスト指摘は自動テストを足すまで `fixed` にしない
@@ -158,12 +156,12 @@ Claude Code 向けの補足:
 `ichy-review` / `ichy-execute` のセッション（同じタイトルの SPEC と REVIEW、`001`〜`NNN`）を単位に判定し、REVIEW がすべて解決済みになったセッションだけを削除する。未解決の REVIEW が1件でも残るセッションは SPEC を含め `001` から一切消さない。SPEC だけのセッションは未レビューの仕様として残す（ただし SPEC がすべて `superseded` なら置換済みとして削除対象）。解決済み REVIEW の後に作られた未レビューの SPEC も残す。
 
 - 呼び出し: Pi は `/skill:ichy-cleanup`、Cursor は `/ichy-cleanup`、Claude Code は `/skill-ichy-cleanup`。または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
-- 既定の対象: カレントの `tmp/pistack/` 配下（無いときだけ `$CLEANUP_REVIEWS_TMP_DIR`、既定 `/tmp` の `pistack/`）。非再帰探索。旧 `tmp/` 直下は対象外
+- 既定の対象: `<cwd>/.pistack/`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。非再帰探索。ディレクトリが無いときは `not found` で終わる。ディレクトリは作らない
 - 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring <name> (not ...)` を stderr に出して無視する。`ichy-ask` の `*-ASK.md` は知識の記録なので探索も削除もしない（明示パスで渡すと `not a report name: ...` で exit 1）
 - 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時はセッションの SPEC / REVIEW をすべて削除する（ASK は残す）。REVIEW が1件もなく SPEC がすべて `superseded` のセッションも削除する。REVIEW が1件もないセッションは、SPEC に `superseded` 以外が残るなら削除しない（`spec only; no REVIEW in session`。`--keep-latest` 指定時は最新1件だけ残す）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない（`superseded` かどうかの判定と表示にだけ使う）
 - 解決済み REVIEW の後に作られた未レビューの SPEC があるセッションは、レビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す（`newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)`）。`--keep-latest` 指定時は最新1件（= その SPEC）だけを残す
 - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。渡したファイルの**同じディレクトリ・同じ slug のセッション全体**が対象（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
-- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh tmp` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC 行は指摘数を出さない。集計は SPEC を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）、削除対象が無いときは `nothing to delete (N file(s) checked)`。
+- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC 行は指摘数を出さない。集計は SPEC を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）、削除対象が無いときは `nothing to delete (N file(s) checked)`。
 - 解決済みの定義（REVIEW のみ）: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
 - 残すもの: セッション内に未解決の REVIEW が残るファイル（`session unresolved (see <report>)` と表示）、未レビューの SPEC（`superseded` 以外。SPEC のみのセッション、または解決済み REVIEW の後に作られた SPEC）、REVIEW の `status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
 - 安全弁: REVIEW が `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイルは SPEC / REVIEW とも既定で残す（`--allow-tracked` で許可）
@@ -177,9 +175,9 @@ Claude Code 向けの補足:
 
 - 呼び出し: Pi は `/skill:ichy-ask [話題]`、Cursor は `/ichy-ask`、Claude Code は `/skill-ichy-ask`。または「質問して」「要件を聞き出して」「インタビューして」系の依頼
 - 対話専用: `ichy-mode` のサブエージェントとしては起動しない（子プロセスはユーザに質問できない）。依頼がエージェント経由なら、ASK を書いて質問を返す
-- ファイル: `skills/ichy-ask/scripts/new-ask-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-ASK.md` を作る（保存先の解決は REVIEW / SPEC と同じ。`--dir` / `ASK_DIR` で変更可）。`NNN` は SPEC / REVIEW / ASK の**共有連番**、`slug` は**最大60文字（超過分は切り捨て）**
+- ファイル: `skills/ichy-ask/scripts/new-ask-file.sh "<タイトル>"` が `<cwd>/.pistack/YYYY-MM-DD-<slug>-<NNN>-ASK.md` を作る（`--dir`、空でない `$ASK_DIR`、`<cwd>/.pistack` の順）。`NNN` は SPEC / REVIEW / ASK の**共有連番**、`slug` は**最大60文字（超過分は切り捨て）**
 - 記録: `## 目的` / `## 前提` / `## 質問と回答`（`Q-###` ブロック: なぜ聞くか・選択肢・回答・確度・反映先・備考）/ `## わかったこと` / `## 未解決・追加で聞きたいこと` / `## 次のアクション`。1問答えるごとに追記する
-- 先にファイル: 最初の質問より前に `new-ask-file.sh` を実行する。失敗したら質問を始めない（記録できないインタビューをしない）。`<cwd>/tmp` が無いときは `mkdir -p tmp` してから実行し、`/tmp/pistack/` に落ちたときは再起動で消えることをユーザに伝える
+- 先にファイル: 最初の質問より前に `new-ask-file.sh` を実行する。失敗したら質問を始めない（記録できないインタビューをしない）。ディレクトリはスクリプトが作る
 - 追記: `skills/ichy-ask/scripts/append-ask-answer.sh <ASK パス> --question "..." --answer "..." [--why ...] [--options ...] [--confidence 確定|暫定|未回答] [--target ...] [--notes ...]` が、空いている `Q-###`（テンプレートの `Q-001`）を穴埋めし、埋まっていれば次の番号を `## わかったこと` の前に追加する。追記した `Q-###` を stdout に出す
 - 確定: `skills/ichy-ask/scripts/finalize-ask.sh <ASK パス> --status done|abandoned|in-progress` がフロントマターを更新する（`done` は未回答 0 件のときだけ。閉じた記録への追記は拒否し、`in-progress` で再開できる）。`--check` は status と件数を表示し、未回答があれば exit 1
 - フロントマター `status`: `in-progress` → `done` / `abandoned`。未回答は未回答のまま残す（確度 `確定` / `暫定` / `未回答`）。回答を捏造しない
@@ -191,8 +189,8 @@ Claude Code 向けの補足:
 依頼を仕様（SPEC）に落とし、その仕様から初回実装する。PdM フェーズ（要件・スコープ・受け入れ基準・未解決質問）とエンジニアフェーズ（最小実装・自動テスト・検証）を分けて進める。
 
 - 呼び出し: Pi は `/skill:ichy-execute <依頼>`、Cursor は `/ichy-execute`、Claude Code は `/skill-ichy-execute`。または「実装して」「新機能を作って」系の依頼。主に `ichy-mode` の `execute` ロールとして起動する
-- 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `tmp/pistack/YYYY-MM-DD-<slug>-<NNN>-SPEC.md` を作る（`tmp/` が無ければ `NEW_REVIEW_TMP_DIR`（既定 `/tmp`）配下の `pistack/`。`--dir` / `SPEC_DIR` で変更可）。`NNN` は SPEC / REVIEW / ASK の**共有連番**（同 slug の SPEC/REVIEW/ASK の最大 + 1、001 始まり、3桁ゼロ埋めで 1000 以上は4桁）。`slug` は**最大60文字（超過分は切り捨て）**で、REVIEW / ASK と同じ上限・同じ規則。採番は保存先ディレクトリ内で閉じるので、`--dir` / `SPEC_DIR` を既定と変えると REVIEW とは別系列になる。同 slug の直前 SPEC があれば `supersedes` に記録し、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持。REVIEW の `status` は変えない）
-- 旧既定 `docs/specs/` の SPEC は**自動移行されない**（`tmp/pistack/` は `docs/specs/` を探索しない）。系列を揃えるには、`mv docs/specs/<date>-<slug>.md tmp/pistack/<date>-<slug>-001-SPEC.md` のように手で移す。移さずに旧系列へ置き続けるときは `new-spec-file.sh "<タイトル>" --dir docs/specs` を指定する（採番は保存先内で閉じる。移行しないまま新既定を使うと同じタイトルでも 001 から振り直される）
+- 仕様ファイル: `skills/ichy-execute/scripts/new-spec-file.sh "<タイトル>"` が `<cwd>/.pistack/YYYY-MM-DD-<slug>-<NNN>-SPEC.md` を作る（`--dir`、空でない `$SPEC_DIR`、`<cwd>/.pistack` の順）。`NNN` は SPEC / REVIEW / ASK の**共有連番**（同 slug の SPEC/REVIEW/ASK の最大 + 1、001 始まり、3桁ゼロ埋めで 1000 以上は4桁）。`slug` は**最大60文字（超過分は切り捨て）**で、REVIEW / ASK と同じ上限・同じ規則。採番は保存先ディレクトリ内で閉じるので、`--dir` / `SPEC_DIR` を既定と変えると REVIEW とは別系列になる。同 slug の直前 SPEC があれば `supersedes` に記録し、旧版の `status` は `superseded` になる（`--no-touch-old` で旧版を保持。REVIEW の `status` は変えない）
+- 旧既定 `docs/specs/` の SPEC は**自動移行されない**（`<cwd>/.pistack/` は `docs/specs/` を探索しない）。系列を揃えるには、`mv docs/specs/<date>-<slug>.md .pistack/<date>-<slug>-001-SPEC.md` のように手で移す。移さずに旧系列へ置き続けるときは `new-spec-file.sh "<タイトル>" --dir docs/specs` を指定する（採番は保存先内で閉じる。移行しないまま新既定を使うと同じタイトルでも 001 から振り直される）
 - フロントマター `status`: `draft` → `implementing` → `implemented`。blocking な質問ありは `blocked`、仕様のみ完了は `ready`
 - Phase 1 ではコードを書かない。blocking な未解決質問があれば実装せず、質問を最大3件返す
 - Phase 2 は SPEC の `AC-###` を満たす最小実装 + 自動テスト。リポジトリの検証コマンドを実行し、結果を SPEC の「実装メモ」に書く
@@ -209,7 +207,7 @@ Claude Code 向けの補足:
 - 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
   - `--title` は `review` / `fix` で必須（無いと exit 2）。`execute` / `cleanup` では任意
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
-  - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `tmp/pistack/` に出る。PdM も同じ `--cwd` で残件を探す
+  - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `.pistack/` に出る。PdM も同じ `--cwd` で残件を探す
   - 子は `--mode text -p --no-session --no-mcp --no-approve --no-skills --tools read,bash,edit,write,grep,find,ls` で起動し、対象スキルの `SKILL.md` を system prompt に追加する（`<skill-dir>` は実パスに解決）。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする
   - 子のモデルは `ichy-setup` のロール設定（`execute`→`implementer`、`review`/`fix`/`cleanup`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる。Cursor の `model` は `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 省略（親を継承）、Claude Code の `model` は `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 省略（親を継承）の順で、どちらも `shared/hosts.md` のモデル節が正。`dispatch.sh` には入れない
   - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める

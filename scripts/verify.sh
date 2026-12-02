@@ -79,12 +79,14 @@ if [[ "$links_only" -eq 1 ]]; then
   exit 0
 fi
 
-# .gitignore: ルートの tmp のみ ignore
 git check-ignore -q tmp || fail "tmp should be ignored"
 if git check-ignore -q tmpfoo 2>/dev/null; then
   fail "tmpfoo must not be ignored (root-only /tmp)"
 fi
-ok "git check-ignore tmp / tmpfoo"
+if git check-ignore -q .pistack 2>/dev/null; then
+  fail ".pistack must not be ignored"
+fi
+ok "git check-ignore tmp / tmpfoo / .pistack"
 
 # bash -n は実行環境の bash での構文エラーのみ検出（バージョン固有機能は下の grep）
 check_shell_script() {
