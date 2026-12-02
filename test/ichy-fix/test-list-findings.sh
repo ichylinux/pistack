@@ -184,8 +184,12 @@ set -e
 assert_contains "$(cat "$tmpd/err")" "no findings" "stderr message for empty report"
 
 # new-review-file 直後のテンプレート → 0 指摘・exit 3
-mkdir -p "$tmpd/gen/tmp"
+mkdir -p "$tmpd/gen"
 tpl="$(cd "$tmpd/gen" && "$NF" "template-regression")"
+[[ "$tpl" == "$tmpd/gen/.pistack/"*"template-regression-001-REVIEW.md" ]] ||
+  fail "template should land in pistack (got $tpl)"
+[[ ! -e "$tmpd/gen/tmp" ]] || fail "template writer must not create tmp/"
+[[ ! -e "/tmp/pistack/${tpl##*/}" ]] || fail "template writer must not write /tmp/pistack"
 set +e
 out="$("$LF" "$tpl" --open 2>"$tmpd/tplerr")"
 ec=$?
@@ -193,122 +197,121 @@ set -e
 [[ "$ec" -eq 3 ]] || fail "fresh template should exit 3 (got $ec)"
 [[ -z "$out" ]] || fail "fresh template --open should be empty"
 
-# tmp / tmp/ / ./tmp 正規化（同一ディレクトリ = tmp/pistack）
-mkdir -p "$tmpd/alias/tmp/pistack"
-cp "$FIXTURES/open-one.md" "$tmpd/alias/tmp/pistack/2026-01-01-z-001-REVIEW.md"
-for alias in tmp tmp/ ./tmp; do
-  out="$(cd "$tmpd/alias" && "$LF" "$alias" --open)"
-  assert_contains "$out" "R-001" "alias $alias works"
-done
-
-# 旧 tmp/ 直下は探索しない（mtime が新しくても無視する）
-mkdir -p "$tmpd/legacy-ignore/tmp/pistack"
-cat >"$tmpd/legacy-ignore/tmp/2026-01-01-legacy-001-REVIEW.md" <<'EOF'
-### R-001 [high] legacy report
+mkdir -p "$tmpd/alias/.pistack" "$tmpd/alias-fb/pistack"
+cp "$FIXTURES/open-one.md" "$tmpd/alias/.pistack/2026-01-01-z-001-REVIEW.md"
+cat >"$tmpd/alias-fb/pistack/2026-01-01-foreign-001-REVIEW.md" <<'EOF'
+### R-001 [high] foreign alias
 
 - 状態: open
 EOF
-cat >"$tmpd/legacy-ignore/tmp/pistack/2026-01-02-ns-001-REVIEW.md" <<'EOF'
+for alias in .pistack ".pistack/" ./.pistack; do
+  out="$(cd "$tmpd/alias" && LIST_FINDINGS_TMP_DIR="$tmpd/alias-fb" "$LF" "$alias" --open 2>"$tmpd/alias-err")"
+  assert_contains "$out" "sample open" "alias $alias selects pistack"
+  assert_not_contains "$out" "foreign alias" "alias $alias does not read the fallback"
+  assert_not_contains "$(cat "$tmpd/alias-err")" "using" "alias $alias does not announce a fallback"
+done
+out="$(cd "$tmpd/alias" && LIST_FINDINGS_TMP_DIR="$tmpd/alias-fb" "$LF" --open 2>"$tmpd/alias-none-err")"
+assert_contains "$out" "sample open" "no argument selects pistack"
+assert_not_contains "$out" "foreign alias" "no argument does not read the fallback"
+
+mkdir -p "$tmpd/literal-tmp/tmp" "$tmpd/literal-tmp/.pistack"
+cat >"$tmpd/literal-tmp/tmp/2026-01-01-lit-001-REVIEW.md" <<'EOF'
+### R-001 [high] literal tmp report
+
+- 状態: open
+EOF
+cp "$FIXTURES/open-one.md" "$tmpd/literal-tmp/.pistack/2026-01-01-home-001-REVIEW.md"
+for alias in tmp tmp/ ./tmp; do
+  out="$(cd "$tmpd/literal-tmp" && "$LF" "$alias" --open)"
+  assert_contains "$out" "literal tmp report" "argument $alias reads the tmp directory"
+  assert_not_contains "$out" "sample open" "argument $alias does not read pistack"
+done
+
+mkdir -p "$tmpd/outside/tmp" "$tmpd/outside/.pistack"
+cat >"$tmpd/outside/tmp/2026-01-01-legacy-001-REVIEW.md" <<'EOF'
+### R-001 [high] outside report
+
+- 状態: open
+EOF
+cat >"$tmpd/outside/.pistack/2026-01-02-ns-001-REVIEW.md" <<'EOF'
 ### R-001 [high] namespace report
 
 - 状態: open
 EOF
-touch -t 202601030000 "$tmpd/legacy-ignore/tmp/2026-01-01-legacy-001-REVIEW.md"
-touch -t 202601020000 "$tmpd/legacy-ignore/tmp/pistack/2026-01-02-ns-001-REVIEW.md"
-out="$(cd "$tmpd/legacy-ignore" && "$LF" tmp --all)"
-assert_contains "$out" "namespace report" "tmp/pistack is scanned"
-assert_not_contains "$out" "legacy report" "legacy tmp/ reports are ignored even when newer"
+touch -t 202601030000 "$tmpd/outside/tmp/2026-01-01-legacy-001-REVIEW.md"
+touch -t 202601020000 "$tmpd/outside/.pistack/2026-01-02-ns-001-REVIEW.md"
+out="$(cd "$tmpd/outside" && "$LF" --all)"
+assert_contains "$out" "namespace report" "pistack is scanned"
+assert_not_contains "$out" "outside report" "a report outside pistack is ignored even when newer"
 
-# 旧 tmp/ にだけレポートがあるときは fallback へ行く（legacy は読まない）
-mkdir -p "$tmpd/legacy-only/tmp"
-cp "$FIXTURES/open-one.md" "$tmpd/legacy-only/tmp/2026-01-01-legacy-only-001-REVIEW.md"
-mkdir -p "$tmpd/legacy-fb/pistack"
-cat >"$tmpd/legacy-fb/pistack/2026-01-01-fb-001-REVIEW.md" <<'EOF'
-### R-001 [high] fallback wins
-
-- 状態: open
-EOF
-set +e
-out="$(cd "$tmpd/legacy-only" && LIST_FINDINGS_TMP_DIR="$tmpd/legacy-fb" "$LF" tmp --open 2>/dev/null)"
-ec=$?
-set -e
-[[ "$ec" -eq 0 ]] || fail "legacy-only tmp should fall back (got $ec)"
-assert_contains "$out" "fallback wins" "legacy tmp/ is not scanned; fallback/pistack is"
-
-# R-014: tmp/pistack に旧形式のみ → ヒントは 1 回だけ・件数一致、fallback の新形式が選ばれる
-mkdir -p "$tmpd/legacy-alias/tmp/pistack" "$tmpd/legacy-alias-fb/pistack"
-cat >"$tmpd/legacy-alias/tmp/pistack/2026-01-01-REVIEW-a-001.md" <<'EOF'
+mkdir -p "$tmpd/legacy-alias/.pistack" "$tmpd/legacy-alias-fb/pistack"
+cat >"$tmpd/legacy-alias/.pistack/2026-01-01-REVIEW-a-001.md" <<'EOF'
 ### R-001 [high] legacy alias alpha
 
 - 状態: open
 EOF
-cat >"$tmpd/legacy-alias/tmp/pistack/2026-01-02-REVIEW-b-002.md" <<'EOF'
+cat >"$tmpd/legacy-alias/.pistack/2026-01-02-REVIEW-b-002.md" <<'EOF'
 ### R-001 [high] legacy alias beta
 
 - 状態: open
 EOF
 cp "$FIXTURES/open-one.md" "$tmpd/legacy-alias-fb/pistack/2026-01-03-alias-fb-001-REVIEW.md"
 set +e
-out="$(cd "$tmpd/legacy-alias" && LIST_FINDINGS_TMP_DIR="$tmpd/legacy-alias-fb" "$LF" tmp --all 2>"$tmpd/legacy-alias-err")"
+out="$(cd "$tmpd/legacy-alias" && LIST_FINDINGS_TMP_DIR="$tmpd/legacy-alias-fb" "$LF" .pistack --all 2>"$tmpd/legacy-alias-err")"
 ec=$?
 set -e
-[[ "$ec" -eq 0 ]] || fail "legacy-only tmp/pistack should fall back (got $ec)"
-assert_contains "$out" "sample open" "fallback report is listed"
-assert_not_contains "$out" "legacy alias" "legacy reports under tmp/pistack are not listed"
+[[ "$ec" -eq 1 ]] || fail "legacy-only pistack should stay and exit 1 (got $ec)"
+assert_not_contains "$out" "legacy alias" "legacy reports are not listed"
+assert_not_contains "$out" "sample open" "legacy-only pistack must not read the fallback"
 [[ "$(grep -c 'legacy report(s) ignored' "$tmpd/legacy-alias-err")" -eq 1 ]] || fail "legacy hint must be printed exactly once"
-assert_contains "$(cat "$tmpd/legacy-alias-err")" "2 legacy report(s) ignored in tmp/pistack" "legacy hint counts old-format names"
+assert_contains "$(cat "$tmpd/legacy-alias-err")" "2 legacy report(s) ignored in $tmpd/legacy-alias/.pistack" "legacy hint counts old-format names"
+assert_contains "$(cat "$tmpd/legacy-alias-err")" "no *-REVIEW.md" "legacy-only pistack reports no reviews"
 
-# tmp/pistack にだけレポートがあるときは fallback に落ちない
-mkdir -p "$tmpd/nsonly/tmp/pistack"
-cat >"$tmpd/nsonly/tmp/pistack/2026-01-01-ns-only-001-REVIEW.md" <<'EOF'
+mkdir -p "$tmpd/nsonly/.pistack" "$tmpd/nofb/pistack"
+cat >"$tmpd/nsonly/.pistack/2026-01-01-ns-only-001-REVIEW.md" <<'EOF'
 ### R-001 [high] namespace only
 
 - 状態: open
 EOF
+cat >"$tmpd/nofb/pistack/2026-01-01-foreign-001-REVIEW.md" <<'EOF'
+### R-001 [high] foreign only
+
+- 状態: open
+EOF
 set +e
-out="$(cd "$tmpd/nsonly" && LIST_FINDINGS_TMP_DIR="$tmpd/nofb" "$LF" tmp --open 2>"$tmpd/nsonly-err")"
+out="$(cd "$tmpd/nsonly" && LIST_FINDINGS_TMP_DIR="$tmpd/nofb" "$LF" --open 2>"$tmpd/nsonly-err")"
 ec=$?
 set -e
-[[ "$ec" -eq 0 ]] || fail "namespace-only tmp should succeed (got $ec)"
-assert_contains "$out" "namespace only" "namespace-only report is found"
-assert_not_contains "$(cat "$tmpd/nsonly-err")" "using" "no fallback notice when the namespace has reports"
+[[ "$ec" -eq 0 ]] || fail "pistack report should succeed (got $ec)"
+assert_contains "$out" "namespace only" "pistack report is found"
+assert_not_contains "$out" "foreign only" "fallback is not read"
+assert_not_contains "$(cat "$tmpd/nsonly-err")" "using" "no fallback notice when pistack has reports"
 
-# SPEC だけの tmp/pistack は共有ディレクトリを読まない
-mkdir -p "$tmpd/spec-only/tmp/pistack" "$tmpd/spec-only-fb/pistack"
-printf 'status: draft\n' >"$tmpd/spec-only/tmp/pistack/2025-01-01-only-001-SPEC.md"
+mkdir -p "$tmpd/spec-only/.pistack" "$tmpd/spec-only-fb/pistack"
+printf 'status: draft\n' >"$tmpd/spec-only/.pistack/2025-01-01-only-001-SPEC.md"
 cat >"$tmpd/spec-only-fb/pistack/2025-01-01-foreign-001-REVIEW.md" <<'EOF'
 ### R-001 [critical] foreign
 
 - 状態: open
 EOF
 set +e
-out="$(cd "$tmpd/spec-only" && LIST_FINDINGS_TMP_DIR="$tmpd/spec-only-fb" "$LF" tmp --all 2>"$tmpd/spec-only.err")"
+out="$(cd "$tmpd/spec-only" && LIST_FINDINGS_TMP_DIR="$tmpd/spec-only-fb" "$LF" --all 2>"$tmpd/spec-only.err")"
 ec=$?
 set -e
-[[ "$ec" -eq 1 ]] || fail "SPEC-only namespace must not fall back (got $ec)"
+[[ "$ec" -eq 1 ]] || fail "SPEC-only pistack must not fall back (got $ec)"
 assert_not_contains "$out" "foreign" "foreign findings must not be listed"
-assert_not_contains "$(cat "$tmpd/spec-only.err")" "using" "SPEC-only namespace must not announce a fallback"
+assert_not_contains "$(cat "$tmpd/spec-only.err")" "using" "SPEC-only pistack must not announce a fallback"
 
-# 空 tmp/ → LIST_FINDINGS_TMP_DIR/pistack フォールバック（実 /tmp を触らない）
-mkdir -p "$tmpd/fallback-host/pistack" "$tmpd/empty/tmp"
-cp "$FIXTURES/open-one.md" "$tmpd/fallback-host/pistack/1999-01-01-fallback-001-REVIEW.md"
+mkdir -p "$tmpd/missing-home" "$tmpd/missing-fb/pistack"
+cp "$FIXTURES/open-one.md" "$tmpd/missing-fb/pistack/1999-01-01-fallback-001-REVIEW.md"
 set +e
-err="$(cd "$tmpd/empty" && LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" tmp --open 2>&1 >/dev/null)"
+err="$(cd "$tmpd/missing-home" && LIST_FINDINGS_TMP_DIR="$tmpd/missing-fb" "$LF" --open 2>&1 >/dev/null)"
 ec=$?
 set -e
-[[ "$ec" -eq 0 ]] || fail "fallback should succeed (got $ec)"
-assert_contains "$err" "using $tmpd/fallback-host/pistack" "stderr mentions the fallback pistack dir"
-
-# fallback は <dir>/pistack のみ（<dir> 直下は見ない）
-cat >"$tmpd/fallback-host/2026-01-01-root-001-REVIEW.md" <<'EOF'
-### R-001 [high] fallback root
-
-- 状態: open
-EOF
-touch -t 202601010000 "$tmpd/fallback-host/2026-01-01-root-001-REVIEW.md"
-touch -t 199901010000 "$tmpd/fallback-host/pistack/1999-01-01-fallback-001-REVIEW.md"
-out="$(cd "$tmpd/empty" && LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" tmp --open)"
-assert_not_contains "$out" "fallback root" "fallback ignores <dir> itself"
+[[ "$ec" -eq 1 ]] || fail "missing pistack should exit 1 (got $ec)"
+assert_contains "$err" "not found: $tmpd/missing-home/.pistack" "missing pistack says not found"
+[[ ! -e "$tmpd/missing-home/.pistack" ]] || fail "list-findings must not create pistack"
+[[ -f "$tmpd/missing-fb/pistack/1999-01-01-fallback-001-REVIEW.md" ]] || fail "missing pistack must leave the fallback file"
 
 # 別 slug: 新しい mtime の beta-001 が alpha-002 より優先
 mkdir -p "$tmpd/cross"
@@ -325,7 +328,7 @@ assert_contains "$out" "beta wins" "newer mtime wins across sessions"
 
 # --strict が欠落フィールドを警告
 set +e
-warn="$(LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" "$FIXTURES/incomplete-block.md" --strict --all 2>&1)"
+warn="$("$LF" "$FIXTURES/incomplete-block.md" --strict --all 2>&1)"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "--strict with incomplete should exit 0"
@@ -334,7 +337,7 @@ assert_contains "$warn" "missing 問題" "--strict warns missing 問題"
 
 # --strict 完全ブロック → 警告なし
 set +e
-out="$(LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" "$FIXTURES/complete-block.md" --strict --all 2>&1)"
+out="$("$LF" "$FIXTURES/complete-block.md" --strict --all 2>&1)"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "--strict complete should exit 0"
@@ -342,7 +345,7 @@ assert_not_contains "$out" "warning:" "no strict warnings for complete block"
 
 # --strict 空値
 set +e
-warn="$(LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" "$FIXTURES/empty-values.md" --strict --all 2>&1)"
+warn="$("$LF" "$FIXTURES/empty-values.md" --strict --all 2>&1)"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "--strict empty values should exit 0"
@@ -351,7 +354,7 @@ assert_contains "$warn" "empty 問題" "--strict warns empty 問題"
 
 # --strict --open 併用
 set +e
-warn="$(LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" "$FIXTURES/incomplete-block.md" --strict --open 2>&1)"
+warn="$("$LF" "$FIXTURES/incomplete-block.md" --strict --open 2>&1)"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "--strict --open should exit 0"
@@ -383,7 +386,7 @@ touch -t 202601010000 "$tmpd/sup/2026-01-01-active-001-REVIEW.md"
 touch -t 202601020000 "$tmpd/sup/2026-01-01-old-002-REVIEW.md"
 out="$("$LF" "$tmpd/sup" --open)"
 assert_contains "$out" "active wins" "superseded excluded despite newer mtime"
-out="$(LIST_FINDINGS_TMP_DIR="$tmpd/fallback-host" "$LF" "$tmpd/sup" --include-closed --all)"
+out="$("$LF" "$tmpd/sup" --include-closed --all)"
 assert_contains "$out" "superseded loses" "--include-closed sees superseded"
 
 # frontmatter なし + 本文の --- / status: superseded は誤読しない

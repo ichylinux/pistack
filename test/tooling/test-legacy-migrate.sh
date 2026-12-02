@@ -45,7 +45,6 @@ run_migration() {
   (cd "$d" && bash -c "$readme_snippet") 2>"$err"
 }
 
-# 旧 tmp/ を持たないディレクトリで、保存先を NEW_REVIEW_TMP_DIR 側にして実行する
 run_migration_with_tmp_dir() {
   local d="$1" err="$2" host="$3"
   (cd "$d" && NEW_REVIEW_TMP_DIR="$host" bash -c "$readme_snippet") 2>"$err"
@@ -67,7 +66,7 @@ legacy_left() { # <dir>
 }
 
 # --- (b) 旧形式のみ: 従来どおりリネームされ、内容が変わらない ---
-d="$tmpd/legacy-only/tmp/pistack"
+d="$tmpd/legacy-only/.pistack"
 mkdir -p "$d" "$tmpd/expected"
 write_report "$d/2025-01-01-REVIEW-alpha-001.md" "legacy alpha"
 write_report "$d/2025-01-01-REVIEW-beta-002.md" "legacy beta"
@@ -98,7 +97,7 @@ set -e
 [[ ! -s "$tmpd/legacy-only-list-err" ]] || fail "renamed reports must not produce a legacy hint"
 
 # --- (a) 旧新同名: 新形式を上書きせず、衝突を stderr に出して exit 0 ---
-d="$tmpd/collision/tmp/pistack"
+d="$tmpd/collision/.pistack"
 mkdir -p "$d"
 write_report "$d/2025-01-02-REVIEW-gamma-001.md" "OLD CONTENT"
 write_report "$d/2025-01-02-gamma-001-REVIEW.md" "NEW CONTENT"
@@ -113,7 +112,7 @@ assert_contains "$(cat "$d/2025-01-02-gamma-001-REVIEW.md")" "NEW CONTENT" "new-
 assert_contains "$(cat "$d/2025-01-02-REVIEW-gamma-001.md")" "OLD CONTENT" "colliding legacy report must be left in place"
 
 # --- (c) 移行済みディレクトリ: 何も移行せず、0 件のメッセージを出して exit 0 ---
-d="$tmpd/migrated/tmp/pistack"
+d="$tmpd/migrated/.pistack"
 mkdir -p "$d"
 write_report "$d/2025-01-03-delta-001-REVIEW.md" "delta"
 cp "$d/2025-01-03-delta-001-REVIEW.md" "$tmpd/expected/delta"
@@ -123,11 +122,11 @@ run_migration "$tmpd/migrated" "$tmpd/migrated-err"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "already-migrated dir should exit 0 (got $ec)"
-assert_contains "$(cat "$tmpd/migrated-err")" "移行対象の旧形式レポートはありません: tmp/pistack" "already-migrated dir should report nothing to migrate"
+assert_contains "$(cat "$tmpd/migrated-err")" "移行対象の旧形式レポートはありません: .pistack" "already-migrated dir should report nothing to migrate"
 cmp -s "$d/2025-01-03-delta-001-REVIEW.md" "$tmpd/expected/delta" || fail "migrated report changed"
 
 # --- (d) 無関係な notes-REVIEW-bar.md: 変更せず、0 件のメッセージを出して exit 0 ---
-d="$tmpd/unrelated/tmp/pistack"
+d="$tmpd/unrelated/.pistack"
 mkdir -p "$d"
 echo 'not a report' >"$d/notes-REVIEW-bar.md"
 cp "$d/notes-REVIEW-bar.md" "$tmpd/expected/notes"
@@ -137,23 +136,24 @@ run_migration "$tmpd/unrelated" "$tmpd/unrelated-err"
 ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "unrelated file should not fail migration (got $ec)"
-assert_contains "$(cat "$tmpd/unrelated-err")" "移行対象の旧形式レポートはありません: tmp/pistack" "unrelated file should report nothing to migrate"
+assert_contains "$(cat "$tmpd/unrelated-err")" "移行対象の旧形式レポートはありません: .pistack" "unrelated file should report nothing to migrate"
 cmp -s "$d/notes-REVIEW-bar.md" "$tmpd/expected/notes" || fail "unrelated file changed"
 [[ -f "$d/notes-REVIEW-bar.md" ]] || fail "unrelated file must survive migration"
 
-# --- (e) tmp/ を持たないディレクトリ: NEW_REVIEW_TMP_DIR 配下の pistack/ を移行する ---
-mkdir -p "$tmpd/notmp" "$tmpd/notmp-host/pistack"
-write_report "$tmpd/notmp-host/pistack/2025-01-04-REVIEW-epsilon-001.md" "epsilon"
-cp "$tmpd/notmp-host/pistack/2025-01-04-REVIEW-epsilon-001.md" "$tmpd/expected/epsilon"
+mkdir -p "$tmpd/leftover/tmp/pistack" "$tmpd/leftover-host/pistack"
+write_report "$tmpd/leftover/tmp/pistack/2025-01-04-REVIEW-epsilon-001.md" "epsilon"
+cp "$tmpd/leftover/tmp/pistack/2025-01-04-REVIEW-epsilon-001.md" "$tmpd/expected/epsilon"
+write_report "$tmpd/leftover-host/pistack/2025-01-04-REVIEW-zeta-001.md" "zeta"
 
 set +e
-run_migration_with_tmp_dir "$tmpd/notmp" "$tmpd/notmp-err" "$tmpd/notmp-host"
+run_migration_with_tmp_dir "$tmpd/leftover" "$tmpd/leftover-err" "$tmpd/leftover-host"
 ec=$?
 set -e
-[[ "$ec" -eq 0 ]] || fail "migration without tmp/ should exit 0 (got $ec)"
-[[ ! -e "$tmpd/notmp/tmp" ]] || fail "tmp/ must not be created in the sandbox"
-[[ -f "$tmpd/notmp-host/pistack/2025-01-04-epsilon-001-REVIEW.md" ]] || fail "report under NEW_REVIEW_TMP_DIR should be renamed"
-cmp -s "$tmpd/notmp-host/pistack/2025-01-04-epsilon-001-REVIEW.md" "$tmpd/expected/epsilon" || fail "renamed report content changed"
-[[ "$(legacy_left "$tmpd/notmp-host/pistack")" -eq 0 ]] || fail "legacy filenames under NEW_REVIEW_TMP_DIR should be gone"
+[[ "$ec" -eq 0 ]] || fail "leftover migration should exit 0 (got $ec)"
+assert_contains "$(cat "$tmpd/leftover-err")" "移行対象の旧形式レポートはありません: .pistack" "files left in tmp/pistack are not the migration target"
+[[ -f "$tmpd/leftover/tmp/pistack/2025-01-04-REVIEW-epsilon-001.md" ]] || fail "file left in tmp/pistack must not be renamed"
+[[ ! -e "$tmpd/leftover/.pistack" ]] || fail "snippet must not create pistack"
+[[ -f "$tmpd/leftover-host/pistack/2025-01-04-REVIEW-zeta-001.md" ]] || fail "NEW_REVIEW_TMP_DIR host must not be renamed"
+[[ ! -e "$tmpd/leftover-host/pistack/2025-01-04-zeta-001-REVIEW.md" ]] || fail "env host must stay a legacy name"
 
 echo "test-legacy-migrate: OK"

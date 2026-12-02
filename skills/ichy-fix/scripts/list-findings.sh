@@ -1,29 +1,27 @@
 #!/usr/bin/env bash
 # List findings in an ichy-review report.
 #
-#   list-findings.sh <report.md|dir> [--open|--all|--must-fix] [--strict] [--include-closed]
+#   list-findings.sh [report.md|dir] [--open|--all|--must-fix] [--strict] [--include-closed]
 #
 # --must-fix lists open findings whose severity is not low or info.
 # An empty stdout means those severities are the only open rows, or none are open.
 #
 # Directory: newest *-REVIEW.md by mtime among non-superseded reports
 # (tie: basename lexicographic). Use --include-closed to include superseded.
-# The `tmp` alias means tmp/pistack, falling back to $LIST_FINDINGS_TMP_DIR/pistack
-# (default /tmp/pistack) only when that directory is missing or has neither a
-# new-format REVIEW nor a new-format SPEC. A SPEC-only namespace stays put.
-# Only that directory is scanned (no legacy tmp/, no recursion).
+# No argument, or .pistack, .pistack/, or ./.pistack, means <cwd>/.pistack.
+# The directory is not created. Only that directory is scanned (no recursion).
 # Exit 3 when the report contains no ### R-### finding blocks.
 set -euo pipefail
 
-fallback_dir="${LIST_FINDINGS_TMP_DIR:-/tmp}"
-
-if [[ $# -lt 1 || -z "${1// /}" ]]; then
-  echo "usage: $(basename "$0") <report.md|dir> [--open|--all|--must-fix] [--strict] [--include-closed]" >&2
-  exit 1
+target=""
+if [[ $# -ge 1 && "$1" != --* ]]; then
+  if [[ -z "${1// /}" ]]; then
+    echo "usage: $(basename "$0") [report.md|dir] [--open|--all|--must-fix] [--strict] [--include-closed]" >&2
+    exit 1
+  fi
+  target="${1%/}"
+  shift
 fi
-
-target="${1%/}"
-shift
 mode="--open"
 strict=0
 include_closed=0
@@ -39,8 +37,6 @@ while [[ $# -gt 0 ]]; do
   esac
   shift
 done
-
-[[ "$target" == "./tmp" ]] && target="tmp"
 
 # <dir> 直下の *-REVIEW.md を files に足す（非再帰）
 # ただし YYYY-MM-DD-<slug>-<NNN>-REVIEW.md の形を満たすものだけを対象にする。
@@ -60,37 +56,6 @@ collect_reports() {
     fi
   done
   shopt -u nullglob
-}
-
-# <dir> に新形式の SPEC が1件でもあるか
-has_specs() {
-  local d="$1" f
-  [[ -d "$d" ]] || return 1
-  shopt -s nullglob
-  for f in "$d"/*-SPEC.md; do
-    local base="${f##*/}"
-    if [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-SPEC\.md$ ]]; then
-      shopt -u nullglob
-      return 0
-    fi
-  done
-  shopt -u nullglob
-  return 1
-}
-
-# <dir> に新形式のレポートが1件でもあるか
-has_reports() {
-  local d="$1" f
-  [[ -d "$d" ]] || return 1
-  shopt -s nullglob
-  for f in "$d"/*-REVIEW.md; do
-    if is_report_name "$f"; then
-      shopt -u nullglob
-      return 0
-    fi
-  done
-  shopt -u nullglob
-  return 1
 }
 
 # 旧形式のレポート名か（YYYY-MM-DD-REVIEW-<slug>-<NNN>.md）
@@ -120,18 +85,11 @@ warn_legacy() {
   printf 'list-findings: %s legacy report(s) ignored in %s (rename to YYYY-MM-DD-<slug>-<NNN>-REVIEW.md)\n' "$n" "$d" >&2
 }
 
+case "$target" in
+  "" | .pistack | ./.pistack) target="$PWD/.pistack" ;;
+esac
+
 files=()
-if [[ "$target" == "tmp" ]]; then
-  target="tmp/pistack"
-  if [[ ! -d "$target" ]]; then
-    target="$fallback_dir/pistack"
-    echo "list-findings: no *-REVIEW.md in tmp/pistack/, using $target" >&2
-  elif ! has_reports "$target" && ! has_specs "$target"; then
-    warn_legacy "$target"
-    target="$fallback_dir/pistack"
-    echo "list-findings: no *-REVIEW.md in tmp/pistack/, using $target" >&2
-  fi
-fi
 
 report_fm_status() {
   awk '

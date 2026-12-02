@@ -11,15 +11,13 @@
 # it in `supersedes` and the old SPEC's `status` becomes `superseded` unless
 # --no-touch-old is given. REVIEW files are never modified. If the old SPEC has
 # no `status:` line, the script fails instead of leaving a half-superseded pair.
-# Location, in order (same rule as new-review-file.sh):
+# Location, in order:
 #   1. --dir <dir>
-#   2. $SPEC_DIR
-#   3. <cwd>/tmp/pistack if <cwd>/tmp exists
-#   4. $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack)
-# The namespace directory is created on demand. Numbering counts only the files
-# in that directory.
-# Run it from the project root (the directory holding tmp/); do not cd into the
-# skill directory.
+#   2. non-empty $SPEC_DIR
+#   3. <cwd>/.pistack
+# This script creates the directory (mode 700 only when this process creates
+# it). Numbering counts only the files in that directory.
+# Run it from the project root; do not cd into the skill directory.
 set -euo pipefail
 
 usage() {
@@ -34,13 +32,12 @@ SPEC, REVIEW and ASK files + 1), starting at 001.
 Revision: a new SPEC with the same slug records the previous SPEC in `supersedes`
 and sets the old SPEC's `status` to `superseded` unless --no-touch-old is given.
 REVIEW files are never modified.
-Location, in order (same rule as new-review-file.sh):
+Location, in order:
   1. --dir <dir>
-  2. $SPEC_DIR
-  3. <cwd>/tmp/pistack if <cwd>/tmp exists
-  4. $NEW_REVIEW_TMP_DIR/pistack (default /tmp/pistack)
-Run it from the project root (the directory holding tmp/); do not cd into the
-skill directory.
+  2. non-empty $SPEC_DIR
+  3. <cwd>/.pistack
+This script creates the directory (mode 700 only when this process creates it).
+Run it from the project root; do not cd into the skill directory.
 EOF
 }
 
@@ -93,12 +90,7 @@ fi
 
 dir="${dir_arg:-${SPEC_DIR:-}}"
 if [[ -z "$dir" ]]; then
-  fallback_tmp="${NEW_REVIEW_TMP_DIR:-/tmp}"
-  if [[ -d "$PWD/tmp" ]]; then
-    dir="$PWD/tmp/pistack"
-  else
-    dir="$fallback_tmp/pistack"
-  fi
+  dir="$PWD/.pistack"
 fi
 if [[ -L "$dir" ]]; then
   echo "new-spec-file: refusing symlink: $dir" >&2

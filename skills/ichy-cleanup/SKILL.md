@@ -5,7 +5,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 # ichy-cleanup
 
-`ichy-review` / `ichy-execute` が `tmp/pistack/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、セッションの SPEC / REVIEW をすべて削除する（ASK は残す）。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
+`ichy-review` / `ichy-execute` が `<cwd>/.pistack/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、セッションの SPEC / REVIEW をすべて削除する（ASK は残す）。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -18,14 +18,14 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 ## 手順
 
 1. **対象を確定**
-   - カレントの `tmp/pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`（無いときだけ `CLEANUP_REVIEWS_TMP_DIR`（既定 `/tmp`）配下の `pistack/`）。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
-   - `tmp` / `tmp/` / `./tmp` は同じ扱い。ディレクトリを再帰探索しない。旧 `tmp/` 直下のファイルは対象外。
+   - `<cwd>/.pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡するかは各リポジトリの判断。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。追跡しないなら、そのリポジトリの .gitignore に `.pistack/` を足す。
+   - ディレクトリを再帰探索しない。`tmp` は `tmp` というディレクトリで、保存先ではない。
    - 名前検証は新形式のみ。旧形式（例: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`）や新形式でない `*-REVIEW.md` / `*-SPEC.md` は探索・削除しない。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring ...` を stderr に出す。
    - **ASK ファイル（`*-ASK.md`）は対象外。** `ichy-ask` の質問と回答の記録であり、セッションの作業レポートではない。探索も削除もしない（明示パスで渡すと `not a report name: ...` で exit 1）。
    - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。**渡したファイルの同じディレクトリ・同じ slug のセッション全体**を対象にする（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非新形式名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）。
 2. **ドライラン**
    ```bash
-   bash <skill-dir>/scripts/cleanup-reviews.sh tmp
+   bash <skill-dir>/scripts/cleanup-reviews.sh
    ```
    `DELETE` / `KEEP` が1ファイル1行で出る。先頭の `[REVIEW]` / `[SPEC]` で種別が分かる。REVIEW 行は `open <未対応>/<総数>`、SPEC 行は指摘数を出さない。`KEEP` の右側に残す理由が出る。
 3. **一覧を確認**
@@ -35,11 +35,11 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
    - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
 4. **ユーザーに確認**
-   - 削除は取り消せない（`tmp/` 配下は通常 git 管理外）。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。SPEC も消えることを伝える。
+   - 削除は取り消せない。追跡したファイルは既定で残る（`--allow-tracked` で削除できる）。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。SPEC も消えることを伝える。
    - 依頼が「消して」と明確なら確認を飛ばしてよい。曖昧なら1問だけ聞く。
 5. **削除**
    ```bash
-   bash <skill-dir>/scripts/cleanup-reviews.sh tmp --apply
+   bash <skill-dir>/scripts/cleanup-reviews.sh --apply
    ```
    集計は `deleted N file(s); M left in <dir>`、ドライランは `dry run: N file(s) would be deleted`、削除対象が無いときは `nothing to delete (N file(s) checked)`。件数は SPEC を含むファイル数（明示パス時は対象セッション内のファイル数）。
 6. **報告** — 削除件数、残件数、残した理由の要点を5行以内で返す。
