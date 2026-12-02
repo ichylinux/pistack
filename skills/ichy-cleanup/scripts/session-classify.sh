@@ -1,12 +1,4 @@
 #!/usr/bin/env bash
-# SPEC / REVIEW のファイル名、最新順、REVIEW の解決判定。
-# cleanup-reviews.sh と list-open-sessions.sh が同じ規則を使う。
-# 解決判定は status と指摘だけを見る。git の追跡は見ない。
-# 最新は NNN の数値、同一 NNN は日付、その次は SPEC が REVIEW より新しい。
-# このファイルは source する。単体では削除も列挙もしない。
-# 新形式のセッションファイル名か（探索対象を名前で検証する）
-# YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md を1か所で解析し、
-# SESSION_DATE / SESSION_SLUG / SESSION_SEQ / SESSION_KIND に格納する。
 session_name_re='^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-([0-9]+)-(REVIEW|SPEC)\.md$'
 SESSION_DATE=""
 SESSION_SLUG=""
@@ -27,25 +19,16 @@ parse_session() {
 is_session_file_name() {
   parse_session "$1"
 }
-# YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md -> <slug>
-# slug は貪欲に取り、末尾の数字を NNN とする（slug 内の数字列に騙されない）
 slug_of() {
   parse_session "$1" || return 1
   printf '%s\n' "$SESSION_SLUG"
 }
 
-# YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md -> REVIEW / SPEC
 kind_of() {
   parse_session "$1" || return 1
   printf '%s\n' "$SESSION_KIND"
 }
 
-# <a> が <b> より新しいか（mtime に依存しない。セッション内の一貫した全順序）
-# 1) NNN の数値順（共有連番なのでセッション内の論理順はこれで決まる）
-# 2) 同一 NNN なら日付（文字列）
-# 3) 同一日付なら SPEC を REVIEW より新しく扱う（新しい SPEC を消さない安全側）
-# 4) それも同じならファイル名（同値でも最新を1件に定めるため）
-# 日付が逆転していても NNN が大きいファイルを新しいとみなす（R-001）。
 is_newer() {
   local da db sa sb ka kb
   parse_session "$1" || return 1
@@ -70,7 +53,6 @@ is_newer() {
   fi
   [[ "${1##*/}" > "${2##*/}" ]]
 }
-# frontmatter の status（ichy-review / list-findings.sh と同じ解釈）
 report_status() {
   awk '
     NR == 1 && /^---\r?$/ { in_fm = 1; next }
@@ -87,7 +69,6 @@ report_status() {
   ' "$1"
 }
 
-# "総指摘数 未対応数" を返す（HTML コメントとコードフェンス内は無視）
 findings_summary() {
   awk '
     BEGIN { region = "normal"; total = 0; open = 0; id = "" }
@@ -132,7 +113,6 @@ findings_summary() {
     }
   ' "$1"
 }
-# REVIEW 単体が「対応済み」か（status と指摘の状態だけを見る。git 追跡などの安全弁は見ない）
 is_review_resolved() {
   local f="$1" st total open
   st="$(report_status "$f")"
@@ -140,9 +120,8 @@ is_review_resolved() {
   [[ "${unclosed:-0}" == "0" ]] || return 1
   case "$st" in
     ok | fixed) ;;
-    superseded) return 0 ;; # 新レポートに置換済み = このセッションは終わっている
+    superseded) return 0 ;;
     open | partial)
-      # 指摘0件なら対応不要で終わった（未記入テンプレート含む）
       ((total == 0)) && return 0
       return 1
       ;;

@@ -30,8 +30,6 @@
 # git 管理下は --allow-tracked のときだけ対象になる（SPEC も同じ）。
 set -euo pipefail
 
-# ファイル名、最新順、REVIEW の解決判定は session-classify.sh。
-# list-open-sessions.sh と同じ規則である。
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
 
 
