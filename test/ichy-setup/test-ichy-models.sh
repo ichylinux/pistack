@@ -249,7 +249,7 @@ assert_contains "$out" "PdM: claude-model: claude-opus-5-5" "claude host show pr
 assert_not_contains "$out" "ichy-models.sh set pdm --model" \
   "claude host show does not offer the pi model example"
 
-expect_status 2 "provider still requires a pi model" set pdm --provider only --cursor-model claude-opus-5-5-xhigh
+expect_status 2 "provider still requires a pi model" set pdm --provider only --cursor-model claude-opus-5-5-xhigh --host cursor
 expect_status 1 "failed set does not write cursor_model" get pdm cursor_model
 [[ ! -e "$tmpd/cursor.conf" ]] || fail "rejected set must not create the config"
 
@@ -258,7 +258,7 @@ expect_status 2 "--host needs a value" launch implementer --host
 expect_status 2 "unknown host" launch implementer --host wind
 assert_contains "$(cat "$tmpd/last.err")" "unknown host" "unknown host message"
 
-bash "$S" set implementer --cursor-model claude-opus-5-5-xhigh >/dev/null
+bash "$S" set implementer --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null
 assert_eq "claude-opus-5-5-xhigh" "$(get_value implementer cursor_model)" "cursor_model roundtrip"
 expect_status 1 "cursor_model does not require a pi model" get implementer model
 assert_eq "cursor-model: claude-opus-5-5-xhigh" "$(bash "$S" launch implementer --host cursor)" "launch --host cursor prints the slug"
@@ -266,17 +266,17 @@ assert_eq "pi" "$(bash "$S" launch implementer)" "launch without --host stays th
 assert_eq "pi" "$(bash "$S" launch implementer --host pi)" "--host pi matches launch without --host"
 assert_contains "$(cat "$tmpd/cursor.conf")" "implementer_cursor_model=claude-opus-5-5-xhigh" "config stores cursor_model"
 
-bash "$S" set reviewer --cursor-model=claude-opus-5-5-xhigh >/dev/null
+bash "$S" set reviewer --cursor-model=claude-opus-5-5-xhigh --host cursor >/dev/null
 assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "equals form sets cursor_model"
 
-bash "$S" set implementer --cursor-model "" >/dev/null
+bash "$S" set implementer --cursor-model "" --host cursor >/dev/null
 expect_status 1 "empty cursor_model deletes the key" get implementer cursor_model
 assert_not_contains "$(cat "$tmpd/cursor.conf")" "implementer_cursor_model=" "empty value removes the key"
 assert_eq "cursor-model: inherit" "$(bash "$S" launch implementer --host cursor)" "cleared cursor_model inherits"
 assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "clearing one role keeps the other"
 
 for bad in 'has space' 'semi;colon' '$(id)' '`id`' 'quote"x' "single'x" '--offline' 'pipe|x' 'amp&x' 'slug[xhigh]'; do
-  expect_status 2 "unsafe cursor_model rejected: $bad" set reviewer --cursor-model "$bad"
+  expect_status 2 "unsafe cursor_model rejected: $bad" set reviewer --cursor-model "$bad" --host cursor
 done
 assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "rejected cursor_model values do not change the config"
 
@@ -329,13 +329,13 @@ assert_status 2 "$ec" "launch --host cursor rejects an invalid stored pi model"
 assert_not_contains "$(cat "$tmpd/launchm.out")" "cursor-model:" "cursor launch does not print when a pi field is invalid"
 
 export ICHY_SETUP_CONFIG="$tmpd/cursor.conf"
-bash "$S" set reviewer --provider cmd --model deepseek/x --thinking high --cursor-model claude-opus-5-5-xhigh >/dev/null
+bash "$S" set reviewer --provider cmd --model deepseek/x --thinking high --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null
 bash "$S" unset reviewer >/dev/null
 expect_status 1 "unset clears cursor_model" get reviewer cursor_model
 expect_status 1 "unset still clears model" get reviewer model
 assert_not_contains "$(cat "$tmpd/cursor.conf")" "reviewer_cursor_model=" "unset removes the cursor_model key"
 
-expect_status 2 "--check needs a pi model" set pdm --cursor-model claude-opus-5-5-xhigh --check
+expect_status 2 "--check needs a pi model" set pdm --cursor-model claude-opus-5-5-xhigh --check --host cursor
 expect_status 1 "--check does not write cursor_model when it fails" get pdm cursor_model
 
 cat >"$tmpd/bin/agent" <<'FAKE'
@@ -351,12 +351,12 @@ exit 99
 FAKE
 chmod +x "$tmpd/bin/cursor"
 
-PATH="$tmpd/bin:$PATH" bash "$S" set pdm --cursor-model claude-opus-5-5-xhigh >/dev/null ||
+PATH="$tmpd/bin:$PATH" bash "$S" set pdm --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null ||
   fail "set --cursor-model should not call agent or cursor"
 assert_eq "claude-opus-5-5-xhigh" "$(get_value pdm cursor_model)" "cursor_model written without an agent CLI"
 
 PATH="$tmpd/bin:$PATH" ICHY_PI="$tmpd/bin/pi" bash "$S" set implementer \
-  --provider alpha --model alpha-model --cursor-model claude-opus-5-5-xhigh --check >/dev/null ||
+  --provider alpha --model alpha-model --cursor-model claude-opus-5-5-xhigh --check --host cursor >/dev/null ||
   fail "--check should accept a pi model and leave cursor_model unchecked"
 assert_eq "alpha-model" "$(get_value implementer model)" "--check still writes the pi model"
 assert_eq "claude-opus-5-5-xhigh" "$(get_value implementer cursor_model)" "--check still writes cursor_model"
@@ -481,7 +481,7 @@ assert_not_contains "$(cat "$tmpd/inherit.conf")" "reviewer_provider=" "unset re
 expect_status 1 "unset leaves no reviewer model" get reviewer model
 
 # pi の --inherit は cursor のキーを変えない
-ICHY_SETUP_HOST=pi bash "$S" set reviewer --cursor-model slug-1 >/dev/null
+ICHY_SETUP_HOST=cursor bash "$S" set reviewer --cursor-model slug-1 >/dev/null
 ICHY_SETUP_HOST=pi bash "$S" set reviewer --inherit >/dev/null
 body="$(cat "$tmpd/inherit.conf")"
 assert_contains "$body" "reviewer_cursor_model=slug-1" "pi --inherit leaves cursor_model alone"
@@ -532,7 +532,7 @@ assert_eq "pi" "$out" "no host env falls back to pi"
 export ICHY_SETUP_CONFIG="$tmpd/claude.conf"
 expect_status 1 "claude_model is unset before writing" get implementer claude_model
 
-bash "$S" set implementer --claude-model claude-sonnet-5 >/dev/null
+bash "$S" set implementer --claude-model claude-sonnet-5 --host claude >/dev/null
 assert_eq "claude-sonnet-5" "$(get_value implementer claude_model)" "claude_model roundtrip"
 expect_status 1 "claude_model does not require a pi model" get implementer model
 assert_contains "$(cat "$tmpd/claude.conf")" "implementer_claude_model=claude-sonnet-5" "config stores claude_model"
@@ -557,7 +557,26 @@ assert_contains "$out" "[cursor] cursor_model（Task の model、このホスト
 assert_contains "$out" "PdM: claude-model:" "claude show ends with the claude slug guidance"
 assert_not_contains "$out" "ichy-models.sh set pdm --model" "claude show does not suggest the pi model flag"
 
-# 別ホストのフィールドへ書いたときは note を出す（4通り）
+# 別ホストのセクションを指す slug フィールドは書き込み先を明示しない限り拒否する（exit 2）
+reject_case() { # <host> <expected> <args...>
+  local host="$1" expected="$2" cfg ec
+  shift 2
+  cfg="$tmpd/reject-$host.conf"
+  rm -f "$cfg"
+  set +e
+  ICHY_SETUP_CONFIG="$cfg" ICHY_SETUP_HOST="$host" bash "$S" "$@" >"$cfg.out" 2>"$cfg.err"
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "reject on $host: $*"
+  assert_contains "$(cat "$cfg.err")" "$expected" "reject on $host names $expected"
+  [[ ! -e "$cfg" ]] || fail "rejected set on $host must not create the config"
+}
+reject_case pi "--host cursor" set implementer --cursor-model cursor-slug
+reject_case pi "--host claude" set implementer --claude-model claude-sonnet-5
+reject_case cursor "--host claude" set implementer --claude-model claude-sonnet-5
+reject_case claude "--host cursor" set implementer --cursor-model cursor-slug
+
+# provider/model/thinking の note は従来どおり出す（slug の note は exit 2 に変わった）
 note_case() { # <host> <expected> <args...>
   local host="$1" expected="$2" cfg
   shift 2
@@ -567,18 +586,15 @@ note_case() { # <host> <expected> <args...>
 }
 note_case claude "provider/model/thinking are not used on the claude host (use --claude-model)" \
   set implementer --model some-model
-note_case pi "claude_model is only read on the claude host" set implementer --claude-model claude-sonnet-5
-note_case cursor "claude_model is only read on the claude host" set implementer --claude-model claude-sonnet-5
-note_case claude "cursor_model is only read on the cursor host" set implementer --cursor-model claude-sonnet-5
 
 # pi フィールドだけを書いても [claude] の見出しは作る（空の節でも読める）
 printf '' >"$tmpd/pi-only.conf"
 ICHY_SETUP_CONFIG="$tmpd/pi-only.conf" ICHY_SETUP_HOST=pi bash "$S" set pdm --model anthro/x >/dev/null
 grep -q '^\[claude\]$' "$tmpd/pi-only.conf" || fail "pi-only set must keep the claude heading"
 
-bash "$S" set reviewer --claude-model=claude-opus-5-5 >/dev/null
+bash "$S" set reviewer --claude-model=claude-opus-5-5 --host claude >/dev/null
 assert_eq "claude-opus-5-5" "$(get_value reviewer claude_model)" "equals form sets claude_model"
-bash "$S" set implementer --claude-model "" >/dev/null
+bash "$S" set implementer --claude-model "" --host claude >/dev/null
 expect_status 1 "empty claude_model deletes the key" get implementer claude_model
 assert_not_contains "$(cat "$tmpd/claude.conf")" "implementer_claude_model=" "empty value removes the claude key"
 assert_eq "claude-opus-5-5" "$(get_value reviewer claude_model)" "clearing one role keeps the other"
@@ -586,7 +602,7 @@ bash "$S" unset reviewer >/dev/null
 expect_status 1 "unset clears claude_model" get reviewer claude_model
 
 for bad in 'has space' 'semi;colon' '$(id)' '--offline' 'slug[xhigh]'; do
-  expect_status 2 "unsafe claude_model rejected: $bad" set reviewer --claude-model "$bad"
+  expect_status 2 "unsafe claude_model rejected: $bad" set reviewer --claude-model "$bad" --host claude
 done
 
 printf 'implementer_claude_model=--offline\n' >"$tmpd/bad-claude.conf"

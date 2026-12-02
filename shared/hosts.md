@@ -90,9 +90,9 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 `ichy-models.sh launch <role> --host <host>` は、`pi` なら起動コマンド、`cursor` なら `cursor-model: <slug>`、`claude` なら `claude-model: <slug>`、未設定なら `inherit` を出す。
 
-検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると両方のセクションに書く）。
+検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると、検出ホストと違う slug は exit 2 になる）。
 
-`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグ（`--cursor-model` / `--claude-model` や `--provider` など）はフィールドのセクションへ書き、検出ホストと違うセクションなら note を出す。`dispatch.sh` は `[pi]` だけを読む。
+`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が検出ホストと違うセクションを指すときは exit 2 で拒否する（`--host <書き込み先>` を明示すれば書ける）。`dispatch.sh` は `[pi]` だけを読む。
 
 ## ネスト禁止
 

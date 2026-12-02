@@ -83,7 +83,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set <role> --<slug フラグ> "<slug>"
    ```
-   - 1回の実行でフラグを1つだけ渡す。他ホストのフラグと併記しない（併記すると両方のセクションに書く）。
+   - 1回の実行でフラグを1つだけ渡す。他ホストの slug フラグは検出ホストと違うセクションを指すと exit 2 になる（書き込み先を意図するときは `HOSTS.md` のモデル節に従って明示する）。
    - `--thinking` は `--effort` でもよい。
    - provider が不要（`provider/model` 形式の model を使う等）なら `--provider` を省く。
    - 項目単位で継承する（model は決め打ち、effort だけ親）なら、その項目に `inherit` を渡す（例: `--thinking inherit`）。
@@ -107,7 +107,7 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `host` | 検出したホスト id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示（ホストはパスを変えない） |
 | `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1。`inherit` も未設定と同じ exit 1） |
-| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--claude-model S] [--inherit] [--check] [--host H]` | 値を書き込む。ホスト固有のモデル slug は provider と model を要求しない。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可） |
+| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--claude-model S] [--inherit] [--check] [--host H]` | 値を書き込む。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可） |
 | `unset <role> [--host H]` | そのロールのキーを消す（ホスト固有のモデル slug を含む） |
 | `launch <role> [--host H]` | そのホスト向けのモデル指定を表示（未設定なら `inherit`。詳細は `HOSTS.md`） |
 | `validate [--host H]` | 設定ファイルの全セクションを検証（不正なら exit 2） |
@@ -119,7 +119,7 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 - 子起動スクリプトや他の SKILL.md を直接編集してモデルを埋め込む（設定はこのスキルに集約する）。
 - ユーザの確認なしに `unset` や上書きをする。
 - 親継承を選んだときにキーを消すだけにする（`--inherit` で `inherit` を記録し、意思をファイルに残す）。
-- 別ホストのセクションの値を変える（書き込み先は `HOSTS.md` のモデル節に従う。明示フラグは対象セクションへ書き、違えば note を出す）。
+- 別ホストのセクションの値を暗黙に変える（slug フラグが検出ホストと違うセクションを指すと exit 2。書き込み先を意図するときは `HOSTS.md` のモデル節に従って明示する）。
 - 1メッセージで複数ロールをまとめて聞く（1問1ロールで進める）。
 - `--check` の確認対象が無いときに、存在しないモデル ID を書き込む（確認できないときは、その旨を伝える）。
 - ホスト間で model id を写す。ユーザが slug を言っていなければ作らず、1回だけ聞く。

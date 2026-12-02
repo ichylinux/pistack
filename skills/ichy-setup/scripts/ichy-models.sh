@@ -14,8 +14,10 @@
 #        reviewer (ichy-review, ichy-fix, ichy-cleanup)
 # One file, three sections. [pi] holds provider/model/thinking.
 # [cursor] holds cursor_model, [claude] holds claude_model. get and set follow
-# the field, not the detected host. The detected host only labels show, launch,
-# and the note printed when a write touches another host's section.
+# the field, not the detected host. The detected host labels show and launch,
+# prints a note when provider/model/thinking is written on cursor or claude, and
+# rejects a host model slug that targets another host's section: pass --host
+# <cursor|claude> to write it, or run set on that host.
 # Config: ${ICHY_SETUP_CONFIG} if set, else
 #         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
 #         A headerless file puts *_cursor_model in [cursor], *_claude_model in
@@ -645,6 +647,15 @@ cmd_set() {
     die "--inherit has nothing to check (use --check with a concrete model)"
   fi
 
+  # A host model slug is read on one host only. Writing it from another host
+  # stores a value that host never reads, so refuse and name the way to write it.
+  if [[ $c_set -eq 1 && "$HOST" != "cursor" ]]; then
+    die "--cursor-model writes the cursor section, but the detected host is $HOST (add --host cursor, or set it on the cursor host)"
+  fi
+  if [[ $d_set -eq 1 && "$HOST" != "claude" ]]; then
+    die "--claude-model writes the claude section, but the detected host is $HOST (add --host claude, or set it on the claude host)"
+  fi
+
   if [[ $p_set -eq 1 ]]; then p="$p_val"; else p="$(read_value "$role" provider || true)"; fi
   if [[ $m_set -eq 1 ]]; then m="$m_val"; else m="$(read_value "$role" model || true)"; fi
   if [[ $t_set -eq 1 ]]; then t="$t_val"; else t="$(read_value "$role" thinking || true)"; fi
@@ -695,19 +706,6 @@ cmd_set() {
   if [[ "$HOST" == "claude" && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ) ]]; then
     printf 'ichy-models: note: provider/model/thinking are not used on the claude host (use --claude-model)\n' >&2
   fi
-  if [[ "$HOST" == "pi" && $c_set -eq 1 ]]; then
-    printf 'ichy-models: note: cursor_model is only read on the cursor host\n' >&2
-  fi
-  if [[ "$HOST" == "pi" && $d_set -eq 1 ]]; then
-    printf 'ichy-models: note: claude_model is only read on the claude host\n' >&2
-  fi
-  if [[ "$HOST" == "cursor" && $d_set -eq 1 ]]; then
-    printf 'ichy-models: note: claude_model is only read on the claude host\n' >&2
-  fi
-  if [[ "$HOST" == "claude" && $c_set -eq 1 ]]; then
-    printf 'ichy-models: note: cursor_model is only read on the cursor host\n' >&2
-  fi
-
   if [[ $p_set -eq 1 ]]; then write_value "$role" provider "$p"; fi
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
