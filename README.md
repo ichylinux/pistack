@@ -103,7 +103,7 @@ Claude Code 向けの補足:
 コード / diff / 文書 / 設計をレビューし、**詳細は Markdown レポートに保存、チャットには要約のみ**を返す。エージェント間のレビュー受け渡しはレポートファイルで行う。
 
 - 呼び出し: Pi は `/skill:ichy-review [対象] [タイトル]`（`/skill:ichy` で補完候補に出る）、Cursor は `/ichy-review`、Claude Code は `/skill-ichy-review`。または「レビューして」系の依頼で自動選択。引数はスキルへの要求として渡される
-- 既定の対象: 未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）
+- 既定の対象: 名指しが無ければ `skills/ichy-cleanup/scripts/list-open-sessions.sh` の先頭。未完了セッション（`review-open` / `spec-pending`）は、コミット済みでも `git status` が綺麗でも先に再開する。`no open session` のときだけ未コミットの変更（`git status --short` / `git diff` / `git diff --cached` / 未追跡ファイル）。`.pistack/` はその戻り先に含めない。パス、PR、ファイル名、別の題名は明示で、セッションより優先する。複数あるときは最新だけを再開し、残りは要約に名前を書く
 - 保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
 - ファイル名: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`
   - `slug` はタイトルの正規化で、**最大60文字（超過分は切り捨て）**。SPEC / REVIEW / ASK で同じ上限・同じ規則
@@ -201,6 +201,7 @@ Claude Code 向けの補足:
 プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。序盤ゲートの ASK ファイルだけは PdM が書く。
 
 - 呼び出し: Pi は `/skill:ichy-mode <依頼>`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼。ホスト判定と子の起動方法は `shared/hosts.md` に従う（Cursor と Claude Code は in-process の Task / `Agent`、Pi は `dispatch.sh`）。
+- 既定の対象: 名指しが無ければ `skills/ichy-cleanup/scripts/list-open-sessions.sh` の先頭（`review-open` か `spec-pending`）。コミット済みでも、作業ツリーが綺麗でも、そのセッションが作業である。`no open session` のときだけ未コミットの変更。`.pistack/` は戻り先に含めない。明示のパス、PR、ファイル名、別題名は優先する。他の未完了は要約に名前だけ書き、再開は最新の1件で、並列にしない
 - 標準フローの前に序盤ゲートを1回置く。位置は execute の前、および review と fix の周の前である。対象は `実装して`、`仕様だけ先に`、`レビューして直して`、`指摘に対応して` で、`レビューして` 単独と cleanup では走らない。
 - 新規実装は序盤ゲートのあと `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。次の `fix` は `list-findings.sh --must-fix` が1行以上のときだけ起動する。low と info だけでは周を重ねない。既存の指摘対応は `fix` を1回で終える。レビュータイトルは途中で変えない（同タイトル＝1セッション）
 - 実装完了を依頼されたときだけ、セッション完了後に掃除へ進む。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言うことである。最新 REVIEW の `list-findings.sh --must-fix` が空なら、そのタイトルのセッションだけを `cleanup --apply` する。件数は再確認しない。must-fix が残るときは cleanup しない。普通の「実装して」はファイルを残して終わる。タスク文に「ユーザは削除を承認済み」と、そのセッションの最新 `*-REVIEW.md` の絶対パスを書く。子に渡す対象は、その絶対パスだけにする。PdM が直接削除しない。未解決のセッション、ASK、他タイトルは消さない
