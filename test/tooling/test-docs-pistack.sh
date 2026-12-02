@@ -58,7 +58,15 @@ has README.md 'git 管理は任意'
 lacks README.md 'git 管理外'
 has README.md 'pdir=.pistack'
 has README.md '`tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/` で連番は維持される。'
-tmp_hits="$(grep -oF 'tmp/pistack' README.md | wc -l | tr -d ' ')"
+# bash 3.2 のイメージは BusyBox grep で、grep -o は1行に1件しか出さない。
+tmp_hits=0
+while IFS= read -r line || [[ -n "$line" ]]; do
+  rest="$line"
+  while [[ "$rest" == *tmp/pistack* ]]; do
+    tmp_hits=$((tmp_hits + 1))
+    rest="${rest#*tmp/pistack}"
+  done
+done < README.md
 [[ "$tmp_hits" -eq 2 ]] || fail "README.md should mention tmp/pistack only in the leftover sentence (got $tmp_hits)"
 lacks README.md 'カレントの `tmp/pistack/`'
 lacks README.md '実行ディレクトリに `tmp/` があれば'
