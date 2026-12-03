@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
+# 旧形式のリネーム手順は残さない。手順の実行はしない。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SKILL="$ROOT/skills/ichy-review/SKILL.md"
 LF="$ROOT/skills/ichy-fix/scripts/list-findings.sh"
+CR="$ROOT/skills/ichy-cleanup/scripts/cleanup-reviews.sh"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
 
@@ -15,7 +18,12 @@ assert_contains() {
   [[ "$1" == *"$2"* ]] || fail "$3"
 }
 
-migration_snippet="$(
+assert_not_contains() {
+  [[ "$1" != *"$2"* ]] || fail "$3"
+}
+
+# AC-001: 手順のコードブロックとリネーム文は無く、探索されない記述は残る
+procedure="$(
   awk '
     /^[[:space:]]*(```|~~~)/ {
       if (in_code) {
@@ -30,126 +38,107 @@ migration_snippet="$(
     }
     in_code {
       buf = buf $0 "\n"
-      if ($0 ~ /-REVIEW-\*\.md/) match_block = 1
+      if ($0 ~ /pdir=\.pistack\/sessions/ || $0 ~ /-REVIEW-\*\.md/) match_block = 1
     }
-  ' "$ROOT/skills/ichy-review/SKILL.md"
+  ' "$SKILL"
 )"
-[[ -n "$migration_snippet" ]] || fail "SKILL.md migration snippet not found"
+[[ -z "$procedure" ]] || fail "SKILL.md still has a rename procedure block"
+assert_not_contains "$(cat "$SKILL")" 'pdir=.pistack/sessions' "SKILL.md must not contain the procedure"
+assert_not_contains "$(cat "$SKILL")" '残したい旧レポートは、保存先で次を実行してリネームする' "SKILL.md must not tell the reader to rename"
+assert_contains "$(cat "$SKILL")" '旧形式' "SKILL.md must still name the old format"
+assert_contains "$(cat "$SKILL")" '探索されない' "SKILL.md must still say the old format is not scanned"
+for script in "$LF" "$CR"; do
+  assert_not_contains "$(cat "$script")" 'rename to' "$script must not instruct a rename"
+done
 
-run_migration() {
-  local d="$1" err="$2"
-  (cd "$d" && bash -c "$migration_snippet") 2>"$err"
-}
-
-run_migration_with_tmp_dir() {
-  local d="$1" err="$2" host="$3"
-  (cd "$d" && NEW_REVIEW_TMP_DIR="$host" bash -c "$migration_snippet") 2>"$err"
-}
-
-write_report() { # <path> <body>
+write_report() { # <path> <status> <body>
   cat >"$1" <<EOF
 ---
-status: open
+status: $2
 ---
-### R-001 [high] $2
+### R-001 [high] $3
 
-- 状態: open
+- 状態: $2
 EOF
 }
 
-legacy_left() { # <dir>
-  find "$1" -maxdepth 1 -name '*-REVIEW-*' | wc -l | tr -d ' '
+listing() { # <dir> <outfile>
+  local f
+  : >"$2"
+  for f in "$1"/*; do
+    [[ -f "$f" ]] || continue
+    printf '%s\n' "${f##*/}"
+  done | sort >"$2"
 }
 
-# --- (b) 旧形式のみ: 従来どおりリネームされ、内容が変わらない ---
-d="$tmpd/legacy-only/.pistack/sessions"
-mkdir -p "$d" "$tmpd/expected"
-write_report "$d/2025-01-01-REVIEW-alpha-001.md" "legacy alpha"
-write_report "$d/2025-01-01-REVIEW-beta-002.md" "legacy beta"
-cp "$d/2025-01-01-REVIEW-alpha-001.md" "$tmpd/expected/alpha"
-cp "$d/2025-01-01-REVIEW-beta-002.md" "$tmpd/expected/beta"
-
-set +e
-run_migration "$tmpd/legacy-only" "$tmpd/legacy-only-err"
-ec=$?
-set -e
-[[ "$ec" -eq 0 ]] || fail "migration of legacy-only dir should exit 0 (got $ec)"
-[[ ! -s "$tmpd/legacy-only-err" ]] || fail "legacy-only migration should not warn"
-
-[[ -f "$d/2025-01-01-alpha-001-REVIEW.md" ]] || fail "alpha should be renamed"
-[[ -f "$d/2025-01-01-beta-002-REVIEW.md" ]] || fail "beta should be renamed"
-cmp -s "$d/2025-01-01-alpha-001-REVIEW.md" "$tmpd/expected/alpha" || fail "alpha content changed"
-cmp -s "$d/2025-01-01-beta-002-REVIEW.md" "$tmpd/expected/beta" || fail "beta content changed"
-[[ "$(legacy_left "$d")" -eq 0 ]] || fail "legacy filenames should be gone"
-
-# 移行後は既存ツールから見える（旧形式のヒントも出ない）
-out="$("$LF" "$d/2025-01-01-alpha-001-REVIEW.md" --all)"
-assert_contains "$out" "legacy alpha" "renamed report is readable"
-set +e
-out="$("$LF" "$d" --all 2>"$tmpd/legacy-only-list-err")"
-ec=$?
-set -e
-[[ "$ec" -eq 0 ]] || fail "renamed reports should be scanned (got $ec)"
-[[ ! -s "$tmpd/legacy-only-list-err" ]] || fail "renamed reports must not produce a legacy hint"
-
-# --- (a) 旧新同名: 新形式を上書きせず、衝突を stderr に出して exit 0 ---
-d="$tmpd/collision/.pistack/sessions"
+# AC-002: 旧形式2件と無関係1件。件数だけ出て rename せず、本文は出ず、名前は変わらない
+d="$tmpd/mixed"
 mkdir -p "$d"
-write_report "$d/2025-01-02-REVIEW-gamma-001.md" "OLD CONTENT"
-write_report "$d/2025-01-02-gamma-001-REVIEW.md" "NEW CONTENT"
-
-set +e
-run_migration "$tmpd/collision" "$tmpd/collision-err"
-ec=$?
-set -e
-[[ "$ec" -eq 0 ]] || fail "collision migration should exit 0 (got $ec)"
-assert_contains "$(cat "$tmpd/collision-err")" 'skip (exists): 2025-01-02-REVIEW-gamma-001.md -> 2025-01-02-gamma-001-REVIEW.md' "collision should be reported on stderr"
-assert_contains "$(cat "$d/2025-01-02-gamma-001-REVIEW.md")" "NEW CONTENT" "new-format report must not be overwritten"
-assert_contains "$(cat "$d/2025-01-02-REVIEW-gamma-001.md")" "OLD CONTENT" "colliding legacy report must be left in place"
-
-# --- (c) 移行済みディレクトリ: 何も移行せず、0 件のメッセージを出して exit 0 ---
-d="$tmpd/migrated/.pistack/sessions"
-mkdir -p "$d"
-write_report "$d/2025-01-03-delta-001-REVIEW.md" "delta"
-cp "$d/2025-01-03-delta-001-REVIEW.md" "$tmpd/expected/delta"
-
-set +e
-run_migration "$tmpd/migrated" "$tmpd/migrated-err"
-ec=$?
-set -e
-[[ "$ec" -eq 0 ]] || fail "already-migrated dir should exit 0 (got $ec)"
-assert_contains "$(cat "$tmpd/migrated-err")" "移行対象の旧形式レポートはありません: .pistack/sessions" "already-migrated dir should report nothing to migrate"
-cmp -s "$d/2025-01-03-delta-001-REVIEW.md" "$tmpd/expected/delta" || fail "migrated report changed"
-
-# --- (d) 無関係な notes-REVIEW-bar.md: 変更せず、0 件のメッセージを出して exit 0 ---
-d="$tmpd/unrelated/.pistack/sessions"
-mkdir -p "$d"
+write_report "$d/2025-01-01-REVIEW-alpha-001.md" open "LEGACY ALPHA BODY"
+write_report "$d/2025-01-02-REVIEW-beta-001.md" open "LEGACY BETA BODY"
 echo 'not a report' >"$d/notes-REVIEW-bar.md"
-cp "$d/notes-REVIEW-bar.md" "$tmpd/expected/notes"
+listing "$d" "$tmpd/mixed-before"
 
 set +e
-run_migration "$tmpd/unrelated" "$tmpd/unrelated-err"
+out="$("$LF" "$d" --all 2>"$tmpd/mixed-err")"
 ec=$?
 set -e
-[[ "$ec" -eq 0 ]] || fail "unrelated file should not fail migration (got $ec)"
-assert_contains "$(cat "$tmpd/unrelated-err")" "移行対象の旧形式レポートはありません: .pistack/sessions" "unrelated file should report nothing to migrate"
-cmp -s "$d/notes-REVIEW-bar.md" "$tmpd/expected/notes" || fail "unrelated file changed"
-[[ -f "$d/notes-REVIEW-bar.md" ]] || fail "unrelated file must survive migration"
+[[ "$ec" -eq 1 ]] || fail "dir without a new-format report should exit 1 (got $ec)"
+assert_contains "$(cat "$tmpd/mixed-err")" "2 legacy report(s) ignored in $d" "list-findings should count only old-format names"
+assert_not_contains "$(cat "$tmpd/mixed-err")" "rename" "list-findings stderr must not instruct a rename"
+assert_not_contains "$out" "LEGACY ALPHA BODY" "old-format body must not be listed"
+assert_not_contains "$out" "LEGACY BETA BODY" "old-format body must not be listed"
+listing "$d" "$tmpd/mixed-after"
+cmp -s "$tmpd/mixed-before" "$tmpd/mixed-after" || fail "list-findings must not rename files"
+[[ ! -e "$d/2025-01-01-alpha-001-REVIEW.md" ]] || fail "list-findings must not create a renamed alpha report"
+[[ ! -e "$d/2025-01-02-beta-001-REVIEW.md" ]] || fail "list-findings must not create a renamed beta report"
 
-mkdir -p "$tmpd/leftover/tmp/pistack" "$tmpd/leftover-host/pistack"
-write_report "$tmpd/leftover/tmp/pistack/2025-01-04-REVIEW-epsilon-001.md" "epsilon"
-cp "$tmpd/leftover/tmp/pistack/2025-01-04-REVIEW-epsilon-001.md" "$tmpd/expected/epsilon"
-write_report "$tmpd/leftover-host/pistack/2025-01-04-REVIEW-zeta-001.md" "zeta"
+# AC-003: 同じ並びに解決済みの新形式を足すと、cleanup はそれだけ消し、rename しない
+write_report "$d/2025-01-03-current-001-REVIEW.md" fixed "NEW FORMAT BODY"
+listing "$d" "$tmpd/cleanup-before"
 
 set +e
-run_migration_with_tmp_dir "$tmpd/leftover" "$tmpd/leftover-err" "$tmpd/leftover-host"
+out="$("$CR" "$d" --apply 2>"$tmpd/cleanup-err")"
 ec=$?
 set -e
-[[ "$ec" -eq 0 ]] || fail "leftover migration should exit 0 (got $ec)"
-assert_contains "$(cat "$tmpd/leftover-err")" "移行対象の旧形式レポートはありません: .pistack/sessions" "files left in tmp/pistack are not the migration target"
-[[ -f "$tmpd/leftover/tmp/pistack/2025-01-04-REVIEW-epsilon-001.md" ]] || fail "file left in tmp/pistack must not be renamed"
-[[ ! -e "$tmpd/leftover/.pistack" ]] || fail "snippet must not create pistack"
-[[ -f "$tmpd/leftover-host/pistack/2025-01-04-REVIEW-zeta-001.md" ]] || fail "NEW_REVIEW_TMP_DIR host must not be renamed"
-[[ ! -e "$tmpd/leftover-host/pistack/2025-01-04-zeta-001-REVIEW.md" ]] || fail "env host must stay a legacy name"
+[[ "$ec" -eq 0 ]] || fail "cleanup of a resolved new-format report should exit 0 (got $ec)"
+assert_contains "$(cat "$tmpd/cleanup-err")" "2 legacy report(s) ignored in $d" "cleanup should count only old-format names"
+assert_not_contains "$(cat "$tmpd/cleanup-err")" "rename" "cleanup stderr must not instruct a rename"
+assert_contains "$out" "2025-01-03-current-001-REVIEW.md" "resolved new-format report is the delete candidate"
+[[ ! -e "$d/2025-01-03-current-001-REVIEW.md" ]] || fail "resolved new-format report should be deleted"
+[[ -f "$d/2025-01-01-REVIEW-alpha-001.md" ]] || fail "legacy alpha must stay"
+[[ -f "$d/2025-01-02-REVIEW-beta-001.md" ]] || fail "legacy beta must stay"
+[[ -f "$d/notes-REVIEW-bar.md" ]] || fail "unrelated file must stay"
+[[ ! -e "$d/2025-01-01-alpha-001-REVIEW.md" ]] || fail "cleanup must not rename alpha"
+[[ ! -e "$d/2025-01-02-beta-001-REVIEW.md" ]] || fail "cleanup must not rename beta"
+grep -qxF '2025-01-01-REVIEW-alpha-001.md' "$tmpd/cleanup-before"
+grep -qxF '2025-01-02-REVIEW-beta-001.md' "$tmpd/cleanup-before"
+grep -qxF 'notes-REVIEW-bar.md' "$tmpd/cleanup-before"
+
+# AC-004: 旧形式だけ。探索せず、件数を出し、削除もリネームもしない
+d="$tmpd/legacy-only"
+mkdir -p "$d"
+write_report "$d/2025-01-04-REVIEW-gamma-001.md" open "LEGACY ONLY BODY"
+
+set +e
+out="$("$LF" "$d" --all 2>"$tmpd/only-err")"
+ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "old-format-only dir should exit 1 (got $ec)"
+[[ -z "$out" ]] || fail "old-format-only dir should not list a body"
+assert_contains "$(cat "$tmpd/only-err")" "1 legacy report(s) ignored in $d" "old-format-only dir should count the ignored report"
+assert_contains "$(cat "$tmpd/only-err")" "no *-REVIEW.md" "old-format-only dir reports no reviews"
+assert_not_contains "$(cat "$tmpd/only-err")" "rename" "old-format-only stderr must not instruct a rename"
+
+set +e
+"$CR" "$d" --apply >"$tmpd/only-cleanup-out" 2>"$tmpd/only-cleanup-err"
+ec=$?
+set -e
+[[ "$ec" -eq 0 ]] || fail "cleanup of an old-format-only dir should exit 0 (got $ec)"
+assert_contains "$(cat "$tmpd/only-cleanup-err")" "1 legacy report(s) ignored in $d" "cleanup should count the ignored report"
+assert_not_contains "$(cat "$tmpd/only-cleanup-err")" "rename" "cleanup of an old-format-only dir must not instruct a rename"
+[[ -f "$d/2025-01-04-REVIEW-gamma-001.md" ]] || fail "cleanup must not delete an old-format report"
+[[ ! -e "$d/2025-01-04-gamma-001-REVIEW.md" ]] || fail "cleanup must not rename an old-format report"
+assert_contains "$(cat "$d/2025-01-04-REVIEW-gamma-001.md")" "LEGACY ONLY BODY" "old-format content must stay"
 
 echo "test-legacy-migrate: OK"
