@@ -32,7 +32,9 @@
  *     親は、状態ファイルがある間だけ子のスキル名とモデルを出し、ファイルが消えたら
  *     直近のスキル名（ichy-mode の実行中なら ichy-mode）に戻す。子の名前は残さない。
  */
-import { readFileSync, realpathSync, statSync } from "node:fs";
+// default のプロパティで呼ぶ。名前付き import も `import * as` も、
+// node:test の mock.method が差し替えた関数を見ない。
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -42,9 +44,9 @@ const APP_TITLE = "π";
 /** 拡張自身の位置からリポジトリの `skills/` を求める（`extensions/` の隣）。 */
 function repoSkillsDir(): string | null {
   try {
-    const file = realpathSync(fileURLToPath(import.meta.url));
+    const file = fs.realpathSync(fileURLToPath(import.meta.url));
     const dir = path.join(path.dirname(path.dirname(file)), "skills");
-    return statSync(dir).isDirectory() ? dir : null;
+    return fs.statSync(dir).isDirectory() ? dir : null;
   } catch {
     return null;
   }
@@ -52,7 +54,7 @@ function repoSkillsDir(): string | null {
 
 function realpathOrNull(target: string): string | null {
   try {
-    return realpathSync(target);
+    return fs.realpathSync(target);
   } catch {
     return null;
   }
@@ -66,9 +68,9 @@ function isUnderSkillsDir(skillsDir: string, file: string): boolean {
 
 function repoRoot(): string | null {
   try {
-    const file = realpathSync(fileURLToPath(import.meta.url));
+    const file = fs.realpathSync(fileURLToPath(import.meta.url));
     const dir = path.dirname(path.dirname(file));
-    return statSync(dir).isDirectory() ? dir : null;
+    return fs.statSync(dir).isDirectory() ? dir : null;
   } catch {
     return null;
   }
@@ -133,9 +135,9 @@ function readOverlay(
 ): { skill: string; model: string } | null {
   const file = stateFilePath(root, key);
   if (!file) return null;
-  let stat: ReturnType<typeof statSync> | undefined;
+  let stat: ReturnType<typeof fs.statSync> | undefined;
   try {
-    stat = statSync(file, { throwIfNoEntry: false });
+    stat = fs.statSync(file, { throwIfNoEntry: false });
   } catch {
     cache.body = null;
     return null;
@@ -153,7 +155,7 @@ function readOverlay(
   } else {
     let text: string;
     try {
-      text = readFileSync(file, "utf8");
+      text = fs.readFileSync(file, "utf8");
     } catch {
       return null;
     }
