@@ -112,7 +112,7 @@ supersedes: []
 ## 9. 実装メモ
 
 - 変更ファイル: `skills/ichy-mode/scripts/dispatch.sh`、`extensions/pistack-title.ts`、`skills/ichy-mode/SKILL.md`、`shared/hosts.md`（末尾の節）、`README.md`、`test/ichy-mode/test-dispatch.sh`、`test/tooling/test-pistack-title.sh`、この SPEC。
-- 検証コマンドと結果（2026-12-03 の REVIEW 005 対応時点。以後は数字だけに依存しない）: `env -u ICHY_MODE_SUBAGENT bash test/ichy-mode/test-dispatch.sh` は exit 0（`test-dispatch: OK`）。`env -u ICHY_MODE_SUBAGENT bash test/tooling/test-pistack-title.sh` は exit 0（`pistack-title: 76 assertions passed` + dispatch integration 2件 + `test-pistack-title: OK`）。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` は exit 0（`verify: all checks passed`）。
+- 検証コマンドと結果（2026-12-03 の REVIEW 005 対応後（テスト追加後）の時点。以後は数字だけに依存しない）: `env -u ICHY_MODE_SUBAGENT bash test/ichy-mode/test-dispatch.sh` は exit 0（`test-dispatch: OK`）。`env -u ICHY_MODE_SUBAGENT bash test/tooling/test-pistack-title.sh` は exit 0（`pistack-title: 76 assertions passed` + dispatch integration 2件 + `test-pistack-title: OK`）。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` は exit 0（`verify: all checks passed`）。
 - 残課題: なし
 - 実装: 表示ラベルは dry-run と同じ `provider` / `model` / `thinking` から作る。model が空なら `inherit`（thinking があれば続ける）。provider が空で model があるときは `inherit/<model>`。thinking が空なら effort は付けない。通常実行だけ stderr に `dispatch: model <role> <skill> <label>` を出し、同じ3行（期限を含む）を状態ファイルへ書く。パスは `ICHY_MODE_TITLE_STATE` か `${TMPDIR:-/tmp}/pistack-subagent-title-<実パスキー>`。子の終了、タイムアウト、SIGTERM では EXIT で消す。`--dry-run` では出さない。子 stderr の tail は従来どおり `--verbose` か失敗のときだけ。拡張は 50ms ごとにそのファイルを読み、ある間だけタイトルを差し替える。消えたら差し替え前のスキル名に戻す。`session_shutdown` では監視を止める。
 

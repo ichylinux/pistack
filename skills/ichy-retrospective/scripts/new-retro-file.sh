@@ -4,8 +4,9 @@
 #   new-retro-file.sh <YYYY-MM-DD-<slug>-<NNN>-SPEC.md|...-REVIEW.md> [--force]
 #
 # Naming: <session-date>-<slug>-RETRO.md, where <session-date> is the date of
-# the session's lowest NNN file. The date keeps the record 1:1 with the session
-# even when a later session reuses the same slug. One session = one RETRO.
+# the lowest NNN SPEC or REVIEW. An ASK is a source and does not set the date,
+# the title, or the NNN. The date keeps the record 1:1 with the session even
+# when a later session reuses the same slug. One session = one RETRO.
 # Location: the `retrospecives` directory next to the session directory
 # (<cwd>/.pistack/sessions -> <cwd>/.pistack/retrospecives). The session
 # directory must be a real `<...>/.pistack/sessions`, so the record can never be
@@ -13,13 +14,13 @@
 # An existing RETRO is kept as is and reported on stderr as
 # `skip (exists): <path>`; --force overwrites it when it belongs to the same
 # session. The RETRO records the session identifier `<slug>/<session date>/
-# <lowest NNN>`, so a different session that reuses the same slug on the same
-# day is reported as `skip (other session): <path>` and is never overwritten,
-# not even by --force. A RETRO without the identifier (the old form) is matched
-# by the intersection of its `sources`. The next --force writes the identifier
-# from the recorded session date and the lowest NNN of files on that date, or,
-# when that date has no file left, moves the identifier and the session date
-# together to the current lowest NNN.
+# <lowest NNN SPEC or REVIEW>`, so a different session that reuses the same slug
+# on the same day is reported as `skip (other session): <path>` and is never
+# overwritten, not even by --force. A RETRO without the identifier (the old
+# form) is matched by the intersection of its `sources`. The next --force writes
+# the identifier from the recorded session date and the lowest NNN SPEC or
+# REVIEW on that date, or, when that date has no such file left, moves the
+# identifier and the session date together to the current lowest NNN.
 # The identifier depends only on the session's names, never on file contents,
 # and it is fixed by the first run: editing a source file or adding one (even
 # with a lower NNN) keeps the same RETRO and the same identifier. The RETRO is
@@ -42,8 +43,9 @@ Create the RETRO record for one session and print its absolute path.
                   (another session's RETRO is skipped, and rejected even with --force)
 
 Naming: <session-date>-<slug>-RETRO.md under the `retrospecives` directory next
-to the session directory. <session-date> is the date of the lowest NNN file of
-the first run; adding or removing a lower NNN keeps the same RETRO.
+to the session directory. <session-date> is the date of the lowest NNN SPEC or
+REVIEW of the first run (an ASK is a source and does not set the date, the
+title, or the NNN); adding or removing a lower NNN keeps the same RETRO.
 The session file must live in <...>/.pistack/sessions.
 
 A session is identified by `session_id` (`<slug>/<session date>/<lowest NNN>`),
@@ -122,7 +124,10 @@ for f in "$session_dir"/*-SPEC.md "$session_dir"/*-REVIEW.md "$session_dir"/*-AS
   [[ "$b" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-([0-9]+)-(SPEC|REVIEW|ASK)\.md$ ]] || continue
   [[ "${BASH_REMATCH[2]}" == "$slug" ]] || continue
   n=$((10#${BASH_REMATCH[3]}))
+  kind="${BASH_REMATCH[4]}"
   sources="$sources$f"$'\n'
+  # 開始日・タイトル・session_id の NNN は SPEC / REVIEW だけ。ASK は sources に残す。
+  [[ "$kind" == "ASK" ]] && continue
   if [[ -z "$first" ]] || ((n < first_seq)) ||
     { ((n == first_seq)) && [[ "${BASH_REMATCH[1]}" < "$first_date" ]]; }; then
     first="$f"
@@ -137,7 +142,7 @@ shopt -u nullglob
   exit 1
 }
 
-# セッションのタイトルは最小 NNN のファイルの frontmatter から取る（無ければ slug）。
+# セッションのタイトルは SPEC / REVIEW の最小 NNN の frontmatter から取る（無ければ slug）。
 title="$(
   awk '
     NR == 1 && /^---\r?$/ { fm = 1; next }
@@ -184,7 +189,7 @@ retro_frontmatter_field() { # <retro> <sources|field name>
 
 retro_dir="$session_parent/retrospecives"
 retro="$retro_dir/$first_date-$slug-RETRO.md"
-# セッションの識別子。開始点（slug / セッション開始日 / 最小 NNN）から作るが、
+# セッションの識別子。開始点（slug / セッション開始日 / SPEC・REVIEW の最小 NNN）から作るが、
 # 既存 RETRO があればそちらの値を正とする（開始点が後から増減しても変わらない）。
 session_id="$slug/$first_date/$first_seq"
 session_date="$first_date"
@@ -240,13 +245,13 @@ if [[ -n "$existing_retro" ]]; then
     session_id="$recorded_id"
     [[ -n "$recorded_date" ]] && session_date="$recorded_date"
   elif [[ -n "$recorded_date" ]]; then
-    # 旧 RETRO は記録済みの日付を正にする。その日付のファイルが無いときだけ、
+    # 旧 RETRO は記録済みの日付を正にする。その日付の SPEC / REVIEW が無いときだけ、
     # 今回の最小 NNN と日付を組で使い、ID と session_date をずらさない。
     dated_seq=""
     while IFS= read -r source; do
       [[ -n "$source" ]] || continue
       source_base="${source##*/}"
-      [[ "$source_base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+-([0-9]+)-(SPEC|REVIEW|ASK)\.md$ ]] || continue
+      [[ "$source_base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
       [[ "${BASH_REMATCH[1]}" == "$recorded_date" ]] || continue
       n=$((10#${BASH_REMATCH[2]}))
       if [[ -z "$dated_seq" ]] || ((n < dated_seq)); then

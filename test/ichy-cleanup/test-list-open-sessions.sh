@@ -310,4 +310,33 @@ assert_clean_ok "unclosed fence"
 assert_exact "$(printf 'review-open\tfence\t%s\n' "$(abs_file "$d" "2026-01-01-fence-001-REVIEW.md")")" \
   "unclosed fence keeps the REVIEW open"
 
+d="$tmpd/lows"
+init_repo "$d"
+mkdir -p "$d/.pistack/sessions"
+{
+  echo '---'
+  echo 'title: "t"'
+  echo 'status: open'
+  echo '---'
+  echo '### R-001 [low] 残件'
+  echo '- 状態: open'
+  echo '### R-002 [info] メモ'
+  echo '- 状態: open'
+} >"$d/.pistack/sessions/2026-01-01-lows-001-REVIEW.md"
+{
+  echo '---'
+  echo 'title: "t"'
+  echo 'status: partial'
+  echo '---'
+  echo '### R-001 [low] 残件'
+  echo '- 状態: open'
+  echo '### R-002 [medium] 要修正'
+  echo '- 状態: open'
+} >"$d/.pistack/sessions/2026-01-01-med-001-REVIEW.md"
+commit_pistack "$d"
+run_at "$d"
+assert_clean_ok "low-only is finished"
+assert_exact "$(printf 'review-open\tmed\t%s\n' "$(abs_file "$d" "2026-01-01-med-001-REVIEW.md")")" \
+  "low and info do not keep a session open; medium does"
+
 echo "test-list-open-sessions: OK"

@@ -277,10 +277,18 @@ if git show-ref --verify --quiet "refs/heads/$def"; then
     finish "checkout"
   fi
   if git merge-base --is-ancestor "$def_oid" "$tip" >/dev/null 2>&1; then
-    # switch が成功したときだけ既定ブランチを先端へ進める。失敗したら oid を戻す。
+    # 作業ツリーが先端へ動いたあとの失敗では、既定ブランチを先端のままにする。
+    # HEAD が動いていないときだけ、実行前の oid に戻す。
     git update-ref "refs/heads/$def" "$tip" "$def_oid" >/dev/null 2>&1 || die "cannot fast-forward"
     if ! git switch --quiet --no-overwrite-ignore -- "$def" >/dev/null 2>&1; then
-      git update-ref "refs/heads/$def" "$def_oid" "$tip" >/dev/null 2>&1 || die "checkout failed"
+      now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+      if [[ "$now" == "$tip" ]]; then
+        keep_prev
+        finish "checkout"
+      fi
+      if [[ "$now" == "$head" ]]; then
+        git update-ref "refs/heads/$def" "$def_oid" "$tip" >/dev/null 2>&1 || die "checkout failed"
+      fi
       die "checkout failed"
     fi
     keep_prev

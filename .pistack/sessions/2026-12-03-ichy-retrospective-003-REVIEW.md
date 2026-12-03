@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "SPEC .pistack/sessions/2026-12-03-ichy-retrospective-002-SPEC.md と未コミット差分（追跡外ファイルを含む）"
 scope: "skills/ichy-retrospective、skills/ichy-cleanup、skills/ichy-mode、skills/ichy-ask、shared/hosts.md、README.md、agents、.cursor/agents、test/ichy-retrospective、test/ichy-cleanup、test/ichy-mode、test/tooling"
 severity: { critical: 0, high: 1, medium: 3, low: 2, info: 0 }
-status: partial
+status: fixed
 supersedes: []
 ---
 
@@ -70,7 +70,7 @@ supersedes: []
 - 根拠: 再現（ASK `2025-01-01-x-001-ASK.md`、SPEC `2025-02-02-x-002-SPEC.md`、REVIEW `2025-02-02-x-003-REVIEW.md` → TARGET は SPEC、`new-retro-file.sh` の出力は `2025-01-01-x-RETRO.md`、`title` は ASK のもの）。
 - 修正案: 「セッション開始日」のファイル集合を両スクリプトで共有する。ASK を含めるなら `list-retro-targets.sh` の TARGET の選び方とコメントを合わせ、含めないなら `new-retro-file.sh` の `first` から ASK を外す（title は SPEC / REVIEW から取る）。
 - 確認方法: ASK が最古 NNN の fixture で、TARGET の日付と RETRO 名の日付が一致する（または仕様どおりの差を明示する）ことをテストする。
-- 状態: open
+- 状態: fixed
 
 ### R-006 [low] テストケース不十分: FR-008 の内容とパス安全・同日衝突が未テスト
 - 観点: tests
@@ -83,7 +83,7 @@ supersedes: []
   - integration `test/ichy-retrospective/test-list-retro-targets.sh`: ASK 001 + SPEC 002 の fixture で TARGET と RETRO 名の日付の関係を固定。
 - 自動化できない残余と理由: RETRO 本文の蒸留品質（何を決定・学びとして拾うか）は主観で、テンプレートの節と必須項目の存在しか機械判定できない。
 - 手動で確認する場合の手順: 実際の 1 セッションで RETRO を読み、各 `D-###` が「背景・決定・理由・影響」で ADR に切り出せるか、ASK の Q&A と矛盾しないかを目視する。合否は「セッションに無い理由を足していない」「未確定（暫定 / 未回答）を確定として書いていない」。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -149,3 +149,19 @@ supersedes: []
 ### 2026-12-03 追加発見
 
 - R-004 で RETRO の frontmatter に `fingerprint` を追加した（テンプレートの変更）。AC-002 の命名は変えていない。R-005（TARGET と RETRO 名の NNN の範囲）は範囲外のまま open。
+
+### 2026-12-03 R-005
+
+- 何をしたか: セッション開始日・タイトル・`session_id` の NNN を SPEC / REVIEW の最小 NNN に揃えた。ASK は sources に残し、TARGET にはしない。ASK がより小さい NNN でも TARGET の日付と RETRO 名の日付が一致する。判断は ASK Q-007（ASK は材料に含める）に合わせ、開始点のファイル集合は new-retro-file が受け取れる SPEC / REVIEW とした（現状維持の範囲で、TARGET を ASK パスにはしない）。
+- 検証: `bash test/ichy-retrospective/test-list-retro-targets.sh` OK（ASK 001 / SPEC 002 で TARGET 日付と RETRO 名が 2025-02-02 で一致、タイトルは SPEC、ASK は source）。`bash test/ichy-retrospective/test-new-retro-file.sh` OK。`bash test/ichy-retrospective/test-skill-doc.sh` OK。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` → `verify: all checks passed`（`ICHY_MODE_SUBAGENT=1` を外した。子のネスト拒否を避けるため）。
+- 触ったファイル: `skills/ichy-retrospective/scripts/new-retro-file.sh`、`skills/ichy-retrospective/scripts/list-retro-targets.sh`、`skills/ichy-retrospective/SKILL.md`、`test/ichy-retrospective/test-list-retro-targets.sh`、`.pistack/sessions/2026-12-03-ichy-retrospective-002-SPEC.md`
+
+### 2026-12-03 R-006
+
+- 何をしたか: 指摘の自動テストを確認し、欠けていた関係の固定を追加した。`test-hosts-doc.sh` の retro 行と `subagent_type` の `ichy-retrospective`、`test-new-retro-file.sh` の `.pistack` / `sessions` symlink・`.pistack/` 外パス・同日 slug 再利用（既定 skip と `--force` で前 RETRO 不変）は差分時点で既にあった。ASK が最古 NNN のとき TARGET 日付と RETRO 名が一致することは `test-list-retro-targets.sh` に追加した。
+- 検証: `bash test/tooling/test-hosts-doc.sh` OK、`bash test/ichy-retrospective/test-new-retro-file.sh` OK、`bash test/ichy-retrospective/test-list-retro-targets.sh` OK。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` → `verify: all checks passed`。RETRO 本文の蒸留品質は自動判定せず、未確認のまま（指摘の残余どおり）。
+- 触ったファイル: `test/ichy-retrospective/test-list-retro-targets.sh`（他のテストファイルは既存の断言を確認しただけ）
+
+### 2026-12-03 追加発見
+
+- README の ichy-retrospective は、ファイル名の日付を「最小 NNN のファイルの日付」とだけ書いており、ASK を開始点から外すことを述べていない。README は別セッションの未コミット差分を含むため、今回は変更していない。

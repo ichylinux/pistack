@@ -28,8 +28,40 @@ trap cleanup_tmp EXIT
 cat >"$tmp/harness.mjs" <<'JS'
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { mock } from "node:test";
+import fs from "node:fs";
 import { mkdtempSync, realpathSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
+
+const nodeParts = process.versions.node.split(".");
+const nodeMajor = Number(nodeParts[0]);
+const nodeMinor = Number(nodeParts[1]);
+if (
+  process.env.PISTACK_TITLE_FORCE_BOOT === "1" ||
+  nodeMajor < 22 ||
+  (nodeMajor === 22 && nodeMinor < 6)
+) {
+  process.exit(2);
+}
+
+let realpathCalls = 0;
+let readCalls = 0;
+let statCalls = 0;
+const realpathSyncOriginal = fs.realpathSync;
+const readFileSyncOriginal = fs.readFileSync;
+const statSyncOriginal = fs.statSync;
+mock.method(fs, "realpathSync", function (...args) {
+  realpathCalls += 1;
+  return realpathSyncOriginal.apply(this, args);
+});
+mock.method(fs, "readFileSync", function (...args) {
+  readCalls += 1;
+  return readFileSyncOriginal.apply(this, args);
+});
+mock.method(fs, "statSync", function (...args) {
+  statCalls += 1;
+  return statSyncOriginal.apply(this, args);
+});
 
 const [extPath, repo] = process.argv.slice(2);
 process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
@@ -54,6 +86,21 @@ function defaultStatePath(sessionId) {
   return path.join(tmp, `pistack-subagent-title-${key}`);
 }
 
+function defaultStatePathFor(cwd) {
+  const root = path.dirname(path.dirname(realpathSync(extPath)));
+  let tmp = process.env.TMPDIR ?? "";
+  while (tmp.endsWith("/")) tmp = tmp.slice(0, -1);
+  if (!tmp) tmp = "/tmp";
+  let id = cwd;
+  try {
+    id = realpathSync(cwd);
+  } catch {
+    id = cwd;
+  }
+  const key = `${root}/${id}`.split("/").join("_").split(":").join("_");
+  return path.join(tmp, `pistack-subagent-title-${key}`);
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -66,13 +113,26 @@ async function waitUntil(pred) {
   }
   return false;
 }
-const factory = (await import(pathToFileURL(extPath).href)).default;
+let factory;
+try {
+  factory = (await import(pathToFileURL(extPath).href)).default;
+} catch (err) {
+  console.error(err);
+  process.exit(2);
+}
 const REVIEW = { name: "ichy-review", filePath: path.join(repo, "skills/ichy-review/SKILL.md") };
 const FIX = { name: "ichy-fix", filePath: path.join(repo, "skills/ichy-fix/SKILL.md") };
 const MODE = { name: "ichy-mode", filePath: path.join(repo, "skills/ichy-mode/SKILL.md") };
 
 let failures = 0;
 let passed = 0;
+
+if (process.env.PISTACK_TITLE_FORCE_ASSERT === "1") {
+  failures += 1;
+  console.error("FAIL forced assertion");
+  console.error(`pistack-title: ${failures} failed, ${passed} passed`);
+  process.exit(1);
+}
 
 function eq(actual, expected, label) {
   const a = JSON.stringify(actual);
@@ -131,6 +191,63 @@ if (process.env.PISTACK_TITLE_E2E === "1") {
     process.exit(1);
   }
   console.log(`pistack-title: ${passed} assertions passed (dispatch integration)`);
+  process.exit(0);
+}
+
+// tick は実パスを解決せず、状態ファイルは mtime / size が変わったときだけ読む。
+if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
+  const ioTmp = mkdtempSync(path.join(os.tmpdir(), "pistack-title-io-"));
+  const savedTmp = process.env.TMPDIR;
+  process.env.TMPDIR = ioTmp;
+  delete process.env.ICHY_MODE_TITLE_STATE;
+  delete process.env.PI_SESSION_ID;
+  const state = defaultStatePathFor(repo);
+  try {
+    const { ctx, titles } = makeCtx({ sessionId: "" });
+    const h = makeExt();
+    await loaded(h, ctx, [MODE]);
+    await h.session_start({}, ctx);
+    await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+    await h.agent_start({}, ctx);
+    realpathCalls = 0;
+    readCalls = 0;
+    statCalls = 0;
+    await sleep(250);
+    eq(statCalls > 0, true, "ticks stat the state path");
+    eq(realpathCalls, 0, "a tick does not call realpathSync");
+    eq(readCalls, 0, "a missing state file is not read");
+    writeFileSync(state, "ichy-execute\ncursor/once high\n");
+    const firstReads = readCalls;
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/once high`),
+      true,
+      "overlay appears after the state file is written",
+    );
+    eq(readCalls - firstReads, 1, "the first mtime change is read once");
+    const held = readCalls;
+    const heldRealpath = realpathCalls;
+    await sleep(250);
+    eq(readCalls, held, "an unchanged mtime is not read again");
+    eq(realpathCalls, heldRealpath, "later ticks still do not call realpathSync");
+    writeFileSync(state, "ichy-execute\ncursor/twice high\n");
+    const secondReads = readCalls;
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/twice high`),
+      true,
+      "a later mtime change updates the title",
+    );
+    eq(readCalls - secondReads, 1, "the next mtime change is read once");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    rmSync(ioTmp, { recursive: true, force: true });
+    if (savedTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmp;
+  }
+  if (failures > 0) {
+    console.error(`pistack-title: ${failures} failed, ${passed} passed`);
+    process.exit(1);
+  }
+  console.log(`pistack-title: ${passed} assertions passed (io count)`);
   process.exit(0);
 }
 
@@ -757,9 +874,48 @@ console.log(`pistack-title: ${passed} assertions passed`);
 JS
 
 run_harness() { # <node-args...>
-  if ! node "$@" "$tmp/harness.mjs" "$EXT" "$ROOT"; then
-    fail "node $(node --version) could not run the harness (node 22.6+ with TypeScript stripping is required)"
+  local status=0
+  set +e
+  node "$@" "$tmp/harness.mjs" "$EXT" "$ROOT"
+  status=$?
+  set -e
+  if [[ "$status" -eq 0 ]]; then
+    return 0
   fi
+  if [[ "$status" -eq 1 ]]; then
+    fail "the harness failed (assertion failure)"
+  fi
+  fail "node $(node --version) could not run the harness (node 22.6+ with TypeScript stripping is required)"
+}
+
+check_harness_wrapper() { # <strip|plain>
+  local mode="$1" out="" status=0 last=""
+  set +e
+  if [[ "$mode" == "strip" ]]; then
+    out=$(PISTACK_TITLE_FORCE_ASSERT=1 run_harness --experimental-strip-types 2>&1)
+  else
+    out=$(PISTACK_TITLE_FORCE_ASSERT=1 run_harness 2>&1)
+  fi
+  status=$?
+  set -e
+  [[ "$status" -eq 1 ]] || fail "forced assertion should exit 1 (got $status)"
+  last="$(printf '%s\n' "$out" | tail -n 1)"
+  [[ "$last" == *"assertion failure"* ]] || fail "wrapper last line should report an assertion failure: $last"
+  [[ "$out" == *"FAIL forced assertion"* ]] || fail "forced assertion did not print FAIL"
+  [[ "$out" != *"could not run the harness"* ]] || fail "wrapper blamed node for an assertion failure"
+
+  set +e
+  if [[ "$mode" == "strip" ]]; then
+    out=$(PISTACK_TITLE_FORCE_BOOT=1 run_harness --experimental-strip-types 2>&1)
+  else
+    out=$(PISTACK_TITLE_FORCE_BOOT=1 run_harness 2>&1)
+  fi
+  status=$?
+  set -e
+  [[ "$status" -ne 0 ]] || fail "forced boot failure should not pass"
+  last="$(printf '%s\n' "$out" | tail -n 1)"
+  [[ "$last" == *"could not run the harness"* ]] || fail "wrapper last line should report a boot failure: $last"
+  [[ "$last" != *"assertion failure"* ]] || fail "wrapper reported an assertion failure for a boot failure"
 }
 
 run_harness_e2e() { # <state tmpdir> <ctx session id (empty ok)> <expected title> <node-args...>
@@ -777,8 +933,12 @@ run_harness_e2e() { # <state tmpdir> <ctx session id (empty ok)> <expected title
 
 # 空配列の "${arr[@]}" は bash 3.2 + set -u でエラーになるので、配列を使わず分岐する
 if node --experimental-strip-types -e '0' >/dev/null 2>&1; then
+  check_harness_wrapper strip
+  PISTACK_TITLE_IO_COUNT=1 run_harness --experimental-strip-types
   run_harness --experimental-strip-types
 else
+  check_harness_wrapper plain
+  PISTACK_TITLE_IO_COUNT=1 run_harness
   run_harness
 fi
 

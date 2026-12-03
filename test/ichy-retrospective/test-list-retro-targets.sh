@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # list-retro-targets.sh の回帰テスト。
-# cleanup が DELETE と判定するセッションだけを TARGET 行に出し、同じ slug の
-# ASK を ASK 行に添えることを検証する。
+# cleanup が DELETE と判定するセッションと、解決済みだが git 追跡のため
+# KEEP になるセッションを TARGET 行に出し、同じ slug の ASK を添える。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -110,5 +110,85 @@ printf '%s\n' "$out2" | awk -F'\t' '$1 == "TARGET" { print $2 }' | grep -qxF lat
   fail "a session with a newer pending SPEC must not be a target"
 printf '%s\n' "$out2" | grep -qF '2025-01-05-later-003-ASK.md' &&
   fail "the ASK of a pending SPEC session must not be listed"
+
+# ASK が最古 NNN でも、TARGET の日付と RETRO 名の日付は SPEC/REVIEW の最小 NNN で一致する
+cat >"$s/2025-01-01-askfirst-001-ASK.md" <<'EOF'
+---
+title: "From Ask"
+status: done
+---
+EOF
+cat >"$s/2025-02-02-askfirst-002-SPEC.md" <<'EOF'
+---
+title: "From Spec"
+status: implemented
+---
+EOF
+mk_review "$s/2025-02-02-askfirst-003-REVIEW.md" fixed fixed
+out="$("$LST" "$s")"
+assert_row TARGET askfirst "$s/2025-02-02-askfirst-002-SPEC.md" \
+  "TARGET should be the lowest SPEC/REVIEW even when an ASK has a lower NNN"
+assert_row ASK askfirst "$s/2025-01-01-askfirst-001-ASK.md" \
+  "the earlier ASK is still an ASK row and not the TARGET"
+NR="$ROOT/skills/ichy-retrospective/scripts/new-retro-file.sh"
+retro_out="$("$NR" "$s/2025-02-02-askfirst-002-SPEC.md" 2>"$tmpd/askfirst.err")"
+retro_expected="$d/.pistack/retrospecives/2025-02-02-askfirst-RETRO.md"
+[[ "$retro_out" == "$retro_expected" ]] ||
+  fail "RETRO date should match the TARGET date (got $retro_out)"
+retro_body="$(cat "$retro_expected")"
+[[ "$retro_body" == *'title: "From Spec"'* ]] ||
+  fail "RETRO title should come from the lowest SPEC/REVIEW, not the ASK"
+[[ "$retro_body" == *'session_date: 2025-02-02'* ]] ||
+  fail "session date should be the TARGET file's date"
+[[ "$retro_body" == *'session_id: "askfirst/2025-02-02/2"'* ]] ||
+  fail "session id NNN should be the lowest SPEC/REVIEW"
+[[ "$retro_body" == *"$s/2025-01-01-askfirst-001-ASK.md"* ]] ||
+  fail "the ASK remains a source"
+[[ "$retro_body" != *'title: "From Ask"'* ]] ||
+  fail "ASK title must not name the RETRO"
+
+# low / info だけの open は解決済みなので TARGET になる。
+cat >"$s/2025-03-03-nits-001-REVIEW.md" <<'EOF'
+---
+status: open
+---
+
+### R-001 [low] leftover
+- 状態: open
+
+### R-002 [info] note
+- 状態: open
+EOF
+mk_simple "$s/2025-03-03-nits-002-ASK.md" done
+nits="$("$LST" "$s/2025-03-03-nits-001-REVIEW.md")"
+printf '%s\n' "$nits" | awk -F'\t' '$1 == "TARGET" && $2 == "nits" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "a review with only low and info open should be a TARGET"
+printf '%s\n' "$nits" | awk -F'\t' '$1 == "ASK" && $2 == "nits" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "the ASK of a low-only session should be listed"
+
+# 解決済みだが git 追跡中のセッションは DELETE にならない。蒸留の対象には残す。
+# must-fix が open の追跡セッションは対象にしない。
+td="$tmpd/tracked"
+ts="$td/.pistack/sessions"
+mkdir -p "$ts"
+git -C "$td" init -q
+git -C "$td" config user.email "retro@example.com"
+git -C "$td" config user.name "retro"
+mk_review "$ts/2025-04-04-committed-001-REVIEW.md" fixed fixed
+cat >"$ts/2025-04-04-openmed-001-REVIEW.md" <<'EOF'
+---
+status: open
+---
+
+### R-001 [medium] still open
+- 状態: open
+EOF
+git -C "$td" add -- .pistack
+git -C "$td" -c commit.gpgsign=false commit -q -m "sessions"
+tracked_out="$("$LST" "$ts")"
+printf '%s\n' "$tracked_out" | awk -F'\t' '$1 == "TARGET" && $2 == "committed" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "a resolved tracked session should still be a TARGET"
+printf '%s\n' "$tracked_out" | awk -F'\t' '$1 == "TARGET" && $2 == "openmed" { found = 1 } END { exit(found ? 0 : 1) }' &&
+  fail "a tracked session with an open must-fix must not be a TARGET"
 
 echo "test-list-retro-targets: OK"

@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "2026-12-03-ichy-mode-origin-fetch-004-REVIEW.md の R-001〜R-003 の解消確認と、対応後の未コミット差分全体"
 scope: "skills/ichy-mode/scripts/fetch-origin.sh、skills/ichy-mode/SKILL.md、README.md の ichy-mode 節、test/ichy-mode/test-fetch-origin.sh、SPEC 2026-12-03-ichy-mode-origin-fetch-005-SPEC.md"
 severity: { critical: 0, high: 1, medium: 1, low: 1, info: 0 }
-status: open
+status: fixed
 supersedes: ["2026-12-03-ichy-mode-origin-fetch-004-REVIEW.md"]
 ---
 
@@ -39,7 +39,7 @@ supersedes: ["2026-12-03-ichy-mode-origin-fetch-004-REVIEW.md"]
 - 根拠: ローカル origin、git 2.43.0。`feature` に独自コミットがあり、ローカル `main` は先端の祖先。`.git/hooks/post-checkout` は exit 1。1回目は exit 1、stderr は `fetch-origin: checkout failed`。ブランチは `main`、`main` の oid は実行前のまま、`file.txt` は先端の内容、porcelain は `M  file.txt`。`feature` の ref は実行前と同じ。2回目は exit 1、stderr は `fetch-origin: uncommitted changes`。porcelain は同じ `M  file.txt` のまま、`main` は先端と違う。対照として、`git merge --ff-only` は `post-merge` が exit 1 でも exit 0 で、fast-forward 経路はこの汚れ方をしない。ローカル `main` がすでに先端の `git switch`、分岐時の `git switch --detach`、ローカル `main` が無い `git switch -c` は、同じフックで exit 1 の `checkout failed` になるが、終わった時点の HEAD は先端で porcelain は空だった。破壊的なのは `update-ref` を戻す経路（`fetch-origin.sh:278-281`）だけである。コメントは「switch が成功したときだけ既定ブランチを先端へ進める」と書く（`:277`）。`post-checkout` の非0は、作業ツリーが動いたあとの失敗である。
 - 修正案: `git switch` が非0でも、HEAD が先端と一致するときは oid を戻さず `finish "checkout"` する。HEAD が動いていないときだけ、実行前の oid に戻して `checkout failed` にする。`post-merge` が exit 1 でも fast-forward を成功にしているのと同じ扱いである。作業ツリーを `reset` で戻す案は採らない。常に失敗するフックでは、戻すための switch も失敗し、未追跡の `.pistack` を消す恐れがある。他の停止条件と、HEAD が動かない衝突時の oid の復帰は変えない。
 - 確認方法: integration。`feature` 上でローカル既定ブランチが先端の祖先、`post-checkout` が exit 1 のとき、exit 0、stdout は `fetch-origin: checkout`、HEAD と既定ブランチが先端、元のブランチの ref は不変、porcelain にその tracked file の staged 変更は出ない。既存の pistack clash は exit 1、stderr は `fetch-origin: checkout failed`、既定ブランチの oid は実行前に戻る。`bash test/ichy-mode/test-fetch-origin.sh` が exit 0。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [medium] テストケース不十分: post-checkout 失敗後の復旧
 - 観点: tests
@@ -48,7 +48,7 @@ supersedes: ["2026-12-03-ichy-mode-origin-fetch-004-REVIEW.md"]
 - 根拠: `test-fetch-origin.sh:659-679` はフックの無い pistack clash で、`checkout failed` と oid の復帰を期待する。`bash test/ichy-mode/test-fetch-origin.sh` の exit 0 は、R-001 の経路を含まない。
 - 修正案: 追加する自動テストは integration の1件。`feature` 上でローカル既定ブランチが先端の祖先、一時リポジトリの `post-checkout` が exit 1 のとき、exit 0、stdout は `fetch-origin: checkout`、HEAD と既定ブランチが先端、元のブランチの ref は不変、上流で変わった tracked file は先端の内容で、porcelain にその staged 変更は出ない。HEAD が動かない衝突の既存ケースは `checkout failed` と oid の復帰のまま。自動化できない残余とその理由: なし。フックは一時リポジトリの `.git/hooks/post-checkout` で再現でき、実機や外部サービスは要らない。手動で確認する場合: なし。
 - 確認方法: `bash test/ichy-mode/test-fetch-origin.sh` が exit 0。oid の戻しを残したままこのケースを足すと、exit 1 か staged の変更で落ちる。
-- 状態: open
+- 状態: fixed
 
 ### R-003 [low] 既定ブランチ上の .pistack 衝突が手順に無い
 - 観点: consistency
@@ -57,7 +57,7 @@ supersedes: ["2026-12-03-ichy-mode-origin-fetch-004-REVIEW.md"]
 - 根拠: `SKILL.md:53` は祖先なら fast-forward する、で例外が無い。`README.md:221` に `untracked file would be overwritten` は無い。005 の FR-011 は、その衝突で作業ツリーも ref も動かさず、stderr をその文字列にする、と書く（`005-SPEC.md:57`）。実装は `fetch-origin.sh:234-235`。`stop_needles`（`test-fetch-origin.sh:137-146`）はこの文字列を要求しない。スイートの exit 0 は、手順にこの文が無くても通る。
 - 修正案: SKILL の「origin の取得」と README の ichy-mode 節に、FR-011 と同じ条件と stderr を1文足す。`stop_needles` にその文を足す。スクリプトの振る舞いは変えない。
 - 確認方法: integration。足した文を SKILL から外すと文言検査が exit 1。`bash test/ichy-mode/test-fetch-origin.sh` が exit 0。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -94,3 +94,25 @@ supersedes: ["2026-12-03-ichy-mode-origin-fetch-004-REVIEW.md"]
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-03 / R-001 / fixed
+
+- 何をしたか: `git switch` が非0でも HEAD が先端と一致するときは oid を戻さず `finish "checkout"` する。HEAD が実行前のままのときだけ、実行前の oid に戻して `checkout failed` にする。
+- 検証: `bash test/ichy-mode/test-fetch-origin.sh` は exit 0（`test-fetch-origin: OK`）。既存の pistack clash は同じスイートで exit 1、`checkout failed`、oid 復帰のまま。戻しを常に行う形へ一時的に戻すと `post-checkout failure still checks out (expected [0], got [1])` で exit 1。スクリプトは `cmp` で一致を確認して戻した。git 2.47.3 で `post-checkout` の exit 1 は switch を非0にし、HEAD は先端のままになることを確認した。
+- 触ったファイル: `skills/ichy-mode/scripts/fetch-origin.sh`
+
+### 2026-12-03 / R-002 / fixed
+
+- 何をしたか: `test/ichy-mode/test-fetch-origin.sh` に `pair hook-ff` を足した。`feature` 上でローカル既定ブランチが先端の祖先、一時リポジトリの `post-checkout` が exit 1 のとき、exit 0、stdout は `fetch-origin: checkout`、HEAD と既定ブランチが先端、元ブランチの ref は不変、tracked file は先端の内容、porcelain にその staged 変更は出ない。
+- 検証: 同上のスイート exit 0。oid の戻しを残した変異は上記のとおり exit 1。
+- 触ったファイル: `test/ichy-mode/test-fetch-origin.sh`
+
+### 2026-12-03 / R-003 / fixed
+
+- 何をしたか: SKILL の「origin の取得」と README の ichy-mode 節に、既定ブランチ上で未追跡の `.pistack` が先端の同じパスを持つときは作業ツリーも ref も動かさず `untracked file would be overwritten` で止める、という1文を足した。`stop_needles` に同じ文を足した。スクリプトの振る舞いは変えていない。
+- 検証: その文を SKILL から外すと文言検査が exit 1（`SKILL.md should mention`）。外した文は `cmp` で一致を確認して戻した。スイートは exit 0。
+- 触ったファイル: `skills/ichy-mode/SKILL.md`、`README.md`、`test/ichy-mode/test-fetch-origin.sh`
+
+### 2026-12-03 / 全体
+
+- 検証: `env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` は exit 0（`verify: all checks passed`）。このプロセスは `ICHY_MODE_SUBAGENT=1` のため、付けたままだと `dispatch.sh` がネストを拒否する。残 open は 0。レポートの `status` は `fixed`。

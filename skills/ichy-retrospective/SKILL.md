@@ -22,7 +22,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 ## 入力
 
-- 対象のセッション。単独起動で名指しが無ければ、削除可能な（`ichy-cleanup` が DELETE と判定する）セッションすべて。
+- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッションと、解決済みだが git 追跡のため KEEP になるセッション。追跡は削除を止めるだけで、蒸留は止めない。
 - 作業ディレクトリ（既定はカレント）。
 - `--force`（同じセッションの RETRO の作り直し。別セッションの RETRO には効かない）。
 - 判断があるときの ASK。回答を要件・受け入れ基準に反映済みなら、その範囲で蒸留する。
@@ -61,8 +61,8 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 | セッションの状態 | 既定の対象 | 理由 |
 | --- | --- | --- |
-| `ichy-cleanup` が DELETE と判定する（REVIEW がすべて解決済み） | 対象 | 削除前に知識を残す |
-| 未解決の REVIEW が残る | 対象外 | 決定が変わりうるので、蒸留が古くなる |
+| `ichy-cleanup` が DELETE と判定する、または解決済みだが git 追跡のため KEEP になる | 対象 | 削除前に知識を残す。追跡は削除だけを止める。low と info だけの open は解決済みで、RETRO の未解決に残す |
+| 未解決の REVIEW が残る（must-fix の open、または `question`） | 対象外 | 決定が変わりうるので、蒸留が古くなる |
 | REVIEW が無く SPEC だけ | 対象外 | 仕様が未確定で、片付ける段階ではない |
 | 解決済み REVIEW の後に未レビュー SPEC がある | 対象外 | 仕様がまだ動く |
 | 既存 RETRO が同じセッションのもの（`session_id` が一致、または `sources` が交差） | スキップ（`--force` で作り直す） | 過去の蒸留を黙って失わない |
@@ -70,7 +70,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | ASK が `status: done` | 材料に含める | 決定の理由が ASK に残る |
 | ASK が `status: abandoned` / `in-progress` | 材料に含める（確度を書く） | 未確定の決定を確定として書かない |
 
-- RETRO の名前と `session_id` は最初の実行時のセッション開始日（最小 `NNN` のファイルの日付）と slug で決まり、以後変わらない。開始点が後から増減しても、既存 RETRO の `session_id` が一致するか `sources` が交差すれば同一セッションとみなし、同じ RETRO を `--force` で上書きする（`session_date` も初回の値のまま）。
+- RETRO の名前と `session_id` は最初の実行時のセッション開始日（SPEC / REVIEW のうち最小 `NNN` のファイルの日付。ASK は材料であり、開始日・タイトル・NNN を決めない）と slug で決まり、以後変わらない。開始点が後から増減しても、既存 RETRO の `session_id` が一致するか `sources` が交差すれば同一セッションとみなし、同じ RETRO を `--force` で上書きする（`session_date` も初回の値のまま）。
 - 既存 RETRO を上書きするのは `--force` を明示したときだけである。`--force` は同じセッションの再蒸留にだけ効き、`session_id` が一致せず `sources` も交差しない RETRO は拒否する。
 - `session_id` の無い旧 RETRO の `sources` 交差は、「同一セッション」と「同名ファイルを作り直した別セッション」を区別できない（既知の限界）。迷ったら上書きせず skipped として報告する。
 - 削除は行わない。ASK も SPEC / REVIEW も RETRO も残す。

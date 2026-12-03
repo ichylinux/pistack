@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "HEAD be2807a: skills/ichy-setup/scripts/ichy-models.sh, skills/ichy-setup/SKILL.md, shared/hosts.md, test/ichy-setup/test-ichy-models.sh"
 scope: "ichy-setup の set で、検出ホストと違うセクションを指す slug フラグ（--cursor-model / --claude-model）を exit 2 で拒否する変更（ASK 001 / SPEC 002）"
 severity: { critical: 0, high: 0, medium: 0, low: 2, info: 0 }
-status: open
+status: fixed
 supersedes: []
 ---
 
@@ -33,7 +33,7 @@ supersedes: []
 - 根拠: ASK Q-004 の回答と選択肢（`.pistack/sessions/2026-12-02-ichy-setup-cross-host-write-001-ASK.md` Q-004）、依頼文の前提「テストは exit 2 のケースのみ追加し --host 明示の通過ケースはテストしない」、test/ichy-setup/test-ichy-models.sh:604-611。
 - 修正案: 604-611 の通過 assert を削除し、拒否ケース（597-603）だけを残す。通過経路は既存テストに `--host` を補った箇所（例: 261, 535）が踏む。残す判断にするなら ASK の回答欄は履歴として書き換えず、新しい質問を追記して「削除の通過ケースは固定する」と記録する。
 - 確認方法: `bash test/ichy-setup/test-ichy-models.sh` が OK のままであること。`grep -n 'assert_status 0.*--host cursor' test/ichy-setup/test-ichy-models.sh` が空になること（残す判断なら ASK に追記があること）。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [low] HOSTS.md の --host の説明が実際の受理条件より広い
 - 観点: consistency
@@ -42,7 +42,7 @@ supersedes: []
 - 根拠: skills/ichy-setup/scripts/ichy-models.sh:651-658（`HOST` とフラグのセクションを比較）、README.md:259、`ICHY_SETUP_HOST=claude ... --host pi ... --cursor-model` が exit 2 になることを手元で確認。
 - 修正案: :96 を「slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。」に、:94 の「検出ホスト」を「選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）」に直す。docs の文言なので自動テストは不要（`test/tooling/test-hosts-doc.sh` は見出しと信号だけを見る）。
 - 確認方法: 文言レビュー。必要なら README.md:259 と同じ条件文が HOSTS.md に含まれるかを `test-hosts-doc.sh` に追加する。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -78,3 +78,19 @@ supersedes: []
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-03 / R-001 / fixed
+
+- 何をしたか: ASK Q-004（exit 2 のテストだけ足す。`--host` 明示の通過ケースはテストしない）に従い、空文字削除の `--host cursor` 通過 assert を削除した。拒否（既存ファイル不変、空文字は exit 2）は残した。通過経路は既存の `--host` 付き呼び出しのまま。
+- 検証: `bash test/ichy-setup/test-ichy-models.sh` は `test-ichy-models: OK`。`grep -n 'assert_status 0.*--host cursor' test/ichy-setup/test-ichy-models.sh` は空。
+- 触ったファイル: `test/ichy-setup/test-ichy-models.sh`
+
+### 2026-12-03 / R-002 / fixed
+
+- 何をしたか: `shared/hosts.md` の exit 2 の条件を、検出ホストではなく選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）に直した。書けるのは slug のセクションと同じホストを `--host` で明示したときだけ（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。行数は変えていない（:104 の履歴引用は元の行）。
+- 検証: 文言を目視。`bash test/tooling/test-hosts-doc.sh` は `test-hosts-doc: OK`。`bash test/tooling/test-skill-host-drift.sh` は `test-skill-host-drift: OK`。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` は exit 0（`verify: all checks passed`）。このプロセスは `ICHY_MODE_SUBAGENT=1` のため、付けたままだと dispatch のネスト拒否（exit 4）でスイートが止まる。確認方法の3スクリプトは変数を付けたまま exit 0。
+- 触ったファイル: `shared/hosts.md`（各スキルの `HOSTS.md` はこれへの symlink）
+
+### 2026-12-03 追加発見
+
+- `skills/ichy-setup/SKILL.md` は exit 2 の条件をまだ「検出ホスト」と書く（明示の仕方は HOSTS.md に委譲）。今回の指摘箇所ではないので未変更。次のレビューに回す。
