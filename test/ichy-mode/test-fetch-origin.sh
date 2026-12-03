@@ -476,6 +476,9 @@ git -C "$tmpd/nohead/work" add file.txt
 git -C "$tmpd/nohead/work" commit -qm Z
 git -C "$tmpd/nohead/work" remote add origin "$tmpd/nohead/origin"
 git -C "$tmpd/nohead/work" fetch -q origin
+# git 2.48 以降の fetch は既定で origin/HEAD を作る。欠落を見るため消して、再取得でも作らない。
+git -C "$tmpd/nohead/work" config remote.origin.followRemoteHEAD never
+git -C "$tmpd/nohead/work" symbolic-ref -d refs/remotes/origin/HEAD >/dev/null 2>&1 || true
 git -C "$tmpd/nohead/work" symbolic-ref refs/remotes/origin/HEAD >/dev/null 2>&1 \
   && fail "setup: origin/HEAD should be missing" || true
 head_before="$(sha "$tmpd/nohead/work" HEAD)"
