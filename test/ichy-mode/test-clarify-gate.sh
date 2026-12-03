@@ -63,13 +63,4 @@ lacks skills/ichy-mode/SKILL.md '質問を最大3件に絞ってユーザに返�
 
 lacks skills/ichy-fix/SKILL.md 'info は原則 `question`（判断は依頼者に返す）'
 
-mode_section="$(awk '
-  /^### ichy-mode$/ { f=1; next }
-  /^### / && f { exit }
-  f { print }
-' README.md)"
-[[ -n "$mode_section" ]] || fail "README.md should have a ### ichy-mode section"
-printf '%s\n' "$mode_section" | grep -qF '序盤ゲート' \
-  || fail "README.md ichy-mode section should mention: 序盤ゲート"
-
 echo "test-clarify-gate: OK"

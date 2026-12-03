@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 旧形式レポートの移行手順（README 記載）の回帰テスト（AC-007 のサンドボックス自動化）
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -16,9 +15,7 @@ assert_contains() {
   [[ "$1" == *"$2"* ]] || fail "$3"
 }
 
-# README の ichy-review 節に載せている移行手順（bash コードブロック）をそのまま抽出する。
-# テスト側でコマンドを写経しないので、README を変えたらテストが追随する。
-readme_snippet="$(
+migration_snippet="$(
   awk '
     /^[[:space:]]*(```|~~~)/ {
       if (in_code) {
@@ -35,19 +32,18 @@ readme_snippet="$(
       buf = buf $0 "\n"
       if ($0 ~ /-REVIEW-\*\.md/) match_block = 1
     }
-  ' "$ROOT/README.md"
+  ' "$ROOT/skills/ichy-review/SKILL.md"
 )"
-[[ -n "$readme_snippet" ]] || fail "README migration snippet not found"
+[[ -n "$migration_snippet" ]] || fail "SKILL.md migration snippet not found"
 
-# サンドボックスのディレクトリで README のスニペットを実行する（exit code を返す）
 run_migration() {
   local d="$1" err="$2"
-  (cd "$d" && bash -c "$readme_snippet") 2>"$err"
+  (cd "$d" && bash -c "$migration_snippet") 2>"$err"
 }
 
 run_migration_with_tmp_dir() {
   local d="$1" err="$2" host="$3"
-  (cd "$d" && NEW_REVIEW_TMP_DIR="$host" bash -c "$readme_snippet") 2>"$err"
+  (cd "$d" && NEW_REVIEW_TMP_DIR="$host" bash -c "$migration_snippet") 2>"$err"
 }
 
 write_report() { # <path> <body>

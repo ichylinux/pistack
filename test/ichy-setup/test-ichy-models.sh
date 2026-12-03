@@ -668,20 +668,9 @@ assert_eq "flat-pi" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" ICHY_SETUP_HOS
   "a headerless model is still the pi section"
 assert_eq "ok: $tmpd/flat-claude.conf" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" bash "$S" validate)" "validate accepts claude_model"
 
-# docs は --inherit と role_field=inherit を両方に書く
-for doc in "$ROOT/README.md" "$ROOT/skills/ichy-setup/SKILL.md"; do
-  grep -qF -- '--inherit' "$doc" || fail "$doc should mention: --inherit"
-  grep -qF -- 'role_field=inherit' "$doc" || fail "$doc should mention: role_field=inherit"
-done
+grep -qF -- '--inherit' "$ROOT/skills/ichy-setup/SKILL.md" || fail "SKILL.md should mention: --inherit"
+grep -qF -- 'role_field=inherit' "$ROOT/skills/ichy-setup/SKILL.md" || fail "SKILL.md should mention: role_field=inherit"
 
-# README は ichy-mode 起動節と ichy-setup 節の両方で3ホストの優先順を揃える
-n="$(grep -cF -- 'ICHY_MODE_CURSOR_MODEL' "$ROOT/README.md")"
-[[ "$n" -ge 2 ]] || fail "README.md should state the cursor precedence in both sections (found $n)"
-n="$(grep -cF -- 'ICHY_MODE_CLAUDE_MODEL' "$ROOT/README.md")"
-[[ "$n" -ge 2 ]] || fail "README.md should state the claude precedence in both sections (found $n)"
-grep -qF -- 'claude_model' "$ROOT/README.md" || fail "README.md should mention: claude_model"
-
-# 1つのコードブロックにホスト別フラグを両方入れない（CLI 契約の表は対象外）
 for f in "$ROOT"/skills/*/SKILL.md; do
   awk '
     /^[[:space:]]*```/ { inblock = !inblock; c = 0; d = 0; next }

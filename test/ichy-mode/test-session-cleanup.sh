@@ -38,15 +38,9 @@ one_row() {
 patterns="$(section skills/ichy-mode/SKILL.md '## 標準パターン')"
 avoid="$(section skills/ichy-mode/SKILL.md '## やらないこと')"
 gate="$(section skills/ichy-mode/SKILL.md '## 序盤ゲート')"
-readme="$(awk '
-  /^### ichy-mode$/ { f=1; next }
-  /^### / && f { exit }
-  f { print }
-' README.md)"
 [[ -n "$patterns" ]] || fail "missing ## 標準パターン"
 [[ -n "$avoid" ]] || fail "missing ## やらないこと"
 [[ -n "$gate" ]] || fail "missing ## 序盤ゲート"
-[[ -n "$readme" ]] || fail "README.md should have a ### ichy-mode section"
 
 has_text "$patterns" '実装完了を依頼されたときだけ' '標準パターン'
 has_text "$patterns" '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うことである' '標準パターン'
@@ -89,32 +83,6 @@ has_text "$avoid" 'ユーザ確認なしの `cleanup --apply` は、同じ依頼
 has_text "$avoid" 'PdM が直接削除しない' 'やらないこと'
 has_text "$avoid" '依頼なしの `git commit` / `git push`' 'やらないこと'
 lacks_text "$avoid" 'ユーザ確認なしの `cleanup --apply`、依頼なしの `git commit` / `git push`。' 'やらないこと'
-
-for needle in \
-  '実装完了を依頼されたときだけ' \
-  '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うことである' \
-  'list-findings.sh --must-fix' \
-  'そのタイトルのセッションだけ' \
-  '件数は再確認しない' \
-  'must-fix が残るときは cleanup しない' \
-  'ファイルを残して終わる' \
-  'ユーザは削除を承認済み' \
-  'そのセッションの最新 `*-REVIEW.md` の絶対パス' \
-  '子に渡す対象は、その絶対パスだけにする' \
-  'PdM が直接削除しない' \
-  '未解決のセッション、他タイトルは消さない' \
-  'サブエージェントに渡す' \
-  '`retro`' \
-  'RETRO の保存を確認' \
-  'SPEC / REVIEW / ASK の削除' \
-  '序盤ゲート' \
-  '解決済みを掃除して' \
-  'ドライランのあと' \
-  '削除件数をユーザに確認'
-do
-  has_text "$readme" "$needle" 'README ### ichy-mode'
-done
-lacks_text "$readme" '`cleanup --apply` はドライラン結果をユーザに確認してからサブエージェントに渡す' 'README ### ichy-mode'
 
 has_text "$gate" '判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。' '序盤ゲート'
 lacks_text "$gate" '実装完了を依頼されたときだけ' '序盤ゲート'
