@@ -57,7 +57,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | --- | --- | --- |
 | `execute` | `implementer` | `ichy-execute` |
 | `review` | `reviewer` | `ichy-review` |
-| `fix` | `reviewer` | `ichy-fix` |
+| `fix` | `implementer` | `ichy-fix` |
 | `retro` | `reviewer` | `ichy-retrospective` |
 | `cleanup` | `reviewer` | `ichy-cleanup` |
 

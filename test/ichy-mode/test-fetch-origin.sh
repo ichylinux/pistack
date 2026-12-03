@@ -97,7 +97,7 @@ has skills/ichy-mode/SKILL.md 'fetch-origin.sh'
 has skills/ichy-mode/SKILL.md 'git fetch origin'
 has skills/ichy-mode/SKILL.md 'origin/HEAD'
 has skills/ichy-mode/SKILL.md '未コミットにはステージ済みと未追跡を含む。'
-has skills/ichy-mode/SKILL.md 'すでに先端と一致していれば成功とし、作業ツリーは動かさない。'
+has skills/ichy-mode/SKILL.md '現在ブランチが別の名前でも、先端と同じコミットなら動かさない。'
 has skills/ichy-mode/SKILL.md '別ブランチのコミットは消さない。そのブランチに残す。'
 has skills/ichy-mode/SKILL.md '分岐して fast-forward できない現在ブランチは動かさない。'
 has skills/ichy-mode/SKILL.md '子は起動しない。'
@@ -128,10 +128,10 @@ for needle in \
   '現在ブランチが既定ブランチで、先行または分岐のため fast-forward できないときは止める。' \
   '既定ブランチ以外は、そのコミットを残して作業ツリーを先端に合わせる。'
 do
-  printf '%s\n' "$mode_section" | grep -qF -- "$needle" \
+  grep -qF -- "$needle" <<<"$mode_section" \
     || fail "README.md ichy-mode section should mention: $needle"
 done
-printf '%s\n' "$mode_section" | grep -qF -- 'Q-001' \
+grep -qF -- 'Q-001' <<<"$mode_section" \
   && fail "README.md ichy-mode section should not mention Q-001" || true
 
 stop_needles=(
@@ -139,17 +139,27 @@ stop_needles=(
   'ignored file would be overwritten'
   '衝突しない無視ファイルは止めない。'
   '未追跡の `.pistack` とその配下だけは未コミットにしない。'
-  '他 worktree が既定ブランチを checkout しているときと、rebase / merge / cherry-pick の途中は止める。'
+  '他 worktree が既定ブランチを checkout しているときと、rebase / merge / cherry-pick の途中は、先端と一致していても止める。'
   'checkout blocked'
   'detached で先端と一致しないときは止める。'
   'detached HEAD'
   '一致するときは `already-aligned` のまま。'
+  '先端と一致しているときは、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index も動かさない。'
+  '先端と一致しないときに未コミットがあるときは止める。'
 )
 for needle in "${stop_needles[@]}"; do
   has skills/ichy-mode/SKILL.md "$needle"
-  printf '%s\n' "$mode_section" | grep -qF -- "$needle" \
+  grep -qF -- "$needle" <<<"$mode_section" \
     || fail "README.md ichy-mode section should mention: $needle"
 done
+
+# sequencer の停止は、同じ説明を1回だけ書く。
+for doc in skills/ichy-mode/SKILL.md; do
+  count="$(grep -oF -- 'rebase / merge / cherry-pick の途中は' "$doc" | wc -l)"
+  assert_eq "$count" 1 "$doc should mention the sequencer stop once"
+done
+assert_eq "$(grep -oF -- 'rebase / merge / cherry-pick の途中は' <<<"$mode_section" | wc -l)" 1 \
+  "README.md ichy-mode section should mention the sequencer stop once"
 
 lacks skills/ichy-mode/HOSTS.md 'fetch-origin'
 lacks skills/ichy-mode/scripts/dispatch.sh 'fetch-origin'
@@ -288,9 +298,10 @@ assert_eq "$(sha "$WORK" HEAD)" "$head_before" "fetch failed moved HEAD"
 assert_eq "$(sha "$WORK" refs/remotes/origin/main)" "$stale" "fetch failed updated origin/main"
 [[ "$stale" != "$(sha "$ORIGIN" HEAD)" ]] || fail "setup: origin should be ahead of the stale remote ref"
 
-# --- 未コミット。ステージ済み、未ステージ、未追跡 ----------------------------
+# --- 未コミット。先端が先行するときだけ止める --------------------------------
 
 pair dirty-unstaged
+advance unstaged-remote 'remote-only'
 printf 'local\n' >>"$WORK/file.txt"
 body="$(cat "$WORK/file.txt")"
 head_before="$(sha "$WORK" HEAD)"
@@ -324,6 +335,90 @@ assert_file "$tmpd/stderr.txt" "fetch-origin: uncommitted changes" "untracked st
 assert_eq "$(sha "$WORK" HEAD)" "$head_before" "untracked moved HEAD"
 [[ "$(cat "$WORK/extra.txt")" == "new" ]] || fail "untracked file was removed"
 assert_eq "$(branch_of "$WORK")" "main" "untracked moved branch"
+
+# --- 先端と一致し、未ステージと未追跡とステージ済みがあっても成功 ------------
+
+pair aligned-dirty
+printf 'other\n' >"$ORIGIN/other.txt"
+git -C "$ORIGIN" add other.txt
+git -C "$ORIGIN" commit -qm other
+git -C "$WORK" fetch -q origin
+git -C "$WORK" merge -q --ff-only origin/main
+printf 'staged\n' >>"$WORK/file.txt"
+git -C "$WORK" add file.txt
+printf 'unstaged\n' >>"$WORK/other.txt"
+printf 'extra\n' >"$WORK/extra.txt"
+head_before="$(sha "$WORK" HEAD)"
+branch_before="$(branch_of "$WORK")"
+index_file="$(sha "$WORK" :file.txt)"
+index_other="$(sha "$WORK" :other.txt)"
+body_file="$(cat "$WORK/file.txt")"
+body_other="$(cat "$WORK/other.txt")"
+body_extra="$(cat "$WORK/extra.txt")"
+assert_eq "$head_before" "$(sha "$ORIGIN" HEAD)" "setup: aligned dirty should start at the tip"
+porcelain="$(git -C "$WORK" -c color.ui=false status --porcelain=v1)"
+printf '%s\n' "$porcelain" | grep -qx 'M  file.txt' || fail "setup: file.txt should be staged"
+printf '%s\n' "$porcelain" | grep -qx ' M other.txt' || fail "setup: other.txt should be unstaged"
+printf '%s\n' "$porcelain" | grep -qx '?? extra.txt' || fail "setup: extra.txt should be untracked"
+run_at "$WORK"
+assert_eq "$run_status" 0 "aligned dirty"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "aligned dirty stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "aligned dirty wrote stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "aligned dirty moved HEAD"
+assert_eq "$(branch_of "$WORK")" "$branch_before" "aligned dirty moved branch"
+assert_eq "$(cat "$WORK/file.txt")" "$body_file" "aligned dirty changed file.txt"
+assert_eq "$(cat "$WORK/other.txt")" "$body_other" "aligned dirty changed other.txt"
+assert_eq "$(cat "$WORK/extra.txt")" "$body_extra" "aligned dirty changed extra.txt"
+assert_eq "$(sha "$WORK" :file.txt)" "$index_file" "aligned dirty changed the staged index"
+assert_eq "$(sha "$WORK" :other.txt)" "$index_other" "aligned dirty changed the unstaged index"
+
+# 別ブランチ名のまま先端と一致していても、dirty なら動かさない。
+pair aligned-dirty-feature
+printf 'other\n' >"$ORIGIN/other.txt"
+git -C "$ORIGIN" add other.txt
+git -C "$ORIGIN" commit -qm other
+git -C "$WORK" fetch -q origin
+git -C "$WORK" switch -q -c feature origin/main
+printf 'staged\n' >>"$WORK/file.txt"
+git -C "$WORK" add file.txt
+printf 'unstaged\n' >>"$WORK/other.txt"
+printf 'extra\n' >"$WORK/extra.txt"
+head_before="$(sha "$WORK" HEAD)"
+index_file="$(sha "$WORK" :file.txt)"
+index_other="$(sha "$WORK" :other.txt)"
+body_file="$(cat "$WORK/file.txt")"
+body_other="$(cat "$WORK/other.txt")"
+body_extra="$(cat "$WORK/extra.txt")"
+assert_eq "$head_before" "$(sha "$ORIGIN" HEAD)" "setup: feature aligned dirty should start at the tip"
+assert_eq "$(branch_of "$WORK")" "feature" "setup: feature aligned dirty should be on feature"
+run_at "$WORK"
+assert_eq "$run_status" 0 "feature aligned dirty"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "feature aligned dirty stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "feature aligned dirty wrote stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "feature aligned dirty moved HEAD"
+assert_eq "$(branch_of "$WORK")" "feature" "feature aligned dirty moved branch"
+assert_eq "$(cat "$WORK/file.txt")" "$body_file" "feature aligned dirty changed file.txt"
+assert_eq "$(cat "$WORK/other.txt")" "$body_other" "feature aligned dirty changed other.txt"
+assert_eq "$(cat "$WORK/extra.txt")" "$body_extra" "feature aligned dirty changed extra.txt"
+assert_eq "$(sha "$WORK" :file.txt)" "$index_file" "feature aligned dirty changed the staged index"
+assert_eq "$(sha "$WORK" :other.txt)" "$index_other" "feature aligned dirty changed the unstaged index"
+
+# detached でも先端と一致していれば、dirty でも動かさない。
+pair aligned-dirty-detached
+git -C "$WORK" switch -q --detach
+printf 'local\n' >>"$WORK/file.txt"
+head_before="$(sha "$WORK" HEAD)"
+index_before="$(sha "$WORK" :file.txt)"
+body="$(cat "$WORK/file.txt")"
+assert_eq "$head_before" "$(sha "$ORIGIN" HEAD)" "setup: detached aligned dirty should start at the tip"
+run_at "$WORK"
+assert_eq "$run_status" 0 "detached aligned dirty"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "detached aligned dirty stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "detached aligned dirty wrote stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "detached aligned dirty moved HEAD"
+assert_eq "$(branch_of "$WORK")" "DETACHED" "detached aligned dirty left detached"
+assert_eq "$(cat "$WORK/file.txt")" "$body" "detached aligned dirty changed file.txt"
+assert_eq "$(sha "$WORK" :file.txt)" "$index_before" "detached aligned dirty changed the index"
 
 # --- 既定ブランチが先行、または分岐 ------------------------------------------
 
@@ -627,6 +722,7 @@ assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "session" "pistack staged 
 git -C "$WORK" diff --cached --quiet && fail "pistack staged cleared the index"
 
 pair pistack-and-edit
+advance pistack-edit-remote 'remote'
 mkdir -p "$WORK/.pistack/sessions"
 printf 'session\n' >"$WORK/.pistack/sessions/x-ASK.md"
 printf 'local\n' >>"$WORK/file.txt"
@@ -732,6 +828,107 @@ assert_eq "$(sha "$WORK" main)" "$main_before" "rebase stopped moved main"
 assert_eq "$(sha "$WORK" HEAD)" "$head_before" "rebase stopped moved HEAD"
 assert_eq "$(branch_of "$WORK")" "DETACHED" "rebase stopped left detached"
 [[ -d "$rebase_dir" ]] || fail "rebase stopped cleared the rebase"
+
+# rebase の途中で dirty なら、uncommitted changes ではなく checkout blocked。
+printf 'local\n' >>"$WORK/feat.txt"
+body="$(cat "$WORK/feat.txt")"
+head_before="$(sha "$WORK" HEAD)"
+feature_before="$(sha "$WORK" feature)"
+run_at "$WORK"
+assert_eq "$run_status" 1 "rebase stopped and dirty"
+assert_file "$tmpd/stderr.txt" "fetch-origin: checkout blocked" "rebase stopped and dirty stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "rebase stopped and dirty moved HEAD"
+assert_eq "$(sha "$WORK" feature)" "$feature_before" "rebase stopped and dirty moved feature"
+assert_eq "$(cat "$WORK/feat.txt")" "$body" "rebase stopped and dirty changed the file"
+[[ -d "$rebase_dir" ]] || fail "rebase stopped and dirty cleared the rebase"
+
+# 先端と一致したまま merge が進行しているなら、already-aligned ではなく止める。
+pair merge-stop
+# feature には空コミットだけを置く。main の作業ツリーは先端のまま動かない。
+git -C "$WORK" switch -q -c feature
+git -C "$WORK" commit --allow-empty -qm c1
+git -C "$WORK" switch -q main
+git -C "$WORK" fetch -q origin
+if ! git -C "$WORK" merge --no-ff --no-commit feature >/dev/null 2>&1; then
+  fail "setup: merge did not stop"
+fi
+merge_head="$(git -C "$WORK" rev-parse --path-format=absolute --git-path MERGE_HEAD)"
+[[ -f "$merge_head" ]] || fail "setup: merge did not write MERGE_HEAD"
+assert_eq "$(sha "$WORK" HEAD)" "$(git -C "$WORK" rev-parse origin/HEAD)" \
+  "setup: merge should stop at the tip"
+[[ -z "$(git -C "$WORK" status --porcelain=v1)" ]] || fail "setup: merge porcelain should be empty"
+main_before="$(sha "$WORK" main)"
+head_before="$(sha "$WORK" HEAD)"
+file_before="$(cat "$WORK/file.txt")"
+run_at "$WORK"
+assert_eq "$run_status" 1 "merge stopped at the tip"
+assert_file "$tmpd/stderr.txt" "fetch-origin: checkout blocked" "merge stopped at the tip stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "merge stopped at the tip should not write stdout"
+assert_eq "$(sha "$WORK" main)" "$main_before" "merge stopped at the tip moved main"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "merge stopped at the tip moved HEAD"
+assert_eq "$(branch_of "$WORK")" "main" "merge stopped at the tip left main"
+assert_eq "$(cat "$WORK/file.txt")" "$file_before" "merge stopped at the tip changed the file"
+[[ -f "$merge_head" ]] || fail "merge stopped at the tip cleared the merge"
+
+# 先端と一致したまま cherry-pick が停止しているなら、already-aligned ではなく止める。
+pair cherry-stop
+git -C "$WORK" switch -q -c feature
+printf 'feat\n' >"$WORK/file.txt"
+git -C "$WORK" add file.txt
+git -C "$WORK" commit -qm c1
+advance cherry-remote 'mainline'
+git -C "$WORK" switch -q main
+git -C "$WORK" fetch -q origin
+git -C "$WORK" merge -q --ff-only origin/main
+if git -C "$WORK" cherry-pick feature >/dev/null 2>&1; then
+  fail "setup: cherry-pick did not stop"
+fi
+cherry_head="$(git -C "$WORK" rev-parse --path-format=absolute --git-path CHERRY_PICK_HEAD)"
+[[ -f "$cherry_head" ]] || fail "setup: cherry-pick did not write CHERRY_PICK_HEAD"
+assert_eq "$(sha "$WORK" HEAD)" "$(git -C "$WORK" rev-parse origin/HEAD)" \
+  "setup: cherry-pick should stop at the tip"
+main_before="$(sha "$WORK" main)"
+head_before="$(sha "$WORK" HEAD)"
+file_before="$(cat "$WORK/file.txt")"
+run_at "$WORK"
+assert_eq "$run_status" 1 "cherry-pick stopped at the tip"
+assert_file "$tmpd/stderr.txt" "fetch-origin: checkout blocked" "cherry-pick stopped at the tip stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "cherry-pick stopped at the tip should not write stdout"
+assert_eq "$(sha "$WORK" main)" "$main_before" "cherry-pick stopped at the tip moved main"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "cherry-pick stopped at the tip moved HEAD"
+assert_eq "$(branch_of "$WORK")" "main" "cherry-pick stopped at the tip left main"
+assert_eq "$(cat "$WORK/file.txt")" "$file_before" "cherry-pick stopped at the tip changed the file"
+[[ -f "$cherry_head" ]] || fail "cherry-pick stopped at the tip cleared the cherry-pick"
+
+# rebase --apply の衝突停止でも、先端と一致したままなら already-aligned ではなく止める。
+pair rebase-apply-stop
+# feature の file.txt と origin 側の file.txt を衝突させ、apply バックエンドで止める。
+git -C "$WORK" switch -q -c feature
+printf 'feat\n' >"$WORK/file.txt"
+git -C "$WORK" add file.txt
+git -C "$WORK" commit -qm c1
+advance rebase-apply-remote 'rebased'
+git -C "$WORK" fetch -q origin
+if git -C "$WORK" rebase --apply origin/main >/dev/null 2>&1; then
+  fail "setup: rebase --apply did not stop"
+fi
+rebase_apply_dir="$(git -C "$WORK" rev-parse --path-format=absolute --git-path rebase-apply)"
+[[ -d "$rebase_apply_dir" ]] || fail "setup: rebase --apply did not stop"
+assert_eq "$(sha "$WORK" HEAD)" "$(git -C "$WORK" rev-parse origin/HEAD)" \
+  "setup: rebase --apply should stop at the tip"
+git -C "$WORK" status --porcelain=v1 | grep -qx 'UU file.txt' \
+  || fail "setup: rebase --apply should leave a conflicted file.txt"
+branch_before="$(branch_of "$WORK")"
+head_before="$(sha "$WORK" HEAD)"
+body_before="$(cat "$WORK/file.txt")"
+run_at "$WORK"
+assert_eq "$run_status" 1 "rebase --apply stopped at the tip"
+assert_file "$tmpd/stderr.txt" "fetch-origin: checkout blocked" "rebase --apply stopped at the tip stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "rebase --apply stopped at the tip should not write stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "rebase --apply stopped at the tip moved HEAD"
+assert_eq "$(branch_of "$WORK")" "$branch_before" "rebase --apply stopped at the tip moved branch"
+assert_eq "$(cat "$WORK/file.txt")" "$body_before" "rebase --apply stopped at the tip changed the file"
+[[ -d "$rebase_apply_dir" ]] || fail "rebase --apply stopped at the tip cleared the rebase"
 
 # --- ブランチに属さない detached は動かさない。先端なら already-aligned ------
 

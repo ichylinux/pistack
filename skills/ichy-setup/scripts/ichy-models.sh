@@ -10,8 +10,8 @@
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
 #
-# Roles: pdm (ichy-mode) / implementer (ichy-execute) /
-#        reviewer (ichy-review, ichy-fix, ichy-cleanup)
+# Roles: pdm (ichy-mode) / implementer (ichy-execute, ichy-fix) /
+#        reviewer (ichy-review, ichy-cleanup)
 # One file, three sections. [pi] holds provider/model/thinking.
 # [cursor] holds cursor_model, [claude] holds claude_model. get and set follow
 # the field, not the detected host. The detected host labels show and launch,

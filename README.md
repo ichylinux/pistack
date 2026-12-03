@@ -229,7 +229,7 @@ Claude Code 向けの補足:
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
   - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `.pistack/sessions/` に出る。PdM も同じ `--cwd` で残件を探す
   - 子は `--mode text -p --no-session --no-mcp --no-approve --no-skills --tools read,bash,edit,write,grep,find,ls` で起動し、対象スキルの `SKILL.md` を system prompt に追加する（`<skill-dir>` は実パスに解決）。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする
-  - 子のモデルは `ichy-setup` のロール設定（`execute`→`implementer`、`review`/`fix`/`cleanup`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる。Cursor の `model` は `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 省略（親を継承）、Claude Code の `model` は `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 省略（親を継承）の順で、どちらも `shared/hosts.md` のモデル節が正。`dispatch.sh` には入れない
+  - 子のモデルは `ichy-setup` のロール設定（`execute`/`fix`→`implementer`、`review`/`cleanup`/`retro`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる。Cursor の `model` は `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 省略（親を継承）、Claude Code の `model` は `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 省略（親を継承）の順で、どちらも `shared/hosts.md` のモデル節が正。`dispatch.sh` には入れない
   - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める
   - 通常実行でも、解決したモデルを stderr に1行出す。最終報告には専用の「モデル」行を置く。子が自分で書いたモデルは使わない。値の取り方と、pi のターミナルタイトルは `shared/hosts.md` の「サブエージェントのモデル表示」
   - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト / `124` タイムアウト / それ以外は子の終了コード
@@ -247,8 +247,8 @@ PdM / 実装者 / レビューワの各ロールが使う **provider / model / e
   | ロール | 使うスキル | Pi での適用方法 | Cursor / Claude Code での適用方法 |
   | --- | --- | --- | --- |
   | `pdm` | `ichy-mode` 本体（親プロセス） | 次に PdM を起動するときの `pi` 引数（実行中は `/model`） | 次に PdM を起動するときのモデル選択（実行中はホストの `/model`） |
-  | `implementer` | `dispatch.sh execute` → `ichy-execute` | 子プロセスの `--provider` / `--model` / `--thinking` | Task の `model` に `cursor_model` / `claude_model` |
-  | `reviewer` | `dispatch.sh review` / `fix` / `retro` / `cleanup` → `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` | 子プロセスの `--provider` / `--model` / `--thinking` | Task の `model` に `cursor_model` / `claude_model` |
+  | `implementer` | `dispatch.sh execute` / `fix` → `ichy-execute` / `ichy-fix` | 子プロセスの `--provider` / `--model` / `--thinking` | Task の `model` に `cursor_model` / `claude_model` |
+  | `reviewer` | `dispatch.sh review` / `retro` / `cleanup` → `ichy-review` / `ichy-retrospective` / `ichy-cleanup` | 子プロセスの `--provider` / `--model` / `--thinking` | Task の `model` に `cursor_model` / `claude_model` |
 
   優先順は Cursor が `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承、Claude Code が `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承（`shared/hosts.md` のモデル節が正）。
 

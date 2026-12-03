@@ -4,7 +4,7 @@ slug: "ichy-mode-origin-fetch"
 number: 005
 date: 2026-12-03
 owner: "agent"
-status: implemented
+status: superseded
 supersedes: ["2026-12-03-ichy-mode-origin-fetch-002-SPEC.md"]
 ---
 

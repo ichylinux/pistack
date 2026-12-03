@@ -100,7 +100,7 @@ for case_role in review fix execute cleanup retro; do
     review | fix | retro) case_args+=(--title "Cfg") ;;
   esac
   out="$(bash "$D" "$case_role" "${case_args[@]}")"
-  if [[ "$case_role" == "execute" ]]; then
+  if [[ "$case_role" == "execute" || "$case_role" == "fix" ]]; then
     assert_contains "$out" "cfg_role=implementer" "$case_role cfg role"
     assert_contains "$out" $'arg=cfg-impl-provider' "$case_role provider from config"
     assert_contains "$out" $'arg=cfg-impl-model' "$case_role model from config"
@@ -209,9 +209,10 @@ assert_contains "$(cat "$tmpd/ve.txt")" "dispatch: review (cwd=" "verbose header
 assert_contains "$(cat "$tmpd/ve.txt")" "dispatch: argv:" "verbose argv header"
 assert_contains "$(cat "$tmpd/ve.txt")" "--append-system-prompt" "verbose argv body"
 
-# --- fix role loads ichy-fix (title is required) ---------------------------
+# --- fix role loads ichy-fix with the implementer model (title is required) ---
 bash "$D" fix --task "fix it" --title "Fix" --dry-run >"$tmpd/fix.txt"
 assert_contains "$(cat "$tmpd/fix.txt")" "skill_dir=$ROOT/skills/ichy-fix" "fix role"
+assert_contains "$(cat "$tmpd/fix.txt")" "cfg_role=implementer" "fix cfg role"
 
 # --- cleanup / execute roles do not require a title ------------------------
 bash "$D" cleanup --task "clean up" --dry-run >"$tmpd/cleanup.txt"

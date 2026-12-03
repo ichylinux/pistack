@@ -19,8 +19,8 @@
 # list, and ICHY_MODE_SUBAGENT=1 so it cannot dispatch another subagent.
 #
 # Model (first match wins): ICHY_MODE_PROVIDER / ICHY_MODE_MODEL /
-# ICHY_MODE_THINKING, then the ichy-setup role config (execute=implementer,
-# review/fix/cleanup/retro=reviewer), then the parent's PI_PROVIDER / PI_MODEL /
+# ICHY_MODE_THINKING, then the ichy-setup role config (execute/fix=implementer,
+# review/cleanup/retro=reviewer), then the parent's PI_PROVIDER / PI_MODEL /
 # PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv (words split, globs not
 # expanded); ICHY_PI overrides pi.
 #
@@ -145,7 +145,7 @@ esac
 
 # Map the dispatch role onto an ichy-setup role for model settings.
 case "$role" in
-  execute) cfg_role="implementer" ;;
+  execute | fix) cfg_role="implementer" ;;
   *) cfg_role="reviewer" ;;
 esac
 

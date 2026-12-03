@@ -22,7 +22,7 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
 
 子（実装者・レビューワ）のモデルは `ichy-setup` のロール設定に従う。解決の優先順と、ホストごとのフィールド名は `HOSTS.md` を見る。この節はスキル固有のロール対応だけを持つ。
 
-- ロール対応: `execute` → `implementer`、`review` / `fix` / `cleanup` / `retro` → `reviewer`。`pdm` はこのプロセス自身。
+- ロール対応: `execute` / `fix` → `implementer`、`review` / `cleanup` / `retro` → `reviewer`。`pdm` はこのプロセス自身。`fix` は実装作業なので `implementer` を使う。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
 - 設定は1つの `pistack/models.conf`。`ichy-setup` がどのセクションに書くかは `HOSTS.md` のモデル解決の優先順に従う。
 - PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
