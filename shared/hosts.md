@@ -142,3 +142,18 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 ### Cursor / Claude Code
 
 `dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。
+
+## コミットとプルリクエスト
+
+main に入れる変更の扱いだけが環境で分かれる。判定はリポジトリの `scripts/commit-mode.sh` が stdout に `pr` か `none` を1行出す。
+
+| 条件 | 結果 |
+| --- | --- |
+| `ICHY_COMMIT_MODE` が `pr` または `none` | その値。それ以外の値は exit 2 |
+| 未設定で、`CURSOR_AGENT` があり `CURSOR_CONVERSATION_ID` が `bc-` で始まる | `pr`（Cursor Cloud Agent。main へ入れるにはプルリクエストが必要） |
+| それ以外（pi、手元の Cursor、Claude Code） | `none` |
+
+- `none`: コミットもプッシュもしない。依頼があったときだけ行う。ユーザが手元で使う開発環境はこちらである。
+- `pr`: 変更を残した作業が終わったら、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。ブランチ名と PR の作り方は、その Cloud Agent の実行環境が定めるものに従う。
+
+`ichy-retrospective` は、今回保存または更新した RETRO が差分にあるときだけ作る。対象が 0 件、またはすべて skip で差分が無いときは作らない。`ichy-execute` も実装の差分があるときだけ作る。`ichy-mode` 自身はコミットしない。`none` のとき、子へ渡す制約は「コミット・プッシュしない」。`pr` のときは「変更をプルリクエストにする」。
