@@ -29,9 +29,10 @@
  *     `session_info_changed`、セッション切替・`/reload` は新しい拡張インスタンスで戻る。
  *   - pi を終了すると（`session_shutdown`）pi の既定タイトルへ戻す。
  *   - ichy-mode が起動する子 pi は `--mode text`（UI なし）なのでタイトルを触らない。
- *     親は実行中ずっと `ichy-mode` を出し、子のスキル名は出ない。
+ *     親は、状態ファイルがある間だけ子のスキル名とモデルを出し、ファイルが消えたら
+ *     直近のスキル名（ichy-mode の実行中なら ichy-mode）に戻す。子の名前は残さない。
  */
-import { realpathSync, statSync } from "node:fs";
+import { readFileSync, realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -63,10 +64,94 @@ function isUnderSkillsDir(skillsDir: string, file: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
+function repoRoot(): string | null {
+  try {
+    const file = realpathSync(fileURLToPath(import.meta.url));
+    const dir = path.dirname(path.dirname(file));
+    return statSync(dir).isDirectory() ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * dispatch.sh と同じ規則。`ICHY_MODE_TITLE_STATE`、なければ /tmp 上の実パスキー。
+ *
+ * pi は `PI_SESSION_ID` を bash ツールの子プロセスにだけ注入し、拡張の
+ * `process.env` には入れない。拡張は ctx のセッション id を使う。dispatch.sh は
+ * 同じセッション id を子の環境変数として受け取るので、両者の key が一致する。
+ */
+function sessionKey(ctx: ExtensionContext): string {
+  let id = "";
+  try {
+    id = ctx.sessionManager.getSessionId();
+  } catch {
+    id = "";
+  }
+  if (id) return id;
+  // ctx から取れないホスト向けの明示上書き
+  const fromEnv = process.env.PI_SESSION_ID;
+  if (fromEnv && fromEnv.length > 0) return fromEnv;
+  // セッション id が無いときは dispatch.sh と同じく親 cwd の実パス
+  const cwd = ctx.cwd || process.cwd();
+  return realpathOrNull(cwd) ?? cwd;
+}
+
+function stateFilePath(ctx: ExtensionContext, root: string | null): string | null {
+  const override = process.env.ICHY_MODE_TITLE_STATE;
+  if (override && override.length > 0) return override;
+  if (!root) return null;
+  let tmp = process.env.TMPDIR ?? "";
+  while (tmp.endsWith("/")) tmp = tmp.slice(0, -1);
+  if (tmp.length === 0) tmp = "/tmp";
+  // リポジトリだけだと同じチェックアウトを使う別セッションと衝突する。
+  // 親セッション id（無ければ親の cwd）まで含める。
+  const key = `${root}/${sessionKey(ctx)}`.split("/").join("_").split(":").join("_");
+  return path.join(tmp, `pistack-subagent-title-${key}`);
+}
+
+// 期限行が無いファイル（旧 dispatch / 手書き）は、更新からの経過時間で古さを判定する。
+// SIGKILL などで dispatch の EXIT trap が走らずに残ったファイルは無視する。
+const MAX_STATE_AGE_MS = 6 * 60 * 60 * 1000;
+
+/** 1行から制御文字（ESC など）を落とす。タイトルに端末制御を差し込ませない。 */
+function sanitize(value: string): string {
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+}
+
+function readOverlay(ctx: ExtensionContext, root: string | null): { skill: string; model: string } | null {
+  const file = stateFilePath(ctx, root);
+  if (!file) return null;
+  let text: string;
+  let stat: ReturnType<typeof statSync>;
+  try {
+    stat = statSync(file);
+    // 他人が用意したファイルをタイトルに使わない
+    if (typeof process.getuid === "function" && stat.uid !== process.getuid()) return null;
+    text = readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+  const lines = text.split("\n");
+  const skill = sanitize(lines[0] ?? "");
+  if (!skill || skill.includes(" ") || skill.includes("\t")) return null;
+  const model = sanitize(lines[1] ?? "");
+  // 3行目は dispatch.sh が書く期限（epoch 秒）。あれば mtime より優先する。
+  const expiry = (lines[2] ?? "").trim();
+  if (/^\d+$/.test(expiry)) {
+    if (Date.now() > Number(expiry) * 1000) return null;
+  } else if (Date.now() - stat.mtimeMs > MAX_STATE_AGE_MS) {
+    return null;
+  }
+  return { skill, model: model.length > 0 ? model : "inherit" };
+}
+
 export default function (pi: ExtensionAPI) {
   // リポジトリ外に置かれた（コピーされた）拡張では何もしない
   const skillsDir = repoSkillsDir();
   if (!skillsDir) return;
+  // 状態ファイルのパスに使うリポジトリルート。毎 tick の実パス解決を避ける。
+  const root = repoRoot();
 
   // before_agent_start で受け取る、このセッションで実際にロードされたスキル
   let loaded = new Map<string, string>(); // name -> 実パスの SKILL.md
@@ -75,6 +160,16 @@ export default function (pi: ExtensionAPI) {
   let active: string | null = null;
   // /skill: 入力の予約。run が始まってから active に昇格する
   let pending: string | null = null;
+  // 状態ファイルの監視に使う直近の ctx
+  let uiCtx: ExtensionContext | null = null;
+  // 子の実行中だけ出すタイトル。直近スキルとは別に戻す。
+  let overlayShown: string | null = null;
+  let overlaying = false;
+  let returnActive: string | null = null;
+
+  function remember(ctx: ExtensionContext) {
+    uiCtx = ctx;
+  }
 
   // 接頭辞の算出に使う。拡張は base だけでは書かない。
   function baseTitle(ctx: ExtensionContext): string {
@@ -83,11 +178,58 @@ export default function (pi: ExtensionAPI) {
     return session ? `${APP_TITLE} - ${session} - ${cwd}` : `${APP_TITLE} - ${cwd}`;
   }
 
+  function beginOverlay(ctx: ExtensionContext, skill: string, model: string, force: boolean) {
+    if (!overlaying) {
+      overlaying = true;
+      returnActive = active;
+    }
+    const title = `${baseTitle(ctx)} · ${skill} ${model}`;
+    if (!force && title === overlayShown) return;
+    overlayShown = title;
+    if (ctx.hasUI) ctx.ui.setTitle(title);
+  }
+
+  function endOverlay(ctx: ExtensionContext) {
+    if (!overlaying) return;
+    overlaying = false;
+    overlayShown = null;
+    // 解除時点の直近スキルを優先する。overlay 中に別スキルが active に
+    // なっていれば、古い戻す先ではなくそちらを出す。
+    const back = active !== null ? active : returnActive;
+    returnActive = null;
+    if (!ctx.hasUI) return;
+    const base = baseTitle(ctx);
+    ctx.ui.setTitle(back ? `${base} · ${back}` : base);
+  }
+
   function apply(ctx: ExtensionContext) {
+    const overlay = readOverlay(ctx, root);
+    if (overlay) {
+      beginOverlay(ctx, overlay.skill, overlay.model, true);
+      return;
+    }
+    if (overlaying) {
+      endOverlay(ctx);
+      return;
+    }
     if (!ctx.hasUI || !active) return;
     const base = baseTitle(ctx);
     ctx.ui.setTitle(`${base} · ${active}`);
   }
+
+  function refreshOverlay(ctx: ExtensionContext) {
+    const overlay = readOverlay(ctx, root);
+    if (overlay) {
+      beginOverlay(ctx, overlay.skill, overlay.model, false);
+      return;
+    }
+    endOverlay(ctx);
+  }
+
+  const timer = setInterval(() => {
+    if (uiCtx) refreshOverlay(uiCtx);
+  }, 50);
+  if (typeof timer.unref === "function") timer.unref();
 
   /** ロード済みの pistack スキルだけを対象にする。 */
   function start(ctx: ExtensionContext, name: string): void {
@@ -97,7 +239,12 @@ export default function (pi: ExtensionAPI) {
     apply(ctx);
   }
 
-  pi.on("before_agent_start", async (event) => {
+  pi.on("session_start", async (_event, ctx) => {
+    remember(ctx);
+  });
+
+  pi.on("before_agent_start", async (event, ctx) => {
+    remember(ctx);
     const skills = event.systemPromptOptions.skills;
     if (!Array.isArray(skills)) {
       // `loaded` だけ空にする。`active` は直近表示として残し、次の run でも書き直す。
@@ -114,6 +261,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("input", async (event, ctx) => {
+    remember(ctx);
     pending = null;
     if (event.source === "extension") return { action: "continue" };
     // pi の _expandSkillCommand と同じ判定（先頭が完全一致し、名前は最初の空白まで）
@@ -135,6 +283,7 @@ export default function (pi: ExtensionAPI) {
 
   // 暗黙起動: モデルが SKILL.md を読み終えたら実行中とみなす（失敗した read は除く）
   pi.on("tool_result", async (event, ctx) => {
+    remember(ctx);
     if (event.toolName !== "read" || event.isError) return;
     const input = event.input as { path?: unknown } | undefined;
     if (typeof input?.path !== "string") return;
@@ -153,6 +302,7 @@ export default function (pi: ExtensionAPI) {
   // 同じスキルのまま、または予約が無い run でも、直近のスキル名を 1 回書き直す。
   // pi がタイトルを base に戻したあとも、次の run 開始で復帰する。
   pi.on("agent_start", async (_event, ctx) => {
+    remember(ctx);
     const name = pending;
     pending = null;
     if (name !== null) {
@@ -165,17 +315,24 @@ export default function (pi: ExtensionAPI) {
 
   // /name のあと（本体がタイトルを更新したあと）も直近のスキル名を付け直す
   pi.on("session_info_changed", async (_event, ctx) => {
+    remember(ctx);
     if (active) apply(ctx);
   });
 
   // 実行が終わってもタイトルは戻さない（直近の段階を残す）。予約だけ捨てる。
-  pi.on("agent_settled", async () => {
+  // 子のモデル表示は状態ファイルが消えるまで残し、agent_settled では戻さない。
+  pi.on("agent_settled", async (_event, ctx) => {
+    remember(ctx);
     pending = null;
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
+    clearInterval(timer);
     active = null;
     pending = null;
+    overlaying = false;
+    overlayShown = null;
+    returnActive = null;
     if (ctx.hasUI) ctx.ui.setTitle(baseTitle(ctx));
   });
 }

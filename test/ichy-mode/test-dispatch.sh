@@ -42,6 +42,9 @@ done
 if [[ -n "${FAKE_PI_SLEEP:-}" ]]; then
   sleep "$FAKE_PI_SLEEP"
 fi
+if [[ -n "${FAKE_PI_STDERR:-}" ]]; then
+  printf '%s\n' "$FAKE_PI_STDERR" >&2
+fi
 if [[ "${FAKE_PI_SILENT:-0}" != "1" ]]; then
   printf 'child summary line\n'
 fi
@@ -55,6 +58,7 @@ export FAKE_PI_SYS="$tmpd/sys.md"
 export PATH="$tmpd/bin:$PATH"
 # Isolate the ichy-setup role config from the developer's real settings.
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
+export ICHY_MODE_TITLE_STATE="$tmpd/title-state"
 
 # --- dry-run: role, skill dir, inherited model args -------------------------
 out="$(
@@ -400,6 +404,332 @@ if command -v pgrep >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1; then
     fail "timed-out child left a grandchild running"
   fi
 fi
+
+# --- subagent model line, state file, and docs (AC-001..AC-005, AC-007) ---
+wait_for_file() { # <path>
+  local i=0
+  while [[ ! -f "$1" && "$i" -lt 50 ]]; do
+    sleep 0.05
+    i=$((i + 1))
+  done
+  [[ -f "$1" ]]
+}
+
+wait_for_state_count() { # <dir> <count>
+  local dir="$1" want="$2" i=0 n=0 f
+  while [[ "$i" -lt 100 ]]; do
+    n=0
+    for f in "$dir"/pistack-subagent-title-*; do
+      [[ -f "$f" && "$f" != *.tmp.* ]] && n=$((n + 1))
+    done
+    [[ "$n" -ge "$want" ]] && return 0
+    sleep 0.05
+    i=$((i + 1))
+  done
+  return 1
+}
+
+state_skill_lines() { # <dir>; prints the first line of every written state file
+  local dir="$1" f
+  for f in "$dir"/pistack-subagent-title-*; do
+    [[ -f "$f" && "$f" != *.tmp.* ]] && sed -n '1p' "$f"
+  done
+}
+
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  FAKE_PI_STDERR=child-stderr-marker \
+    PI_PROVIDER=cursor PI_MODEL='grok-4.7@500k' PI_REASONING_LEVEL=high \
+    ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    bash "$D" execute --task build
+) >"$tmpd/o-ac1" 2>"$tmpd/e-ac1"
+[[ "$(cat "$tmpd/o-ac1")" == "child summary line" ]] || fail "stdout should be only the child summary"
+[[ "$(cat "$tmpd/e-ac1")" == "dispatch: model execute ichy-execute cursor/grok-4.7@500k high" ]] ||
+  fail "stderr should be only the model line: $(cat "$tmpd/e-ac1")"
+assert_not_contains "$(cat "$tmpd/e-ac1")" "child-stderr-marker" "child stderr is not tailed on success"
+
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  FAKE_PI_STDERR=child-stderr-marker \
+    PI_PROVIDER=cursor PI_MODEL='grok-4.7@500k' PI_REASONING_LEVEL=high \
+    ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    bash "$D" execute --task build --verbose
+) >"$tmpd/o-ac2" 2>"$tmpd/e-ac2"
+ac2="$(cat "$tmpd/e-ac2")"
+assert_contains "$ac2" "dispatch: model execute ichy-execute cursor/grok-4.7@500k high" "verbose keeps the model line"
+assert_contains "$ac2" "dispatch: execute (cwd=" "verbose header remains"
+assert_contains "$ac2" "dispatch: argv:" "verbose argv remains"
+assert_contains "$ac2" "child-stderr-marker" "verbose tails child stderr"
+
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    bash "$D" review --title t --task x
+) >"$tmpd/o-inh" 2>"$tmpd/e-inh"
+[[ "$(cat "$tmpd/e-inh")" == "dispatch: model review ichy-review inherit" ]] ||
+  fail "empty resolution should be inherit: $(cat "$tmpd/e-inh")"
+
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  PI_REASONING_LEVEL=high ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    bash "$D" review --title t --task x
+) >"$tmpd/o-inh2" 2>"$tmpd/e-inh2"
+[[ "$(cat "$tmpd/e-inh2")" == "dispatch: model review ichy-review inherit high" ]] ||
+  fail "thinking without a model should stay inherit: $(cat "$tmpd/e-inh2")"
+
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  PI_MODEL=only-model PI_REASONING_LEVEL=low ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    bash "$D" review --title t --task x
+) >"$tmpd/o-nop" 2>"$tmpd/e-nop"
+[[ "$(cat "$tmpd/e-nop")" == "dispatch: model review ichy-review inherit/only-model low" ]] ||
+  fail "missing provider should use inherit/: $(cat "$tmpd/e-nop")"
+
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  PI_PROVIDER=prov PI_MODEL=mod ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    bash "$D" review --title t --task x
+) >"$tmpd/o-noth" 2>"$tmpd/e-noth"
+[[ "$(cat "$tmpd/e-noth")" == "dispatch: model review ichy-review prov/mod" ]] ||
+  fail "empty effort should be omitted: $(cat "$tmpd/e-noth")"
+
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  ICHY_MODE_PROVIDER=only-provider ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    bash "$D" review --title t --task x
+) >"$tmpd/o-po" 2>"$tmpd/e-po"
+po_err="$(cat "$tmpd/e-po")"
+assert_contains "$po_err" "ignoring provider without model" "provider-only warning remains"
+assert_contains "$po_err" "dispatch: model review ichy-review inherit" "provider-only label is inherit"
+
+st_live="$tmpd/st-live"
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  FAKE_PI_SLEEP=2 \
+    PI_PROVIDER=cursor PI_MODEL='grok-4.7@500k' PI_REASONING_LEVEL=high \
+    ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    ICHY_MODE_TITLE_STATE="$st_live" \
+    bash "$D" execute --task t
+) >"$tmpd/o-live" 2>"$tmpd/e-live" &
+live_pid=$!
+wait_for_file "$st_live" || fail "state file missing while the child runs"
+[[ "$(sed -n '1p' "$st_live")" == "ichy-execute" ]] || fail "state file skill line"
+[[ "$(sed -n '2p' "$st_live")" == "cursor/grok-4.7@500k high" ]] || fail "state file label line"
+sed -n '3p' "$st_live" | grep -Eq '^[0-9]+$' || fail "state file expiry line"
+wait "$live_pid"
+[[ ! -e "$st_live" ]] || fail "state file remained after the child"
+
+# --- R-001: 期限行（3行目）は --timeout + 60 に追随する ----------------
+st_exp="$tmpd/st-expiry"
+exp_before="$(date +%s)"
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  FAKE_PI_SLEEP=2 \
+    PI_PROVIDER=cursor PI_MODEL='grok-4.7@500k' PI_REASONING_LEVEL=high \
+    ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    ICHY_MODE_TITLE_STATE="$st_exp" \
+    bash "$D" execute --task t --timeout 90
+) >"$tmpd/o-exp" 2>"$tmpd/e-exp" &
+exp_pid=$!
+wait_for_file "$st_exp" || fail "state file missing for the expiry check"
+exp_line="$(sed -n '3p' "$st_exp")"
+exp_after="$(date +%s)"
+wait "$exp_pid"
+[[ ! -e "$st_exp" ]] || fail "state file remained after the expiry check child"
+exp_min=$((exp_before + 90 + 60 - 5))
+exp_max=$((exp_after + 90 + 60 + 5))
+[[ "$exp_line" =~ ^[0-9]+$ && "$exp_line" -ge "$exp_min" && "$exp_line" -le "$exp_max" ]] ||
+  fail "expiry line should be now + --timeout + 60 (got $exp_line, expected $exp_min..$exp_max)"
+
+st_dry="$tmpd/st-dry"
+rm -f "$st_dry"
+(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+  PI_PROVIDER=cursor PI_MODEL=m PI_REASONING_LEVEL=high \
+    ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+    ICHY_MODE_TITLE_STATE="$st_dry" \
+    bash "$D" review --title t --task x --dry-run
+) >"$tmpd/o-dry" 2>"$tmpd/e-dry"
+assert_not_contains "$(cat "$tmpd/e-dry")" "dispatch: model" "dry-run has no model line"
+[[ ! -e "$st_dry" ]] || fail "dry-run created a state file"
+dry_out="$(cat "$tmpd/o-dry")"
+assert_contains "$dry_out" "provider=cursor" "dry-run provider unchanged"
+assert_contains "$dry_out" $'model=m\n' "dry-run model unchanged"
+assert_contains "$dry_out" "thinking=high" "dry-run thinking unchanged"
+
+for pair in "review ichy-review" "fix ichy-fix" "execute ichy-execute" "cleanup ichy-cleanup" "retro ichy-retrospective"; do
+  set -- $pair
+  role="$1"
+  skill="$2"
+  role_args=(--task t)
+  case "$role" in
+    review | fix | retro) role_args+=(--title T) ;;
+  esac
+  st="$tmpd/st-$role"
+  (
+    unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+    unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
+    ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
+      ICHY_MODE_TITLE_STATE="$st" \
+      bash "$D" "$role" ${role_args[@]+"${role_args[@]}"}
+  ) >"$tmpd/o-$role" 2>"$tmpd/e-$role"
+  assert_contains "$(cat "$tmpd/e-$role")" "dispatch: model $role $skill inherit" "$role names $skill"
+  [[ ! -e "$st" ]] || fail "state file remained after $role"
+done
+
+st_fail="$tmpd/st-fail"
+set +e
+FAKE_PI_EXIT=7 ICHY_MODE_TITLE_STATE="$st_fail" bash "$D" review --title t --task x >"$tmpd/o-fail" 2>"$tmpd/e-fail"
+ec=$?
+set -e
+assert_status 7 "$ec" "failure still returns the child status"
+[[ ! -e "$st_fail" ]] || fail "failure left the state file"
+
+st_to="$tmpd/st-timeout"
+set +e
+FAKE_PI_SLEEP=10 ICHY_MODE_TITLE_STATE="$st_to" bash "$D" review --title t --task x --timeout 1 >"$tmpd/o-to2" 2>"$tmpd/e-to2"
+ec=$?
+set -e
+assert_status 124 "$ec" "timeout still returns 124"
+[[ ! -e "$st_to" ]] || fail "timeout left the state file"
+assert_contains "$(cat "$tmpd/e-to2")" "dispatch: model review ichy-review" "timeout keeps the model line"
+assert_contains "$(cat "$tmpd/e-to2")" "timed out" "timeout message remains"
+
+st_term="$tmpd/st-term"
+FAKE_PI_SLEEP=30 ICHY_MODE_TITLE_STATE="$st_term" bash "$D" review --title t --task x >/dev/null 2>&1 &
+term_pid=$!
+wait_for_file "$st_term" || {
+  kill -TERM "$term_pid" 2>/dev/null || true
+  wait "$term_pid" 2>/dev/null || true
+  fail "state file was not created before SIGTERM"
+}
+kill -TERM "$term_pid" 2>/dev/null || true
+wait "$term_pid" 2>/dev/null || true
+[[ ! -e "$st_term" ]] || fail "SIGTERM left the state file"
+
+# --- R-002: 書けない状態パスでも子は起動し、警告とモデル行を出す ---------
+set +e
+ICHY_MODE_TITLE_STATE="$tmpd/no-such-dir/state" \
+  ICHY_MODE_PROVIDER=test-provider ICHY_MODE_MODEL=test-model \
+  bash "$D" execute --task t >"$tmpd/o-unwritable" 2>"$tmpd/e-unwritable"
+ec=$?
+set -e
+assert_status 0 "$ec" "an unwritable state path must not stop the child"
+assert_contains "$(cat "$tmpd/e-unwritable")" \
+  "dispatch: model execute ichy-execute test-provider/test-model" \
+  "an unwritable state path still prints the model line"
+assert_contains "$(cat "$tmpd/e-unwritable")" "cannot write title state" \
+  "an unwritable state path warns"
+assert_contains "$(cat "$tmpd/o-unwritable")" "child summary line" \
+  "an unwritable state path still runs the child"
+[[ ! -e "$tmpd/no-such-dir" ]] || fail "the unwritable state directory must not be created"
+
+# --- R-004: 先回りされた一時パスの symlink を辿らない ----------------------
+# wrapper の $$ を exec で引き継ぐので、dispatch の一時パス名を先に用意できる。
+st_sym="$tmpd/st-symlink"
+victim="$tmpd/victim-file"
+printf 'keep me\n' >"$victim"
+cat >"$tmpd/symlink-wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+ln -sfn "$victim" "$st_sym.tmp.\$\$"
+exec bash "$D" execute --task t
+WRAP
+chmod +x "$tmpd/symlink-wrapper.sh"
+set +e
+ICHY_MODE_TITLE_STATE="$st_sym" \
+  ICHY_MODE_PROVIDER=test-provider ICHY_MODE_MODEL=test-model \
+  bash "$tmpd/symlink-wrapper.sh" >"$tmpd/o-symlink" 2>"$tmpd/e-symlink"
+ec=$?
+set -e
+assert_status 0 "$ec" "a pre-created temp symlink must not stop the child"
+[[ "$(cat "$victim")" == "keep me" ]] || fail "the pre-created temp symlink target was modified"
+[[ ! -e "$st_sym" ]] || fail "the state file must not be written through the symlink"
+assert_contains "$(cat "$tmpd/e-symlink")" "cannot write title state" "a pre-created temp symlink warns"
+assert_contains "$(cat "$tmpd/e-symlink")" \
+  "dispatch: model execute ichy-execute test-provider/test-model" \
+  "a pre-created temp symlink still prints the model line"
+
+# --- R-001 / R-005: 既定パスは TMPDIR と親セッションで分かれる ----------
+sess_tmp="$tmpd/session-tmp"
+mkdir -p "$sess_tmp"
+env -u ICHY_MODE_TITLE_STATE TMPDIR="$sess_tmp" PI_SESSION_ID="test-session-a" \
+  FAKE_PI_SLEEP=30 bash "$D" review --title t --task A >/dev/null 2>&1 &
+sess_a=$!
+env -u ICHY_MODE_TITLE_STATE TMPDIR="$sess_tmp" PI_SESSION_ID="test-session-b" \
+  FAKE_PI_SLEEP=30 bash "$D" fix --title t --task B >/dev/null 2>&1 &
+sess_b=$!
+if ! wait_for_state_count "$sess_tmp" 2; then
+  kill -TERM "$sess_a" "$sess_b" 2>/dev/null || true
+  wait "$sess_a" 2>/dev/null || true
+  wait "$sess_b" 2>/dev/null || true
+  fail "two sessions did not get separate default state paths"
+fi
+sess_skills="$(state_skill_lines "$sess_tmp" | sort | tr '\n' ' ')"
+[[ "$sess_skills" == "ichy-fix ichy-review " ]] || fail "session state files: $sess_skills"
+kill -TERM "$sess_a" 2>/dev/null || true
+wait "$sess_a" 2>/dev/null || true
+[[ "$(state_skill_lines "$sess_tmp")" == "ichy-fix" ]] ||
+  fail "one session removed the other session's state file"
+kill -TERM "$sess_b" 2>/dev/null || true
+wait "$sess_b" 2>/dev/null || true
+[[ -z "$(state_skill_lines "$sess_tmp")" ]] || fail "state files remained after both sessions"
+
+# PI_SESSION_ID が無いときは親の cwd で分かれる
+cwd_tmp="$tmpd/cwd-tmp"
+mkdir -p "$cwd_tmp" "$tmpd/proj-a" "$tmpd/proj-b"
+(
+  cd "$tmpd/proj-a" || exit 1
+  exec env -u PI_SESSION_ID -u ICHY_MODE_TITLE_STATE TMPDIR="$cwd_tmp" FAKE_PI_SLEEP=30 \
+    bash "$D" review --title t --task A >/dev/null 2>&1
+) &
+cwd_a=$!
+(
+  cd "$tmpd/proj-b" || exit 1
+  exec env -u PI_SESSION_ID -u ICHY_MODE_TITLE_STATE TMPDIR="$cwd_tmp" FAKE_PI_SLEEP=30 \
+    bash "$D" fix --title t --task B >/dev/null 2>&1
+) &
+cwd_b=$!
+if ! wait_for_state_count "$cwd_tmp" 2; then
+  kill -TERM "$cwd_a" "$cwd_b" 2>/dev/null || true
+  wait "$cwd_a" 2>/dev/null || true
+  wait "$cwd_b" 2>/dev/null || true
+  fail "two cwds did not get separate default state paths"
+fi
+kill -TERM "$cwd_a" "$cwd_b" 2>/dev/null || true
+wait "$cwd_a" 2>/dev/null || true
+wait "$cwd_b" 2>/dev/null || true
+[[ -z "$(state_skill_lines "$cwd_tmp")" ]] || fail "cwd-keyed state files remained"
+
+skill_doc="$ROOT/skills/ichy-mode/SKILL.md"
+hosts_doc="$ROOT/shared/hosts.md"
+readme="$ROOT/README.md"
+assert_contains "$(cat "$skill_doc")" "- モデル:" "SKILL report has a model line"
+assert_contains "$(cat "$skill_doc")" "結果の行に付けない" "model line stays off the result line"
+assert_contains "$(cat "$skill_doc")" "inherit" "SKILL names inherit"
+assert_contains "$(cat "$skill_doc")" "子が自分で書いたモデルは使わない" "SKILL rejects the child claim"
+assert_contains "$(cat "$skill_doc")" "HOSTS.md" "SKILL points at HOSTS.md"
+assert_contains "$(cat "$hosts_doc")" "dispatch: model" "hosts names the stderr line"
+assert_contains "$(cat "$hosts_doc")" "ICHY_MODE_TITLE_STATE" "hosts names the state path override"
+assert_contains "$(cat "$hosts_doc")" "ichy-retrospective" "hosts names the retro skill"
+assert_contains "$(cat "$hosts_doc")" "model slug" "hosts names the non-pi slug"
+assert_contains "$(cat "$readme")" "子が終わると ichy-mode に戻す" "README restores ichy-mode"
+assert_contains "$(cat "$readme")" "専用の「モデル」行" "README names the report line"
+assert_not_contains "$(cat "$readme")" "親はずっと" "README no longer says the parent title stays"
+line64="$(sed -n '64p' "$hosts_doc")"
+line104="$(sed -n '104p' "$hosts_doc")"
+[[ "$line64" == *'.pistack/'* ]] || fail "hosts.md line 64 should still name .pistack/"
+[[ "$line104" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] ||
+  fail "hosts.md line 104 should keep the historical citation"
 
 # --- optional real-pi integration (explicit gate) -------------------------
 if [[ "${ICHY_MODE_REAL_PI_TEST:-0}" == "1" ]]; then

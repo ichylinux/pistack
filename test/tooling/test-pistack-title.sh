@@ -15,13 +15,57 @@ fail() {
 command -v node >/dev/null 2>&1 || fail "node is required (node 22.6+ with TypeScript stripping)"
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+itest_pid=""
+cleanup_tmp() {
+  if [[ -n "$itest_pid" ]]; then
+    kill -TERM "$itest_pid" 2>/dev/null || true
+    wait "$itest_pid" 2>/dev/null || true
+  fi
+  rm -rf "$tmp"
+}
+trap cleanup_tmp EXIT
 
 cat >"$tmp/harness.mjs" <<'JS'
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+import { mkdtempSync, realpathSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import os from "node:os";
 
 const [extPath, repo] = process.argv.slice(2);
+process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
+try { unlinkSync(process.env.ICHY_MODE_TITLE_STATE); } catch {}
+
+function stateKeySession(sessionId) {
+  if (sessionId) return sessionId;
+  if (process.env.PI_SESSION_ID) return process.env.PI_SESSION_ID;
+  try {
+    return realpathSync(process.cwd());
+  } catch {
+    return process.cwd();
+  }
+}
+
+function defaultStatePath(sessionId) {
+  const root = path.dirname(path.dirname(realpathSync(extPath)));
+  let tmp = process.env.TMPDIR ?? "";
+  while (tmp.endsWith("/")) tmp = tmp.slice(0, -1);
+  if (!tmp) tmp = "/tmp";
+  const key = `${root}/${stateKeySession(sessionId)}`.split("/").join("_").split(":").join("_");
+  return path.join(tmp, `pistack-subagent-title-${key}`);
+}
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function waitUntil(pred) {
+  const start = Date.now();
+  while (Date.now() - start < 1500) {
+    if (pred()) return true;
+    await sleep(20);
+  }
+  return false;
+}
 const factory = (await import(pathToFileURL(extPath).href)).default;
 const REVIEW = { name: "ichy-review", filePath: path.join(repo, "skills/ichy-review/SKILL.md") };
 const FIX = { name: "ichy-fix", filePath: path.join(repo, "skills/ichy-fix/SKILL.md") };
@@ -41,13 +85,18 @@ function eq(actual, expected, label) {
   passed++;
 }
 
-function makeCtx({ hasUI = true, cwd = repo, session = undefined, idle = true } = {}) {
+function makeCtx({ hasUI = true, cwd = repo, session = undefined, idle = true, sessionId = undefined } = {}) {
   const titles = [];
   const ctx = {
     hasUI,
     cwd,
     isIdle: () => idle,
-    sessionManager: { getCwd: () => cwd, getSessionName: () => session },
+    sessionManager: {
+      getCwd: () => cwd,
+      getSessionName: () => session,
+      // pi は拡張の process.env に PI_SESSION_ID を入れない。セッション id は ctx から取る。
+      getSessionId: () => sessionId ?? "",
+    },
     ui: { setTitle: (title) => titles.push(title) },
   };
   return { ctx, titles, setSession: (name) => (ctx.sessionManager.getSessionName = () => name) };
@@ -64,6 +113,26 @@ async function loaded(handlers, ctx, skills) {
 }
 
 const BASE = `π - ${path.basename(repo)}`;
+
+// 19. dispatch.sh が既定パスへ書いたファイルを、拡張が同じパスで読む（R-001 / R-002）
+// 実ホスト同様、拡張側のプロセスには PI_SESSION_ID を渡さない。
+if (process.env.PISTACK_TITLE_E2E === "1") {
+  delete process.env.ICHY_MODE_TITLE_STATE;
+  const { ctx, titles } = makeCtx({ sessionId: process.env.PISTACK_TITLE_E2E_SESSION || "" });
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const expected = `${BASE} · ${process.env.PISTACK_TITLE_E2E_TITLE}`;
+  const visible = await waitUntil(() => titles.at(-1) === expected, 5000);
+  eq(visible, true, `dispatch default state path drives the title (${expected})`);
+  if (failures > 0) {
+    console.error(`pistack-title: ${failures} failed, ${passed} passed`);
+    process.exit(1);
+  }
+  console.log(`pistack-title: ${passed} assertions passed (dispatch integration)`);
+  process.exit(0);
+}
 
 // 1. 明示起動: idle の input では出さず、run が始まってから出す
 {
@@ -339,6 +408,347 @@ const BASE = `π - ${path.basename(repo)}`;
   eq(titles, [`${BASE} · ichy-review`, `${BASE} · ichy-fix`], "non-idle steer switches from one skill to another");
 }
 
+// 15. 状態ファイルがある間だけ子のスキル名とモデルを出し、消えたら ichy-mode に戻す
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), `${BASE} · ichy-mode`, "ichy-mode is the sticky title before a child");
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-overlay`);
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
+    const childTitle = `${BASE} · ichy-execute cursor/grok-4.7@500k high`;
+    eq(await waitUntil(() => titles.at(-1) === childTitle), true, "state file switches the title to the child skill and model");
+    const mid = titles.length;
+    await h.agent_settled({}, ctx);
+    eq(titles.length, mid, "agent_settled does not drop the dispatch overlay");
+    eq(titles.at(-1), childTitle, "the overlay is still the child after settle");
+    unlinkSync(state);
+    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`), true, "removing the state file restores ichy-mode");
+    writeFileSync(state, "ichy-fix\n\n");
+    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-fix inherit`), true, "an empty model line is inherit");
+    unlinkSync(state);
+    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`), true, "clearing the empty model line restores ichy-mode");
+    const before = titles.length;
+    writeFileSync(state, "bad skill\ncursor/x high\n");
+    await sleep(200);
+    eq(titles.length, before, "a skill line with a space does not change the title");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
+  }
+}
+
+// 16. UI が無いときは状態ファイルがあっても setTitle しない
+{
+  const { ctx, titles } = makeCtx({ hasUI: false });
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-noui`);
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
+    await sleep(200);
+    eq(titles, [], "no setTitle without a UI even if the state file exists");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
+  }
+}
+
+// 17. session_shutdown のあとは状態ファイルを書いてもタイトルを変えない
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-shutdown`);
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
+    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/grok-4.7@500k high`), true, "overlay is visible before shutdown");
+    await h.session_shutdown({}, ctx);
+    eq(titles.at(-1), BASE, "shutdown restores the base title while a dispatch file exists");
+    const n = titles.length;
+    unlinkSync(state);
+    writeFileSync(state, "ichy-review\ncursor/other high\n");
+    await sleep(250);
+    eq(titles.length, n, "shutdown stops applying the state file");
+    eq(titles.at(-1), BASE, "the title stays on the base after shutdown");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
+  }
+}
+
+// 18. 環境変数が無いときは拡張と同じ既定パスを読む（TMPDIR で隔離する）
+// key は process.env.PI_SESSION_ID ではなく ctx のセッション id である（R-001）。
+{
+  const sessionId = `pistack-title-default-${process.pid}`;
+  const { ctx, titles } = makeCtx({ sessionId });
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), `${BASE} · ichy-mode`, "default-path case starts from ichy-mode");
+  const dir = mkdtempSync(path.join(os.tmpdir(), "pistack-title-default-"));
+  const savedTmp = process.env.TMPDIR;
+  const savedSession = process.env.PI_SESSION_ID;
+  process.env.TMPDIR = dir;
+  // 実ホストでは拡張の環境に無い。あっても ctx の id と違えば使わない。
+  process.env.PI_SESSION_ID = `env-session-${process.pid}`;
+  delete process.env.ICHY_MODE_TITLE_STATE;
+  const state = defaultStatePath(sessionId);
+  try {
+    writeFileSync(state, "ichy-retrospective\ninherit\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-retrospective inherit`),
+      true,
+      "the default state path is read without ICHY_MODE_TITLE_STATE",
+    );
+    // 環境変数の key に書いても、ctx のセッション id を使うので読まない
+    unlinkSync(state);
+    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`), true, "removing the ctx-key file restores ichy-mode");
+    const before = titles.length;
+    writeFileSync(defaultStatePath(`env-session-${process.pid}`), "ichy-fix\ncursor/env high\n");
+    await sleep(250);
+    eq(titles.length, before, "the env PI_SESSION_ID key is ignored when ctx has a session id");
+  } finally {
+    for (const f of [state, defaultStatePath(`env-session-${process.pid}`)]) {
+      try { unlinkSync(f); } catch {}
+    }
+    if (savedTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmp;
+    if (savedSession === undefined) delete process.env.PI_SESSION_ID;
+    else process.env.PI_SESSION_ID = savedSession;
+    process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
+    try { rmSync(dir, { recursive: true, force: true }); } catch {}
+    await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`);
+  }
+}
+
+// 18b. 別のセッション id の ctx は別の状態ファイルを見る（R-002）
+{
+  const dir = mkdtempSync(path.join(os.tmpdir(), "pistack-title-sessions-"));
+  const savedTmp = process.env.TMPDIR;
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.TMPDIR = dir;
+  delete process.env.ICHY_MODE_TITLE_STATE;
+  const a = makeCtx({ sessionId: `session-a-${process.pid}` });
+  const b = makeCtx({ sessionId: `session-b-${process.pid}` });
+  const ha = makeExt();
+  const hb = makeExt();
+  try {
+    await loaded(ha, a.ctx, [MODE]);
+    await ha.input({ text: "/skill:ichy-mode", source: "interactive" }, a.ctx);
+    await ha.agent_start({}, a.ctx);
+    await loaded(hb, b.ctx, [MODE]);
+    await hb.input({ text: "/skill:ichy-mode", source: "interactive" }, b.ctx);
+    await hb.agent_start({}, b.ctx);
+    eq(defaultStatePath(`session-a-${process.pid}`) !== defaultStatePath(`session-b-${process.pid}`), true, "different ctx session ids give different state paths");
+    writeFileSync(defaultStatePath(`session-a-${process.pid}`), "ichy-execute\ncursor/a high\n");
+    eq(
+      await waitUntil(() => a.titles.at(-1) === `${BASE} · ichy-execute cursor/a high`),
+      true,
+      "session a sees its own state file",
+    );
+    await sleep(250);
+    eq(b.titles.at(-1), `${BASE} · ichy-mode`, "session b does not see session a's state file");
+  } finally {
+    for (const f of [defaultStatePath(`session-a-${process.pid}`), defaultStatePath(`session-b-${process.pid}`)]) {
+      try { unlinkSync(f); } catch {}
+    }
+    if (savedTmp === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmp;
+    if (saved === undefined) delete process.env.ICHY_MODE_TITLE_STATE;
+    else process.env.ICHY_MODE_TITLE_STATE = saved;
+    try { rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+}
+
+// 19. 古い状態ファイルは無視し、既存の overlay も解除する（R-004）
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-stale`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  const old = new Date(Date.now() - 7 * 60 * 60 * 1000);
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/stale high\n");
+    utimesSync(state, old, old);
+    await sleep(250);
+    eq(titles.at(-1), `${BASE} · ichy-mode`, "a stale state file does not change the title");
+    writeFileSync(state, "ichy-execute\ncursor/fresh high\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/fresh high`),
+      true,
+      "a fresh state file still overlays",
+    );
+    utimesSync(state, old, old);
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`),
+      true,
+      "an overlay ends when its state file becomes stale",
+    );
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// 20. overlay 中に active が変わったら、解除先は新しい active（R-006）
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE, FIX]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-active`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/x high`),
+      true,
+      "overlay starts on the child title",
+    );
+    await h.tool_result({ toolName: "read", isError: false, input: { path: "skills/ichy-fix/SKILL.md" } }, ctx);
+    eq(titles.at(-1), `${BASE} · ichy-execute cursor/x high`, "the overlay stays while the state file exists");
+    unlinkSync(state);
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-fix`),
+      true,
+      "ending the overlay falls back to the current active skill",
+    );
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// 21. タイトルに端末制御文字を入れない（R-004）
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-ctrl`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/x \u001b]0;pwned\u0007 high\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/x ]0;pwned high`),
+      true,
+      "control bytes are stripped from the label",
+    );
+    eq(titles.at(-1).includes("\u001b"), false, "no ESC reaches setTitle");
+    writeFileSync(state, "\u001bichy-fix\ncursor/y high\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-fix cursor/y high`),
+      true,
+      "control bytes are stripped from the skill line",
+    );
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// 22. 3行目の期限を mtime より優先する（R-001）
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-expiry`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  const old = new Date(Date.now() - 7 * 60 * 60 * 1000);
+  const future = Math.floor(Date.now() / 1000) + 3600;
+  const past = Math.floor(Date.now() / 1000) - 3600;
+  try {
+    // (a) 期限が未来なら、mtime が7時間前でも維持する
+    writeFileSync(state, `ichy-execute\ncursor/future high\n${future}\n`);
+    utimesSync(state, old, old);
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/future high`),
+      true,
+      "a future expiry overrides a stale mtime",
+    );
+    // (b) 期限が過去なら、mtime が直近でも解除する
+    writeFileSync(state, `ichy-execute\ncursor/past high\n${past}\n`);
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`),
+      true,
+      "a past expiry ends the overlay even with a fresh mtime",
+    );
+    // (c) 3行目が非数値なら mtime の6時間判定に落ちる
+    writeFileSync(state, "ichy-execute\ncursor/nonnum high\nnot-a-number\n");
+    utimesSync(state, old, old);
+    await sleep(250);
+    eq(titles.at(-1), `${BASE} · ichy-mode`, "a non-numeric expiry falls back to the stale mtime rule");
+    writeFileSync(state, "ichy-execute\ncursor/nonnum high\nnot-a-number\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/nonnum high`),
+      true,
+      "a non-numeric expiry with a fresh mtime still overlays",
+    );
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// 23. 所有者が自分でない状態ファイルは読まない（R-002）
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-uid`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  const realGetuid = process.getuid;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/uid high\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/uid high`),
+      true,
+      "the owner's state file is read",
+    );
+    // 所有者だけを変える（chown には root が要るので uid 比較の入力を差し替える）
+    process.getuid = () => realGetuid() + 1;
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`),
+      true,
+      "a state file owned by another uid is ignored",
+    );
+    process.getuid = realGetuid;
+    eq(
+      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/uid high`),
+      true,
+      "the overlay returns when the uid matches again",
+    );
+  } finally {
+    process.getuid = realGetuid;
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
 if (failures > 0) {
   console.error(`pistack-title: ${failures} failed, ${passed} passed`);
   process.exit(1);
@@ -352,11 +762,100 @@ run_harness() { # <node-args...>
   fi
 }
 
+run_harness_e2e() { # <state tmpdir> <ctx session id (empty ok)> <expected title> <node-args...>
+  local state_tmp="$1" session="$2" expected="$3"
+  shift 3
+  # 実ホスト同様、拡張側のプロセスには PI_SESSION_ID を渡さない。
+  # セッション id は ctx（PISTACK_TITLE_E2E_SESSION）から取る。
+  if ! env -u PI_SESSION_ID \
+    PISTACK_TITLE_E2E=1 PISTACK_TITLE_E2E_TITLE="$expected" \
+    PISTACK_TITLE_E2E_SESSION="$session" TMPDIR="$state_tmp" \
+    node "$@" "$tmp/harness.mjs" "$EXT" "$ROOT"; then
+    fail "dispatch -> extension integration failed (node $(node --version))"
+  fi
+}
+
 # 空配列の "${arr[@]}" は bash 3.2 + set -u でエラーになるので、配列を使わず分岐する
 if node --experimental-strip-types -e '0' >/dev/null 2>&1; then
   run_harness --experimental-strip-types
 else
   run_harness
+fi
+
+# --- R-001 / R-002: dispatch と拡張が同じ既定パスを読む（縦通し）---------------
+e2e_session="pistack-title-e2e-$$"
+e2e_bin="$tmp/e2e-bin"
+mkdir -p "$e2e_bin"
+cat >"$e2e_bin/pi" <<'FAKE'
+#!/usr/bin/env bash
+sleep "${FAKE_PI_SLEEP:-1}"
+printf 'child summary line\n'
+FAKE
+chmod +x "$e2e_bin/pi"
+
+wait_for_e2e_state() { # <dir>
+  local dir="$1" i=0 f
+  while [[ "$i" -lt 100 ]]; do
+    for f in "$dir"/pistack-subagent-title-*; do
+      [[ -f "$f" && "$f" != *.tmp.* ]] && return 0
+    done
+    sleep 0.05
+    i=$((i + 1))
+  done
+  return 1
+}
+
+check_e2e_leftovers() { # <dir>
+  local leftover
+  for leftover in "$1"/pistack-subagent-title-*; do
+    [[ "$leftover" == *.tmp.* ]] && continue
+    [[ ! -e "$leftover" ]] || fail "dispatch left a state file after SIGTERM: $leftover"
+  done
+}
+
+run_e2e_case() { # <name> <parent has PI_SESSION_ID: 1|0> <node-args...>
+  local name="$1" with_session="$2"
+  shift 2
+  local dir="$tmp/e2e-$name" ctx_session=""
+  mkdir -p "$dir/tmp"
+  if [[ "$with_session" -eq 1 ]]; then
+    # dispatch には bash ツールが PI_SESSION_ID を渡す。拡張の環境には無い（R-001）。
+    env -u ICHY_MODE_TITLE_STATE -u ICHY_MODE_SUBAGENT \
+      TMPDIR="$dir/tmp" PI_SESSION_ID="$e2e_session" FAKE_PI_SLEEP=30 \
+      ICHY_MODE_PROVIDER=cursor ICHY_MODE_MODEL='grok-4.7@500k' ICHY_MODE_THINKING=high \
+      PATH="$e2e_bin:$PATH" \
+      bash "$ROOT/skills/ichy-mode/scripts/dispatch.sh" execute --task t \
+      >"$dir/out" 2>"$dir/err" &
+    ctx_session="$e2e_session"
+  else
+    # 両方に無いときは、dispatch の親 cwd と拡張の ctx.cwd で key が一致する。
+    ( cd "$ROOT" && exec env -u ICHY_MODE_TITLE_STATE -u ICHY_MODE_SUBAGENT -u PI_SESSION_ID \
+      TMPDIR="$dir/tmp" FAKE_PI_SLEEP=30 \
+      ICHY_MODE_PROVIDER=cursor ICHY_MODE_MODEL='grok-4.7@500k' ICHY_MODE_THINKING=high \
+      PATH="$e2e_bin:$PATH" \
+      bash "$ROOT/skills/ichy-mode/scripts/dispatch.sh" execute --task t ) \
+      >"$dir/out" 2>"$dir/err" &
+  fi
+  itest_pid=$!
+  if ! wait_for_e2e_state "$dir/tmp"; then
+    fail "dispatch ($name) did not write a default state file: $(cat "$dir/err")"
+  fi
+  grep -q 'dispatch: model execute ichy-execute cursor/grok-4.7@500k high' "$dir/err" ||
+    fail "dispatch ($name) did not print the model line: $(cat "$dir/err")"
+  run_harness_e2e "$dir/tmp" "$ctx_session" \
+    "ichy-execute cursor/grok-4.7@500k high" "$@"
+  kill -TERM "$itest_pid" 2>/dev/null || true
+  wait "$itest_pid" 2>/dev/null || true
+  itest_pid=""
+  check_e2e_leftovers "$dir/tmp"
+}
+
+if node --experimental-strip-types -e '0' >/dev/null 2>&1; then
+  run_e2e_case session 1 --experimental-strip-types
+  run_e2e_case cwd 0 --experimental-strip-types
+else
+  run_e2e_case session 1
+  run_e2e_case cwd 0
 fi
 
 echo "test-pistack-title: OK"

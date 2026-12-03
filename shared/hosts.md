@@ -118,3 +118,27 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | extensions | `~/.pi/agent/extensions/<file>` | — | — |
 
 スキルは `~/.agents/skills/<name>` などのユーザーディレクトリへ symlink で配る。共有ファイルは各スキルディレクトリの中に無いと相対参照できないため、`skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く。このリンクも `link.sh` のスキルリンクに含まれる。
+
+## サブエージェントのモデル表示
+
+PdM の最終報告の「モデル」行は、子が自分で書いたモデルを使わない。書式は `<provider>/<model> <effort>`。model が空なら `inherit`（effort があれば `inherit <effort>`）。provider が空で model があるときは `inherit/<model>`。effort が空なら付けない。
+
+### pi
+
+`dispatch.sh` は、`--dry-run` でないとき、子の起動前に stderr へ1行出す。値は dry-run の `provider` / `model` / `thinking` と同じ解決値である。
+
+`dispatch: model <role> <skill> <label>`
+
+`role` は `review` / `fix` / `execute` / `cleanup` / `retro`。`skill` は `ichy-review` / `ichy-fix` / `ichy-execute` / `ichy-cleanup` / `ichy-retrospective`。`retro` の skill は `ichy-retrospective`。
+
+同じ skill と label を状態ファイルへ書く。パスは `ICHY_MODE_TITLE_STATE` が空でなければそのファイル。空なら `${TMPDIR:-/tmp}/pistack-subagent-title-<key>` で、`<key>` はリポジトリルートの実パスと、親セッションの id（空なら親の cwd の実パス）を `/` でつないだ文字列の `/` と `:` を `_` にしたもの。1行目が skill、2行目が label、3行目が期限（epoch 秒。`--timeout` + 60秒）。書けないときは警告を1行出して続行し、子は起動する。子の終了時（成功、失敗、タイムアウト、シグナル）に消す。`--dry-run` では行もファイルも出さない。
+
+セッション id は両者で同じ値を使う。`dispatch.sh` は bash ツールが子に注入する `PI_SESSION_ID` を読む。pi は `PI_SESSION_ID` を bash / powershell ツールの子プロセスにだけ注入し、拡張の `process.env` には入れない。したがって拡張は環境変数ではなく、`ExtensionContext` の `ctx.sessionManager.getSessionId()` を key にする（環境変数は ctx から取れないときの上書きにだけ使う）。
+
+`extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。ファイルがある間、タイトルは子の skill と label になる。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
+
+`--verbose` の argv はこの行とは別である。子の stderr を tail するのは `--verbose` か子の失敗のときだけである。
+
+### Cursor / Claude Code
+
+`dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。

@@ -85,11 +85,12 @@ Claude Code 向けの補足:
 
 ## pistack スキルの表示
 
-`extensions/pistack-title.ts` は、直近に実行した pistack スキルをターミナルのウィンドウタイトルに出す。実行が終わっても戻さない。
+`extensions/pistack-title.ts` は、直近に実行した pistack スキルをターミナルのウィンドウタイトルに出す。実行が終わっても戻さない。例外は ichy-mode が子を動かしている間だけで、その間は子のスキル名とモデルに差し替え、子が終わると ichy-mode に戻す。
 
 ```text
 π - pistack                    # スキル未実行（pi の既定タイトル。拡張は触らない）
 π - pistack · ichy-review      # ichy-review の実行中 / 実行後
+π - pistack · ichy-execute cursor/grok-4.7@500k high  # ichy-mode の子の実行中だけ
 ```
 
 - 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ（`gsd-*` など他のスキルは出さない）。スキルがリンクされていないセッションでは出ない
@@ -98,7 +99,7 @@ Claude Code 向けの補足:
 - `/name` はその場で（`session_info_changed`）付け直す。セッション切替・`/reload` は新しい拡張インスタンスになるので付け直し不要
 - 「実行中」は `/skill:` 起動と `SKILL.md` の read による近似なので、モデルが説明のために `SKILL.md` を読んだだけでも出て、そのまま残る
 - スキル名を付けるときの接頭辞は pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では接頭辞が pi と異なり、スキル実行中のタイトルだけ `π - ...` になる
-- `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親はずっと `ichy-mode` を出す
+- `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親は、子の実行中だけタイトルを子のスキル名とモデルに差し替え、子が終わると `ichy-mode` に戻す。値は状態ファイル経由で、子の終了時にそのファイルは消える。強制終了で残ったファイルは、dispatch が書いた期限（`--timeout` + 60秒）を過ぎると無視する（期限の無いファイルは更新から6時間）。直近のスキル名を残す方針は、この差し替えには使わない
 - 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
 
 ## スキル一覧
@@ -218,7 +219,7 @@ Claude Code 向けの補足:
 プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。序盤ゲートの ASK ファイルだけは PdM が書く。
 
 - 呼び出し: Pi は `/skill:ichy-mode <依頼>`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼。ホスト判定と子の起動方法は `shared/hosts.md` に従う（Cursor と Claude Code は in-process の Task / `Agent`、Pi は `dispatch.sh`）。
-- 起動直後、再開でも新規でも、未完了セッションの判定、序盤ゲート、子の起動より前に `skills/ichy-mode/scripts/fetch-origin.sh` を実行する。`git fetch origin` のあと、作業ツリーを既定ブランチ `origin/HEAD` の先端に合わせる。未コミット（ステージ済みと未追跡を含む）があるとき、origin が無いとき、git リポジトリでないとき、fetch が失敗したとき、現在ブランチが既定ブランチで、先行または分岐のため fast-forward できないときは止める。子は起動しない。作業ツリーは動かさない。すでに先端と一致していれば成功とし、作業ツリーは動かさない。既定ブランチ以外は、そのコミットを残して作業ツリーを先端に合わせる。先端が追跡されていない無視ファイルと同じパスを持つときは止める。stderr は `ignored file would be overwritten`。衝突しない無視ファイルは止めない。未追跡の `.pistack` とその配下だけは未コミットにしない。他 worktree が既定ブランチを checkout しているときと、rebase / merge / cherry-pick の途中は止める。stderr は `checkout blocked`。detached で先端と一致しないときは止める。stderr は `detached HEAD`。一致するときは `already-aligned` のまま。ワーカーは取得しない。ホスト差分にはしない。
+- 起動直後、再開でも新規でも、未完了セッションの判定、序盤ゲート、子の起動より前に `skills/ichy-mode/scripts/fetch-origin.sh` を実行する。`git fetch origin` のあと、作業ツリーを既定ブランチ `origin/HEAD` の先端に合わせる。先端と一致しているときは、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index も動かさない。先端と一致しないときに未コミットがあるときは止める。origin が無いとき、git リポジトリでないとき、fetch が失敗したとき、現在ブランチが既定ブランチで、先行または分岐のため fast-forward できないときは止める。子は起動しない。作業ツリーは動かさない。既定ブランチ以外は、そのコミットを残して作業ツリーを先端に合わせる。先端が追跡されていない無視ファイルと同じパスを持つときは止める。stderr は `ignored file would be overwritten`。衝突しない無視ファイルは止めない。未追跡の `.pistack` とその配下だけは未コミットにしない。他 worktree が既定ブランチを checkout しているときと、rebase / merge / cherry-pick の途中は、先端と一致していても止める。stderr は `checkout blocked`。detached で先端と一致しないときは止める。stderr は `detached HEAD`。一致するときは `already-aligned` のまま。ワーカーは取得しない。ホスト差分にはしない。
 - 既定の対象: 名指しが無ければ `skills/ichy-cleanup/scripts/pick-resume-session.sh`。`resume` の絶対パスが作業である。未完了が1件なら、コミット済みでも作業ツリーが綺麗でも再開する。複数なら、未コミットの差分を持つセッションが1件だけのときにそのセッションを再開する。より新しい綺麗なセッションには切り替えない。`no open session` のときだけ未コミットの変更。`.pistack/` は戻り先に含めない。明示のパス、PR、ファイル名、別題名は優先する。`choose` では子を起動せず、序盤ゲートも始めない。最新行も `clean` も選ばない。続く行を1つの質問の選択肢にし、答えのパスを対象にする。選んだ行は `resume` と同じ続きに入る。他の未完了は要約に名前だけ書き、並列にしない
 - 標準フローの前に序盤ゲートを1回置く。位置は execute の前、および review と fix の周の前である。対象は `実装して`、`仕様だけ先に`、`レビューして直して`、`指摘に対応して` で、`レビューして` 単独と cleanup では走らない。`choose` のときは置かない。
 - 新規実装は序盤ゲートのあと `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。次の `fix` は `list-findings.sh --must-fix` が1行以上のときだけ起動する。low と info だけでは周を重ねない。既存の指摘対応は `fix` を1回で終える。レビュータイトルは途中で変えない（同タイトル＝1セッション）
@@ -230,6 +231,7 @@ Claude Code 向けの補足:
   - 子は `--mode text -p --no-session --no-mcp --no-approve --no-skills --tools read,bash,edit,write,grep,find,ls` で起動し、対象スキルの `SKILL.md` を system prompt に追加する（`<skill-dir>` は実パスに解決）。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする
   - 子のモデルは `ichy-setup` のロール設定（`execute`→`implementer`、`review`/`fix`/`cleanup`→`reviewer`）→ 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL` の順で解決する。明示の `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` が最優先。`provider` だけ指定しても `--model` が無ければ警告して無視する（pi の制約）。`ICHY_MODE_PI_ARGS` で追加 argv、`ICHY_PI` で pi のパスを上書きできる。Cursor の `model` は `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 省略（親を継承）、Claude Code の `model` は `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 省略（親を継承）の順で、どちらも `shared/hosts.md` のモデル節が正。`dispatch.sh` には入れない
   - ディスパッチは**1段のみ**。子には `ICHY_MODE_SUBAGENT=1` が渡り、`dispatch.sh` はネスト起動を exit 4 で拒否する。タイムアウト時は `setsid` があれば子のプロセスグループごと止める
+  - 通常実行でも、解決したモデルを stderr に1行出す。最終報告には専用の「モデル」行を置く。子が自分で書いたモデルは使わない。値の取り方と、pi のターミナルタイトルは `shared/hosts.md` の「サブエージェントのモデル表示」
   - 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト / `124` タイムアウト / それ以外は子の終了コード
 - 受け渡しは `ichy-review` のレポートファイル。PdM は全文を貼らず、`list-findings.sh <report> --open` で残件を数え、`--must-fix` が空なら周回を止める。残件は `*-REVIEW.md` で数える（同じセッションの `*-SPEC.md` は数えない）
 - コミット・プッシュはしない。「解決済みを掃除して」は、ドライランのあと削除件数をユーザに確認してから `cleanup --apply` をサブエージェントに渡す

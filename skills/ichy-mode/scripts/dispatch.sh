@@ -24,12 +24,20 @@
 # PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv (words split, globs not
 # expanded); ICHY_PI overrides pi.
 #
+# A real run also prints one stderr line before the child starts:
+# `dispatch: model <role> <skill> <label>` (same resolution; inherit when the
+# model is empty). The skill and label go to a state file (${TMPDIR:-/tmp} or
+# $ICHY_MODE_TITLE_STATE), keyed by the repo and the parent session, and the
+# file is removed when the child exits. A write failure only warns: the child
+# still starts. --dry-run does neither. --verbose still prints argv. Child
+# stderr is tailed only with --verbose or when the child fails.
+#
 # Exit: 0 ok / 2 usage / 3 prerequisite missing (pi or the target SKILL.md) /
 #       4 nested dispatch / 124 timeout / otherwise the child's exit status.
 set -euo pipefail
 
 usage() {
-  sed -n '2,27p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,35p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # Dispatch is flat: a subagent may not start another one.
@@ -48,6 +56,7 @@ timeout_s="${ICHY_MODE_TIMEOUT:-1800}"
 dry_run=0
 keep_tmp=0
 verbose=0
+title_state=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -155,6 +164,7 @@ fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 skills_root="$(cd "$script_dir/../.." && pwd)"
+repo_root="$(cd -P "$script_dir/../../.." && pwd -P)"
 skill_dir="$skills_root/$skill"
 [[ -f "$skill_dir/SKILL.md" ]] || {
   echo "dispatch: missing $skill_dir/SKILL.md" >&2
@@ -201,8 +211,19 @@ if [[ "$dry_run" -ne 1 ]] && ! command -v "$pi_bin" >/dev/null 2>&1; then
   exit 3
 fi
 
+cleanup_dispatch() {
+  if [[ -n "${title_state:-}" ]]; then
+    rm -f "$title_state" "${title_state}.tmp.$$"
+  fi
+  if [[ "$keep_tmp" -eq 1 ]]; then
+    printf "dispatch: kept %s\n" "$tmp_dir" >&2
+  else
+    rm -rf "$tmp_dir"
+  fi
+}
+
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ichy-mode.XXXXXX")"
-trap 'if [[ "$keep_tmp" -eq 1 ]]; then printf "dispatch: kept %s\n" "$tmp_dir" >&2; else rm -rf "$tmp_dir"; fi' EXIT
+trap cleanup_dispatch EXIT
 
 sys_prompt="$tmp_dir/instructions.md"
 {
@@ -286,6 +307,75 @@ fi
 
 args+=(-- "@$prompt_file")
 
+model_display_label() {
+  if [[ -z "$model" ]]; then
+    if [[ -n "$thinking" ]]; then
+      printf 'inherit %s' "$thinking"
+    else
+      printf 'inherit'
+    fi
+    return
+  fi
+  local label_provider="$provider"
+  if [[ -z "$label_provider" ]]; then
+    label_provider="inherit"
+  fi
+  if [[ -n "$thinking" ]]; then
+    printf '%s/%s %s' "$label_provider" "$model" "$thinking"
+  else
+    printf '%s/%s' "$label_provider" "$model"
+  fi
+}
+
+title_state_path() {
+  if [[ -n "${ICHY_MODE_TITLE_STATE:-}" ]]; then
+    printf '%s' "$ICHY_MODE_TITLE_STATE"
+    return
+  fi
+  local tmp_root="${TMPDIR:-/tmp}"
+  while [[ "$tmp_root" == */ ]]; do
+    tmp_root="${tmp_root%/}"
+  done
+  if [[ -z "$tmp_root" ]]; then
+    tmp_root="/tmp"
+  fi
+  # The repo alone is shared by every project and session using this checkout.
+  # Add the parent session id, or the parent cwd when there is none.
+  local session_key="${PI_SESSION_ID:-}"
+  if [[ -z "$session_key" ]]; then
+    session_key="$(pwd -P 2>/dev/null || true)"
+  fi
+  local key
+  key="$(printf '%s/%s' "$repo_root" "$session_key" | tr '/:' '_')"
+  printf '%s/pistack-subagent-title-%s' "$tmp_root" "$key"
+}
+
+write_title_state() { # <label>; never fails the dispatch
+  local dest tmp expires
+  dest="$(title_state_path)"
+  tmp="${dest}.tmp.$$"
+  # The extension stops trusting the file after this. A child killed with SIGKILL
+  # never reaches the EXIT trap, so the fixed 6h fallback would be too coarse for
+  # --timeout values above it. One minute of slack for the final cleanup.
+  expires="$(( $(date +%s) + timeout_s + 60 ))"
+  # noclobber: never clobber a file or symlink someone else placed at the temp path.
+  if ! ( set -C; printf '%s\n%s\n%s\n' "$skill" "$1" "$expires" >"$tmp" ) 2>/dev/null; then
+    rm -f "$tmp" 2>/dev/null || true
+    printf 'dispatch: warning: cannot write title state %s (continuing without it)\n' "$dest" >&2
+    title_state=""
+    return 0
+  fi
+  if ! mv -f "$tmp" "$dest" 2>/dev/null; then
+    rm -f "$tmp" 2>/dev/null || true
+    printf 'dispatch: warning: cannot write title state %s (continuing without it)\n' "$dest" >&2
+    title_state=""
+    return 0
+  fi
+  title_state="$dest"
+}
+
+model_label="$(model_display_label)"
+
 if [[ "$dry_run" -eq 1 ]]; then
   printf 'role=%s\n' "$role"
   printf 'cfg_role=%s\n' "$cfg_role"
@@ -304,6 +394,9 @@ if [[ "$dry_run" -eq 1 ]]; then
   done
   exit 0
 fi
+
+write_title_state "$model_label"
+printf 'dispatch: model %s %s %s\n' "$role" "$skill" "$model_label" >&2
 
 if [[ "$verbose" -eq 1 ]]; then
   printf 'dispatch: %s (cwd=%s, timeout=%ss)\n' "$role" "$cwd" "$timeout_s" >&2
