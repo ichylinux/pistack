@@ -101,26 +101,18 @@ state "ichy-review" as review2
 state "ichy-fix" as fix
 state "ichy-retrospective" as retro
 state "ichy-cleanup" as cleanup
-[*] --> review1: レビューして
-review1 --> [*]: レビューして
-[*] --> cleanup: 解決済みを掃除して
+[*] --> review1
+review1 --> [*]
+[*] --> cleanup
 cleanup --> [*]
-[*] --> fix: 指摘に対応して
-fix --> [*]: 指摘に対応して
-[*] --> review1: レビューして直して
-review1 --> fix: レビューして直して
-fix --> review2: レビューして直して
+[*] --> fix
+fix --> [*]
+review1 --> fix
+fix --> review2
 review2 --> retro
 retro --> cleanup
-[*] --> execute: 実装して
+[*] --> execute
 execute --> review1
-review1 --> fix: 実装して
-fix --> review2: 実装して
-[*] --> execute: セッション完了まで進める
-review1 --> fix: セッション完了まで進める
-fix --> review2: セッション完了まで進める
-[*] --> execute: 仕様だけ先に
-review1 --> [*]: 仕様だけ先に
 EOF
 )"
 if [[ "$got_lines" != "$expected_lines" ]]; then

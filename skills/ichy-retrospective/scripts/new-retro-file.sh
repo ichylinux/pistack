@@ -4,29 +4,31 @@
 #   new-retro-file.sh <YYYY-MM-DD-<slug>-<NNN>-SPEC.md|...-REVIEW.md> [--force]
 #
 # Naming: <session-date>-<slug>-RETRO.md, where <session-date> is the date of
-# the lowest NNN SPEC or REVIEW. An ASK is a source and does not set the date,
+# the lowest NNN SPEC or REVIEW. An ASK is material and does not set the date,
 # the title, or the NNN. The date keeps the record 1:1 with the session even
 # when a later session reuses the same slug. One session = one RETRO.
 # Location: the `retrospecives` directory next to the session directory
 # (<cwd>/.pistack/sessions -> <cwd>/.pistack/retrospecives). The session
 # directory must be a real `<...>/.pistack/sessions`, so the record can never be
 # written outside a `.pistack/` namespace.
+# The RETRO does not record session file paths or names. Cleanup deletes those
+# files, and the record has to stay readable without them.
 # An existing RETRO is kept as is and reported on stderr as
 # `skip (exists): <path>`; --force overwrites it when it belongs to the same
-# session. The RETRO records the session identifier `<slug>/<session date>/
-# <lowest NNN SPEC or REVIEW>`, so a different session that reuses the same slug
-# on the same day is reported as `skip (other session): <path>` and is never
-# overwritten, not even by --force. A RETRO without the identifier (the old
-# form) is matched by the intersection of its `sources`. The next --force writes
-# the identifier from the recorded session date and the lowest NNN SPEC or
-# REVIEW on that date, or, when that date has no such file left, moves the
-# identifier and the session date together to the current lowest NNN.
-# The identifier depends only on the session's names, never on file contents,
-# and it is fixed by the first run: editing a source file or adding one (even
-# with a lower NNN) keeps the same RETRO and the same identifier. The RETRO is
-# found by the recorded identifier, or else by the intersection of its `sources`
-# with the session's files, so a later change of the lowest NNN does not create
-# a second RETRO for the same session.
+# session. The RETRO records `session_id` `<slug>/<session date>/<lowest NNN
+# SPEC or REVIEW>`, fixed by the first run. A different session that reuses the
+# same slug on the same day is `skip (other session): <path>` and is never
+# overwritten, not even by --force.
+# The same session is an exact `session_id`, or a later lower NNN while the
+# recorded start SPEC or REVIEW is still present. A RETRO without `session_id`
+# (the old form) is matched by the intersection of its `sources`. New RETROs
+# do not write `sources`. Once the recorded start file is gone, the remainder
+# is another session: a stored file list would be the only way to tell it from
+# a new session, and that list would point at files cleanup deletes.
+# The next --force on an old RETRO writes `session_id` from the recorded
+# session date and the lowest NNN SPEC or REVIEW on that date, or, when that
+# date has no such file left, moves the identifier and the session date
+# together to the current lowest NNN. It does not write the file list back.
 # The script never deletes session files.
 # The script creates the retrospecives directory (mode 700 only when this
 # process creates it) and the file (mode 600). It refuses symlinks.
@@ -44,12 +46,14 @@ Create the RETRO record for one session and print its absolute path.
 
 Naming: <session-date>-<slug>-RETRO.md under the `retrospecives` directory next
 to the session directory. <session-date> is the date of the lowest NNN SPEC or
-REVIEW of the first run (an ASK is a source and does not set the date, the
-title, or the NNN); adding or removing a lower NNN keeps the same RETRO.
-The session file must live in <...>/.pistack/sessions.
+REVIEW of the first run (an ASK does not set the date, the title, or the NNN).
+Adding a lower NNN keeps the same RETRO while the recorded start SPEC or REVIEW
+is still present. The session file must live in <...>/.pistack/sessions.
 
-A session is identified by `session_id` (`<slug>/<session date>/<lowest NNN>`),
-recorded in the RETRO and fixed by the first run. A RETRO without `session_id`
+The RETRO does not record session file paths. A session is identified by
+`session_id` (`<slug>/<session date>/<lowest NNN>`), recorded in the RETRO and
+fixed by the first run. The same session is that id, or a later lower NNN while
+the recorded start SPEC or REVIEW is still present. A RETRO without `session_id`
 (the old form) is matched by the intersection of its `sources`.
 EOF
 }
@@ -126,7 +130,7 @@ for f in "$session_dir"/*-SPEC.md "$session_dir"/*-REVIEW.md "$session_dir"/*-AS
   n=$((10#${BASH_REMATCH[3]}))
   kind="${BASH_REMATCH[4]}"
   sources="$sources$f"$'\n'
-  # 開始日・タイトル・session_id の NNN は SPEC / REVIEW だけ。ASK は sources に残す。
+  # 開始日・タイトル・session_id の NNN は SPEC / REVIEW だけ。ASK は材料であり、RETRO にはパスを書かない。
   [[ "$kind" == "ASK" ]] && continue
   if [[ -z "$first" ]] || ((n < first_seq)) ||
     { ((n == first_seq)) && [[ "${BASH_REMATCH[1]}" < "$first_date" ]]; }; then
@@ -190,7 +194,7 @@ retro_frontmatter_field() { # <retro> <sources|field name>
 retro_dir="$session_parent/retrospecives"
 retro="$retro_dir/$first_date-$slug-RETRO.md"
 # セッションの識別子。開始点（slug / セッション開始日 / SPEC・REVIEW の最小 NNN）から作るが、
-# 既存 RETRO があればそちらの値を正とする（開始点が後から増減しても変わらない）。
+# 既存 RETRO があればそちらの値を正とする（開始ファイルが残っていれば変わらない）。
 session_id="$slug/$first_date/$first_seq"
 session_date="$first_date"
 
@@ -199,8 +203,10 @@ session_date="$first_date"
   exit 1
 }
 
-# 既存 RETRO がこのセッションのものかを判定する。session_id が無い旧 RETRO は
-# sources の交差で判定し、交差しなければ別セッションとして扱う。
+# 既存 RETRO がこのセッションのものかを判定する。
+# session_id があるときは、完全一致か、記録済みの開始 SPEC / REVIEW がまだあるか。
+# session_id が無い旧 RETRO だけ、記録済み sources の交差で判定する。
+# 新しい RETRO には sources を書かない。
 retro_sources_intersect() { # <retro>
   local existing_source
   while IFS= read -r existing_source; do
@@ -209,6 +215,28 @@ retro_sources_intersect() { # <retro>
       return 0
     fi
   done <<<"$(retro_frontmatter_field "$1" sources)"
+  return 1
+}
+
+# session_id は <slug>/<YYYY-MM-DD>/<NNN>。右から日付と NNN を取る。
+recorded_start_still_present() { # <session_id>
+  local id="$1" rest date nnn n source base
+  [[ -n "$id" ]] || return 1
+  nnn="${id##*/}"
+  rest="${id%/*}"
+  [[ "$rest" != "$id" ]] || return 1
+  date="${rest##*/}"
+  [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  [[ "$nnn" =~ ^[0-9]+$ ]] || return 1
+  n=$((10#$nnn))
+  while IFS= read -r source; do
+    [[ -n "$source" ]] || continue
+    base="${source##*/}"
+    [[ "$base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$date" ]] || continue
+    [[ $((10#${BASH_REMATCH[2]})) -eq $n ]] || continue
+    return 0
+  done <<<"$sources"
   return 1
 }
 
@@ -224,11 +252,18 @@ if [[ -d "$retro_dir" ]]; then
       break
     fi
   done
-  # 2) 最小 NNN が後から増減したセッションは、sources の交差で同じ RETRO に寄せる。
+  # 2) 開始点が下がっても、記録済みの開始 SPEC / REVIEW が残っていれば同じ RETRO。
+  #    session_id の無い旧 RETRO だけ、sources の交差で寄せる。
   if [[ -z "$existing_retro" ]]; then
     for cand in "$retro_dir"/*-"$slug"-RETRO.md; do
       [[ -f "$cand" ]] || continue
-      if retro_sources_intersect "$cand"; then
+      cand_id="$(retro_frontmatter_field "$cand" session_id | sed -n '1p')"
+      if [[ -n "$cand_id" ]]; then
+        if recorded_start_still_present "$cand_id"; then
+          existing_retro="$cand"
+          break
+        fi
+      elif retro_sources_intersect "$cand"; then
         existing_retro="$cand"
         break
       fi
@@ -312,11 +347,6 @@ today="$(date +%Y-%m-%d)"
   printf 'slug: "%s"\n' "$(yaml_escape "$slug")"
   printf 'session_date: %s\n' "$session_date"
   printf 'date: %s\n' "$today"
-  printf 'sources:\n'
-  while IFS= read -r source; do
-    [[ -n "$source" ]] || continue
-    printf '  - "%s"\n' "$(yaml_escape "$source")"
-  done <<<"$sources"
   printf 'session_id: "%s"\n' "$(yaml_escape "$session_id")"
   printf 'status: draft\n'
   printf -- '---\n\n'
@@ -324,11 +354,6 @@ today="$(date +%Y-%m-%d)"
   printf '## 対象セッション\n\n'
   printf -- '- slug: %s\n' "$slug"
   printf -- '- セッション開始日: %s\n' "$session_date"
-  printf -- '- ファイル:\n'
-  while IFS= read -r source; do
-    [[ -n "$source" ]] || continue
-    printf '  - %s\n' "$source"
-  done <<<"$sources"
   printf '\n'
   printf '## 決定と理由\n\n'
   printf '<!-- 決定ごとに1ブロック。「背景・決定・理由・影響」は ADR に切り出せる形で書く。 -->\n\n'

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # SKILL.md と new-retro-file.sh の usage が、同一セッション判定の実際の挙動を
 # 説明していることの契約テスト。文字列契約なので grep -qF で固定する。
-# 対象の挙動: session_id の一致 / 旧 RETRO の sources 交差 / 開始点が増減しても1本。
+# 対象の挙動: session_id の一致 / 開始ファイルが残っていれば1本 /
+# 新しい RETRO はセッションファイルを参照しない / 旧 RETRO の sources 交差。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -33,15 +34,18 @@ need 'どちらも成り立たないときだけ別セッションとして扱�
 need '`skip (other session): <path>`' 'the other-session message'
 need '`refusing to overwrite another session`' 'the other-session refusal'
 
-# 判定: 名前と ID は初回で固定され、開始点が増減しても同じ RETRO に寄る
-need '開始点が後から増減しても' 'the fixed-start-point rule'
+# 判定: 名前と ID は初回で固定され、開始ファイルが残っていれば同じ RETRO に寄る
+need '開始ファイルが残ったまま開始点が下がっても' 'the fixed-start-point rule'
+need '記録済みの開始日と NNN の SPEC / REVIEW が残っていれば' 'the start file still present rule'
+need '新しい RETRO にセッションのファイルパスもファイル名も書かない' 'no session file references'
 need '`session_date` も初回の値のまま' 'the fixed session date'
 need '`--force` は同じセッションの再蒸留にだけ効き' 'the --force scope'
 need '既知の限界' 'the legacy sources limitation'
 
-# 旧挙動（開始日が違えば別 RETRO、--force は無条件の上書き）が戻っていない
+# 旧挙動（開始日が違えば別 RETRO、--force は無条件の上書き、本文へファイルを並べる）が戻っていない
 forbid '同じ slug でも開始日が違えば別の RETRO' 'the superseded naming rule'
 forbid '`--force`（既存 RETRO の上書き）' 'the superseded --force scope'
+forbid '読んだファイルは RETRO の「対象セッション」に並ぶ' 'listing session files in the RETRO'
 
 # SKILL.md が引用する stderr の文言がスクリプトに実在する
 for literal in 'skip (exists):' 'skip (other session):' 'refusing to overwrite another session'; do
@@ -60,6 +64,8 @@ need_usage 'overwrite the existing RETRO of the same session' 'the --force scope
 need_usage "another session's RETRO is skipped, and rejected even with --force" 'the other-session refusal'
 need_usage 'fixed by the first run' 'the fixed start point'
 need_usage 'A RETRO without `session_id`' 'the legacy RETRO rule'
+need_usage 'does not record session file paths' 'no session paths'
+need_usage 'the recorded start SPEC or REVIEW is still present' 'the start file rule'
 need_usage 'is matched by the intersection of its `sources`' 'the legacy sources rule'
 forbid_usage 'overwrite an existing RETRO (default: skip it)' 'the superseded --force scope'
 
