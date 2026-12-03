@@ -110,10 +110,9 @@ fix --> [*]
 review1 --> fix
 fix --> review2
 review2 --> retro
-retro --> [*]
+retro --> cleanup
 [*] --> execute
 execute --> review1
-retro --> cleanup
 EOF
 )"
 if [[ "$got_lines" != "$expected_lines" ]]; then
