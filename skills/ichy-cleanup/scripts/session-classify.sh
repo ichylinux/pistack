@@ -70,8 +70,11 @@ report_status() {
 }
 
 findings_summary() {
+  # total open unclosed blocking
+  # blocking は must-fix の未対応（重要度が low / info 以外の open・空・不明）と、
+  # 重要度に関係ない question。low / info の open は open には数えるが blocking には数えない。
   awk '
-    BEGIN { region = "normal"; total = 0; open = 0; id = "" }
+    BEGIN { region = "normal"; total = 0; open = 0; blocking = 0; id = "" }
     function norm(s) {
       sub(/\r$/, "", s)
       gsub(/[*`_]/, "", s)
@@ -80,10 +83,20 @@ findings_summary() {
       return tolower(s)
     }
     function known(s) { return s == "open" || s == "fixed" || s == "wontfix" || s == "question" }
+    function blocks(s, t) {
+      t = tolower(s)
+      gsub(/^[ \t]+/, "", t)
+      gsub(/[ \t]+$/, "", t)
+      return t != "low" && t != "info"
+    }
     function flush() {
       if (id == "") return
       total++
-      if (state == "" || !has_line || state == "open" || (has_line && !known(state))) open++
+      if (state == "question") blocking++
+      else if (state == "" || !has_line || state == "open" || (has_line && !known(state))) {
+        open++
+        if (blocks(sev)) blocking++
+      }
       id = ""
     }
     {
@@ -95,6 +108,7 @@ findings_summary() {
       if ($0 ~ /^### R-[0-9]+ \[/) {
         flush()
         id = $0; sub(/^### /, "", id); sub(/[ \t].*/, "", id)
+        sev = $0; sub(/^### [^[]*\[/, "", sev); sub(/\].*/, "", sev)
         state = ""; has_line = 0
         next
       }
@@ -109,25 +123,21 @@ findings_summary() {
     END {
       flush()
       bad = (region == "normal" ? 0 : 1)
-      printf "%d %d %d\n", total, open, bad
+      printf "%d %d %d %d\n", total, open, bad, blocking
     }
   ' "$1"
 }
 is_review_resolved() {
-  local f="$1" st total open
+  local f="$1" st total open unclosed blocking
   st="$(report_status "$f")"
-  read -r total open unclosed <<<"$(findings_summary "$f")"
+  read -r total open unclosed blocking <<<"$(findings_summary "$f")"
   [[ "${unclosed:-0}" == "0" ]] || return 1
   case "$st" in
-    ok | fixed) ;;
     superseded) return 0 ;;
-    open | partial)
-      ((total == 0)) && return 0
+    ok | fixed | open | partial)
+      (( ${blocking:-0} == 0 )) && return 0
       return 1
       ;;
     *) return 1 ;;
   esac
-  ((total == 0)) && return 0
-  ((open == 0)) && return 0
-  return 1
 }

@@ -5,14 +5,16 @@
 #   list-retro-targets.sh [dir|report.md|spec.md]
 #
 # stdout is TSV, one row per file:
-#   TARGET  <slug>  <session file>   (the lowest NNN SPEC or REVIEW of a deletable
+#   TARGET  <slug>  <session file>   (the lowest NNN SPEC or REVIEW of a finished
 #                                     session; its date is the session start date)
 #   ASK     <slug>  <ask file>       (same slug as a TARGET row; an ASK does not
 #                                     set the start date or become the TARGET)
-# A session with an unresolved REVIEW, a SPEC-only session, and a session with a
-# newer unreviewed SPEC never appear. The deletion rule lives in
+# A session with a must-fix or question still open, a SPEC-only session, and a
+# session with a newer unreviewed SPEC never appear. Open low and info findings
+# do not keep a session out. The deletion rule lives in
 # cleanup-reviews.sh; this script runs its dry run and reads the DELETE lines
-# instead of re-implementing the decision.
+# instead of re-implementing the decision. A KEEP whose only reason is
+# "tracked by git" is finished too: tracking blocks deletion, not distillation.
 # No argument, and .pistack / .pistack/ / ./.pistack, mean <cwd>/.pistack/sessions.
 # The directory is not created.
 set -euo pipefail
@@ -44,6 +46,12 @@ while IFS= read -r line; do
       ;;
     'DELETE ['*)
       base="${line##*/}"
+      [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]] || continue
+      slugs="$slugs${BASH_REMATCH[1]}"$'\n'
+      ;;
+    *'<- tracked by git; pass --allow-tracked to delete')
+      base="${line##*/}"
+      base="${base%%  <-*}"
       [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]] || continue
       slugs="$slugs${BASH_REMATCH[1]}"$'\n'
       ;;

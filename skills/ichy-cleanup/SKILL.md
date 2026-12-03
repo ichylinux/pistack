@@ -46,7 +46,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 ## 判定
 
-「REVIEW が解決済み」の定義は、`ok` / `fixed` で未対応指摘が0件、指摘が0件、または `superseded`。
+「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。`question` は重要度に関係なく未解決。
 
 | セッション / ファイルの状態 | 既定 | 意味 |
 | --- | --- | --- |
@@ -58,16 +58,17 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 | セッションが未解決で、同じ slug の ASK がある | 残す | `KEEP [ASK] ... <- session unresolved` など。ASK だけ孤児にしない |
 | REVIEW の指摘0件（`status` が既知） | 削除 | 対応完了・対応不要・未記入テンプレート |
 | REVIEW が `ok` | 削除 | 指摘なし |
-| REVIEW が `fixed` | 削除 | open 指摘なし |
+| REVIEW が `fixed` | 削除 | must-fix の open も `question` もなし。low / info の open は残ってよい |
 | REVIEW が `superseded` | 削除 | 新レポートに置換済み＝セッション終了（残すなら `--keep-superseded`） |
-| REVIEW が `open` / `partial`（指摘あり） | 残す | 未対応あり |
+| REVIEW が `open` / `partial`（must-fix または `question` あり） | 残す | 周回する指摘、または未回答の質問が残る |
+| REVIEW が `open` / `partial`（must-fix 0件。low / info の open は残ってよい） | 削除 | low と info だけではセッションを終わらせる。残件は RETRO の未解決に残す |
 | REVIEW の status が不明・欠落 | 残す | 手で直す |
 | SPEC の `status` / 指摘 | 解決判定には使わない | `--keep-superseded` の `superseded` 判定と表示には使う。REVIEW が解決済みなら SPEC も一緒に削除する |
 
 - 既定は「完了したセッションはすべて削除」（`superseded` の SPEC / REVIEW も削除対象）。履歴を残したいときだけ `--keep-latest`（**セッション内で `NNN` の数値順 → 同一 `NNN` なら日付 → SPEC 優先の最新1件**を残す。SPEC / REVIEW を問わず、SPEC のみのセッションにも効く）、`superseded` のファイルだけ残したいときは `--keep-superseded`（SPEC / REVIEW の両方に効く）。
 - `--keep-latest` / `--keep-superseded` で `superseded` の SPEC だけが残ったセッションは、次の cleanup（フラグなし）で削除できる（SPEC がすべて `superseded` のため）。
 - `superseded` を消すと新レポートの `supersedes` は履歴参照として宙に浮く。これは既定で許容する（旧ファイルの内容は新ファイルと git 履歴に残る）。
-- フロントマターが `fixed` でも `状態: open` の指摘が1件でもあれば、そのセッションは未解決として残す。
+- フロントマターが `fixed` / `ok` / `open` / `partial` でも、must-fix（low / info 以外。重要度が空・未知の値も含む）の未対応、または `question` が1件でもあれば、そのセッションは未解決として残す。low と info の open だけでは残さない。表示の `open <未対応>/<総数>` は重要度を分けず、low と info も含む。
 - git 管理下のファイルは SPEC / REVIEW / ASK とも既定で削除しない（`--allow-tracked` で許可）。誤コミットしたレポートや SPEC を消すときに使う。
 
 ## やらないこと

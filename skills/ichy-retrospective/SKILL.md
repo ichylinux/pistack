@@ -22,7 +22,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 ## 入力
 
-- 対象のセッション。単独起動で名指しが無ければ、削除可能な（`ichy-cleanup` が DELETE と判定する）セッションすべて。
+- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッションと、解決済みだが git 追跡のため KEEP になるセッション。追跡は削除を止めるだけで、蒸留は止めない。
 - 作業ディレクトリ（既定はカレント）。
 - `--force`（同じセッションの RETRO の作り直し。別セッションの RETRO には効かない）。
 - 判断があるときの ASK。回答を要件・受け入れ基準に反映済みなら、その範囲で蒸留する。
@@ -61,8 +61,8 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 | セッションの状態 | 既定の対象 | 理由 |
 | --- | --- | --- |
-| `ichy-cleanup` が DELETE と判定する（REVIEW がすべて解決済み） | 対象 | 削除前に知識を残す |
-| 未解決の REVIEW が残る | 対象外 | 決定が変わりうるので、蒸留が古くなる |
+| `ichy-cleanup` が DELETE と判定する、または解決済みだが git 追跡のため KEEP になる | 対象 | 削除前に知識を残す。追跡は削除だけを止める。low と info だけの open は解決済みで、RETRO の未解決に残す |
+| 未解決の REVIEW が残る（must-fix の open、または `question`） | 対象外 | 決定が変わりうるので、蒸留が古くなる |
 | REVIEW が無く SPEC だけ | 対象外 | 仕様が未確定で、片付ける段階ではない |
 | 解決済み REVIEW の後に未レビュー SPEC がある | 対象外 | 仕様がまだ動く |
 | 既存 RETRO が同じセッションのもの（`session_id` が一致、または `sources` が交差） | スキップ（`--force` で作り直す） | 過去の蒸留を黙って失わない |
