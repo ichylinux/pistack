@@ -256,6 +256,29 @@ assert_contains "$out" 'unresolved (status=ok, open 1/1)' "ok with open finding"
 assert_contains "$out" 'nothing to delete' "ok+open is kept"
 [[ -f "$d/.pistack/sessions/2025-01-01-okopen-001-REVIEW.md" ]] || fail "ok+open must be kept"
 
+# low / info だけの open は解決済み。must-fix と question は残す。
+d="$tmpd/low-only"
+mkdir -p "$d/tmp"
+mk_case "$d" lows open R-001:low:open R-002:info:open R-003:Low:open
+mk_case "$d" withmed open R-001:low:open R-002:medium:open
+mk_case "$d" asked partial R-001:low:open R-002:info:question
+mk_case "$d" fixedlow fixed R-001:low:open
+mk_case "$d" nitopen open R-001:nit:open
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'DELETE [REVIEW][open' "low and info only is deletable"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "fixed with an open low is deletable"
+assert_contains "$out" 'unresolved (status=open, open 2/2)' "medium keeps the session"
+assert_contains "$out" 'unresolved (status=partial, open 1/2)' "question keeps the session"
+assert_contains "$out" 'unresolved (status=open, open 1/1)' "unknown severity stays unresolved"
+for gone in lows fixedlow; do
+  printf '%s\n' "$out" | grep -F "2025-01-01-$gone-001-REVIEW.md" | grep -q 'DELETE' ||
+    fail "$gone should be a DELETE line"
+done
+for kept in withmed asked nitopen; do
+  printf '%s\n' "$out" | grep -F "2025-01-01-$kept-001-REVIEW.md" | grep -q 'KEEP' ||
+    fail "$kept should be a KEEP line"
+done
+
 # --- セッション（同じタイトル）に未解決が残る間は 001 からすべて残す ---
 d="$tmpd/session"
 mkdir -p "$d/tmp"

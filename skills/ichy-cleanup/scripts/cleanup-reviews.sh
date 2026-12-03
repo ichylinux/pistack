@@ -291,7 +291,7 @@ while ((i < count)); do
   open=""
   unclosed=0
   if [[ "$kind" == "REVIEW" ]]; then
-    read -r total open unclosed <<<"$(findings_summary "$f")"
+    read -r total open unclosed _blocking <<<"$(findings_summary "$f")"
   fi
   reason=""
   session_block "${slugs[i]}"

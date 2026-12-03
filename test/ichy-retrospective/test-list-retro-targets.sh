@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # list-retro-targets.sh の回帰テスト。
-# cleanup が DELETE と判定するセッションだけを TARGET 行に出し、同じ slug の
-# ASK を ASK 行に添えることを検証する。
+# cleanup が DELETE と判定するセッションと、解決済みだが git 追跡のため
+# KEEP になるセッションを TARGET 行に出し、同じ slug の ASK を添える。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -146,5 +146,49 @@ retro_body="$(cat "$retro_expected")"
   fail "the ASK remains a source"
 [[ "$retro_body" != *'title: "From Ask"'* ]] ||
   fail "ASK title must not name the RETRO"
+
+# low / info だけの open は解決済みなので TARGET になる。
+cat >"$s/2025-03-03-nits-001-REVIEW.md" <<'EOF'
+---
+status: open
+---
+
+### R-001 [low] leftover
+- 状態: open
+
+### R-002 [info] note
+- 状態: open
+EOF
+mk_simple "$s/2025-03-03-nits-002-ASK.md" done
+nits="$("$LST" "$s/2025-03-03-nits-001-REVIEW.md")"
+printf '%s\n' "$nits" | awk -F'\t' '$1 == "TARGET" && $2 == "nits" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "a review with only low and info open should be a TARGET"
+printf '%s\n' "$nits" | awk -F'\t' '$1 == "ASK" && $2 == "nits" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "the ASK of a low-only session should be listed"
+
+# 解決済みだが git 追跡中のセッションは DELETE にならない。蒸留の対象には残す。
+# must-fix が open の追跡セッションは対象にしない。
+td="$tmpd/tracked"
+ts="$td/.pistack/sessions"
+mkdir -p "$ts"
+git -C "$td" init -q
+git -C "$td" config user.email "retro@example.com"
+git -C "$td" config user.name "retro"
+mk_review "$ts/2025-04-04-committed-001-REVIEW.md" fixed fixed
+cat >"$ts/2025-04-04-openmed-001-REVIEW.md" <<'EOF'
+---
+status: open
+---
+
+### R-001 [medium] still open
+- 状態: open
+EOF
+git -C "$td" add -- .pistack
+git -C "$td" -c commit.gpgsign=false commit -q -m "sessions"
+tracked_out="$("$LST" "$ts")"
+printf '%s\n' "$tracked_out" | awk -F'\t' '$1 == "TARGET" && $2 == "committed" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "a resolved tracked session should still be a TARGET"
+printf '%s\n' "$tracked_out" | awk -F'\t' '$1 == "TARGET" && $2 == "openmed" { found = 1 } END { exit(found ? 0 : 1) }' &&
+  fail "a tracked session with an open must-fix must not be a TARGET"
 
 echo "test-list-retro-targets: OK"
