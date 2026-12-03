@@ -175,10 +175,9 @@ stateDiagram-v2
   review1 --> fix
   fix --> review2
   review2 --> retro
-  retro --> [*]
+  retro --> cleanup
   [*] --> execute
   execute --> review1
-  retro --> cleanup
 ```
 
 ## スキルを追加する
