@@ -59,7 +59,7 @@ done
 lacks README.md 'git 管理は任意'
 lacks README.md 'git 管理外'
 lacks README.md '追跡しないなら、そのリポジトリの .gitignore'
-has skills/ichy-review/SKILL.md 'pdir=.pistack/sessions'
+lacks skills/ichy-review/SKILL.md 'pdir=.pistack/sessions'
 has skills/ichy-review/SKILL.md '`tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/sessions/` で連番は維持される。'
 review_tmp="$(grep -o -- 'tmp/pistack' skills/ichy-review/SKILL.md | wc -l | tr -d ' ')"
 [[ "$review_tmp" -eq 2 ]] || fail "ichy-review SKILL.md should mention tmp/pistack only in the leftover sentence (got $review_tmp)"
@@ -153,7 +153,7 @@ has skills/ichy-cleanup/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-REVIEW.md'
 has skills/ichy-mode/SKILL.md '*-REVIEW.md'
 
 has skills/ichy-review/SKILL.md '旧形式'
-has skills/ichy-review/SKILL.md 'リネーム'
+lacks skills/ichy-review/SKILL.md 'リネーム'
 lacks README.md 'ファイル名: `YYYY-MM-DD-REVIEW-'
 
 for script in \

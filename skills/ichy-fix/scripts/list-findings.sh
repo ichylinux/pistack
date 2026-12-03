@@ -64,7 +64,7 @@ is_legacy_name() {
   [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-REVIEW-(.+)-[0-9]+\.md$ ]]
 }
 
-# 旧形式（YYYY-MM-DD-REVIEW-<slug>-<NNN>.md）の件数と移行ヒント
+# 旧形式（YYYY-MM-DD-REVIEW-<slug>-<NNN>.md）の件数
 legacy_count() {
   local d="$1" f n=0
   shopt -s nullglob
@@ -82,7 +82,7 @@ warn_legacy() {
   [[ -d "$d" ]] || return 0
   n="$(legacy_count "$d")"
   ((n > 0)) || return 0
-  printf 'list-findings: %s legacy report(s) ignored in %s (rename to YYYY-MM-DD-<slug>-<NNN>-REVIEW.md)\n' "$n" "$d" >&2
+  printf 'list-findings: %s legacy report(s) ignored in %s\n' "$n" "$d" >&2
 }
 
 case "$target" in

@@ -14,7 +14,7 @@
 # `DELETE [ASK]` / `KEEP [ASK]` として一緒に扱う。ASK の内容は RETRO に移っている前提で、
 # --keep-latest / --keep-superseded では ASK を残さない（履歴のフラグは SPEC / REVIEW 用）。
 # 解決済みでないセッションの ASK は残す。ASK だけの slug（SPEC / REVIEW が無い）は探索しない。
-# 見つけたら stderr に移行ヒントを出す。
+# 見つけたら stderr に無視した件数を出す。
 # セッション = 同じ slug の SPEC / REVIEW の集合。削除条件は「REVIEW が1件以上あり、
 # その REVIEW がすべて解決済み」。解決済みならセッションの SPEC / REVIEW / ASK をすべて削除する。
 # SPEC のみ（REVIEW なし）のセッションは、--keep-latest 指定時を除いて削除しない
@@ -113,7 +113,7 @@ warn_legacy() {
   [[ -d "$d" ]] || return 0
   n="$(legacy_count "$d")"
   ((n > 0)) || return 0
-  printf 'cleanup-reviews: %s legacy report(s) ignored in %s (rename to YYYY-MM-DD-<slug>-<NNN>-REVIEW.md)\n' "$n" "$d" >&2
+  printf 'cleanup-reviews: %s legacy report(s) ignored in %s\n' "$n" "$d" >&2
 }
 
 
