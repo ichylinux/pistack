@@ -81,7 +81,7 @@ description: Interview the user to collect answers — ask questions only, save 
 - フロントマター: `title` / `slug` / `number` / `date` / `interviewer` / `status`（`in-progress` → `done` / `abandoned`）。
 - 本文: `## 目的` / `## 前提` / `## 質問と回答`（`Q-###` ブロック）/ `## わかったこと` / `## 未解決・追加で聞きたいこと` / `## 次のアクション`。
 - 既存の ASK を続きから埋めるときは、同じパスに追記する（新規作成しない）。話題が変わったら新しいタイトルで作る。
-- `ichy-cleanup` の削除対象ではない（ASK は作業レポートではなく知識の記録）。片付けたいときはユーザに確認して手で消す。
+- `ichy-cleanup` は、セッションを削除するとき同じ slug の ASK も一緒に削除する（内容は `ichy-retrospective` の RETRO に移っている前提）。ASK だけのセッションは cleanup の対象外なので、片付けるときはユーザに確認して手で消す。
 
 ## 停止条件
 

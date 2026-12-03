@@ -10,10 +10,13 @@
 # 探索は非再帰。
 # 探索 glob は *-REVIEW.md と *-SPEC.md だが、YYYY-MM-DD-<slug>-<NNN>-(REVIEW|SPEC).md
 # の形を満たすものだけを対象にする。旧形式（*-REVIEW-*.md）は対象外。
-# ASK（*-ASK.md）は知識の記録なので、探索も削除もしない。
+# ASK（YYYY-MM-DD-<slug>-<NNN>-ASK.md）は、削除対象セッションと同じ slug のときだけ
+# `DELETE [ASK]` / `KEEP [ASK]` として一緒に扱う。ASK の内容は RETRO に移っている前提で、
+# --keep-latest / --keep-superseded では ASK を残さない（履歴のフラグは SPEC / REVIEW 用）。
+# 解決済みでないセッションの ASK は残す。ASK だけの slug（SPEC / REVIEW が無い）は探索しない。
 # 見つけたら stderr に移行ヒントを出す。
 # セッション = 同じ slug の SPEC / REVIEW の集合。削除条件は「REVIEW が1件以上あり、
-# その REVIEW がすべて解決済み」。解決済みならセッションの SPEC / REVIEW をすべて削除する（ASK は残す）。
+# その REVIEW がすべて解決済み」。解決済みならセッションの SPEC / REVIEW / ASK をすべて削除する。
 # SPEC のみ（REVIEW なし）のセッションは、--keep-latest 指定時を除いて削除しない
 # （未レビューの仕様を消さない）。ただし同一セッションの SPEC がすべて superseded
 # （置換済み）なら、REVIEW が無くても削除対象にする（残すと次の cleanup でも
@@ -27,7 +30,8 @@
 # （NNN は 3 桁ゼロ詰めだが 1000 以上は 4 桁。日付は共有連番より優先しない）。
 # セッションに未解決の REVIEW が1件でも残れば、そのセッションの 001 以降はすべて残す。
 # superseded はセッションが解決済みなら既定で削除（--keep-superseded で SPEC / REVIEW とも残す）。
-# git 管理下は --allow-tracked のときだけ対象になる（SPEC も同じ）。
+# git 管理下は --allow-tracked のときだけ対象になる（SPEC / ASK も同じ）。
+# 明示パスに ASK を渡すと従来どおり `not a report name` で exit 1。
 set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
@@ -43,6 +47,9 @@ usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
   --keep-latest         keep the newest file of each session (SPEC or REVIEW,
                         even when the session has no REVIEW)
   --allow-tracked       allow deleting files tracked by git
+
+ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
+--keep-latest / --keep-superseded do not keep ASK files.
 EOF
 }
 
@@ -199,6 +206,79 @@ while ((i < count)); do
   i=$((i + 1))
 done
 
+# --- ASK: 削除対象セッションと同じ slug の *-ASK.md を一緒に扱う ---
+# ASK だけの slug（SPEC / REVIEW が無い）は探索しない。
+# 名前が YYYY-MM-DD-<slug>-<NNN>-ASK.md の形を満たさない *-ASK.md は無視する。
+session_slugs=""
+i=0
+while ((i < count)); do
+  session_slugs="$session_slugs${slugs[i]}"$'\n'
+  i=$((i + 1))
+done
+
+asks=()
+ask_slugs=()
+shopt -s nullglob
+for a in "$dir"/*-ASK.md; do
+  base="${a##*/}"
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-ASK\.md$ ]] || continue
+  ask_slug="${BASH_REMATCH[1]}"
+  if ((dir_mode == 0)) && [[ "$ask_slug" != "$explicit_slug" ]]; then
+    continue
+  fi
+  printf '%s' "$session_slugs" | grep -qxF -- "$ask_slug" || continue
+  asks+=("$a")
+  ask_slugs+=("$ask_slug")
+done
+shopt -u nullglob
+file_total=$((count + ${#asks[@]}))
+
+
+# セッション（slug）単位のブロック理由を配列から求める。
+# SESSION_BLOCKER: 未解決 REVIEW のパス（あれば）
+# SESSION_SPEC_ONLY: REVIEW が無く、superseded でない SPEC が残る
+# SESSION_PENDING: 最新ファイルが superseded でない SPEC（未レビュー）
+session_block() { # <slug>
+  local target_slug="$1" j has_review=0 newest_i="" all_sup=1
+  SESSION_BLOCKER=""
+  SESSION_SPEC_ONLY=""
+  SESSION_PENDING=""
+  j=0
+  while ((j < count)); do
+    if [[ "${slugs[j]}" == "$target_slug" ]] && [[ "${kinds[j]}" == "REVIEW" ]]; then
+      has_review=1
+      if ((resolved[j] == 0)); then
+        SESSION_BLOCKER="${files[j]}"
+        return 0
+      fi
+    fi
+    j=$((j + 1))
+  done
+  j=0
+  while ((j < count)); do
+    if [[ "${slugs[j]}" == "$target_slug" ]]; then
+      if [[ -z "$newest_i" ]] || is_newer "${files[j]}" "${files[newest_i]}"; then
+        newest_i=$j
+      fi
+      if [[ "${kinds[j]}" == "SPEC" ]] && [[ "${statuses[j]}" != "superseded" ]]; then
+        all_sup=0
+      fi
+    fi
+    j=$((j + 1))
+  done
+  if ((has_review == 0)); then
+    if ((all_sup == 0)); then
+      SESSION_SPEC_ONLY=1
+    fi
+    return 0
+  fi
+  if [[ -n "$newest_i" ]] && [[ "${kinds[newest_i]}" == "SPEC" ]] &&
+    [[ "${statuses[newest_i]}" != "superseded" ]]; then
+    SESSION_PENDING="${files[newest_i]}"
+  fi
+  return 0
+}
+
 deletable=()
 printf '# dir: %s (%s)\n' "$dir" "$([[ $apply -eq 1 ]] && echo apply || echo dry-run)"
 
@@ -214,44 +294,9 @@ while ((i < count)); do
     read -r total open unclosed <<<"$(findings_summary "$f")"
   fi
   reason=""
-
-  # セッション内の未解決 REVIEW を探す（SPEC は解決判定に使わない）。
-  # 未解決が1件でもあれば、そのセッションの SPEC / REVIEW をすべて残す。
-  blocker=""
-  has_review=0
-  j=0
-  while ((j < count)); do
-    if [[ "${slugs[j]}" == "${slugs[i]}" ]] && [[ "${kinds[j]}" == "REVIEW" ]]; then
-      has_review=1
-      if ((resolved[j] == 0)); then
-        blocker="${files[j]}"
-        break
-      fi
-    fi
-    j=$((j + 1))
-  done
-
-  # セッションの最新ファイルが superseded でない SPEC = 未レビューの新しい SPEC
-  newest_i="${newest[i]}"
-  pending_spec=""
-  if [[ "${kinds[newest_i]}" == "SPEC" ]] && [[ "${statuses[newest_i]}" != "superseded" ]]; then
-    pending_spec="${files[newest_i]}"
-  fi
-
-  # REVIEW が無いセッションでも、SPEC がすべて superseded なら置換済みとして削除可能
-  all_spec_superseded=0
-  if ((has_review == 0)); then
-    all_spec_superseded=1
-    j=0
-    while ((j < count)); do
-      if [[ "${slugs[j]}" == "${slugs[i]}" ]] && [[ "${kinds[j]}" == "SPEC" ]] &&
-        [[ "${statuses[j]}" != "superseded" ]]; then
-        all_spec_superseded=0
-        break
-      fi
-      j=$((j + 1))
-    done
-  fi
+  session_block "${slugs[i]}"
+  blocker="$SESSION_BLOCKER"
+  pending_spec="$SESSION_PENDING"
 
   if [[ "$kind" == "REVIEW" && "${unclosed:-0}" != "0" ]]; then
     reason="unclosed comment or code fence"
@@ -263,7 +308,7 @@ while ((i < count)); do
     esac
   elif [[ -n "$blocker" ]]; then
     reason="session unresolved (see ${blocker##*/})"
-  elif ((has_review == 0)) && ((all_spec_superseded == 0)) && ((keep_latest == 0)); then
+  elif [[ -n "$SESSION_SPEC_ONLY" ]] && ((keep_latest == 0)); then
     # --keep-latest は SPEC のみのセッションにも効く（最新1件だけ残す）
     reason="spec only; no REVIEW in session"
   elif [[ -n "$pending_spec" ]] && ((keep_latest == 0)); then
@@ -298,8 +343,34 @@ while ((i < count)); do
   i=$((i + 1))
 done
 
+# ASK はセッションが解決済みなら削除する。--keep-latest / --keep-superseded は
+# SPEC / REVIEW の履歴用なので、ASK には掛けない（内容は RETRO に移っている前提）。
+i=0
+while ((i < ${#asks[@]})); do
+  a="${asks[i]}"
+  st="$(report_status "$a")"
+  session_block "${ask_slugs[i]}"
+  reason=""
+  if [[ -n "$SESSION_BLOCKER" ]]; then
+    reason="session unresolved (see ${SESSION_BLOCKER##*/})"
+  elif [[ -n "$SESSION_SPEC_ONLY" ]]; then
+    reason="spec only; no REVIEW in session"
+  elif [[ -n "$SESSION_PENDING" ]]; then
+    reason="session has newer SPEC pending review (see ${SESSION_PENDING##*/})"
+  elif ((allow_tracked == 0)) && is_tracked "$a"; then
+    reason="tracked by git; pass --allow-tracked to delete"
+  fi
+  if [[ -z "$reason" ]]; then
+    deletable+=("$a")
+    printf 'DELETE [ASK][%-10s] %s\n' "$st" "$a"
+  else
+    printf 'KEEP   [ASK][%-10s] %s  <- %s\n' "${st:-unknown}" "$a" "$reason"
+  fi
+  i=$((i + 1))
+done
+
 if ((${#deletable[@]} == 0)); then
-  echo "nothing to delete (${#files[@]} file(s) checked)"
+  echo "nothing to delete ($file_total file(s) checked)"
   exit 0
 fi
 
@@ -316,4 +387,4 @@ for f in "${deletable[@]}"; do
     echo "failed to delete: $f" >&2
   fi
 done
-echo "deleted $deleted file(s); $((${#files[@]} - deleted)) left in $dir"
+echo "deleted $deleted file(s); $((file_total - deleted)) left in $dir"

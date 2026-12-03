@@ -18,9 +18,9 @@ pistack のスキルは3つのホストで動く。呼び出し記法・子の�
 
 PdM が子の起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
 
-- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`、なければ `[pi]` の provider / model / thinking、なければ親の `PI_*`。
-- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承。
-- `claude`: Task（別名 `Agent`）があり、同じ4つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。
+- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`、なければ `[pi]` の provider / model / thinking、なければ親の `PI_*`。
+- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承。
+- `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。
 - `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、子の作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
 
 ## 一覧
@@ -31,7 +31,7 @@ PdM が子の起動先を決めるときは、検出したホストで分岐す�
 | スキルのリンク先 | `~/.agents/skills/<name>`（`PI_SKILLS_DIR`） | `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR`） | `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR`） |
 | エージェント定義のリンク先 | 使わない | `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR`、Cloud Agents はリポジトリ内 `.cursor/agents/`） | `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR`） |
 | 子の起動方法 | `dispatch.sh <role>` で子 pi プロセスを起動 | in-process の Task ツール | in-process の `Agent` ツール（`Task` は 2.1.63 以降の別名） |
-| `subagent_type` | 使わない（`dispatch.sh` の role） | `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` | 同左（`agents/*.md` の `name`） |
+| `subagent_type` | 使わない（`dispatch.sh` の role） | `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` | 同左（`agents/*.md` の `name`） |
 | `run_in_background` | 使わない | `false` | `false` |
 | Task 単位の `model` | 使わない（`pi --model`） | 渡せる。省略時は親を継承 | 渡せる。省略時は親を継承 |
 | 子のツール集合 | `--tools read,bash,edit,write,grep,find,ls` に固定（`dispatch.sh`） | 定義なし。タスク文の指示だけに従う | 全ツール − `Agent`（`disallowedTools: Agent`） |
@@ -43,7 +43,7 @@ PdM が子の起動先を決めるときは、検出したホストで分岐す�
 
 ### pi
 
-`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` で必須（無ければ exit 2）。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
+`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` で必須（無ければ exit 2）。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
 
 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
 
@@ -58,6 +58,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | `execute` | `implementer` | `ichy-execute` |
 | `review` | `reviewer` | `ichy-review` |
 | `fix` | `reviewer` | `ichy-fix` |
+| `retro` | `reviewer` | `ichy-retrospective` |
 | `cleanup` | `reviewer` | `ichy-cleanup` |
 
 `run_in_background` は常に `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。独立したレビューだけなら並列にできるが、採番が衝突しうるので推奨しない。

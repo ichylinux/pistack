@@ -37,7 +37,7 @@ ext_link="$PI_EXTENSIONS_DIR/pistack-title.ts"
 [[ -L "$PI_SKILLS_DIR/ichy-review" ]] || fail "skills are no longer linked"
 [[ -L "$CURSOR_SKILLS_DIR/ichy-review" ]] || fail "cursor skill link missing"
 [[ "$(readlink "$CURSOR_SKILLS_DIR/ichy-review")" == "$ROOT/skills/ichy-review" ]] || fail "unexpected cursor skill target: $(readlink "$CURSOR_SKILLS_DIR/ichy-review")"
-for stem in ichy-execute ichy-review ichy-fix ichy-cleanup; do
+for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   agent_link="$CURSOR_AGENTS_DIR/$stem.md"
   agent_src="$ROOT/agents/$stem.md"
   [[ -L "$agent_link" ]] || fail "$agent_link is not a symlink"
@@ -47,7 +47,7 @@ done
 # claude: skills と agents を ~/.claude の代わりのディレクトリへリンクする
 [[ -L "$CLAUDE_SKILLS_DIR/ichy-review" ]] || fail "claude skill link missing"
 [[ "$(readlink "$CLAUDE_SKILLS_DIR/ichy-review")" == "$ROOT/skills/ichy-review" ]] || fail "unexpected claude skill target: $(readlink "$CLAUDE_SKILLS_DIR/ichy-review")"
-for stem in ichy-execute ichy-review ichy-fix ichy-cleanup; do
+for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   agent_link="$CLAUDE_AGENTS_DIR/$stem.md"
   agent_src="$ROOT/agents/$stem.md"
   [[ -L "$agent_link" ]] || fail "$agent_link is not a symlink"
@@ -59,7 +59,7 @@ done
 [[ -e "$ext_link" || -L "$ext_link" ]] && fail "unlink left $ext_link"
 [[ -e "$PI_SKILLS_DIR/ichy-review" || -L "$PI_SKILLS_DIR/ichy-review" ]] && fail "unlink left skills"
 [[ -e "$CURSOR_SKILLS_DIR/ichy-review" || -L "$CURSOR_SKILLS_DIR/ichy-review" ]] && fail "unlink left cursor skills"
-for stem in ichy-execute ichy-review ichy-fix ichy-cleanup; do
+for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   agent_link="$CURSOR_AGENTS_DIR/$stem.md"
   [[ -e "$agent_link" || -L "$agent_link" ]] && fail "unlink left $agent_link"
   agent_link="$CLAUDE_AGENTS_DIR/$stem.md"

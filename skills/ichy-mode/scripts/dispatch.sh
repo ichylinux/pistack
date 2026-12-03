@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Run an ichy-* skill as an isolated subagent (child pi process).
 #
-#   dispatch.sh <review|fix|execute|cleanup> [options]
+#   dispatch.sh <review|fix|execute|cleanup|retro> [options]
 #
 # Options:
 #   --task <text>        Task text for the subagent. If omitted, read stdin.
 #   --task-file <path>   Read the task text from a file.
-#   --title <title>      Review title; required for review/fix. Embedded in the
-#                        child's instructions.
+#   --title <title>      Review title; required for review/fix/retro. Embedded in
+#                        the child's instructions.
 #   --cwd <dir>          Working directory for the child. Default: current dir.
 #   --timeout <seconds>  Hard timeout. Default: $ICHY_MODE_TIMEOUT or 1800.
 #   --dry-run            Print the resolved invocation; start nothing.
@@ -20,7 +20,7 @@
 #
 # Model (first match wins): ICHY_MODE_PROVIDER / ICHY_MODE_MODEL /
 # ICHY_MODE_THINKING, then the ichy-setup role config (execute=implementer,
-# review/fix/cleanup=reviewer), then the parent's PI_PROVIDER / PI_MODEL /
+# review/fix/cleanup/retro=reviewer), then the parent's PI_PROVIDER / PI_MODEL /
 # PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv (words split, globs not
 # expanded); ICHY_PI overrides pi.
 #
@@ -127,8 +127,9 @@ case "$role" in
   fix) skill="ichy-fix" ;;
   execute) skill="ichy-execute" ;;
   cleanup) skill="ichy-cleanup" ;;
+  retro) skill="ichy-retrospective" ;;
   *)
-    echo "dispatch: unknown role: ${role:-<empty>} (expected review|fix|execute|cleanup)" >&2
+    echo "dispatch: unknown role: ${role:-<empty>} (expected review|fix|execute|cleanup|retro)" >&2
     exit 2
     ;;
 esac
@@ -140,7 +141,7 @@ case "$role" in
 esac
 
 case "$role" in
-  review | fix)
+  review | fix | retro)
     if [[ -z "$title" ]]; then
       echo "dispatch: --title is required for $role" >&2
       exit 2

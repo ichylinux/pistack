@@ -90,10 +90,10 @@ reviewer_model=cfg-rev-model
 reviewer_thinking=xhigh
 CONF
 
-for case_role in review fix execute cleanup; do
+for case_role in review fix execute cleanup retro; do
   case_args=(--task "config run" --dry-run)
   case "$case_role" in
-    review | fix) case_args+=(--title "Cfg") ;;
+    review | fix | retro) case_args+=(--title "Cfg") ;;
   esac
   out="$(bash "$D" "$case_role" "${case_args[@]}")"
   if [[ "$case_role" == "execute" ]]; then
@@ -216,6 +216,14 @@ assert_contains "$(cat "$tmpd/cleanup.txt")" "skill_dir=$ROOT/skills/ichy-cleanu
 bash "$D" execute --task "build it" --dry-run >"$tmpd/execute.txt"
 assert_contains "$(cat "$tmpd/execute.txt")" "skill_dir=$ROOT/skills/ichy-execute" "execute role"
 
+# --- retro loads ichy-retrospective with the reviewer model (title is required) ---
+bash "$D" retro --task "distill it" --title "Retro" --dry-run >"$tmpd/retro.txt"
+retro_out="$(cat "$tmpd/retro.txt")"
+assert_contains "$retro_out" "role=retro" "retro role"
+assert_contains "$retro_out" "cfg_role=reviewer" "retro cfg role"
+assert_contains "$retro_out" "skill_dir=$ROOT/skills/ichy-retrospective" "retro skill dir"
+assert_contains "$retro_out" "title=Retro" "retro title"
+
 # --- keep-tmp keeps the instructions and task files -----------------------
 keep_out="$(bash "$D" review --task "keep it" --title "Keep" --dry-run --keep-tmp 2>"$tmpd/keep.err")"
 assert_contains "$keep_out" "tmp_dir=" "keep-tmp reports tmp_dir"
@@ -248,6 +256,12 @@ bash "$D" fix --task "x" --dry-run 2>"$tmpd/e3b"; ec=$?
 set -e
 assert_status 2 "$ec" "fix without title"
 assert_contains "$(cat "$tmpd/e3b")" "--title is required for fix" "fix title message"
+
+set +e
+bash "$D" retro --task "x" --dry-run 2>"$tmpd/e3d"; ec=$?
+set -e
+assert_status 2 "$ec" "retro without title"
+assert_contains "$(cat "$tmpd/e3d")" "--title is required for retro" "retro title message"
 
 set +e
 bash "$D" review --title t --dry-run 2>"$tmpd/e3c" </dev/null; ec=$?

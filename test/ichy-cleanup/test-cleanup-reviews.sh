@@ -769,24 +769,123 @@ set -e
 assert_contains "$(cat "$tmpd/huge.err")" "sequence out of range" "oversized sequence message"
 [[ -f "$d/.pistack/sessions/2025-01-01-huge-001-REVIEW.md" ]] || fail "cleanup must not delete when a sequence is out of range"
 
-# --- ASK は形状が違うので探索対象外。セッションを消しても ASK は残す ---
-d="$tmpd/ask-untouched"
+# --- 解決済みセッションの ASK は SPEC / REVIEW と一緒に削除する ---
+d="$tmpd/ask-deleted"
 mkdir -p "$d/.pistack/sessions"
-mk_report "$d/.pistack/sessions/2025-01-01-ask-untouched-001-SPEC.md" implemented
-mk_report "$d/.pistack/sessions/2025-01-01-ask-untouched-002-REVIEW.md" fixed R-001:high:fixed
-printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-ask-untouched-003-ASK.md"
+mk_report "$d/.pistack/sessions/2025-01-01-sess-001-SPEC.md" implemented
+mk_report "$d/.pistack/sessions/2025-01-01-sess-002-REVIEW.md" fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-sess-003-ASK.md"
+out="$(cd "$d" && "$CR" .pistack)"
+assert_contains "$out" 'DELETE [ASK][done' "dry run lists the ASK as a delete candidate"
+assert_contains "$out" 'dry run: 3 file(s) would be deleted' "the ASK is counted in the dry-run total"
+[[ -f "$d/.pistack/sessions/2025-01-01-sess-003-ASK.md" ]] || fail "dry run must not delete the ASK"
 out="$(cd "$d" && "$CR" .pistack --apply)"
-assert_contains "$out" "deleted 2 file(s)" "ASK must not be counted as a session file"
-[[ ! -e "$d/.pistack/sessions/2025-01-01-ask-untouched-001-SPEC.md" ]] || fail "SPEC should be deleted"
-[[ ! -e "$d/.pistack/sessions/2025-01-01-ask-untouched-002-REVIEW.md" ]] || fail "REVIEW should be deleted"
-[[ -f "$d/.pistack/sessions/2025-01-01-ask-untouched-003-ASK.md" ]] || fail "ASK must survive cleanup"
+assert_contains "$out" "deleted 3 file(s); 0 left in $d/.pistack/sessions" "the ASK is deleted with the session"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-sess-001-SPEC.md" ]] || fail "SPEC should be deleted"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-sess-002-REVIEW.md" ]] || fail "REVIEW should be deleted"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-sess-003-ASK.md" ]] || fail "ASK should be deleted with its session"
 
-# --- ASK を明示パスで渡すと対象外として拒否する ---
+# --- 未解決セッションの ASK は残す（ASK だけ孤児にしない） ---
+d="$tmpd/ask-unresolved"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-open-001-REVIEW.md" open R-001:high:open
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-open-002-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'KEEP   [ASK][done' "an unresolved session keeps its ASK"
+assert_contains "$out" 'session unresolved (see 2025-01-01-open-001-REVIEW.md)' "the ASK keep reason names the blocking REVIEW"
+[[ -f "$d/.pistack/sessions/2025-01-01-open-002-ASK.md" ]] || fail "unresolved ASK must survive --apply"
+
+# --- SPEC だけのセッションの ASK も残す ---
+d="$tmpd/ask-spec-only"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-solo-001-SPEC.md" draft
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-solo-002-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'KEEP   [ASK][done' "a SPEC-only session keeps its ASK"
+assert_contains "$out" 'spec only; no REVIEW in session' "the ASK keep reason is spec only"
+[[ -f "$d/.pistack/sessions/2025-01-01-solo-002-ASK.md" ]] || fail "SPEC-only ASK must survive --apply"
+
+# --- --keep-latest / --keep-superseded でも ASK は残さない ---
+d="$tmpd/ask-keep-latest"
+mkdir -p "$d/.pistack/sessions"
+mk_seq "$d" title 001 fixed R-001:high:fixed
+mk_seq "$d" title 002 fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-title-003-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --keep-latest --apply)"
+assert_contains "$out" "deleted 2 file(s); 1 left in $d/.pistack/sessions" "--keep-latest keeps one REVIEW and still deletes the ASK"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-002-REVIEW.md" ]] || fail "--keep-latest should keep the newest REVIEW"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-title-003-ASK.md" ]] || fail "--keep-latest must not keep the ASK"
+
+d="$tmpd/ask-keep-superseded"
+mkdir -p "$d/.pistack/sessions"
+mk_seq "$d" title 001 fixed R-001:high:fixed
+mk_spec "$d" title 002 superseded
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-title-003-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --keep-superseded --apply)"
+assert_contains "$out" "deleted 2 file(s); 1 left in $d/.pistack/sessions" "--keep-superseded keeps the SPEC and still deletes the ASK"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-002-SPEC.md" ]] || fail "--keep-superseded should keep the superseded SPEC"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-title-003-ASK.md" ]] || fail "--keep-superseded must not keep the ASK"
+
+# --- ASK だけの slug（SPEC / REVIEW が無い）は探索しない ---
+d="$tmpd/ask-only"
+mkdir -p "$d/.pistack/sessions"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-only-001-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" "no *-SPEC.md / *-REVIEW.md in $d/.pistack/sessions" "an ASK-only session is out of scope"
+[[ -f "$d/.pistack/sessions/2025-01-01-only-001-ASK.md" ]] || fail "an ASK-only session must survive cleanup"
+
+# --- 新形式でない ASK は数えない・消さない ---
+d="$tmpd/ask-noise"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-ok-001-REVIEW.md" fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/notes-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "a misnamed *-ASK.md is not counted"
+[[ -f "$d/.pistack/sessions/notes-ASK.md" ]] || fail "a misnamed *-ASK.md must not be deleted"
+
+# --- ASK を明示パスで渡すと従来どおり拒否する ---
+d="$tmpd/ask-explicit"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-sess-001-REVIEW.md" fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-sess-002-ASK.md"
 set +e
-out="$(cd "$d" && "$CR" .pistack/sessions/2025-01-01-ask-untouched-003-ASK.md 2>"$tmpd/ask.err")"
+out="$(cd "$d" && "$CR" .pistack/sessions/2025-01-01-sess-002-ASK.md 2>"$tmpd/ask.err")"
 ec=$?
 set -e
 assert_status 1 "$ec" "ASK path should be rejected"
 assert_contains "$(cat "$tmpd/ask.err")" "not a report name" "ASK rejection message"
+
+# --- git 管理下の ASK は既定で残し、--allow-tracked で削除する ---
+if command -v git >/dev/null 2>&1; then
+  make_tracked_ask_repo() { # <dir>
+    local repo="$1"
+    mkdir -p "$repo/.pistack/sessions"
+    mk_report "$repo/.pistack/sessions/2025-01-01-sess-001-REVIEW.md" fixed R-001:high:fixed
+    printf '%s\n' '---' 'status: done' '---' >"$repo/.pistack/sessions/2025-01-01-sess-002-ASK.md"
+    (
+      cd "$repo"
+      git init -q .
+      git config user.email t@example.com
+      git config user.name t
+      git add -A
+      git commit -qm init
+    )
+  }
+
+  d="$tmpd/git-ask-kept"
+  make_tracked_ask_repo "$d"
+  out="$(cd "$d" && "$CR" .pistack --apply)"
+  assert_contains "$out" 'KEEP   [ASK][done' "a tracked ASK is kept by default"
+  assert_contains "$out" 'tracked by git; pass --allow-tracked to delete' "the tracked ASK reason"
+  [[ -f "$d/.pistack/sessions/2025-01-01-sess-002-ASK.md" ]] || fail "a tracked ASK must survive a plain --apply"
+
+  d="$tmpd/git-ask-deleted"
+  make_tracked_ask_repo "$d"
+  out="$(cd "$d" && "$CR" .pistack --allow-tracked --apply)"
+  assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "--allow-tracked deletes the tracked ASK with the session"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-sess-002-ASK.md" ]] || fail "the tracked ASK should be deleted with --allow-tracked"
+else
+  echo "test-cleanup-reviews: skip git ASK checks (git not found)" >&2
+fi
 
 echo "test-cleanup-reviews: OK"

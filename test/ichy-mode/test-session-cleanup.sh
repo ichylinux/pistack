@@ -49,16 +49,18 @@ readme="$(awk '
 [[ -n "$readme" ]] || fail "README.md should have a ### ichy-mode section"
 
 has_text "$patterns" '実装完了を依頼されたときだけ' '標準パターン'
-has_text "$patterns" '同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言うことである' '標準パターン'
+has_text "$patterns" '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うことである' '標準パターン'
 has_text "$patterns" 'list-findings.sh --must-fix' '標準パターン'
 has_text "$patterns" 'そのタイトルのセッションだけ' '標準パターン'
 has_text "$patterns" '件数は再確認しない' '標準パターン'
-done_row="$(one_row "$patterns" '| セッション完了まで進め、SPEC と REVIEW を消す |')"
+done_row="$(one_row "$patterns" '| セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す |')"
 has_text "$done_row" 'cleanup --apply' 'セッション完了の行'
 has_text "$done_row" '実装完了を依頼されたときだけ' 'セッション完了の行'
 has_text "$done_row" 'list-findings.sh --must-fix' 'セッション完了の行'
 has_text "$done_row" 'そのタイトルのセッションだけ' 'セッション完了の行'
 has_text "$done_row" '件数は再確認しない' 'セッション完了の行'
+has_text "$done_row" '`retro`' 'セッション完了の行'
+has_text "$done_row" 'RETRO の保存を確認' 'セッション完了の行'
 has_text "$done_row" '最大3周' 'セッション完了の行'
 
 has_text "$patterns" 'must-fix が残るときは cleanup しない' '標準パターン'
@@ -80,16 +82,17 @@ kept='| 解決済みを掃除して | `cleanup`（ドライラン）→ ユー�
 got="$(one_row "$patterns" '| 解決済みを掃除して |')"
 [[ "$got" == "$kept" ]] || fail "解決済みを掃除しての行が変わった: $got"
 
-has_text "$patterns" '未解決のセッション、ASK、他タイトルは消さない' '標準パターン'
+has_text "$patterns" '未解決のセッション、他タイトルは消さない' '標準パターン'
+has_text "$patterns" '`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない' '標準パターン'
 
-has_text "$avoid" 'ユーザ確認なしの `cleanup --apply` は、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言い、最新 REVIEW の `--must-fix` が空のときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。' 'やらないこと'
+has_text "$avoid" 'ユーザ確認なしの `cleanup --apply` は、同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言い、最新 REVIEW の `--must-fix` が空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。' 'やらないこと'
 has_text "$avoid" 'PdM が直接削除しない' 'やらないこと'
 has_text "$avoid" '依頼なしの `git commit` / `git push`' 'やらないこと'
 lacks_text "$avoid" 'ユーザ確認なしの `cleanup --apply`、依頼なしの `git commit` / `git push`。' 'やらないこと'
 
 for needle in \
   '実装完了を依頼されたときだけ' \
-  '同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言うことである' \
+  '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うことである' \
   'list-findings.sh --must-fix' \
   'そのタイトルのセッションだけ' \
   '件数は再確認しない' \
@@ -99,8 +102,11 @@ for needle in \
   'そのセッションの最新 `*-REVIEW.md` の絶対パス' \
   '子に渡す対象は、その絶対パスだけにする' \
   'PdM が直接削除しない' \
-  '未解決のセッション、ASK、他タイトルは消さない' \
+  '未解決のセッション、他タイトルは消さない' \
   'サブエージェントに渡す' \
+  '`retro`' \
+  'RETRO の保存を確認' \
+  'SPEC / REVIEW / ASK の削除' \
   '序盤ゲート' \
   '解決済みを掃除して' \
   'ドライランのあと' \

@@ -74,16 +74,16 @@ done < README.md
 lacks README.md 'カレントの `tmp/pistack/`'
 lacks README.md '実行ディレクトリに `tmp/` があれば'
 
-line63="$(sed -n '63p' shared/hosts.md)"
-line103="$(sed -n '103p' shared/hosts.md)"
-[[ "$line63" == *'.pistack/'* ]] || fail "shared/hosts.md line 63 should name .pistack/"
-[[ "$line63" != *'tmp/pistack'* ]] || fail "shared/hosts.md line 63 must not name tmp/pistack"
-[[ "$line103" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] ||
-  fail "shared/hosts.md line 103 should keep the historical citation"
+line64="$(sed -n '64p' shared/hosts.md)"
+line104="$(sed -n '104p' shared/hosts.md)"
+[[ "$line64" == *'.pistack/'* ]] || fail "shared/hosts.md line 64 should name .pistack/"
+[[ "$line64" != *'tmp/pistack'* ]] || fail "shared/hosts.md line 64 must not name tmp/pistack"
+[[ "$line104" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] ||
+  fail "shared/hosts.md line 104 should keep the historical citation"
 host_hits="$(grep -nF 'tmp/pistack' shared/hosts.md)"
 host_n="$(printf '%s\n' "$host_hits" | grep -c . || true)"
 [[ "$host_n" -eq 1 ]] || fail "shared/hosts.md should mention tmp/pistack once (got $host_n)"
-[[ "$host_hits" == 103:* ]] || fail "the only tmp/pistack mention in shared/hosts.md should be line 103 (got $host_hits)"
+[[ "$host_hits" == 104:* ]] || fail "the only tmp/pistack mention in shared/hosts.md should be line 104 (got $host_hits)"
 
 has skills/ichy-execute/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'
 has README.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'

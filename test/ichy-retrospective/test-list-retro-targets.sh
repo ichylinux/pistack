@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# list-retro-targets.sh の回帰テスト。
+# cleanup が DELETE と判定するセッションだけを TARGET 行に出し、同じ slug の
+# ASK を ASK 行に添えることを検証する。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+LST="$ROOT/skills/ichy-retrospective/scripts/list-retro-targets.sh"
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+
+fail() {
+  echo "test-list-retro-targets: FAIL: $*" >&2
+  exit 1
+}
+
+mk_review() { # <file> <status> [<state>]
+  local file="$1" status="$2" state="${3:-}"
+  {
+    echo '---'
+    echo "status: $status"
+    echo '---'
+    echo
+    if [[ -n "$state" ]]; then
+      echo '### R-001 [high] sample'
+      echo "- 状態: $state"
+    else
+      echo 'なし'
+    fi
+  } >"$file"
+}
+
+mk_simple() { # <file> <status>
+  printf '%s\n' '---' "status: $2" '---' >"$1"
+}
+
+d="$tmpd/proj"
+s="$d/.pistack/sessions"
+mkdir -p "$s"
+# 解決済み: TARGET と、その ASK
+mk_review "$s/2025-01-01-done-001-REVIEW.md" fixed fixed
+mk_simple "$s/2025-01-01-done-002-ASK.md" done
+# 未解決: TARGET にせず、ASK も出さない
+mk_review "$s/2025-01-02-open-001-REVIEW.md" open open
+mk_simple "$s/2025-01-02-open-002-ASK.md" done
+# SPEC のみ: TARGET にしない
+mk_simple "$s/2025-01-03-spec-001-SPEC.md" draft
+mk_simple "$s/2025-01-03-spec-002-ASK.md" done
+# 解決済みで複数ファイル: TARGET は1行、最小 NNN のファイル
+mk_simple "$s/2025-01-04-multi-001-SPEC.md" implemented
+mk_review "$s/2025-01-04-multi-002-REVIEW.md" fixed
+mk_review "$s/2025-01-04-multi-003-REVIEW.md" ok
+mk_simple "$s/2025-01-04-multi-004-ASK.md" done
+# 新形式でない ASK は無視する
+mk_simple "$s/notes-ASK.md" done
+
+out="$("$LST" "$s")"
+targets="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "TARGET" { print $2 }' | sort)"
+asks="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "ASK" { print $2 }' | sort)"
+[[ "$targets" == $'done\nmulti' ]] || fail "unexpected TARGET slugs: [$targets]"
+[[ "$asks" == $'done\nmulti' ]] || fail "unexpected ASK slugs: [$asks]"
+
+assert_row() { # <kind> <slug> <path> <msg>
+  printf '%s\n' "$out" | awk -F'\t' -v k="$1" -v g="$2" -v p="$3" '
+    $1 == k && $2 == g && $3 == p { found = 1 }
+    END { exit(found ? 0 : 1) }
+  ' || fail "$4"
+}
+assert_row TARGET done "$s/2025-01-01-done-001-REVIEW.md" "resolved REVIEW should be a TARGET row"
+assert_row ASK done "$s/2025-01-01-done-002-ASK.md" "the ASK of a TARGET session should be an ASK row"
+assert_row TARGET multi "$s/2025-01-04-multi-001-SPEC.md" "TARGET should name the lowest NNN file"
+assert_row ASK multi "$s/2025-01-04-multi-004-ASK.md" "the ASK of a multi-file TARGET session should be listed"
+
+# 未解決・SPEC のみ・未レビュー SPEC の ASK は出さない（孤児の ASK は対象外）
+printf '%s\n' "$out" | grep -qF '2025-01-02-open' && fail "unresolved session must not be listed"
+printf '%s\n' "$out" | grep -qF '2025-01-03-spec' && fail "SPEC-only session must not be listed"
+printf '%s\n' "$out" | grep -qF 'notes-ASK.md' && fail "misnamed ASK must not be listed"
+
+# 明示パス: 同じ slug のセッションだけ
+single="$("$LST" "$s/2025-01-01-done-001-REVIEW.md")"
+[[ "$(printf '%s\n' "$single" | awk -F'\t' '$1 == "TARGET" { print $2 }')" == "done" ]] ||
+  fail "explicit REVIEW path should select only its session"
+[[ "$(printf '%s\n' "$single" | awk -F'\t' '$1 == "ASK" { print $2 }')" == "done" ]] ||
+  fail "explicit REVIEW path should keep its ASK"
+
+# 未解決セッションを明示しても TARGET は出ない
+empty="$("$LST" "$s/2025-01-02-open-001-REVIEW.md")"
+[[ -z "$empty" ]] || fail "unresolved explicit session should print nothing"
+
+# 既定（引数なし）は <cwd>/.pistack/sessions
+default_out="$(cd "$d" && "$LST")"
+[[ "$default_out" == "$out" ]] || fail "default target directory should be <cwd>/.pistack/sessions"
+
+# .pistack が無いときは cleanup と同じく not found で止まり、ディレクトリを作らない
+mkdir -p "$tmpd/empty"
+set +e
+(cd "$tmpd/empty" && "$LST" >/dev/null 2>"$tmpd/missing.err")
+ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "missing sessions should exit 1 (got $ec)"
+grep -qF "not found" "$tmpd/missing.err" || fail "missing sessions should say not found"
+[[ ! -e "$tmpd/empty/.pistack" ]] || fail "list-retro-targets must not create .pistack"
+
+# cleanup の判定が変われば対象も変わる（未レビュー SPEC ができるとセッションごと外れる）
+mk_review "$s/2025-01-05-later-001-REVIEW.md" fixed fixed
+mk_simple "$s/2025-01-05-later-002-SPEC.md" draft
+mk_simple "$s/2025-01-05-later-003-ASK.md" done
+out2="$("$LST" "$s")"
+printf '%s\n' "$out2" | awk -F'\t' '$1 == "TARGET" { print $2 }' | grep -qxF later &&
+  fail "a session with a newer pending SPEC must not be a target"
+printf '%s\n' "$out2" | grep -qF '2025-01-05-later-003-ASK.md' &&
+  fail "the ASK of a pending SPEC session must not be listed"
+
+echo "test-list-retro-targets: OK"

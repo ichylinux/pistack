@@ -1,11 +1,11 @@
 ---
 name: ichy-mode
-description: Act as the product manager for ichy-* work — take a user request, decompose it, run ichy-execute / ichy-review / ichy-fix / ichy-cleanup as isolated subagents (one child process each), and report only the aggregated result. Use when a request spans spec, first implementation, review, and fixes end to end (実装して, 新機能を作って, レビューして直して, 指摘を全部片付けて, PdMとして回して), or when these steps should run without polluting the current context.
+description: Act as the product manager for ichy-* work — take a user request, decompose it, run ichy-execute / ichy-review / ichy-fix / ichy-retrospective / ichy-cleanup as isolated subagents (one child process each), and report only the aggregated result. Use when a request spans spec, first implementation, review, fixes, distillation, and cleanup end to end (実装して, 新機能を作って, レビューして直して, 指摘を全部片付けて, セッション完了まで進めて, PdMとして回して), or when these steps should run without polluting the current context.
 ---
 
 # ichy-mode
 
-PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動し、結果を集約して返す。序盤ゲートの ASK ファイルだけは PdM が書く。
+PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` を**サブエージェント**として起動し、結果を集約して返す。序盤ゲートの ASK ファイルだけは PdM が書く。
 
 ホスト差分（ホスト判定順、呼び出し記法、子の起動方法、Task のパラメータ、モデル解決の優先順、ネスト禁止の担保、子の質問可否、リンク先、既定の逐次実行）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -21,7 +21,7 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
 
 子（実装者・レビューワ）のモデルは `ichy-setup` のロール設定に従う。解決の優先順と、ホストごとのフィールド名は `HOSTS.md` を見る。この節はスキル固有のロール対応だけを持つ。
 
-- ロール対応: `execute` → `implementer`、`review` / `fix` / `cleanup` → `reviewer`。`pdm` はこのプロセス自身。
+- ロール対応: `execute` → `implementer`、`review` / `fix` / `cleanup` / `retro` → `reviewer`。`pdm` はこのプロセス自身。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
 - 設定は1つの `pistack/models.conf`。`ichy-setup` がどのセクションに書くかは `HOSTS.md` のモデル解決の優先順に従う。
 - PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
@@ -44,7 +44,7 @@ PdM は手を動かさない。ユーザの依頼を分解し、`ichy-execute` /
 3. **サブエージェントを起動する**
    - ホスト判定・子の起動方法・`model` の渡し方は `HOSTS.md` に従う。同じステップで複数ホストは使わない。
    - プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とする。パスはワーカー SKILL.md の絶対パスに置き換える。続けて「サブエージェントへのタスク文」のテンプレートを置く。最後に、子はサブエージェントを起動しない、と1行書く。
-   - `<skill-dir>` はこのスキルのディレクトリ（`ichy-mode`）。子の役割は `execute` / `review` / `fix` / `cleanup` だけで、`ask` は渡さない。序盤ゲートはサブエージェントにしない。
+   - `<skill-dir>` はこのスキルのディレクトリ（`ichy-mode`）。子の役割は `execute` / `review` / `fix` / `retro` / `cleanup` だけで、`ask` は渡さない。序盤ゲートはサブエージェントにしない。
    - 子の作業ディレクトリを PdM のカレントと変えると、子のレポートはそのディレクトリの `.pistack/sessions/` に出る。PdM も同じ作業ディレクトリで残件を探す。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
    - 子の stdout は**スキルが定義した要約**（12行以内）。詳細は子が書いたレポートにある。
    - 終了コードと前提不足の扱いは `HOSTS.md` を見る。
@@ -153,14 +153,15 @@ stdout は `no open session`、`resume` の1行、または `choose` と続く�
 | 指摘に対応して（既存レポート） | 序盤ゲート → レポート特定 → `fix` | `fix` が返ったら終了する。周回しない。question で止めない |
 | レビューして直して | 序盤ゲート → `review` → `fix` → `review`（同タイトル） | `--must-fix` が空なら終了する。空でなければ最大3周。旧レポートが `superseded` か確認する。question で止めない |
 | 実装して（新機能・初回実装） | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル） | 序盤ゲートを終えてから子を起動する。question で止めない。実装後は `--must-fix` が空なら終了する。ファイルは残す。最大3周 |
-| セッション完了まで進め、SPEC と REVIEW を消す | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `cleanup --apply` | 実装完了を依頼されたときだけ。最新 REVIEW の `list-findings.sh --must-fix` が空なら、そのタイトルのセッションだけを cleanup する。件数は再確認しない。must-fix が残るときは cleanup しない。最大3周 |
+| セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 実装完了を依頼されたときだけ。最新 REVIEW の `list-findings.sh --must-fix` が空なら、そのタイトルのセッションだけを `retro` に渡し、RETRO の保存を確認してから cleanup する。`retro` が失敗したら cleanup しない。件数は再確認しない。must-fix が残るときは cleanup しない。最大3周 |
 | 仕様だけ先に | 序盤ゲート → `execute`（仕様のみ）→ `review` | 実装の `execute` は同じ ASK を `判断:` に渡す。序盤ゲートはやり直さない。SPEC のパスも引き継ぐ |
 | 解決済みを掃除して | `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 削除件数をユーザに確認してから apply する。PdM が直接削除しない。序盤ゲートは走らない |
 
 - 既存レポートは明示の対象を優先する。名指しが無ければ `pick-resume-session.sh` の `resume` の絶対パスである。`choose` では子を起動しない。`review-open` のパスを `fix` と再レビューに渡す。子に別のレポートを選ばせない。
 - `ichy-cleanup` のドライランは PdM が直接叩いてよい（読み取りのみ）。`--apply` は必ずサブエージェントに渡し、タスク文に「ユーザは削除を承認済み」と明記する（子は非対話で確認できないため）。
-- 実装完了を依頼されたときだけ、表の「セッション完了まで進め、SPEC と REVIEW を消す」に入る。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言うことである。普通の「実装して」はファイルを残して終わる。
-- その `cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と、そのセッションの最新 `*-REVIEW.md` の絶対パスを書く。子に渡す対象は、その絶対パスだけにする。PdM が直接削除しない。未解決のセッション、ASK、他タイトルは消さない。
+- 実装完了を依頼されたときだけ、表の「セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す」に入る。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うことである。普通の「実装して」はファイルを残して終わる。
+- その `cleanup --apply` の前に `retro` を1回起動する。タスク文に「ユーザは削除を承認済み」と、そのセッションの最新 `*-REVIEW.md` の絶対パスを書く。子に渡す対象は、その絶対パスだけにする。返った RETRO の絶対パスが実在することを PdM が確認してから cleanup に進む。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。
+- その `cleanup --apply` はサブエージェントに渡す。同じセッションの ASK も消える。PdM が直接削除しない。未解決のセッション、他タイトルは消さない。ASK は RETRO に蒸留済みのものだけがセッションと一緒に消える。
 - 子は非対話で動く。`判断:` の行が無いときだけ、確認が必要な事項を子の最終メッセージに question として1つ返させる。行があるとき、子は question で止めない。
 
 ## サブエージェントへのタスク文（テンプレート）
@@ -206,8 +207,8 @@ stdout は `no open session`、`resume` の1行、または `choose` と続く�
 - `ichy-ask` を子として起動すること。子の起動に `ask` を渡すこと。序盤ゲートはサブエージェントにしない。
 - サブエージェントの出力をそのまま貼る、レポートを読まずに「完了」と言う。
 - レビュータイトルを途中で変える（セッションが分裂し、`superseded` と採番が壊れる）。
-- 無限ループ、依頼なしの `git commit` / `git push`。ユーザ確認なしの `cleanup --apply` は、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言い、最新 REVIEW の `--must-fix` が空のときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。PdM が直接削除しない。
-- `ichy-review` / `ichy-fix` / `ichy-cleanup` の手順をこのスキルに写して再実装すること（各 SKILL.md が正）。
+- 無限ループ、依頼なしの `git commit` / `git push`。ユーザ確認なしの `cleanup --apply` は、同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言い、最新 REVIEW の `--must-fix` が空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。PdM が直接削除しない。
+- `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` の手順をこのスキルに写して再実装すること（各 SKILL.md が正）。
 
 ## 報告フォーマット
 

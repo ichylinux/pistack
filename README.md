@@ -15,11 +15,12 @@ pstack はスキルを1ディレクトリに集積し、エージェントプラ
 ```
 pistack/
 ├── .cursor/
-│   └── agents/                 # ../../agents/<worker>.md へのリンク（ワーカー4つ、Cloud Agents 用）
+│   └── agents/                 # ../../agents/<worker>.md へのリンク（ワーカー5つ、Cloud Agents 用）
 ├── agents/
 │   ├── ichy-execute.md
 │   ├── ichy-review.md
 │   ├── ichy-fix.md
+│   ├── ichy-retrospective.md
 │   └── ichy-cleanup.md
 ├── shared/
 │   └── hosts.md                # ホスト差分の正本（pi / Cursor / Claude Code）
@@ -32,7 +33,8 @@ pistack/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
 ├── .pistack/                   # 名前空間の根
-│   └── sessions/               # REVIEW / SPEC / ASK
+│   ├── sessions/               # REVIEW / SPEC / ASK
+│   └── retrospecives/          # RETRO（ichy-retrospective）
 └── skills/
     └── <skill-name>/
         ├── SKILL.md
@@ -40,7 +42,7 @@ pistack/
         └── scripts/            # 任意（テストは test/ へ）
 ```
 
-セッションファイルは `sessions/` に置き、名前空間の根を他の pistack ディレクトリと共有しない。
+セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
 
 ## セットアップ
 
@@ -54,9 +56,9 @@ pistack/
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
 - 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
 - Cursor スキル: `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR` で変更可）
-- Cursor エージェント: `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR` で変更可）。`link.sh` がワーカー4つの `.md` をリンクする
+- Cursor エージェント: `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
 - Claude Code スキル: `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR` で変更可）→ `/skill-<name>` として解決される
-- Claude Code エージェント: `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR` で変更可）。`link.sh` がワーカー4つの `.md` をリンクする
+- Claude Code エージェント: `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
 - ホスト差分（呼び出し記法、子の起動方法、Task のパラメータ、モデル解決、ネスト禁止、リンク先）は `shared/hosts.md` が正本。各スキルは同じディレクトリの `HOSTS.md`（symlink）を読む
 - Pi への反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
 - `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。拡張の回帰テストは node 22.6+（TypeScript stripping）を要求する。手元で確かめるには:
@@ -156,21 +158,33 @@ Claude Code 向けの補足:
 
 ### ichy-cleanup
 
-`ichy-review` / `ichy-execute` のセッション（同じタイトルの SPEC と REVIEW、`001`〜`NNN`）を単位に判定し、REVIEW がすべて解決済みになったセッションだけを削除する。未解決の REVIEW が1件でも残るセッションは SPEC を含め `001` から一切消さない。SPEC だけのセッションは未レビューの仕様として残す（ただし SPEC がすべて `superseded` なら置換済みとして削除対象）。解決済み REVIEW の後に作られた未レビューの SPEC も残す。
+`ichy-review` / `ichy-execute` のセッション（同じタイトルの SPEC / REVIEW / ASK、`001`〜`NNN`）を単位に判定し、REVIEW がすべて解決済みになったセッションだけを削除する。未解決の REVIEW が1件でも残るセッションは SPEC を含め `001` から一切消さない。SPEC だけのセッションは未レビューの仕様として残す（ただし SPEC がすべて `superseded` なら置換済みとして削除対象）。解決済み REVIEW の後に作られた未レビューの SPEC も残す。
 
 - 呼び出し: Pi は `/skill:ichy-cleanup`、Cursor は `/ichy-cleanup`、Claude Code は `/skill-ichy-cleanup`。または「レビュー結果を掃除して」「解決済みのレビューを削除」系の依頼
 - 既定の対象: `<cwd>/.pistack/sessions/`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。非再帰探索。ディレクトリが無いときは `not found` で終わる。ディレクトリは作らない
-- 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring <name> (not ...)` を stderr に出して無視する。`ichy-ask` の `*-ASK.md` は知識の記録なので探索も削除もしない（明示パスで渡すと `not a report name: ...` で exit 1）
-- 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時はセッションの SPEC / REVIEW をすべて削除する（ASK は残す）。REVIEW が1件もなく SPEC がすべて `superseded` のセッションも削除する。REVIEW が1件もないセッションは、SPEC に `superseded` 以外が残るなら削除しない（`spec only; no REVIEW in session`。`--keep-latest` 指定時は最新1件だけ残す）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない（`superseded` かどうかの判定と表示にだけ使う）
+- 探索・削除の対象: 同じディレクトリの `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。名前検証は新形式のみで、旧形式や新形式でない名前は対象外。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring <name> (not ...)` を stderr に出して無視する。同じ slug の `YYYY-MM-DD-<slug>-<NNN>-ASK.md` は、そのセッションを削除するときに一緒に扱う（ASK だけの slug は探索しない。明示パスで ASK を渡すと `not a report name: ...` で exit 1）
+- 削除条件: セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みであること。削除時はセッションの SPEC / REVIEW / ASK をすべて削除する（ASK の内容は `ichy-retrospective` の RETRO に移っている前提）。REVIEW が1件もなく SPEC がすべて `superseded` のセッションも削除する。REVIEW が1件もないセッションは、SPEC に `superseded` 以外が残るなら削除しない（`spec only; no REVIEW in session`。`--keep-latest` 指定時は最新1件だけ残す）。SPEC の `status` と SPEC 内の指摘は解決判定に使わない（`superseded` かどうかの判定と表示にだけ使う）
+- ASK はセッションが解決済みなら SPEC / REVIEW と一緒に削除する。`--keep-latest` / `--keep-superseded` は SPEC / REVIEW の履歴用で、ASK はどちらのフラグでも残さない（ASK だけが孤児にならないようにする）。未解決セッションの ASK は `KEEP [ASK] ... <- session unresolved` で残す。git 管理下の ASK は `--allow-tracked` のときだけ削除する
 - 解決済み REVIEW の後に作られた未レビューの SPEC があるセッションは、レビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す（`newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)`）。`--keep-latest` 指定時は最新1件（= その SPEC）だけを残す
 - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。渡したファイルの**同じディレクトリ・同じ slug のセッション全体**が対象（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非レポート名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）
-- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC 行は指摘数を出さない。集計は SPEC を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）、削除対象が無いときは `nothing to delete (N file(s) checked)`。
+- 既定はドライラン。`skills/ichy-cleanup/scripts/cleanup-reviews.sh` が `DELETE [REVIEW][status]` / `DELETE [SPEC][status]` / `DELETE [ASK][status]` / `KEEP ...`（残す理由付き）を一覧し、`--apply` で削除する。REVIEW 行だけ `open <未対応>/<総数>` を出し、SPEC / ASK 行は指摘数を出さない。集計は SPEC / ASK を含む `deleted N file(s); M left in <dir>`（明示パス時は対象セッション内のファイル数）、削除対象が無いときは `nothing to delete (N file(s) checked)`。
 - 解決済みの定義（REVIEW のみ）: `ok` / `fixed` で未対応指摘0件、指摘0件（未記入テンプレート含む）、または `superseded`。`superseded` はセッション終了として扱い、セッションが解決済みならファイルも既定で削除する
-- 残すもの: セッション内に未解決の REVIEW が残るファイル（`session unresolved (see <report>)` と表示）、未レビューの SPEC（`superseded` 以外。SPEC のみのセッション、または解決済み REVIEW の後に作られた SPEC）、REVIEW の `status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
+- 残すもの: セッション内に未解決の REVIEW が残るファイル（`session unresolved (see <report>)` と表示）、未レビューの SPEC（`superseded` 以外。SPEC のみのセッション、または解決済み REVIEW の後に作られた SPEC）、未解決セッションの ASK、REVIEW の `status` 欠落・不明、`--keep-superseded` 指定時の `superseded`
 - 安全弁: REVIEW が `fixed` でも `状態: open` が1件でもあればそのセッションは未解決扱い。git 管理下のファイルは SPEC / REVIEW とも既定で残す（`--allow-tracked` で許可）
 - 最新判定は `NNN` の数値順を第一キーにし、同一 `NNN` では日付（文字列）→ SPEC 優先（`999` より `1000` が新しい。日付が逆転していても `NNN` が大きい SPEC を未レビューとして扱う）
 - `--keep-latest` でセッション内の最新1件（上記の順序）だけ残せる（SPEC / REVIEW を問わず、REVIEW が1件もない SPEC のみのセッションでも同じ。履歴を残したいとき）。`--keep-superseded` は SPEC / REVIEW の `superseded` を残す。どちらかで `superseded` の SPEC だけが残ったセッションは、次のフラグなし cleanup で削除できる（SPEC がすべて `superseded` のため）
 - 判定は REVIEW のフロントマターの `status` と各指摘の `状態` のみ。SPEC の status や本文を読んで推測しない
+
+### ichy-retrospective
+
+セッション（同じ slug の SPEC / REVIEW / ASK）から、決定と理由・学び・再利用パターン・想定外・申し送りを蒸留し、**RETRO** として `.pistack/retrospecives/` に残す。削除はしない。削除は `ichy-cleanup` が行う。
+
+- 呼び出し: Pi は `/skill:ichy-retrospective [セッション] [--force]`、Cursor は `/ichy-retrospective`、Claude Code は `/skill-ichy-retrospective`。または「振り返りを残して」「学びを残して」系の依頼。主に `ichy-mode` の `retro` ロールとして、cleanup の直前に起動する
+- 既定の対象: 名指しが無ければ `skills/ichy-retrospective/scripts/list-retro-targets.sh` が出す `TARGET` 行（`ichy-cleanup` が DELETE と判定するセッション）だけ。未解決の REVIEW、SPEC だけのセッション、解決済み REVIEW の後の未レビュー SPEC は対象外。同じ slug の `*-ASK.md` は `ASK` 行に出て、`Q-###` から決定と理由・学びを拾う（本文は写さない）
+- 保存先: `.pistack/retrospecives/`（`sessions` の兄弟）。ファイル名は `YYYY-MM-DD-<slug>-RETRO.md` で、日付はセッション開始日（最小 `NNN` のファイルの日付）。1セッション1ファイルで、同じ slug でも開始日が違えば別ファイルになる。生成は `skills/ichy-retrospective/scripts/new-retro-file.sh "<セッションのファイル>" [--force]`
+- 内容: 決定と理由（`D-###`、背景・決定・理由・影響）/ 学び・教訓 / 再利用できるパターン / 想定外だったこと / 次回への申し送り。決定は将来 ADR に切り出せる形にする（ADR 生成は範囲外）
+- 既存 RETRO は既定でスキップ（`skip (exists): <path>`）。`--force` で上書きする
+- 削除しない: SPEC / REVIEW / ASK / RETRO のどれも消さない。削除は `ichy-cleanup`。PdM は RETRO の保存を確認してから cleanup に進み、retro が失敗したら cleanup しない
 
 ### ichy-ask
 
@@ -185,7 +199,7 @@ Claude Code 向けの補足:
 - 確定: `skills/ichy-ask/scripts/finalize-ask.sh <ASK パス> --status done|abandoned|in-progress` がフロントマターを更新する（`done` は未回答 0 件のときだけ。閉じた記録への追記は拒否し、`in-progress` で再開できる）。`--check` は status と件数を表示し、未回答があれば exit 1
 - フロントマター `status`: `in-progress` → `done` / `abandoned`。未回答は未回答のまま残す（確度 `確定` / `暫定` / `未回答`）。回答を捏造しない
 - 1問ずつ聞く。読めば分かることは聞かない（README / コード / 既存 SPEC を先に読む）
-- `ichy-cleanup` の対象外（ASK は作業レポートではなく知識の記録）。SPEC 化は `ichy-execute`、レビュー判断への反映は `ichy-review` に ASK のパスを渡す
+- `ichy-cleanup` はセッションを削除するとき、同じ slug の ASK も一緒に削除する（ASK の内容は RETRO に移っている前提）。ASK だけのセッションは cleanup の対象外。SPEC 化は `ichy-execute`、レビュー判断への反映は `ichy-review` に ASK のパスを渡す
 
 ### ichy-execute
 
@@ -201,15 +215,15 @@ Claude Code 向けの補足:
 
 ### ichy-mode
 
-プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。序盤ゲートの ASK ファイルだけは PdM が書く。
+プロダクトマネージャー役。ユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` を**サブエージェント**として起動して、結果だけを集約して返す。PdM 自身はコード編集・レビュー・レポート作成をしない。序盤ゲートの ASK ファイルだけは PdM が書く。
 
 - 呼び出し: Pi は `/skill:ichy-mode <依頼>`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。または「実装して」「レビューして直して」「指摘を全部片付けて」系の依頼。ホスト判定と子の起動方法は `shared/hosts.md` に従う（Cursor と Claude Code は in-process の Task / `Agent`、Pi は `dispatch.sh`）。
 - 既定の対象: 名指しが無ければ `skills/ichy-cleanup/scripts/pick-resume-session.sh`。`resume` の絶対パスが作業である。未完了が1件なら、コミット済みでも作業ツリーが綺麗でも再開する。複数なら、未コミットの差分を持つセッションが1件だけのときにそのセッションを再開する。より新しい綺麗なセッションには切り替えない。`no open session` のときだけ未コミットの変更。`.pistack/` は戻り先に含めない。明示のパス、PR、ファイル名、別題名は優先する。`choose` では子を起動せず、序盤ゲートも始めない。最新行も `clean` も選ばない。続く行を1つの質問の選択肢にし、答えのパスを対象にする。選んだ行は `resume` と同じ続きに入る。他の未完了は要約に名前だけ書き、並列にしない
 - 標準フローの前に序盤ゲートを1回置く。位置は execute の前、および review と fix の周の前である。対象は `実装して`、`仕様だけ先に`、`レビューして直して`、`指摘に対応して` で、`レビューして` 単独と cleanup では走らない。`choose` のときは置かない。
 - 新規実装は序盤ゲートのあと `execute` → `review` → `fix` → 同タイトルで再レビュー（最大3周）。次の `fix` は `list-findings.sh --must-fix` が1行以上のときだけ起動する。low と info だけでは周を重ねない。既存の指摘対応は `fix` を1回で終える。レビュータイトルは途中で変えない（同タイトル＝1セッション）
-- 実装完了を依頼されたときだけ、セッション完了後に掃除へ進む。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC と REVIEW の削除を言うことである。最新 REVIEW の `list-findings.sh --must-fix` が空なら、そのタイトルのセッションだけを `cleanup --apply` する。件数は再確認しない。must-fix が残るときは cleanup しない。普通の「実装して」はファイルを残して終わる。タスク文に「ユーザは削除を承認済み」と、そのセッションの最新 `*-REVIEW.md` の絶対パスを書く。子に渡す対象は、その絶対パスだけにする。PdM が直接削除しない。未解決のセッション、ASK、他タイトルは消さない
-- 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
-  - `--title` は `review` / `fix` で必須（無いと exit 2）。`execute` / `cleanup` では任意
+- 実装完了を依頼されたときだけ、セッション完了後に掃除へ進む。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うことである。最新 REVIEW の `list-findings.sh --must-fix` が空なら、そのタイトルのセッションだけを `retro` で蒸留し、RETRO の保存を確認してから `cleanup --apply` する。件数は再確認しない。must-fix が残るときは cleanup しない。retro が失敗したときも cleanup しない。普通の「実装して」はファイルを残して終わる。タスク文に「ユーザは削除を承認済み」と、そのセッションの最新 `*-REVIEW.md` の絶対パスを書く。子に渡す対象は、その絶対パスだけにする。PdM が直接削除しない。未解決のセッション、他タイトルは消さない
+- 起動: `skills/ichy-mode/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<自己完結したタスク文>"`
+  - `--title` は `review` / `fix` / `retro` で必須（無いと exit 2）。`execute` / `cleanup` では任意
   - 主なオプション: `--task` / `--task-file`（stdin も可）/ `--cwd`（子の作業ディレクトリ）/ `--timeout`（既定 1800 秒）/ `--dry-run` / `--keep-tmp`（一時ファイルを残す）/ `--verbose`（argv を stderr に出す）
   - `--cwd` を PdM のカレントと変えると、子のレポートはそのディレクトリの `.pistack/sessions/` に出る。PdM も同じ `--cwd` で残件を探す
   - 子は `--mode text -p --no-session --no-mcp --no-approve --no-skills --tools read,bash,edit,write,grep,find,ls` で起動し、対象スキルの `SKILL.md` を system prompt に追加する（`<skill-dir>` は実パスに解決）。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする
@@ -231,7 +245,7 @@ PdM / 実装者 / レビューワの各ロールが使う **provider / model / e
   | --- | --- | --- | --- |
   | `pdm` | `ichy-mode` 本体（親プロセス） | 次に PdM を起動するときの `pi` 引数（実行中は `/model`） | 次に PdM を起動するときのモデル選択（実行中はホストの `/model`） |
   | `implementer` | `dispatch.sh execute` → `ichy-execute` | 子プロセスの `--provider` / `--model` / `--thinking` | Task の `model` に `cursor_model` / `claude_model` |
-  | `reviewer` | `dispatch.sh review` / `fix` / `cleanup` → `ichy-review` / `ichy-fix` / `ichy-cleanup` | 子プロセスの `--provider` / `--model` / `--thinking` | Task の `model` に `cursor_model` / `claude_model` |
+  | `reviewer` | `dispatch.sh review` / `fix` / `retro` / `cleanup` → `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` | 子プロセスの `--provider` / `--model` / `--thinking` | Task の `model` に `cursor_model` / `claude_model` |
 
   優先順は Cursor が `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承、Claude Code が `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承（`shared/hosts.md` のモデル節が正）。
 

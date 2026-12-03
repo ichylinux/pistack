@@ -55,14 +55,14 @@ export CLAUDE_AGENTS_DIR="$tmp/claude-agents"
 "$ROOT/scripts/link.sh" >/dev/null
 [[ -L "$CLAUDE_SKILLS_DIR/ichy-mode" ]] || fail "claude skill ichy-mode is not linked"
 [[ -L "$CLAUDE_AGENTS_DIR/ichy-execute.md" ]] || fail "claude agent ichy-execute.md is not linked"
-for stem in ichy-execute ichy-review ichy-fix ichy-cleanup; do
+for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   link="$CLAUDE_AGENTS_DIR/$stem.md"
   [[ -L "$link" ]] || fail "$link is not a symlink"
   [[ "$(readlink "$link")" == "$ROOT/agents/$stem.md" ]] || fail "unexpected claude agent target: $(readlink "$link")"
 done
 
 "$ROOT/scripts/link.sh" --unlink >/dev/null
-for stem in ichy-execute ichy-review ichy-fix ichy-cleanup; do
+for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   link="$CLAUDE_AGENTS_DIR/$stem.md"
   [[ -e "$link" || -L "$link" ]] && fail "unlink left $link"
 done
