@@ -3,7 +3,7 @@
 #
 #   list-open-sessions.sh [dir]
 #
-# dir が空、.pistack、.pistack/、./.pistack のときは <cwd>/.pistack。
+# dir が空、.pistack、.pistack/、./.pistack のときは <cwd>/.pistack/sessions。
 # ディレクトリは作らない。無いときは stdout が no open session で exit 0。
 # 探索は非再帰。ASK と旧形式 YYYY-MM-DD-REVIEW-<slug>-<NNN>.md は見ない。
 # セッションは同じ slug の SPEC と REVIEW。git の追跡は未完了の定義に入らない。
@@ -32,7 +32,7 @@ while [[ "$dir" == */ && "$dir" != "/" ]]; do
   dir="${dir%/}"
 done
 case "$dir" in
-  "" | .pistack | ./.pistack) dir="$PWD/.pistack" ;;
+  "" | .pistack | ./.pistack) dir="$PWD/.pistack/sessions" ;;
 esac
 
 if [[ ! -d "$dir" ]]; then

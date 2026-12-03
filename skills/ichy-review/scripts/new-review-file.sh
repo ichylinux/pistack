@@ -9,9 +9,10 @@
 # slug (-SPEC.md, -REVIEW.md and -ASK.md) + 1, starting at 001. A new title starts a new
 # session and restarts at 001. Only the current naming is counted; files in the
 # old <YYYY-MM-DD>-REVIEW-<slug>-<NNN>.md form are ignored.
-# Location: <cwd>/.pistack. This script creates the directory (mode 700 only
-# when this process creates it). Numbering counts only the files in that
-# directory. Legacy names in that directory do not affect the sequence.
+# Location: <cwd>/.pistack/sessions. This script creates that directory, and
+# <cwd>/.pistack when it is missing (mode 700 only when this process creates
+# each one). Numbering counts only the files in the session directory.
+# Legacy names in that directory do not affect the sequence.
 # Run it from the project root; do not cd elsewhere.
 set -euo pipefail
 
@@ -41,21 +42,38 @@ yaml_escape() {
 }
 title="$(fold_ws "$title")"
 
-dir="$PWD/.pistack"
+ns="$PWD/.pistack"
+dir="$ns/sessions"
+if [[ -L "$ns" ]]; then
+  echo "new-review-file: refusing symlink: $ns" >&2
+  exit 1
+fi
 if [[ -L "$dir" ]]; then
   echo "new-review-file: refusing symlink: $dir" >&2
   exit 1
 fi
-created=0
+ns_created=0
+if [[ ! -d "$ns" ]]; then
+  mkdir "$ns"
+  ns_created=1
+fi
+dir_created=0
 if [[ ! -d "$dir" ]]; then
-  mkdir -p "$dir"
-  created=1
+  mkdir "$dir"
+  dir_created=1
+fi
+if [[ -L "$ns" || ! -d "$ns" ]]; then
+  echo "new-review-file: refusing symlink: $ns" >&2
+  exit 1
 fi
 if [[ -L "$dir" || ! -d "$dir" ]]; then
   echo "new-review-file: refusing symlink: $dir" >&2
   exit 1
 fi
-if [[ "$created" -eq 1 ]]; then
+if [[ "$ns_created" -eq 1 ]]; then
+  chmod 700 "$ns"
+fi
+if [[ "$dir_created" -eq 1 ]]; then
   chmod 700 "$dir"
 fi
 

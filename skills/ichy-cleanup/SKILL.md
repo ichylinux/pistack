@@ -5,7 +5,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 # ichy-cleanup
 
-`ichy-review` / `ichy-execute` が `<cwd>/.pistack/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、セッションの SPEC / REVIEW をすべて削除する（ASK は残す）。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
+`ichy-review` / `ichy-execute` が `<cwd>/.pistack/sessions/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC と REVIEW の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになったときだけ、セッションの SPEC / REVIEW をすべて削除する（ASK は残す）。判定は REVIEW のフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -18,7 +18,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 ## 手順
 
 1. **対象を確定**
-   - `<cwd>/.pistack/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
+   - `<cwd>/.pistack/sessions/` 配下の `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` と `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。引数なし、`.pistack`、`.pistack/`、`./.pistack` は同じディレクトリを指す。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
    - ディレクトリを再帰探索しない。`tmp` は `tmp` というディレクトリで、保存先ではない。
    - 名前検証は新形式のみ。旧形式（例: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`）や新形式でない `*-REVIEW.md` / `*-SPEC.md` は探索・削除しない。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring ...` を stderr に出す。
    - **ASK ファイル（`*-ASK.md`）は対象外。** `ichy-ask` の質問と回答の記録であり、セッションの作業レポートではない。探索も削除もしない（明示パスで渡すと `not a report name: ...` で exit 1）。

@@ -13,13 +13,13 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
 
 1. **レポートを特定する**
    ```bash
-   bash <skill-dir>/scripts/list-findings.sh          # 引数なしは <cwd>/.pistack の最新 *-REVIEW.md
+   bash <skill-dir>/scripts/list-findings.sh          # 引数なしは <cwd>/.pistack/sessions の最新 *-REVIEW.md
    bash <skill-dir>/scripts/list-findings.sh <report.md> --all
    bash <skill-dir>/scripts/list-findings.sh <report.md> --must-fix # --open のうち重要度が low / info 以外
    bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question 以外も警告（exit は通常どおり）
    bash <skill-dir>/scripts/list-findings.sh .pistack --include-closed # superseded も選択対象に含める
    ```
-   - 出力は `ID / 重要度 / 状態 / タイトル` の TSV。ディレクトリ指定時は `status: superseded` を除外して mtime 最新を選ぶ（`fixed` / `ok` などは除外せず選ばれうる。`--open` が空なら対応不要としてよい）。同秒タイブレークはファイル名の辞書順。引数なし、`.pistack`、`.pistack/`、`./.pistack` は `<cwd>/.pistack/` を非再帰で探索する。自動選択の対象は `*-REVIEW.md` のみで、同じディレクトリの `*-SPEC.md` は対象外（触らない）。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。`tmp` は `tmp` というディレクトリである。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
+   - 出力は `ID / 重要度 / 状態 / タイトル` の TSV。ディレクトリ指定時は `status: superseded` を除外して mtime 最新を選ぶ（`fixed` / `ok` などは除外せず選ばれうる。`--open` が空なら対応不要としてよい）。同秒タイブレークはファイル名の辞書順。引数なし、`.pistack`、`.pistack/`、`./.pistack` は `<cwd>/.pistack/sessions/` を非再帰で探索する。自動選択の対象は `*-REVIEW.md` のみで、同じディレクトリの `*-SPEC.md` は対象外（触らない）。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。`tmp` は `tmp` というディレクトリである。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
    - `--strict` の警告は `--open` と `--must-fix` では未対応ブロックのみ（`--must-fix` は low / info を除く）。`--all` では全ブロックを検査する（未知の状態値は常に stderr に警告）。
    - 明示パスは名前検証せず読む（読み取り専用のため）。削除する `cleanup-reviews.sh` は明示パスにも新形式名を要求する。この非対称は意図的。
    - **exit 3** は異常ではなく「レポートに `### R-###` 指摘ブロックが0件」の正常系（未記入テンプレート含む）。このときは対応不要と返してよい。
@@ -47,7 +47,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
      - フロントマターの `status`
    - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。`superseded` は変更しない。
    - `wontfix` は理由が明確なときだけ。理由を対応ログに必ず書く。
-   - レポートは `<cwd>/.pistack/` に残す。スキルは git add しない。試験用の `new-review-file.sh` 生成物は作業後に削除する（自動選択の対象のため）。
+   - レポートは `<cwd>/.pistack/sessions/` に残す。スキルは git add しない。試験用の `new-review-file.sh` 生成物は作業後に削除する（自動選択の対象のため）。
 6. **要約を返す**
    - 12行以内。対応した ID と結果、実行した検証と結果、残 open 件数を書く。`判断:` の行が無いときだけ、残った question の内容も書く。
    - パッチ全文や指摘本文の引用は貼らない。求められたときだけ該当箇所を出す。

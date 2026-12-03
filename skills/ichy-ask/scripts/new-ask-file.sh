@@ -10,9 +10,10 @@
 # Location, in order:
 #   1. --dir <dir>
 #   2. non-empty $ASK_DIR
-#   3. <cwd>/.pistack
+#   3. <cwd>/.pistack/sessions
 # This script creates the directory (mode 700 only when this process creates
-# it). The file is 0600. Numbering counts only the files in that directory.
+# it). The default path also creates <cwd>/.pistack the same way when it is
+# missing. The file is 0600. Numbering counts only the files in that directory.
 # Run it from the project root; do not cd into the skill directory.
 set -euo pipefail
 
@@ -28,8 +29,9 @@ and ASK (max NNN among the same-slug files + 1), starting at 001.
 Location, in order:
   1. --dir <dir>
   2. non-empty $ASK_DIR
-  3. <cwd>/.pistack
+  3. <cwd>/.pistack/sessions
 This script creates the directory (mode 700 only when this process creates it).
+The default path also creates <cwd>/.pistack the same way when it is missing.
 Run it from the project root; do not cd into the skill directory.
 EOF
 }
@@ -78,23 +80,57 @@ fi
 
 dir="${dir_arg:-${ASK_DIR:-}}"
 if [[ -z "$dir" ]]; then
-  dir="$PWD/.pistack"
-fi
-if [[ -L "$dir" ]]; then
-  echo "new-ask-file: refusing symlink: $dir" >&2
-  exit 1
-fi
-created=0
-if [[ ! -d "$dir" ]]; then
-  mkdir -p "$dir"
-  created=1
-fi
-if [[ -L "$dir" || ! -d "$dir" ]]; then
-  echo "new-ask-file: refusing symlink: $dir" >&2
-  exit 1
-fi
-if [[ "$created" -eq 1 ]]; then
-  chmod 700 "$dir"
+  ns="$PWD/.pistack"
+  dir="$ns/sessions"
+  if [[ -L "$ns" ]]; then
+    echo "new-ask-file: refusing symlink: $ns" >&2
+    exit 1
+  fi
+  if [[ -L "$dir" ]]; then
+    echo "new-ask-file: refusing symlink: $dir" >&2
+    exit 1
+  fi
+  ns_created=0
+  if [[ ! -d "$ns" ]]; then
+    mkdir "$ns"
+    ns_created=1
+  fi
+  dir_created=0
+  if [[ ! -d "$dir" ]]; then
+    mkdir "$dir"
+    dir_created=1
+  fi
+  if [[ -L "$ns" || ! -d "$ns" ]]; then
+    echo "new-ask-file: refusing symlink: $ns" >&2
+    exit 1
+  fi
+  if [[ -L "$dir" || ! -d "$dir" ]]; then
+    echo "new-ask-file: refusing symlink: $dir" >&2
+    exit 1
+  fi
+  if [[ "$ns_created" -eq 1 ]]; then
+    chmod 700 "$ns"
+  fi
+  if [[ "$dir_created" -eq 1 ]]; then
+    chmod 700 "$dir"
+  fi
+else
+  if [[ -L "$dir" ]]; then
+    echo "new-ask-file: refusing symlink: $dir" >&2
+    exit 1
+  fi
+  created=0
+  if [[ ! -d "$dir" ]]; then
+    mkdir -p "$dir"
+    created=1
+  fi
+  if [[ -L "$dir" || ! -d "$dir" ]]; then
+    echo "new-ask-file: refusing symlink: $dir" >&2
+    exit 1
+  fi
+  if [[ "$created" -eq 1 ]]; then
+    chmod 700 "$dir"
+  fi
 fi
 dir="$(cd "$dir" && pwd)"
 

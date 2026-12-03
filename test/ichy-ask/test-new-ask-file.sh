@@ -43,7 +43,7 @@ today="$(date +%Y-%m-%d)"
 d="$tmpd/ns-create"
 mkdir -p "$d"
 out="$(cd "$d" && bash "$NA" "My Ask Topic")"
-expected="$d/.pistack/$today-my-ask-topic-001-ASK.md"
+expected="$d/.pistack/sessions/$today-my-ask-topic-001-ASK.md"
 [[ "$out" == "$expected" ]] || fail "path should be <cwd>/.pistack/<date>-my-ask-topic-001-ASK.md (got $out)"
 [[ -f "$expected" ]] || fail "ASK file should exist"
 [[ -d "$d/.pistack" ]] || fail "namespace dir should be created"
@@ -94,46 +94,46 @@ assert_contains "$body" "## 次のアクション" "next actions section"
 
 # 同じタイトルを続けて作ると加番され、前のファイルは書き換えない
 out2="$(cd "$d" && bash "$NA" "My Ask Topic")"
-[[ "$out2" == "$d/.pistack/$today-my-ask-topic-002-ASK.md" ]] ||
+[[ "$out2" == "$d/.pistack/sessions/$today-my-ask-topic-002-ASK.md" ]] ||
   fail "second ASK should be 002 (got $out2)"
 assert_contains "$(cat "$expected")" "status: in-progress" "previous ASK is untouched"
 
 # --- AC-002: SPEC / REVIEW / ASK は連番を共有する ---
 d="$tmpd/shared-seq"
-mkdir -p "$d/.pistack"
-printf 'status: implemented\n' >"$d/.pistack/$today-shared-001-SPEC.md"
-printf 'status: open\n' >"$d/.pistack/$today-shared-002-REVIEW.md"
+mkdir -p "$d/.pistack/sessions"
+printf 'status: implemented\n' >"$d/.pistack/sessions/$today-shared-001-SPEC.md"
+printf 'status: open\n' >"$d/.pistack/sessions/$today-shared-002-REVIEW.md"
 out="$(cd "$d" && bash "$NA" "shared")"
-[[ "$out" == "$d/.pistack/$today-shared-003-ASK.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-shared-003-ASK.md" ]] ||
   fail "SPEC+REVIEW should make the next ASK 003 (got $out)"
 assert_contains "$(cat "$out")" "number: 003" "ASK continues the shared sequence"
-[[ "$(cat "$d/.pistack/$today-shared-001-SPEC.md")" == "status: implemented" ]] ||
+[[ "$(cat "$d/.pistack/sessions/$today-shared-001-SPEC.md")" == "status: implemented" ]] ||
   fail "existing SPEC must stay status: implemented"
-[[ "$(cat "$d/.pistack/$today-shared-002-REVIEW.md")" == "status: open" ]] ||
+[[ "$(cat "$d/.pistack/sessions/$today-shared-002-REVIEW.md")" == "status: open" ]] ||
   fail "existing REVIEW must stay status: open"
 
 # ASK も SPEC / REVIEW の採番に数えられる
 out_spec="$(cd "$d" && bash "$NS" "shared")"
-[[ "$out_spec" == "$d/.pistack/$today-shared-004-SPEC.md" ]] ||
+[[ "$out_spec" == "$d/.pistack/sessions/$today-shared-004-SPEC.md" ]] ||
   fail "an ASK file should advance the SPEC sequence (got $out_spec)"
 out_review="$(cd "$d" && bash "$NR" "shared")"
-[[ "$out_review" == "$d/.pistack/$today-shared-005-REVIEW.md" ]] ||
+[[ "$out_review" == "$d/.pistack/sessions/$today-shared-005-REVIEW.md" ]] ||
   fail "an ASK file should advance the REVIEW sequence (got $out_review)"
 
 # 別 slug は数えない
 d="$tmpd/slug-scope"
-mkdir -p "$d/.pistack"
-printf 'status: done\n' >"$d/.pistack/$today-other-009-ASK.md"
+mkdir -p "$d/.pistack/sessions"
+printf 'status: done\n' >"$d/.pistack/sessions/$today-other-009-ASK.md"
 out="$(cd "$d" && bash "$NA" "Target")"
-[[ "$out" == "$d/.pistack/$today-target-001-ASK.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-target-001-ASK.md" ]] ||
   fail "sibling slug must restart at 001 (got $out)"
 
 # 日付をまたいでも同 slug の連番を継続する
 d="$tmpd/date-rollover"
-mkdir -p "$d/.pistack"
-printf 'status: done\n' >"$d/.pistack/2020-01-01-roll-001-ASK.md"
+mkdir -p "$d/.pistack/sessions"
+printf 'status: done\n' >"$d/.pistack/sessions/2020-01-01-roll-001-ASK.md"
 out="$(cd "$d" && bash "$NA" "roll")"
-[[ "$out" == "$d/.pistack/$today-roll-002-ASK.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-roll-002-ASK.md" ]] ||
   fail "date rollover should continue the sequence (got $out)"
 
 mkdir -p "$tmpd/prio"
@@ -147,15 +147,15 @@ out="$(cd "$tmpd/prio" && ASK_DIR="$tmpd/env-ask" bash "$NA" "Env Ask")"
   fail "ASK_DIR should win over pistack (got $out)"
 
 out="$(cd "$tmpd/prio" && ASK_DIR="" bash "$NA" "Empty Env")"
-[[ "$out" == "$tmpd/prio/.pistack/$today-empty-env-001-ASK.md" ]] ||
-  fail "empty ASK_DIR should use <cwd>/.pistack (got $out)"
+[[ "$out" == "$tmpd/prio/.pistack/sessions/$today-empty-env-001-ASK.md" ]] ||
+  fail "empty ASK_DIR should use <cwd>/.pistack/sessions (got $out)"
 [[ ! -e "$tmpd/prio/tmp" ]] || fail "empty ASK_DIR must not create tmp/"
 [[ ! -e "/tmp/pistack/${out##*/}" ]] || fail "empty ASK_DIR must not write /tmp/pistack"
 
 mkdir -p "$tmpd/no-tmp"
 fb="$tmpd/fallback-host"
 out="$(cd "$tmpd/no-tmp" && NEW_REVIEW_TMP_DIR="$fb" bash "$NA" "Fallback Title")"
-[[ "$out" == "$tmpd/no-tmp/.pistack/$today-fallback-title-001-ASK.md" ]] ||
+[[ "$out" == "$tmpd/no-tmp/.pistack/sessions/$today-fallback-title-001-ASK.md" ]] ||
   fail "NEW_REVIEW_TMP_DIR must not change the path (got $out)"
 [[ -f "$out" ]] || fail "stale-env ASK should exist"
 [[ ! -e "$fb" ]] || fail "NEW_REVIEW_TMP_DIR must not be created"
@@ -177,10 +177,10 @@ out="$(cd "$tmpd/slug" && bash "$NA" ":::")"
 
 # --- NNN は 999 の次が 1000 ---
 d="$tmpd/big-seq"
-mkdir -p "$d/.pistack"
-printf 'status: done\n' >"$d/.pistack/$today-big-999-ASK.md"
+mkdir -p "$d/.pistack/sessions"
+printf 'status: done\n' >"$d/.pistack/sessions/$today-big-999-ASK.md"
 out="$(cd "$d" && bash "$NA" "big")"
-[[ "$out" == "$d/.pistack/$today-big-1000-ASK.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-big-1000-ASK.md" ]] ||
   fail "999 should be followed by 1000 (got $out)"
 assert_contains "$(cat "$out")" "number: 1000" "number rolls over to four digits"
 
@@ -207,8 +207,9 @@ assert_contains "$body" 'interviewer: "agent status: done"' "interviewer newline
 d="$tmpd/perm"
 mkdir -p "$d"
 out="$(cd "$d" && bash "$NA" 'Perms')"
-[[ "$out" == "$d/.pistack/$today-perms-001-ASK.md" ]] || fail "perms ASK path (got $out)"
+[[ "$out" == "$d/.pistack/sessions/$today-perms-001-ASK.md" ]] || fail "perms ASK path (got $out)"
 [[ "$(stat -c '%a' "$d/.pistack")" == "700" ]] || fail "new pistack dir should be mode 700"
+[[ "$(stat -c '%a' "$d/.pistack/sessions")" == "700" ]] || fail "new sessions dir should be mode 700"
 [[ "$(stat -c '%a' "$out")" == "600" ]] || fail "new ASK should be mode 600"
 [[ ! -e "$d/tmp" ]] || fail "perms writer must not create tmp/"
 
@@ -250,8 +251,8 @@ assert_contains "$(cat "$tmpd/sym-env.err")" "refusing symlink" "ASK_DIR symlink
 
 # --- 範囲外の連番では採番しない ---
 d="$tmpd/huge"
-mkdir -p "$d/.pistack"
-: >"$d/.pistack/$today-huge-99999999999999999999-ASK.md"
+mkdir -p "$d/.pistack/sessions"
+: >"$d/.pistack/sessions/$today-huge-99999999999999999999-ASK.md"
 set +e
 (cd "$d" && bash "$NA" 'huge' >/dev/null 2>"$tmpd/huge.err")
 ec=$?
@@ -282,7 +283,7 @@ set -e
 assert_status 0 "$ec" "help exit"
 assert_contains "$help_out" "<YYYY-MM-DD>-<slug>-<NNN>-ASK.md" "help shows the file name format"
 assert_contains "$help_out" "shared by SPEC, REVIEW" "help shows the shared sequence"
-assert_contains "$help_out" "3. <cwd>/.pistack" "help shows the default location"
+assert_contains "$help_out" "3. <cwd>/.pistack/sessions" "help shows the default location"
 assert_contains "$help_out" 'non-empty $ASK_DIR' "help shows ASK_DIR"
 assert_not_contains "$help_out" "NEW_REVIEW_TMP_DIR" "help must not mention NEW_REVIEW_TMP_DIR"
 assert_not_contains "$help_out" "tmp/pistack" "help must not mention tmp/pistack"

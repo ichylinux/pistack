@@ -4,7 +4,7 @@
 #   cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
 #                      [--keep-latest] [--allow-tracked]
 #
-# dir 省略時、および .pistack / .pistack/ / ./.pistack は <cwd>/.pistack。
+# dir 省略時、および .pistack / .pistack/ / ./.pistack は <cwd>/.pistack/sessions。
 # ディレクトリは作らない。
 # 既定はドライランで、--apply のときだけ削除する。
 # 探索は非再帰。
@@ -37,7 +37,7 @@ usage() {
   cat >&2 <<'EOF'
 usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
                           [--keep-latest] [--allow-tracked]
-  (no dir)              <cwd>/.pistack (also: .pistack, .pistack/, ./.pistack)
+  (no dir)              <cwd>/.pistack/sessions (also: .pistack, .pistack/, ./.pistack)
   --apply               actually delete (default: dry run)
   --keep-superseded     keep superseded SPEC/REVIEW files (default: delete them)
   --keep-latest         keep the newest file of each session (SPEC or REVIEW,
@@ -78,7 +78,7 @@ done
 # 探索対象の決定
 #   - ファイル: 同じディレクトリ・同じ slug のセッション全体（SPEC / REVIEW のどちらでも）
 case "${target%/}" in
-  "" | .pistack | ./.pistack) target="$PWD/.pistack" ;;
+  "" | .pistack | ./.pistack) target="$PWD/.pistack/sessions" ;;
 esac
 
 

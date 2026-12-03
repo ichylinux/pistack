@@ -19,7 +19,7 @@ lacks() {
   fi
 }
 
-canonical='保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。'
+canonical='保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。'
 for doc in \
   README.md \
   skills/ichy-review/SKILL.md \
@@ -53,14 +53,14 @@ do
   lacks "$script" 'NEW_REVIEW_TMP_DIR'
   lacks "$script" 'LIST_FINDINGS_TMP_DIR'
   lacks "$script" 'CLEANUP_REVIEWS_TMP_DIR'
-  has "$script" '<cwd>/.pistack'
+  has "$script" '<cwd>/.pistack/sessions'
 done
 
 lacks README.md 'git 管理は任意'
 lacks README.md 'git 管理外'
 lacks README.md '追跡しないなら、そのリポジトリの .gitignore'
-has README.md 'pdir=.pistack'
-has README.md '`tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/` で連番は維持される。'
+has README.md 'pdir=.pistack/sessions'
+has README.md '`tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/sessions/` で連番は維持される。'
 # bash 3.2 のイメージは BusyBox grep で、grep -o は1行に1件しか出さない。
 tmp_hits=0
 while IFS= read -r line || [[ -n "$line" ]]; do

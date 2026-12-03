@@ -27,7 +27,7 @@ commit_all() {
 abs_file() {
   local root
   root="$(cd "$1" && pwd)"
-  printf '%s/.pistack/%s' "$root" "$2"
+  printf '%s/.pistack/sessions/%s' "$root" "$2"
 }
 
 abs_repo() {
@@ -140,9 +140,9 @@ choose_two() {
 setup_reviews() {
   local d="$1" place_new="$2" place_old="$3"
   init_repo "$d"
-  mkdir -p "$d/.pistack"
-  write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "$place_new" "R-001:high:open"
-  write_review "$d/.pistack/2026-06-01-early-002-REVIEW.md" open "$place_old" "R-001:high:open"
+  mkdir -p "$d/.pistack/sessions"
+  write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "$place_new" "R-001:high:open"
+  write_review "$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md" open "$place_old" "R-001:high:open"
   commit_all "$d"
 }
 
@@ -170,14 +170,14 @@ run_at "$parent" too many
 
 d="$tmpd/one-open"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-alpha-001-REVIEW.md" open "a.go:1" "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-alpha-001-REVIEW.md" open "a.go:1" "R-001:high:open"
 commit_all "$d"
 run_pick "$d" "one open review"
 assert_clean_ok "one committed open review"
 assert_exact "$(printf 'resume\treview-open\talpha\t%s' "$(abs_file "$d" "2026-01-01-alpha-001-REVIEW.md")")" \
   "one committed open REVIEW resumes"
-run_at "$tmpd" "$d/.pistack"
+run_at "$tmpd" "$d/.pistack/sessions"
 [[ "$CODE" -eq 0 ]] || fail "dir argument (exit $CODE)"
 [[ ! -s "$ERR_FILE" ]] || fail "dir argument stderr: $(cat "$ERR_FILE")"
 assert_exact "$(printf 'resume\treview-open\talpha\t%s' "$(abs_file "$d" "2026-01-01-alpha-001-REVIEW.md")")" \
@@ -186,8 +186,8 @@ assert_exact "$(printf 'resume\treview-open\talpha\t%s' "$(abs_file "$d" "2026-0
 
 d="$tmpd/resolved-only"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-done-001-REVIEW.md" ok "a.go:1"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-done-001-REVIEW.md" ok "a.go:1"
 commit_all "$d"
 run_pick "$d" "resolved only"
 assert_clean_ok "resolved review"
@@ -195,11 +195,11 @@ assert_exact "no open session" "a resolved REVIEW is not an open session"
 
 d="$tmpd/resolved-dirty"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-done-001-REVIEW.md" ok "a.go:1"
-write_review "$d/.pistack/2026-01-01-alpha-002-REVIEW.md" open "a.go:1" "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-done-001-REVIEW.md" ok "a.go:1"
+write_review "$d/.pistack/sessions/2026-01-01-alpha-002-REVIEW.md" open "a.go:1" "R-001:high:open"
 commit_all "$d"
-echo changed >>"$d/.pistack/2026-01-01-done-001-REVIEW.md"
+echo changed >>"$d/.pistack/sessions/2026-01-01-done-001-REVIEW.md"
 run_pick "$d" "dirty resolved beside one open"
 assert_clean_ok "one open beside a dirty resolved review"
 assert_exact "$(printf 'resume\treview-open\talpha\t%s' "$(abs_file "$d" "2026-01-01-alpha-002-REVIEW.md")")" \
@@ -216,7 +216,7 @@ assert_exact "$(choose_two "$d" clean clean \
 
 d="$tmpd/older-unstaged"
 setup_reviews "$d" "a.go:1" "a.go:1"
-echo changed >>"$d/.pistack/2026-06-01-early-002-REVIEW.md"
+echo changed >>"$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md"
 run_pick "$d" "older unstaged"
 assert_clean_ok "older unstaged"
 assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-06-01-early-002-REVIEW.md")")" \
@@ -224,8 +224,8 @@ assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-0
 
 d="$tmpd/older-staged"
 setup_reviews "$d" "a.go:1" "a.go:1"
-echo changed >>"$d/.pistack/2026-06-01-early-002-REVIEW.md"
-git -C "$d" add -- .pistack/2026-06-01-early-002-REVIEW.md
+echo changed >>"$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md"
+git -C "$d" add -- .pistack/sessions/2026-06-01-early-002-REVIEW.md
 run_pick "$d" "older staged"
 assert_clean_ok "older staged"
 assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-06-01-early-002-REVIEW.md")")" \
@@ -233,8 +233,8 @@ assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-0
 
 d="$tmpd/both-dirty"
 setup_reviews "$d" "a.go:1" "a.go:1"
-echo changed >>"$d/.pistack/2026-01-01-later-010-REVIEW.md"
-echo changed >>"$d/.pistack/2026-06-01-early-002-REVIEW.md"
+echo changed >>"$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md"
+echo changed >>"$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md"
 run_pick "$d" "both session files"
 assert_clean_ok "both session files modified"
 assert_exact "$(choose_two "$d" dirty dirty \
@@ -261,8 +261,8 @@ echo 'package p' >"$d/src/a.go"
 git -C "$d" add -- src/a.go
 git -C "$d" -c commit.gpgsign=false commit -q -m "src"
 abs_a="$(abs_repo "$d" "src/a.go")"
-write_review "$d/.pistack/2026-06-01-early-002-REVIEW.md" open "${abs_a}:10" "R-001:high:open"
-git -C "$d" add -- .pistack/2026-06-01-early-002-REVIEW.md
+write_review "$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md" open "${abs_a}:10" "R-001:high:open"
+git -C "$d" add -- .pistack/sessions/2026-06-01-early-002-REVIEW.md
 git -C "$d" -c commit.gpgsign=false commit -q -m "cite"
 echo changed >>"$d/src/a.go"
 run_pick "$d" "absolute place"
@@ -272,9 +272,9 @@ assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-0
 
 d="$tmpd/memo"
 init_repo "$d"
-mkdir -p "$d/.pistack" "$d/src"
-write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "other.go:1" "R-001:high:open"
-write_spec "$d/.pistack/2026-06-01-early-002-SPEC.md" draft "src/b.go, src/c.go"
+mkdir -p "$d/.pistack/sessions" "$d/src"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "other.go:1" "R-001:high:open"
+write_spec "$d/.pistack/sessions/2026-06-01-early-002-SPEC.md" draft "src/b.go, src/c.go"
 echo 'package p' >"$d/src/b.go"
 echo 'package p' >"$d/src/ignored.go"
 commit_all "$d"
@@ -286,9 +286,9 @@ assert_exact "$(printf 'resume\tspec-pending\tearly\t%s' "$(abs_file "$d" "2026-
 
 d="$tmpd/memo-ignored"
 init_repo "$d"
-mkdir -p "$d/.pistack" "$d/src"
-write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "other.go:1" "R-001:high:open"
-write_spec "$d/.pistack/2026-06-01-early-002-SPEC.md" draft "src/b.go"
+mkdir -p "$d/.pistack/sessions" "$d/src"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "other.go:1" "R-001:high:open"
+write_spec "$d/.pistack/sessions/2026-06-01-early-002-SPEC.md" draft "src/b.go"
 echo 'package p' >"$d/src/b.go"
 echo 'package p' >"$d/src/ignored.go"
 commit_all "$d"
@@ -302,9 +302,9 @@ assert_exact "$(printf 'choose\n%s\tclean\n%s\tclean' \
 
 d="$tmpd/memo-dir"
 init_repo "$d"
-mkdir -p "$d/.pistack" "$d/src/pkg" "$d/src/pkg2"
-write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "other.go:1" "R-001:high:open"
-write_spec "$d/.pistack/2026-06-01-early-002-SPEC.md" draft "src/pkg/"
+mkdir -p "$d/.pistack/sessions" "$d/src/pkg" "$d/src/pkg2"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "other.go:1" "R-001:high:open"
+write_spec "$d/.pistack/sessions/2026-06-01-early-002-SPEC.md" draft "src/pkg/"
 echo 'package p' >"$d/src/pkg/b.go"
 echo 'package p' >"$d/src/pkg2/b.go"
 commit_all "$d"
@@ -352,16 +352,16 @@ assert_exact "$(choose_two "$d" dirty dirty \
 
 d="$tmpd/ask"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "a.go:1" "R-001:high:open"
-write_review "$d/.pistack/2026-06-01-old-name-002-REVIEW.md" open "a.go:1" "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "a.go:1" "R-001:high:open"
+write_review "$d/.pistack/sessions/2026-06-01-old-name-002-REVIEW.md" open "a.go:1" "R-001:high:open"
 commit_all "$d"
 {
   echo '---'
   echo 'title: "t"'
   echo 'status: in-progress'
   echo '---'
-} >"$d/.pistack/2026-06-01-old-name-003-ASK.md"
+} >"$d/.pistack/sessions/2026-06-01-old-name-003-ASK.md"
 run_pick "$d" "dirty ask"
 assert_clean_ok "dirty ASK"
 assert_exact "$(printf 'resume\treview-open\told-name\t%s' "$(abs_file "$d" "2026-06-01-old-name-002-REVIEW.md")")" \
@@ -393,12 +393,12 @@ assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-0
 
 d="$tmpd/deleted-sibling"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_spec "$d/.pistack/2026-01-01-early-001-SPEC.md" superseded "src/app.go"
-write_review "$d/.pistack/2026-06-01-early-002-REVIEW.md" open "a.go:1" "R-001:high:open"
-write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "a.go:1" "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_spec "$d/.pistack/sessions/2026-01-01-early-001-SPEC.md" superseded "src/app.go"
+write_review "$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md" open "a.go:1" "R-001:high:open"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "a.go:1" "R-001:high:open"
 commit_all "$d"
-git -C "$d" rm -q -- .pistack/2026-01-01-early-001-SPEC.md
+git -C "$d" rm -q -- .pistack/sessions/2026-01-01-early-001-SPEC.md
 run_pick "$d" "deleted sibling"
 assert_clean_ok "deleted sibling"
 assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-06-01-early-002-REVIEW.md")")" \
@@ -406,8 +406,8 @@ assert_exact "$(printf 'resume\treview-open\tearly\t%s' "$(abs_file "$d" "2026-0
 
 d="$tmpd/nested"
 setup_reviews "$d" "a.go:1" "a.go:1"
-mkdir -p "$d/.pistack/nested"
-write_review "$d/.pistack/nested/2026-06-01-early-009-REVIEW.md" open "a.go:1" "R-001:high:open"
+mkdir -p "$d/.pistack/sessions/nested"
+write_review "$d/.pistack/sessions/nested/2026-06-01-early-009-REVIEW.md" open "a.go:1" "R-001:high:open"
 run_pick "$d" "nested session name"
 assert_clean_ok "nested session name"
 assert_exact "$(choose_two "$d" clean clean \
@@ -416,9 +416,9 @@ assert_exact "$(choose_two "$d" clean clean \
   "a nested file with the session name stays clean"
 
 d="$tmpd/nogit"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "a.go:1" "R-001:high:open"
-write_review "$d/.pistack/2026-06-01-early-002-REVIEW.md" open "a.go:1" "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "a.go:1" "R-001:high:open"
+write_review "$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md" open "a.go:1" "R-001:high:open"
 run_pick "$d" "not a git repo"
 assert_clean_ok "two sessions outside a git repo"
 assert_exact "$(choose_two "$d" clean clean \

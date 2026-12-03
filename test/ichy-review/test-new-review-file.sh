@@ -20,7 +20,7 @@ today="$(date +%Y-%m-%d)"
 d="$tmpd/ns-create"
 mkdir -p "$d"
 out="$(cd "$d" && "$NF" "Sample Title")"
-[[ "$out" == "$d/.pistack/$today-sample-title-001-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-sample-title-001-REVIEW.md" ]] ||
   fail "path should be <cwd>/.pistack/<date>-sample-title-001-REVIEW.md (got $out)"
 [[ -f "$out" ]] || fail "report file should exist"
 assert_contains "$(cat "$out")" 'title: "Sample Title"' "frontmatter keeps the title"
@@ -30,95 +30,95 @@ assert_contains "$(cat "$out")" 'number: 001' "frontmatter records the sequence"
 [[ ! -e "/tmp/pistack/${out##*/}" ]] || fail "writer must not write /tmp/pistack"
 
 d="$tmpd/ns-seq"
-mkdir -p "$d/tmp" "$d/.pistack"
+mkdir -p "$d/tmp" "$d/.pistack/sessions"
 : >"$d/tmp/$today-REVIEW-seq-title-004.md"
-: >"$d/.pistack/$today-REVIEW-seq-title-009.md"
-: >"$d/.pistack/$today-seq-title-002-REVIEW.md"
+: >"$d/.pistack/sessions/$today-REVIEW-seq-title-009.md"
+: >"$d/.pistack/sessions/$today-seq-title-002-REVIEW.md"
 out="$(cd "$d" && "$NF" "seq title")"
-[[ "$out" == "$d/.pistack/$today-seq-title-003-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-seq-title-003-REVIEW.md" ]] ||
   fail "sequence should count only new-format files in pistack/ (got $out)"
 [[ -f "$out" ]] || fail "report should be written into the namespace"
 
 # 同名タイトルの連続実行でも加番される
 out2="$(cd "$d" && "$NF" "seq title")"
-[[ "$out2" == "$d/.pistack/$today-seq-title-004-REVIEW.md" ]] ||
+[[ "$out2" == "$d/.pistack/sessions/$today-seq-title-004-REVIEW.md" ]] ||
   fail "second run should be 004 (got $out2)"
 
 # 数字を含む slug でも末尾の NNN を連番として読む
 d="$tmpd/numeric-slug"
-mkdir -p "$d/.pistack"
-: >"$d/.pistack/$today-topic-2-005-REVIEW.md"
+mkdir -p "$d/.pistack/sessions"
+: >"$d/.pistack/sessions/$today-topic-2-005-REVIEW.md"
 out="$(cd "$d" && "$NF" "topic 2")"
-[[ "$out" == "$d/.pistack/$today-topic-2-006-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-topic-2-006-REVIEW.md" ]] ||
   fail "numeric slug must still parse trailing NNN (got $out)"
-: >"$d/.pistack/$today-topic-1-001-REVIEW.md"
+: >"$d/.pistack/sessions/$today-topic-1-001-REVIEW.md"
 out="$(cd "$d" && "$NF" "topic 1")"
-[[ "$out" == "$d/.pistack/$today-topic-1-002-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-topic-1-002-REVIEW.md" ]] ||
   fail "sibling slug must not be counted (got $out)"
 
 # --- FR-002: 日付をまたいでも連番を継続する（採番 glob は日付を含まない） ---
 d="$tmpd/date-rollover"
-mkdir -p "$d/.pistack"
-: >"$d/.pistack/2020-01-01-roll-001-SPEC.md"
-: >"$d/.pistack/2020-01-02-roll-002-REVIEW.md"
+mkdir -p "$d/.pistack/sessions"
+: >"$d/.pistack/sessions/2020-01-01-roll-001-SPEC.md"
+: >"$d/.pistack/sessions/2020-01-02-roll-002-REVIEW.md"
 out="$(cd "$d" && "$NF" "roll")"
-[[ "$out" == "$d/.pistack/$today-roll-003-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-roll-003-REVIEW.md" ]] ||
   fail "fixed-date SPEC/REVIEW must continue today's sequence (got $out)"
 
 # SPEC と連番を共有する（001-SPEC.md があれば次の REVIEW は 002）
 d="$tmpd/shared-seq"
-mkdir -p "$d/.pistack"
-: >"$d/.pistack/$today-shared-001-SPEC.md"
+mkdir -p "$d/.pistack/sessions"
+: >"$d/.pistack/sessions/$today-shared-001-SPEC.md"
 out="$(cd "$d" && "$NF" "shared")"
-[[ "$out" == "$d/.pistack/$today-shared-002-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-shared-002-REVIEW.md" ]] ||
   fail "same-slug SPEC should contribute to the REVIEW sequence (got $out)"
 # SPEC が別 slug なら数えない
-: >"$d/.pistack/$today-other-005-SPEC.md"
+: >"$d/.pistack/sessions/$today-other-005-SPEC.md"
 out="$(cd "$d" && "$NF" "shared")"
-[[ "$out" == "$d/.pistack/$today-shared-003-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-shared-003-REVIEW.md" ]] ||
   fail "a SPEC with a different slug must not be counted (got $out)"
 
 # 旧形式だけがあるときは 001 から
 d="$tmpd/legacy-only"
-mkdir -p "$d/tmp" "$d/.pistack"
+mkdir -p "$d/tmp" "$d/.pistack/sessions"
 : >"$d/tmp/$today-REVIEW-legacy-only-007.md"
-: >"$d/.pistack/$today-REVIEW-legacy-only-008.md"
+: >"$d/.pistack/sessions/$today-REVIEW-legacy-only-008.md"
 out="$(cd "$d" && "$NF" "legacy only")"
-[[ "$out" == "$d/.pistack/$today-legacy-only-001-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-legacy-only-001-REVIEW.md" ]] ||
   fail "legacy-only numbering must start at 001 (got $out)"
 
 d="$tmpd/stale-env"
 mkdir -p "$d"
 fb="$tmpd/review-elsewhere"
 out="$(cd "$d" && NEW_REVIEW_TMP_DIR="$fb" "$NF" "stale env")"
-[[ "$out" == "$d/.pistack/$today-stale-env-001-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-stale-env-001-REVIEW.md" ]] ||
   fail "NEW_REVIEW_TMP_DIR must not change the path (got $out)"
 [[ -f "$out" ]] || fail "stale-env report should exist"
 [[ ! -e "$fb" ]] || fail "NEW_REVIEW_TMP_DIR must not be created"
 [[ ! -e "$d/tmp" ]] || fail "stale env must not create tmp/"
 [[ ! -e "/tmp/pistack/${out##*/}" ]] || fail "stale env must not write /tmp/pistack"
 out2="$(cd "$d" && NEW_REVIEW_TMP_DIR="$fb" "$NF" "stale env")"
-[[ "$out2" == "$d/.pistack/$today-stale-env-002-REVIEW.md" ]] ||
+[[ "$out2" == "$d/.pistack/sessions/$today-stale-env-002-REVIEW.md" ]] ||
   fail "second run stays in pistack (got $out2)"
 
 # --- R-001: 20文字を超える slug でも SPEC/REVIEW の共有連番が続く ---
 d="$tmpd/long-slug"
-mkdir -p "$d/.pistack"
+mkdir -p "$d/.pistack/sessions"
 long_slug="long-slug-session-title-that-exceeds-twenty-chars"
-: >"$d/.pistack/$today-$long_slug-001-SPEC.md"
-: >"$d/.pistack/$today-$long_slug-002-REVIEW.md"
+: >"$d/.pistack/sessions/$today-$long_slug-001-SPEC.md"
+: >"$d/.pistack/sessions/$today-$long_slug-002-REVIEW.md"
 out="$(cd "$d" && "$NF" "long slug session title that exceeds twenty chars")"
-[[ "$out" == "$d/.pistack/$today-$long_slug-003-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-$long_slug-003-REVIEW.md" ]] ||
   fail "a slug longer than 20 chars must continue the existing session (got $out)"
-[[ "$(ls "$d/.pistack" | wc -l | tr -d ' ')" -eq 3 ]] ||
+[[ "$(ls "$d/.pistack/sessions" | wc -l | tr -d ' ')" -eq 3 ]] ||
   fail "a long slug must not start a second filename series"
 
 # --- NNN は 999 の次が 1000（3桁ゼロ埋めは最小幅） ---
 d="$tmpd/big-seq"
-mkdir -p "$d/.pistack"
-: >"$d/.pistack/$today-big-999-REVIEW.md"
+mkdir -p "$d/.pistack/sessions"
+: >"$d/.pistack/sessions/$today-big-999-REVIEW.md"
 out="$(cd "$d" && "$NF" "big")"
-[[ "$out" == "$d/.pistack/$today-big-1000-REVIEW.md" ]] ||
+[[ "$out" == "$d/.pistack/sessions/$today-big-1000-REVIEW.md" ]] ||
   fail "999 should be followed by 1000 (got $out)"
 assert_contains "$(cat "$out")" 'number: 1000' "number rolls over to four digits"
 
@@ -174,8 +174,9 @@ assert_contains "$(cat "$tmpd/sym.err")" "refusing symlink" "symlink refusal mes
 d="$tmpd/mode"
 mkdir -p "$d"
 out="$(cd "$d" && "$NF" 'Perms')"
-[[ "$out" == "$d/.pistack/$today-perms-001-REVIEW.md" ]] || fail "perms report path (got $out)"
+[[ "$out" == "$d/.pistack/sessions/$today-perms-001-REVIEW.md" ]] || fail "perms report path (got $out)"
 [[ "$(stat -c '%a' "$d/.pistack")" == "700" ]] || fail "new pistack dir should be mode 700"
+[[ "$(stat -c '%a' "$d/.pistack/sessions")" == "700" ]] || fail "new sessions dir should be mode 700"
 [[ "$(stat -c '%a' "$out")" == "600" ]] || fail "new report should be mode 600"
 
 d="$tmpd/git-track"
@@ -183,7 +184,7 @@ mkdir -p "$d"
 git -C "$d" init -q
 out="$(cd "$d" && "$NF" "git track")"
 rel="${out#"$d/"}"
-[[ "$rel" == .pistack/$today-git-track-001-REVIEW.md ]] || fail "git-track path (got $out)"
+[[ "$rel" == .pistack/sessions/$today-git-track-001-REVIEW.md ]] || fail "git-track path (got $out)"
 status="$(git -C "$d" status --short --untracked-files=all -- "$rel")"
 [[ "$status" == "?? $rel" ]] || fail "report should be untracked (got $status)"
 if git -C "$d" check-ignore -q -- "$rel"; then
@@ -195,14 +196,14 @@ fi
 
 # --- 範囲外の連番では採番しない ---
 d="$tmpd/huge"
-mkdir -p "$d/.pistack"
-: >"$d/.pistack/$today-huge-99999999999999999999-REVIEW.md"
+mkdir -p "$d/.pistack/sessions"
+: >"$d/.pistack/sessions/$today-huge-99999999999999999999-REVIEW.md"
 set +e
 (cd "$d" && "$NF" 'huge' >/dev/null 2>"$tmpd/huge.err")
 ec=$?
 set -e
 [[ "$ec" -eq 1 ]] || fail "oversized sequence should fail (got $ec)"
 assert_contains "$(cat "$tmpd/huge.err")" "sequence out of range" "oversized sequence message"
-[[ ! -e "$d/.pistack/$today-huge-7766279631452241920-REVIEW.md" ]] || fail "must not wrap the sequence"
+[[ ! -e "$d/.pistack/sessions/$today-huge-7766279631452241920-REVIEW.md" ]] || fail "must not wrap the sequence"
 
 echo "test-new-review-file: OK"

@@ -33,7 +33,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 1. **文脈を読む**
    - 依頼の目的・利用者・解決する問題を一文で言い直す。
    - README / AGENTS.md / 近傍コード / 既存テスト / 関連 issue を読み、現状の仕組みと制約を把握する。
-   - 保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。リポジトリに `docs/specs/` や `specs/` を作らない。
+   - 保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。リポジトリに `docs/specs/` や `specs/` を作らない。
 2. **要件を分解する**
    - 機能要件 `FR-###` / 非機能要件 `NFR-###` / 受け入れ基準 `AC-###` に分ける。
    - `AC-###` は**自動テストで判定できる形**（入力・操作・期待結果）で書く。曖昧な「使いやすい」「速い」は数値か観測可能な条件にする。
@@ -42,7 +42,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
    ```bash
    bash <skill-dir>/scripts/new-spec-file.sh "<仕様タイトル>"
    ```
-   - 出力された絶対パスを控える。保存先の優先順位は `--dir`、空でない `$SPEC_DIR`、`<cwd>/.pistack`。
+   - 出力された絶対パスを控える。保存先の優先順位は `--dir`、空でない `$SPEC_DIR`、`<cwd>/.pistack/sessions`。
    - 命名は `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。`slug` はタイトルの正規化で**最大60文字（超過分は切り捨て）**（`new-review-file.sh` と同じ上限・同じ規則）。`NNN` は同 slug の SPEC と REVIEW を合わせた最大 + 1（001 始まり、日付が変わっても継続）。同タイトルのセッションでは `001-SPEC` → `002-REVIEW` → `003-REVIEW` のように実施順が並ぶ。採番は保存先ディレクトリ内で閉じるので、`--dir` / `$SPEC_DIR` を既定と変えると REVIEW とは別系列になる。
    - 同じ slug の直前の SPEC があれば `supersedes` に入り、`number` は共有連番の次の値になる。旧 SPEC は `status: superseded` になる（`--no-touch-old` で旧版を保持）。REVIEW の `status` には触れない。旧 SPEC に `status:` 行が無いと supersede できないため、スクリプトは新 SPEC を作らずに exit 1 で止まる。
    - 自分でファイル名を組み立てない。スクリプトを使う。

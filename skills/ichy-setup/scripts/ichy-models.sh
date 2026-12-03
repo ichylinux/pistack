@@ -26,7 +26,8 @@
 # Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then CLAUDECODE
 # (claude), then Cursor env (cursor).
 # cursor_model and claude_model are one host model slug each. Empty --cursor-model
-# or --claude-model deletes the key. The value 'inherit' records "use the parent
+# or --claude-model deletes the key on the matching host (or when --host names
+# that host). A different host exits 2. The value 'inherit' records "use the parent
 # session" in the file instead of deleting the key: set --inherit writes
 # provider/model/thinking on the pi host, cursor_model on the cursor host, and
 # claude_model on the claude host. get treats 'inherit' like an unset key
@@ -650,10 +651,10 @@ cmd_set() {
   # A host model slug is read on one host only. Writing it from another host
   # stores a value that host never reads, so refuse and name the way to write it.
   if [[ $c_set -eq 1 && "$HOST" != "cursor" ]]; then
-    die "--cursor-model writes the cursor section, but the detected host is $HOST (add --host cursor, or set it on the cursor host)"
+    die "--cursor-model writes the cursor section, but the selected host is $HOST (pass --host cursor, or run set on the cursor host)"
   fi
   if [[ $d_set -eq 1 && "$HOST" != "claude" ]]; then
-    die "--claude-model writes the claude section, but the detected host is $HOST (add --host claude, or set it on the claude host)"
+    die "--claude-model writes the claude section, but the selected host is $HOST (pass --host claude, or run set on the claude host)"
   fi
 
   if [[ $p_set -eq 1 ]]; then p="$p_val"; else p="$(read_value "$role" provider || true)"; fi

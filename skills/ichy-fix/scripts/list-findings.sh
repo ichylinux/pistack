@@ -8,7 +8,7 @@
 #
 # Directory: newest *-REVIEW.md by mtime among non-superseded reports
 # (tie: basename lexicographic). Use --include-closed to include superseded.
-# No argument, or .pistack, .pistack/, or ./.pistack, means <cwd>/.pistack.
+# No argument, or .pistack, .pistack/, or ./.pistack, means <cwd>/.pistack/sessions.
 # The directory is not created. Only that directory is scanned (no recursion).
 # Exit 3 when the report contains no ### R-### finding blocks.
 set -euo pipefail
@@ -86,7 +86,7 @@ warn_legacy() {
 }
 
 case "$target" in
-  "" | .pistack | ./.pistack) target="$PWD/.pistack" ;;
+  "" | .pistack | ./.pistack) target="$PWD/.pistack/sessions" ;;
 esac
 
 files=()

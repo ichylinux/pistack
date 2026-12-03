@@ -30,13 +30,13 @@ for fixture in "$FIXTURES"/*.md; do
   [[ "$name" == *.md ]] || continue
 
   d="$tmpd/${name%.md}"
-  mkdir -p "$d/.pistack"
-  report="$d/.pistack/2025-01-01-contract-001-REVIEW.md"
+  mkdir -p "$d/.pistack/sessions"
+  report="$d/.pistack/sessions/2025-01-01-contract-001-REVIEW.md"
   cp "$fixture" "$report"
 
   # SPEC は指摘レポートではない。同じセッションに open 指摘を持つ SPEC を置いても
   # REVIEW の件数（open/total）を変えないことを確かめる。
-  cat >"$d/.pistack/2025-01-01-contract-002-SPEC.md" <<'EOF'
+  cat >"$d/.pistack/sessions/2025-01-01-contract-002-SPEC.md" <<'EOF'
 ---
 status: implemented
 ---

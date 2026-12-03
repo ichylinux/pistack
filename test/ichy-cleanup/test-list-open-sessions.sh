@@ -27,7 +27,7 @@ commit_pistack() {
 abs_file() {
   local root
   root="$(cd "$1" && pwd)"
-  printf '%s/.pistack/%s' "$root" "$2"
+  printf '%s/.pistack/sessions/%s' "$root" "$2"
 }
 
 OUT_FILE="$tmpd/out"
@@ -118,12 +118,12 @@ run_at "$parent" "$parent/not-a-dir"
 
 d="$tmpd/open-committed"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-alpha-001-REVIEW.md" open "R-001:high:open"
-mkdir -p "$d/.pistack/nested"
-write_review "$d/.pistack/nested/2026-01-01-hid-001-REVIEW.md" open "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-alpha-001-REVIEW.md" open "R-001:high:open"
+mkdir -p "$d/.pistack/sessions/nested"
+write_review "$d/.pistack/sessions/nested/2026-01-01-hid-001-REVIEW.md" open "R-001:high:open"
 commit_pistack "$d"
-git -C "$d" ls-files --error-unmatch -- .pistack/2026-01-01-alpha-001-REVIEW.md >/dev/null
+git -C "$d" ls-files --error-unmatch -- .pistack/sessions/2026-01-01-alpha-001-REVIEW.md >/dev/null
 run_at "$d"
 assert_clean_ok "committed open review"
 assert_exact "$(printf 'review-open\talpha\t%s\n' "$(abs_file "$d" "2026-01-01-alpha-001-REVIEW.md")")" \
@@ -139,19 +139,19 @@ done
 
 d="$tmpd/resolved-committed"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-done-001-REVIEW.md" ok
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-done-001-REVIEW.md" ok
 commit_pistack "$d"
-git -C "$d" ls-files --error-unmatch -- .pistack/2026-01-01-done-001-REVIEW.md >/dev/null
+git -C "$d" ls-files --error-unmatch -- .pistack/sessions/2026-01-01-done-001-REVIEW.md >/dev/null
 run_at "$d"
 assert_clean_ok "committed resolved review"
 assert_exact "no open session" "committed resolved REVIEW is not listed"
-[[ -f "$d/.pistack/2026-01-01-done-001-REVIEW.md" ]] || fail "resolved file must stay"
+[[ -f "$d/.pistack/sessions/2026-01-01-done-001-REVIEW.md" ]] || fail "resolved file must stay"
 
 d="$tmpd/open-empty"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-empty-001-REVIEW.md" open
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-empty-001-REVIEW.md" open
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "open with zero findings"
@@ -159,8 +159,8 @@ assert_exact "no open session" "open REVIEW with zero findings is complete"
 
 d="$tmpd/spec-only"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_spec "$d/.pistack/2026-02-02-beta-001-SPEC.md" draft
+mkdir -p "$d/.pistack/sessions"
+write_spec "$d/.pistack/sessions/2026-02-02-beta-001-SPEC.md" draft
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "spec only"
@@ -169,9 +169,9 @@ assert_exact "$(printf 'spec-pending\tbeta\t%s\n' "$(abs_file "$d" "2026-02-02-b
 
 d="$tmpd/newer-spec"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-gamma-001-REVIEW.md" fixed "R-001:high:fixed"
-write_spec "$d/.pistack/2026-01-02-gamma-002-SPEC.md" ready
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-gamma-001-REVIEW.md" fixed "R-001:high:fixed"
+write_spec "$d/.pistack/sessions/2026-01-02-gamma-002-SPEC.md" ready
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "newer spec"
@@ -180,9 +180,9 @@ assert_exact "$(printf 'spec-pending\tgamma\t%s\n' "$(abs_file "$d" "2026-01-02-
 
 d="$tmpd/spec-wins"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-03-01-delta-001-REVIEW.md" open "R-001:high:open"
-write_spec "$d/.pistack/2026-01-01-delta-002-SPEC.md" implementing
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-03-01-delta-001-REVIEW.md" open "R-001:high:open"
+write_spec "$d/.pistack/sessions/2026-01-01-delta-002-SPEC.md" implementing
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "spec wins"
@@ -191,9 +191,9 @@ assert_exact "$(printf 'spec-pending\tdelta\t%s\n' "$(abs_file "$d" "2026-01-01-
 
 d="$tmpd/superseded-spec-open-review"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-epsilon-001-REVIEW.md" partial "R-001:high:open"
-write_spec "$d/.pistack/2026-04-01-epsilon-002-SPEC.md" superseded
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-epsilon-001-REVIEW.md" partial "R-001:high:open"
+write_spec "$d/.pistack/sessions/2026-04-01-epsilon-002-SPEC.md" superseded
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "superseded spec falls through"
@@ -202,9 +202,9 @@ assert_exact "$(printf 'review-open\tepsilon\t%s\n' "$(abs_file "$d" "2026-01-01
 
 d="$tmpd/newest-unresolved"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-zeta-001-REVIEW.md" open "R-001:high:open"
-write_review "$d/.pistack/2026-01-01-zeta-002-REVIEW.md" ok
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-zeta-001-REVIEW.md" open "R-001:high:open"
+write_review "$d/.pistack/sessions/2026-01-01-zeta-002-REVIEW.md" ok
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "newest unresolved"
@@ -213,9 +213,9 @@ assert_exact "$(printf 'review-open\tzeta\t%s\n' "$(abs_file "$d" "2026-01-01-ze
 
 d="$tmpd/all-superseded"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_spec "$d/.pistack/2026-01-01-eta-001-SPEC.md" superseded
-write_spec "$d/.pistack/2026-01-02-eta-002-SPEC.md" superseded
+mkdir -p "$d/.pistack/sessions"
+write_spec "$d/.pistack/sessions/2026-01-01-eta-001-SPEC.md" superseded
+write_spec "$d/.pistack/sessions/2026-01-02-eta-002-SPEC.md" superseded
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "all superseded"
@@ -223,9 +223,9 @@ assert_exact "no open session" "all-superseded SPEC-only session is complete"
 
 d="$tmpd/newest-superseded-spec"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_spec "$d/.pistack/2026-01-01-theta-001-SPEC.md" draft
-write_spec "$d/.pistack/2026-01-02-theta-002-SPEC.md" superseded
+mkdir -p "$d/.pistack/sessions"
+write_spec "$d/.pistack/sessions/2026-01-01-theta-001-SPEC.md" draft
+write_spec "$d/.pistack/sessions/2026-01-02-theta-002-SPEC.md" superseded
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "newest superseded spec-only"
@@ -233,9 +233,9 @@ assert_exact "no open session" "SPEC-only session whose newest file is supersede
 
 d="$tmpd/order"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-06-01-early-002-REVIEW.md" open "R-001:high:open"
-write_review "$d/.pistack/2026-01-01-later-010-REVIEW.md" open "R-002:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-06-01-early-002-REVIEW.md" open "R-001:high:open"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "R-002:high:open"
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "nnn order"
@@ -246,9 +246,9 @@ assert_exact "$(printf 'review-open\tlater\t%s\nreview-open\tearly\t%s\n' \
 
 d="$tmpd/date-order"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-15-jan-004-REVIEW.md" open "R-001:high:open"
-write_review "$d/.pistack/2026-03-01-mar-004-REVIEW.md" open "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-15-jan-004-REVIEW.md" open "R-001:high:open"
+write_review "$d/.pistack/sessions/2026-03-01-mar-004-REVIEW.md" open "R-001:high:open"
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "date order"
@@ -259,10 +259,10 @@ assert_exact "$(printf 'review-open\tmar\t%s\nreview-open\tjan\t%s\n' \
 
 d="$tmpd/sort-by-newest"
 init_repo "$d"
-mkdir -p "$d/.pistack"
-write_review "$d/.pistack/2026-01-01-late-001-REVIEW.md" open "R-001:high:open"
-write_spec "$d/.pistack/2026-01-01-late-009-SPEC.md" superseded
-write_review "$d/.pistack/2026-01-01-mid-004-REVIEW.md" open "R-001:high:open"
+mkdir -p "$d/.pistack/sessions"
+write_review "$d/.pistack/sessions/2026-01-01-late-001-REVIEW.md" open "R-001:high:open"
+write_spec "$d/.pistack/sessions/2026-01-01-late-009-SPEC.md" superseded
+write_review "$d/.pistack/sessions/2026-01-01-mid-004-REVIEW.md" open "R-001:high:open"
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "sort by session newest"
@@ -273,13 +273,13 @@ assert_exact "$(printf 'review-open\tlate\t%s\nreview-open\tmid\t%s\n' \
 
 d="$tmpd/ignore"
 init_repo "$d"
-mkdir -p "$d/.pistack"
+mkdir -p "$d/.pistack/sessions"
 {
   echo '---'
   echo 'title: "t"'
   echo 'status: in-progress'
   echo '---'
-} >"$d/.pistack/2026-01-01-askme-001-ASK.md"
+} >"$d/.pistack/sessions/2026-01-01-askme-001-ASK.md"
 {
   echo '---'
   echo 'title: "t"'
@@ -287,7 +287,7 @@ mkdir -p "$d/.pistack"
   echo '---'
   echo '### R-001 [high] 古い'
   echo '- 状態: open'
-} >"$d/.pistack/2026-01-01-REVIEW-legacy-001.md"
+} >"$d/.pistack/sessions/2026-01-01-REVIEW-legacy-001.md"
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "ask and legacy"
@@ -295,7 +295,7 @@ assert_exact "no open session" "ASK and legacy REVIEW names are not sessions"
 
 d="$tmpd/fence"
 init_repo "$d"
-mkdir -p "$d/.pistack"
+mkdir -p "$d/.pistack/sessions"
 {
   echo '---'
   echo 'title: "t"'
@@ -303,7 +303,7 @@ mkdir -p "$d/.pistack"
   echo '---'
   echo '```'
   echo 'still open'
-} >"$d/.pistack/2026-01-01-fence-001-REVIEW.md"
+} >"$d/.pistack/sessions/2026-01-01-fence-001-REVIEW.md"
 commit_pistack "$d"
 run_at "$d"
 assert_clean_ok "unclosed fence"

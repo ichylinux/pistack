@@ -576,6 +576,40 @@ reject_case pi "--host claude" set implementer --claude-model claude-sonnet-5
 reject_case cursor "--host claude" set implementer --claude-model claude-sonnet-5
 reject_case claude "--host cursor" set implementer --cursor-model cursor-slug
 
+# 既存ファイルは拒否で不変。空文字の削除も拒否し、--host を合わせた削除だけ通る。
+keep="$tmpd/keep-reject.conf"
+cat >"$keep" <<'EOF'
+[pi]
+implementer_model=keep-pi
+[cursor]
+implementer_cursor_model=keep-me
+[claude]
+EOF
+cp "$keep" "$keep.before"
+set +e
+ICHY_SETUP_CONFIG="$keep" ICHY_SETUP_HOST=claude bash "$S" set implementer --cursor-model other >"$keep.out" 2>"$keep.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "reject leaves an existing config unchanged"
+cmp -s "$keep" "$keep.before" || fail "rejected cursor slug changed the config"
+assert_contains "$(cat "$keep.err")" "--host cursor" "reject of an existing config names --host cursor"
+
+set +e
+ICHY_SETUP_CONFIG="$keep" ICHY_SETUP_HOST=pi bash "$S" set implementer --cursor-model "" >"$keep.out" 2>"$keep.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "empty cursor slug is rejected on pi"
+cmp -s "$keep" "$keep.before" || fail "rejected empty cursor slug changed the config"
+
+set +e
+ICHY_SETUP_CONFIG="$keep" ICHY_SETUP_HOST=pi bash "$S" set implementer --cursor-model "" --host cursor >"$keep.out" 2>"$keep.err"
+ec=$?
+set -e
+assert_status 0 "$ec" "empty cursor slug deletes the key when --host cursor is set"
+grep -v '^implementer_cursor_model=keep-me$' "$keep.before" >"$keep.expected"
+cmp -s "$keep" "$keep.expected" || fail "only the cursor key line should disappear"
+assert_contains "$(cat "$keep")" "implementer_model=keep-pi" "explicit --host cursor leaves the pi key"
+
 # provider/model/thinking の note は従来どおり出す（slug の note は exit 2 に変わった）
 note_case() { # <host> <expected> <args...>
   local host="$1" expected="$2" cfg
@@ -647,7 +681,7 @@ n="$(grep -cF -- 'ICHY_MODE_CLAUDE_MODEL' "$ROOT/README.md")"
 [[ "$n" -ge 2 ]] || fail "README.md should state the claude precedence in both sections (found $n)"
 grep -qF -- 'claude_model' "$ROOT/README.md" || fail "README.md should mention: claude_model"
 
-# R-002: 1つのコードブロックにホスト別フラグを両方入れない（CLI 契約の表は対象外）
+# 1つのコードブロックにホスト別フラグを両方入れない（CLI 契約の表は対象外）
 for f in "$ROOT"/skills/*/SKILL.md; do
   awk '
     /^[[:space:]]*```/ { inblock = !inblock; c = 0; d = 0; next }

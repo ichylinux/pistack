@@ -22,9 +22,9 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    bash <skill-dir>/scripts/new-review-file.sh "<レビュータイトル>"
    ```
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
-   - 出力されたパスを控える。保存先は `<cwd>/.pistack/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
-   - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大60文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
-   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。残したい旧レポートはリネームする（`for f in .pistack/*-REVIEW-*.md; do ... mv ...; done`。手順は README の ichy-review 節）。
+   - 出力されたパスを控える。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
+   - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大60文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/sessions/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
+   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。残したい旧レポートはリネームする（`for f in .pistack/sessions/*-REVIEW-*.md; do ... mv ...; done`。手順は README の ichy-review 節）。
    - 自分でファイル名を組み立てない。スクリプトを使う。
 3. **レビューする**
    - 対象を最後まで読む。推測で書かず、根拠は `path:line` で示す。
@@ -81,7 +81,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 bash <ichy-cleanup-dir>/scripts/pick-resume-session.sh
 ```
 
-`<ichy-cleanup-dir>` は `skills/ichy-cleanup` の絶対パスである。引数なし、`.pistack`、`.pistack/`、`./.pistack` は `<cwd>/.pistack` である。ディレクトリは作らない。
+`<ichy-cleanup-dir>` は `skills/ichy-cleanup` の絶対パスである。引数なし、`.pistack`、`.pistack/`、`./.pistack` は `<cwd>/.pistack/sessions` である。ディレクトリは作らない。
 
 stdout は `no open session`、`resume` の1行、または `choose` と続く行である。再開の判定はこのコマンドだけが行う。
 
@@ -105,10 +105,10 @@ stdout は `no open session`、`resume` の1行、または `choose` と続く�
 - 同じ題材を再レビューするときは新しい番号でファイルを作り、旧ファイルの `status` を `superseded`、新ファイルの `supersedes` に旧ファイル名を書く。`new-review-file.sh` は `supersedes` を書かず、旧レポートの `status` も変えない（旧レポートの `status` と新レポートの `supersedes` は自分で更新する）。
 - 別エージェントはレポートを読んで対応する。指摘本文は書き換えず、`## 対応ログ` に追記し、該当指摘の `状態` を `open` → `fixed` / `wontfix` / `question` に更新する。
 - 依頼が「前回のレビューの対応確認」なら、既存レポートを読み、各 `R-###` の状態を検証して新しいレポートに結果を書く。
-- セッション（同じタイトル）の REVIEW がすべて解決済みになったら `ichy-cleanup` で `<cwd>/.pistack/` を掃除する。REVIEW と SPEC がまとめて削除され、未解決の REVIEW が残るセッションと、`superseded` 以外の SPEC を含むセッション（SPEC のみで未レビューのもの、解決済み REVIEW より後に作られたもの）は削除対象にならない。SPEC がすべて `superseded` の SPEC のみセッションは削除対象になる。
+- セッション（同じタイトル）の REVIEW がすべて解決済みになったら `ichy-cleanup` で `<cwd>/.pistack/sessions/` を掃除する。REVIEW と SPEC がまとめて削除され、未解決の REVIEW が残るセッションと、`superseded` 以外の SPEC を含むセッション（SPEC のみで未レビューのもの、解決済み REVIEW より後に作られたもの）は削除対象にならない。SPEC がすべて `superseded` の SPEC のみセッションは削除対象になる。
 
 ## 注意
 
 - レポートの言語は依頼者の言語（既定は日本語）に合わせる。
 - レビューしていない対象を「確認済み」と書かない。未確認は `## 未確認・前提` に列挙する。
-- レポートは `<cwd>/.pistack/` に置く。スキルは git add しない。
+- レポートは `<cwd>/.pistack/sessions/` に置く。スキルは git add しない。
