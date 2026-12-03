@@ -49,6 +49,13 @@ need 'CURSOR_TRACE_ID' 'the Cursor trace env'
 need 'CURSOR_AGENT' 'the Cursor agent env'
 need 'CURSOR_SESSION_ID' 'the Cursor session env'
 need 'pi --list-models' 'the pi model list command'
+need '| `retro` | `reviewer` | `ichy-retrospective` |' 'the retro worker row'
+grep -F '| `subagent_type` |' "$DOC" | grep -qF 'ichy-retrospective' ||
+  fail "the subagent_type row must name ichy-retrospective"
+child_spawn="$(awk '/^## 子の起動方法/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
+[[ -n "$child_spawn" ]] || fail "shared/hosts.md is missing the child-spawn section"
+printf '%s\n' "$child_spawn" | grep -qF 'ichy-retrospective' ||
+  fail "the child-spawn section must name ichy-retrospective"
 
 # 一覧表: pi / Cursor / Claude Code の3列がヘッダにあり、必須項目の行がすべて埋まっている。
 check_summary_table() { # <doc>
@@ -193,6 +200,7 @@ check_spawn_section() { # <file>
   printf '%s\n' "$s" | grep -qF -- 'ICHY_MODE_CURSOR_MODEL' || { echo "the spawn section must name ICHY_MODE_CURSOR_MODEL" >&2; return 1; }
   printf '%s\n' "$s" | grep -qF -- 'ICHY_MODE_CLAUDE_MODEL' || { echo "the spawn section must name ICHY_MODE_CLAUDE_MODEL" >&2; return 1; }
   printf '%s\n' "$s" | grep -qF -- 'Agent' || { echo "the spawn section must name the claude Agent tool" >&2; return 1; }
+  printf '%s\n' "$s" | grep -qF -- 'ichy-retrospective' || { echo "the spawn section must name ichy-retrospective" >&2; return 1; }
   # pi の行は明示 env から書き、[pi] と親の PI_* を続ける（cursor / claude の行と揃える）。
   local pi_line
   pi_line="$(printf '%s\n' "$s" | grep -E '^[[:space:]]*-[[:space:]]*`pi`')"

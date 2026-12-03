@@ -16,8 +16,10 @@
 # <lowest NNN>`, so a different session that reuses the same slug on the same
 # day is reported as `skip (other session): <path>` and is never overwritten,
 # not even by --force. A RETRO without the identifier (the old form) is matched
-# by the intersection of its `sources`; the identifier is then written on the
-# next --force.
+# by the intersection of its `sources`. The next --force writes the identifier
+# from the recorded session date and the lowest NNN of files on that date, or,
+# when that date has no file left, moves the identifier and the session date
+# together to the current lowest NNN.
 # The identifier depends only on the session's names, never on file contents,
 # and it is fixed by the first run: editing a source file or adding one (even
 # with a lower NNN) keeps the same RETRO and the same identifier. The RETRO is
@@ -233,10 +235,31 @@ fi
 if [[ -n "$existing_retro" ]]; then
   retro="$existing_retro"
   recorded_id="$(retro_frontmatter_field "$retro" session_id | sed -n '1p')"
-  [[ -n "$recorded_id" ]] && session_id="$recorded_id"
   recorded_date="$(retro_frontmatter_field "$retro" session_date | sed -n '1p')"
-  [[ -n "$recorded_date" ]] || recorded_date="$first_date"
-  session_date="$recorded_date"
+  if [[ -n "$recorded_id" ]]; then
+    session_id="$recorded_id"
+    [[ -n "$recorded_date" ]] && session_date="$recorded_date"
+  elif [[ -n "$recorded_date" ]]; then
+    # 旧 RETRO は記録済みの日付を正にする。その日付のファイルが無いときだけ、
+    # 今回の最小 NNN と日付を組で使い、ID と session_date をずらさない。
+    dated_seq=""
+    while IFS= read -r source; do
+      [[ -n "$source" ]] || continue
+      source_base="${source##*/}"
+      [[ "$source_base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+-([0-9]+)-(SPEC|REVIEW|ASK)\.md$ ]] || continue
+      [[ "${BASH_REMATCH[1]}" == "$recorded_date" ]] || continue
+      n=$((10#${BASH_REMATCH[2]}))
+      if [[ -z "$dated_seq" ]] || ((n < dated_seq)); then
+        dated_seq="$n"
+      fi
+    done <<<"$sources"
+    if [[ -n "$dated_seq" ]]; then
+      session_id="$slug/$recorded_date/$dated_seq"
+      session_date="$recorded_date"
+    else
+      session_date="$first_date"
+    fi
+  fi
 fi
 
 [[ -L "$retro" ]] && {

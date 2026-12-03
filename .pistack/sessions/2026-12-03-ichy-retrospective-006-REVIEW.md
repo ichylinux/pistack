@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "2026-12-03-ichy-retrospective-005-REVIEW.md の R-001〜R-006 の解消確認と、対応後の未コミット差分全体（未追跡ファイルを含む）"
 scope: "skills/ichy-retrospective（SKILL.md と scripts 2本）、test/ichy-retrospective、SPEC の識別子要件とレビュー対応節。005 の low 4件は状態の引き継ぎのみ"
 severity: { critical: 0, high: 0, medium: 1, low: 4, info: 1 }
-status: partial
+status: fixed
 supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
 ---
 
@@ -65,7 +65,7 @@ supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
 - 根拠: `/tmp` の再現: `2025-09-09-leg-002-SPEC.md` から RETRO を作成し `session_id` 行だけ削除 → `2025-08-01-leg-001-ASK.md` を追加 → `--force` 後の frontmatter が `session_date: 2025-09-09` / `session_id: "leg/2025-08-01/1"`。`test-new-retro-file.sh:299-352` の旧 RETRO ケースは開始点を動かさないため検出しない。
 - 修正案: 旧 RETRO で `session_id` が無いときは、記録済み `session_date` を正として ID を作る（`<slug>/<recorded session_date>/<その日付のファイルの最小 NNN>`）。該当日付のファイルが無いときだけ今回の最小 NNN を使い、その場合は `session_date` も同時に更新して食い違いを残さない（`:228-230` の `|| recorded_date="$first_date"` を、ID と日付を組で決める形にする）。
 - 確認方法: 自動テスト（integration、`test/ichy-retrospective/test-new-retro-file.sh`）に「`session_id` なし・`session_date` ありの RETRO に、より前の日付の NNN を追加して `--force`」を足し、`session_id` の日付と `session_date` が一致することを assert する。現行実装で落ちることを先に確認してから直す。自動化できない残余はなし。
-- 状態: open
+- 状態: fixed
 
 ### R-003 [low] （005 R-003 を引き継ぎ）SPEC のレビュー対応記録が 003 と 004 で混在し、変更履歴に 004・今回の対応が無い
 - 観点: consistency
@@ -74,7 +74,7 @@ supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
 - 根拠: `:134` の見出し、`:147-148` の履歴2行。今回の SPEC の変更は `:56` の1行のみ（mtime 11:18:52、他の節は不変）。
 - 修正案: §9 の見出しを「レビュー対応（003 の R-001〜R-004／004 の R-001／005 の R-001・R-002）」のようにレポート番号つきにし、004 R-001 と今回の対応（開始点が増減しても同じ RETRO に寄せる）を1行ずつ足す。§10 に `| 2026-12-03 | 002 | 005 R-001/R-002 対応（開始点の増減を同一セッションに寄せる、旧 RETRO のテスト追加） |` を足す。
 - 確認方法: SPEC §9 の各項目がどのレポートのどの ID への対応か本文だけで辿れること。§10 の最終行が今回の修正を指していること。
-- 状態: open
+- 状態: fixed
 
 ### R-004 [low] （005 R-004 を引き継ぎ）TARGET と RETRO 名・`session_id` の開始点の範囲が一致しない
 - 観点: consistency
@@ -83,7 +83,7 @@ supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
 - 根拠: `list-retro-targets.sh:8` のコメント「the lowest NNN file of a deletable session」と `:67` の glob（SPEC / REVIEW のみ）に対し、`new-retro-file.sh:109` は `*-ASK.md` を含む。今回の修正でどちらも変更されていない（mtime 10:23:41 / 11:17:34 の差は ASK の扱い以外）。
 - 修正案: 005 R-004 の修正案のとおり、両スクリプトで開始点のファイル集合（ASK を含めるか）を揃える。揃えないなら、`list-retro-targets.sh:8` のコメントに「開始点は SPEC / REVIEW のみ」と明記し、`new-retro-file.sh` 側の開始点と異なることを書く。
 - 確認方法: 自動テスト（integration、`test/ichy-retrospective/test-list-retro-targets.sh`）に ASK 001 + SPEC 002 の fixture を足し、TARGET の日付・`session_id` の日付・RETRO 名の日付が一致することを assert する。自動化できない残余はなし。
-- 状態: open
+- 状態: wontfix
 
 ### R-005 [low] （005 R-005 を引き継ぎ）`shared/hosts.md` の `retro` 行が doc テストで固定されていない
 - 観点: tests
@@ -92,7 +92,7 @@ supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
 - 根拠: `test/tooling/test-hosts-doc.sh` の `need` 群（`:31-51`）に `retro` / `ichy-retrospective` が無い。`grep -rn retro test/tooling/` は `test-claude-agents.sh:58,65` と `test-link.sh:40,50,62` の stem 一覧にしか当たらない。
 - 修正案: 005 の修正案のとおり、`need '| `retro` | `reviewer` | `ichy-retrospective` |'` と、`subagent_type` の行・子起動方法の段落に `ichy-retrospective` が含まれることの assert を `test-hosts-doc.sh` に足す。
 - 確認方法: 上記 assert を足した状態で `shared/hosts.md` の `retro` 行を削ると `test-hosts-doc.sh` が落ちること（mutation で確認）。手動確認は不要（文字列契約）。自動化できない残余はなし。
-- 状態: open
+- 状態: fixed
 
 ### R-006 [info] RETRO の `title` は開始点のファイルから取るため、`title:` を持たない ASK / REVIEW が開始点になると slug に落ちる
 - 観点: correctness（軽微）
@@ -101,7 +101,7 @@ supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
 - 根拠: `/tmp` の再現: `2025-08-08-a-002-SPEC.md`（`title: "Feature A"`）で RETRO を作成 → `title:` の無い `001-ASK` を追加 → `--force` 後の RETRO が `title: "a"` / `# RETRO: a`。`test-new-retro-file.sh:249-269`（開始点が下がるケース）と `:270-298`（開始日が前にずれるケース）はどちらも `title` を assert していない。
 - 修正案: `title` の取得元を「slug のファイルのうち `title:` を持つもの（SPEC → REVIEW → ASK の順で最初のもの）」に変える。または、既存 RETRO を `--force` で上書きするときは既存の `title`（と見出し）を引き継ぐ。どちらでもよいが、前者のほうが初回生成と再生成で同じ結果になる。
 - 確認方法: 自動テスト（integration、`test/ichy-retrospective/test-new-retro-file.sh`）に「`title:` 無しの ASK が開始点になった状態で `--force` → `title` が slug に落ちない」を足す。現行実装で落ちることを先に確認する。自動化できない残余はなし。
-- 状態: open
+- 状態: wontfix
 
 ## テスト / UAT
 
@@ -154,3 +154,33 @@ supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
   - mutation: SKILL.md の同一セッション条件の行を削除 → `FAIL: SKILL.md is missing the identifier match rule`（復元後 OK）。usage を旧文言に戻す → `FAIL: usage is missing the --force scope`（復元後 OK）。
   - `env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` → `verify: all checks passed`（既存 `test-new-retro-file.sh` の開始点増減・別セッション・旧 RETRO 3種も green）。
 - 触ったファイル: `skills/ichy-retrospective/SKILL.md`、`skills/ichy-retrospective/scripts/new-retro-file.sh`、`test/ichy-retrospective/test-skill-doc.sh`（新規）、`.pistack/sessions/2026-12-03-ichy-retrospective-002-SPEC.md`
+
+### 2026-12-03 R-002 [low] fixed
+
+- 何をしたか: `session_id` の無い旧 RETRO は、記録済み `session_date` とその日付のファイルの最小 NNN から `session_id` を作るようにした。その日付のファイルが残っていないときだけ、今回の最小 NNN と `session_date` を組で更新する。既存の `session_id` がある RETRO は、記録済みの ID と日付を正とする（Q-003。1セッション1ファイルで、日付と識別子をずらさない）。
+- 検証: テスト追加前の現行実装は `a legacy session id uses the recorded date and that date's lowest NNN` で失敗。修正後 `bash test/ichy-retrospective/test-new-retro-file.sh` → `test-new-retro-file: OK`。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` → `verify: all checks passed`。
+- 触ったファイル: `skills/ichy-retrospective/scripts/new-retro-file.sh`、`test/ichy-retrospective/test-new-retro-file.sh`、`.pistack/sessions/2026-12-03-ichy-retrospective-002-SPEC.md`（識別子の1文）
+
+### 2026-12-03 R-003 [low] fixed
+
+- 何をしたか: §9 の見出しを「003 の R-001〜R-004／004 の R-001／005 の R-001・R-002」にし、各項目にレポート番号を付けた。004 R-001（`fingerprint` から `session_id`）と 005 R-001/R-002（開始点が増減しても同じ RETRO）を1項目ずつ足した。§10 の 005 の行は既存。最終行に今回の対応を足した。
+- 検証: SPEC §9 の 003 R-001、003 R-002 / 003 R-003、003 R-004、004 R-001、005 R-001 / 005 R-002 を本文で確認。§10 の最終行は今回の修正。
+- 触ったファイル: `.pistack/sessions/2026-12-03-ichy-retrospective-002-SPEC.md`
+
+### 2026-12-03 R-004 [low] wontfix
+
+- 何をしたか: コードは変えていない。開始点のファイル集合に ASK を含めるかは ASK が答えていない。Q-007 は RETRO の材料に ASK を含めること、Q-004 は削除可能なセッションを対象にすることまでで、TARGET と RETRO 名の最小 NNN の範囲は選んでいない。現状維持。
+- 検証: なし（未変更）。
+- 触ったファイル: なし
+
+### 2026-12-03 R-005 [low] fixed
+
+- 何をしたか: `test-hosts-doc.sh` に、`| `retro` | `reviewer` | `ichy-retrospective` |` の行、`subagent_type` の行、子の起動方法の段落、PdM の起動先の段落が `ichy-retrospective` を含むことの assert を足した（Q-005。retro ワーカーは確定済みの契約）。
+- 検証: `bash test/tooling/test-hosts-doc.sh` → `test-hosts-doc: OK`。`shared/hosts.md` の retro 行を削ると `shared/hosts.md is missing the retro worker row` で exit 1（復元後、行は元の位置に戻っている）。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` → `verify: all checks passed`。
+- 触ったファイル: `test/tooling/test-hosts-doc.sh`
+
+### 2026-12-03 R-006 [info] wontfix
+
+- 何をしたか: コードは変えていない。`title` の取得元（`title:` を持つファイルを順に見るか、既存 RETRO の title を引き継ぐか）は ASK が答えていない。Q-002 は残す5分類、Q-003 はファイル名までで、title の選び方は選んでいない。現状維持。
+- 検証: なし（未変更）。
+- 触ったファイル: なし
