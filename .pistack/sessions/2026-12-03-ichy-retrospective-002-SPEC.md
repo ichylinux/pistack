@@ -53,7 +53,7 @@ supersedes: []
 - [x] FR-003: 同じ slug の `*-ASK.md` を列挙して読み、`Q-###` から決定・理由・学びを拾う（本文の丸写しはしない）。ASK のパスを RETRO の「対象セッション」に記録する。
 - [x] FR-004: 既存 RETRO があるセッションは既定でスキップ（stderr に `skip (exists): <path>`、stdout にパス）。`--force` で上書き。RETRO 名はセッション開始日と slug で一意にし、別の日付で始まった同 slug の別セッションを上書きしない。
 - [x] FR-005: 削除は行わない。SPEC / REVIEW / ASK / RETRO のどれも retro は消さない。
-- [x] セッションの識別子: `<slug>/<セッション開始日>/<最小 NNN の数値>`（RETRO の `session_id`、RETRO 名の日付・slug と同じ開始点から作る）。内容の編集でもファイルの追加でも変わらない。開始点（最小 NNN のファイル）が後から増減しても、既存 RETRO の `session_id` を正として同じセッションとみなし、RETRO は1本のまま `--force` で上書きできる。同じ slug・同じ日付でも、既存 RETRO の `session_id` が一致せず `sources` も交差しなければ別セッションとして扱う。
+- [x] セッションの識別子: `<slug>/<セッション開始日>/<最小 NNN の数値>`（RETRO の `session_id`、RETRO 名の日付・slug と同じ開始点から作る）。内容の編集でもファイルの追加でも変わらない。開始点（最小 NNN のファイル）が後から増減しても、既存 RETRO の `session_id` を正として同じセッションとみなし、RETRO は1本のまま `--force` で上書きできる。同じ slug・同じ日付でも、既存 RETRO の `session_id` が一致せず `sources` も交差しなければ別セッションとして扱う。`session_id` の無い旧 RETRO は、記録済みの `session_date` とその日付のファイルの最小 NNN から `session_id` を作る。その日付のファイルが無いときだけ、今回の最小 NNN に合わせ、`session_date` も同時に更新する。
 - [x] FR-006: `cleanup-reviews.sh` は削除対象セッションと同じ slug の `*-ASK.md` を `DELETE [ASK][<status>]` として表示し、`--apply` で SPEC / REVIEW と一緒に削除する。`--keep-latest` / `--keep-superseded` は ASK を残さない（セッションが解決済みなら ASK は削除）。未解決セッションの ASK は表示して残す。明示パスに ASK を渡すと従来どおり `not a report name` で exit 1。git 管理下の ASK は `--allow-tracked` のときだけ削除する。
 - [x] FR-007: `dispatch.sh retro --title <title> --task <task>` が `skills/ichy-retrospective/SKILL.md` を子に渡し、モデルは `reviewer` ロール設定を使う。`--title` は retro でも必須。`ichy-mode` の標準パターンに「セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す」（`... → review → retro → cleanup --apply`）を追加し、cleanup の前に retro を1回挟む。retro が失敗または RETRO 未保存なら cleanup に進まない。
 - [x] FR-008: `shared/hosts.md` の子起動方法・`subagent_type` 表・ワーカー一覧に `retro` / `ichy-retrospective` を追加する。`agents/ichy-retrospective.md` は `model: inherit` と `disallowedTools: Agent` を持ち、`.cursor/agents/ichy-retrospective.md` を symlink する。
@@ -131,14 +131,16 @@ supersedes: []
   - RETRO 本文の蒸留品質は自動テストで判定していない（テンプレートの節と必須項目だけを検証）
   - bash 4+ 構文は未使用だが、bash 3.2 実機での実行確認は未実施
 
-### レビュー対応（2026-12-03、R-001〜R-004）
+### レビュー対応（003 の R-001〜R-004／004 の R-001／005 の R-001・R-002）
 
-- R-001: 追跡済み `.pistack/sessions/2026-12-02-ichy-setup-cross-host-write-001-ASK.md` の staged 削除は `git checkout HEAD -- <path>` で復元し、`git diff --cached` を空に戻した（作業ツリーと index の両方）。
+- 003 R-001: 追跡済み `.pistack/sessions/2026-12-02-ichy-setup-cross-host-write-001-ASK.md` の staged 削除は `git checkout HEAD -- <path>` で復元し、`git diff --cached` を空に戻した（作業ツリーと index の両方）。
   - 原因（推定）: 実装中にリポジトリルートの実 `.pistack/` を対象に削除系の操作を行い、その削除を stage した。根拠: 削除は HEAD との差分として `D `（staged）で残っており、`cleanup-reviews.sh` の削除は `rm -f`（unstaged）なので、スクリプト単体ではなく stage 操作が伴っている。追跡ファイルを消すには `--allow-tracked` か手動の `rm` / `git rm` が必要で、どちらもこの作業の手順には無い。
   - 再発防止: テストと手順は実リポジトリの `.pistack/` を対象にしない。書き込み・削除の検証はすべて `mktemp -d` の下で行う（`test/ichy-retrospective/*` は既にそうなっている）。実リポジトリで `cleanup-reviews.sh --apply` を実行しない。
   - 確認: `./scripts/verify.sh` の実行前後で `git status --short .pistack` が変化しないこと（実行前 = 実行後、未追跡のセッション 3 件のみ）。
-- R-002 / R-003: `new-retro-file.sh` は `.pistack` と `.pistack/sessions` の symlink を `refusing symlink` で拒否し、論理パスと `pwd -P` の両方で `<...>/.pistack/sessions` 配下かを検査する（外は `not under .pistack/sessions` で exit 1）。
-- R-004: RETRO の frontmatter に `session_id`（`<slug>/<セッション開始日>/<最小 NNN>`。内容に依存しないセッションの識別子）を記録する。既存 RETRO の session_id が一致するか、session_id の無い既存 RETRO の `sources` が交差すれば同一セッションとして同じ RETRO を `--force` で上書きする（開始点が後から増減しても1本のまま）。どちらも成り立たないときだけ別セッションとして既定 `skip (other session)`、`--force` でも `refusing to overwrite another session` で拒否する。
+- 003 R-002 / 003 R-003: `new-retro-file.sh` は `.pistack` と `.pistack/sessions` の symlink を `refusing symlink` で拒否し、論理パスと `pwd -P` の両方で `<...>/.pistack/sessions` 配下かを検査する（外は `not under .pistack/sessions` で exit 1）。
+- 003 R-004: 同日・同 slug の別セッションは上書きしない。当初は最小 NNN ファイルの内容ハッシュ（`fingerprint`）で判定し、004 R-001 で内容に依存しない `session_id` に置き換えた。
+- 004 R-001: RETRO の frontmatter に `session_id`（`<slug>/<セッション開始日>/<最小 NNN>`。内容に依存しないセッションの識別子）を記録する。既存 RETRO の `session_id` が一致するか、`session_id` の無い旧 RETRO の `sources` が交差すれば同一セッションとして同じ RETRO を `--force` で上書きする。どちらも成り立たないときだけ別セッションとして既定 `skip (other session)`、`--force` でも `refusing to overwrite another session` で拒否する。
+- 005 R-001 / 005 R-002: 開始点（最小 NNN）が後から増減しても、既存 RETRO の `session_id` が一致するか `sources` が交差すれば同一セッションとして同じ RETRO に寄せ、1本のまま `--force` で上書きする（`session_date` も初回の値のまま）。旧 RETRO の3ケース（交差、非交差、由来なし）をテストに追加した。
 
 ## 10. 変更履歴
 
@@ -148,3 +150,4 @@ supersedes: []
 | 2026-12-03 | 002 | 初回実装（全 AC 達成、`./scripts/verify.sh` 成功） |
 | 2026-12-03 | 002 | 005 R-001/R-002 対応（開始点が増減しても `session_id` 一致か `sources` 交差で同一セッションに寄せる。旧 RETRO の3ケースをテスト） |
 | 2026-12-03 | 002 | 006 R-001 対応（SKILL.md・usage・§9 の R-004 を上記の挙動に合わせ、判定語を doc テストで固定） |
+| 2026-12-03 | 002 | 006 対応（旧 RETRO の session_id は記録済み session_date とその日付の最小 NNN から作る。§9 をレポート番号で辿れるようにした） |

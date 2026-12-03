@@ -316,6 +316,51 @@ assert_status 0 "$ec" "--force must be allowed on a legacy RETRO of the same ses
 assert_not_contains "$(cat "$retro_legacy")" 'MANUAL-G' "a legacy RETRO whose sources intersect is the same session"
 assert_contains "$(cat "$retro_legacy")" 'session_id: "legacy/2025-10-10/1"' "--force writes the session id into a legacy RETRO"
 
+# --- 旧 RETRO に、より前の日付のファイルを足しても session_id の日付は session_date と一致する ---
+d_legacy_move="$tmpd/proj-legacy-move"
+s_legacy_move="$d_legacy_move/.pistack/sessions"
+mkdir -p "$s_legacy_move"
+printf '%s\n' '---' 'title: "LegacyMove"' '---' >"$s_legacy_move/2025-09-09-leg-002-SPEC.md"
+"$NR" "$s_legacy_move/2025-09-09-leg-002-SPEC.md" >/dev/null
+retro_legacy_move="$d_legacy_move/.pistack/retrospecives/2025-09-09-leg-RETRO.md"
+grep -v '^session_id:' "$retro_legacy_move" >"$tmpd/legacy-move-body.md"
+cat "$tmpd/legacy-move-body.md" >"$retro_legacy_move"
+printf '%s\n' '---' 'status: done' '---' >"$s_legacy_move/2025-08-01-leg-001-ASK.md"
+out_legacy_move=""
+set +e
+out_legacy_move="$("$NR" "$s_legacy_move/2025-09-09-leg-002-SPEC.md" --force 2>"$tmpd/legacy-move.err")"
+ec=$?
+set -e
+assert_status 0 "$ec" "--force must rewrite a legacy RETRO after an earlier file appears"
+[[ "$out_legacy_move" == "$retro_legacy_move" ]] || fail "a legacy RETRO must keep its path when the start point moves (got $out_legacy_move)"
+move_body="$(cat "$retro_legacy_move")"
+assert_contains "$move_body" 'session_date: 2025-09-09' "a legacy RETRO keeps the recorded session date"
+assert_contains "$move_body" 'session_id: "leg/2025-09-09/2"' "a legacy session id uses the recorded date and that date's lowest NNN"
+[[ "$(find "$d_legacy_move/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "moving the start point of a legacy RETRO must not create a second file"
+
+# --- 記録済みの日付のファイルが残っていない旧 RETRO は、ID と session_date を組で更新する ---
+d_legacy_gone="$tmpd/proj-legacy-gone"
+s_legacy_gone="$d_legacy_gone/.pistack/sessions"
+mkdir -p "$s_legacy_gone"
+printf '%s\n' '---' 'title: "LegacyGone"' '---' >"$s_legacy_gone/2025-09-09-gone-002-SPEC.md"
+printf '%s\n' '---' 'status: fixed' '---' >"$s_legacy_gone/2025-10-10-gone-003-REVIEW.md"
+"$NR" "$s_legacy_gone/2025-09-09-gone-002-SPEC.md" >/dev/null
+retro_legacy_gone="$d_legacy_gone/.pistack/retrospecives/2025-09-09-gone-RETRO.md"
+grep -v '^session_id:' "$retro_legacy_gone" >"$tmpd/legacy-gone-body.md"
+cat "$tmpd/legacy-gone-body.md" >"$retro_legacy_gone"
+rm -f "$s_legacy_gone/2025-09-09-gone-002-SPEC.md"
+out_legacy_gone=""
+set +e
+out_legacy_gone="$("$NR" "$s_legacy_gone/2025-10-10-gone-003-REVIEW.md" --force 2>"$tmpd/legacy-gone.err")"
+ec=$?
+set -e
+assert_status 0 "$ec" "--force must rewrite a legacy RETRO when the recorded date is gone"
+[[ "$out_legacy_gone" == "$retro_legacy_gone" ]] || fail "a legacy RETRO keeps its path when the recorded date's file is gone (got $out_legacy_gone)"
+gone_body="$(cat "$retro_legacy_gone")"
+assert_contains "$gone_body" 'session_date: 2025-10-10' "session_date moves with the id when the recorded date has no file"
+assert_contains "$gone_body" 'session_id: "gone/2025-10-10/3"' "the session id uses the remaining file's date and NNN"
+
 # --- 旧 RETRO でも sources が交差しなければ別セッション（上書きしない） ---
 d_legacy2="$tmpd/proj-legacy-other"
 s_legacy2="$d_legacy2/.pistack/sessions"
