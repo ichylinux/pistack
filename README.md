@@ -154,6 +154,58 @@ PdM、実装者、レビューワが使うモデルと thinking level を設定�
 
 [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
 
+## セッションの流れ
+
+1つの依頼は1つのレビュータイトルで進む。この図は説明であり、手順の正本は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) の標準パターンと、各ワーカーの SKILL.md にあるセッションファイルの役割である。依頼の種類は入口で一度決まり、序盤ゲートのあとも同じ依頼の続きである。
+
+```mermaid
+flowchart TD
+  req["依頼"] --> fetch["origin を取得"]
+  fetch -->|失敗| halt["子を起動しない"]
+  fetch -->|成功| kind{"依頼"}
+  kind -->|レビューして| revOnly["ichy-review が REVIEW を .pistack/sessions/ に書く。指摘の正。序盤ゲートは走らない"]
+  revOnly --> revEnd["残件を返して終了"]
+  kind -->|解決済みを掃除して| dry["ichy-cleanup のドライラン。PdM は直接削除しない。序盤ゲートは走らない"]
+  dry --> confirm{"削除の承認"}
+  confirm -->|承認| apply["ichy-cleanup が解決済みセッションの SPEC と REVIEW と ASK を削除する。RETRO は残す"]
+  confirm -->|承認しない| noDel["削除しない"]
+  kind -->|指摘に対応して| gate["序盤ゲート。ASK は PdM が書く。ichy-ask は子にしない"]
+  kind -->|レビューして直して| gate
+  kind -->|実装して| gate
+  kind -->|セッション完了まで進める| gate
+  kind -->|仕様だけ先に| gate
+  gate -->|質問が無い| noAsk["質問が無いので ASK は作らない"]
+  gate -->|質問がある| ask["質問と回答を ASK として .pistack/sessions/ に残す。done まで子を起動しない"]
+  noAsk --> route{"同じ依頼の続き"}
+  ask --> route
+  route -->|指摘に対応して| pick["対象の REVIEW を特定する"]
+  pick --> fixOnce["ichy-fix が渡された REVIEW の open を1回だけ直す。周回しない"]
+  fixOnce --> fixEnd["1回で終了"]
+  route -->|レビューして直して| loopRev["ichy-review が同タイトルで REVIEW を .pistack/sessions/ に書く。指摘の正"]
+  loopRev --> loopMust{"must-fix"}
+  loopMust -->|1行以上。最大3周| loopFix["ichy-fix が REVIEW の open を直す"]
+  loopFix --> loopRev
+  loopMust -->|空| loopRetro["ichy-retrospective が RETRO を .pistack/retrospecives/ に1回書く。決定と学び。削除しない"]
+  loopRetro -->|保存できた| loopKeep["SPEC と REVIEW と ASK を残す。cleanup しない"]
+  loopRetro -->|失敗| loopRetroFail["cleanup しない"]
+  loopMust -->|残ったまま打切| loopStop["retro を起動しない"]
+  route -->|実装して| exec["ichy-execute が SPEC を .pistack/sessions/ に書く。目的、スコープ、要件、受け入れ基準が実装の正。SPEC を書いたあと初回実装してから review に入る"]
+  route -->|セッション完了まで進める| exec
+  exec --> implRev["ichy-review が同タイトルで SPEC と変更差分をレビューし、REVIEW を .pistack/sessions/ に書く"]
+  implRev --> implMust{"must-fix"}
+  implMust -->|1行以上。最大3周| implFix["ichy-fix が REVIEW の open を直す"]
+  implFix --> implRev
+  implMust -->|空| implRetro["ichy-retrospective が RETRO を .pistack/retrospecives/ に1回書く。決定と学び。削除しない"]
+  implRetro -->|失敗| retroFail["cleanup しない"]
+  implRetro -->|保存できた| tail{"依頼"}
+  tail -->|実装して| keep["SPEC と REVIEW と ASK を残す。cleanup しない"]
+  tail -->|セッション完了まで進める| clean["そのタイトルの SPEC と REVIEW と ASK を ichy-cleanup が削除する。RETRO は残す"]
+  implMust -->|残ったまま打切| implStop["retro を起動しない。cleanup しない"]
+  route -->|仕様だけ先に| specOnly["ichy-execute が仕様だけの SPEC を .pistack/sessions/ に書く"]
+  specOnly --> specRev["ichy-review が SPEC をレビューし REVIEW を書く"]
+  specRev --> specEnd["別依頼の実装へ同じ ASK と、レビューした SPEC のパスを渡し、序盤ゲートはやり直さない"]
+```
+
 ## スキルを追加する
 
 1. `skills/<skill-name>/SKILL.md` を作る（frontmatter に `name` と `description`。description に「いつ使うか」を書く）
