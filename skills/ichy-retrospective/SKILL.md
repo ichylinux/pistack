@@ -70,7 +70,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | ASK が `status: done` | 材料に含める | 決定の理由が ASK に残る |
 | ASK が `status: abandoned` / `in-progress` | 材料に含める（確度を書く） | 未確定の決定を確定として書かない |
 
-- RETRO の名前と `session_id` は最初の実行時のセッション開始日（最小 `NNN` のファイルの日付）と slug で決まり、以後変わらない。開始点が後から増減しても、既存 RETRO の `session_id` が一致するか `sources` が交差すれば同一セッションとみなし、同じ RETRO を `--force` で上書きする（`session_date` も初回の値のまま）。
+- RETRO の名前と `session_id` は最初の実行時のセッション開始日（SPEC / REVIEW のうち最小 `NNN` のファイルの日付。ASK は材料であり、開始日・タイトル・NNN を決めない）と slug で決まり、以後変わらない。開始点が後から増減しても、既存 RETRO の `session_id` が一致するか `sources` が交差すれば同一セッションとみなし、同じ RETRO を `--force` で上書きする（`session_date` も初回の値のまま）。
 - 既存 RETRO を上書きするのは `--force` を明示したときだけである。`--force` は同じセッションの再蒸留にだけ効き、`session_id` が一致せず `sources` も交差しない RETRO は拒否する。
 - `session_id` の無い旧 RETRO の `sources` 交差は、「同一セッション」と「同名ファイルを作り直した別セッション」を区別できない（既知の限界）。迷ったら上書きせず skipped として報告する。
 - 削除は行わない。ASK も SPEC / REVIEW も RETRO も残す。

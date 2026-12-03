@@ -97,7 +97,14 @@ function sessionKey(ctx: ExtensionContext): string {
   return realpathOrNull(cwd) ?? cwd;
 }
 
-function stateFilePath(ctx: ExtensionContext, root: string | null): string | null {
+type StateBody = {
+  file: string;
+  mtimeMs: number;
+  size: number;
+  lines: string[];
+};
+
+function stateFilePath(root: string | null, key: string): string | null {
   const override = process.env.ICHY_MODE_TITLE_STATE;
   if (override && override.length > 0) return override;
   if (!root) return null;
@@ -105,9 +112,9 @@ function stateFilePath(ctx: ExtensionContext, root: string | null): string | nul
   while (tmp.endsWith("/")) tmp = tmp.slice(0, -1);
   if (tmp.length === 0) tmp = "/tmp";
   // リポジトリだけだと同じチェックアウトを使う別セッションと衝突する。
-  // 親セッション id（無ければ親の cwd）まで含める。
-  const key = `${root}/${sessionKey(ctx)}`.split("/").join("_").split(":").join("_");
-  return path.join(tmp, `pistack-subagent-title-${key}`);
+  // 親セッション id（無ければ親の cwd）まで含める。key は呼び出し側が一度だけ解決する。
+  const raw = `${root}/${key}`.split("/").join("_").split(":").join("_");
+  return path.join(tmp, `pistack-subagent-title-${raw}`);
 }
 
 // 期限行が無いファイル（旧 dispatch / 手書き）は、更新からの経過時間で古さを判定する。
@@ -119,24 +126,45 @@ function sanitize(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 
-function readOverlay(ctx: ExtensionContext, root: string | null): { skill: string; model: string } | null {
-  const file = stateFilePath(ctx, root);
+function readOverlay(
+  root: string | null,
+  key: string,
+  cache: { body: StateBody | null },
+): { skill: string; model: string } | null {
+  const file = stateFilePath(root, key);
   if (!file) return null;
-  let text: string;
-  let stat: ReturnType<typeof statSync>;
+  let stat: ReturnType<typeof statSync> | undefined;
   try {
-    stat = statSync(file);
-    // 他人が用意したファイルをタイトルに使わない
-    if (typeof process.getuid === "function" && stat.uid !== process.getuid()) return null;
-    text = readFileSync(file, "utf8");
+    stat = statSync(file, { throwIfNoEntry: false });
   } catch {
+    cache.body = null;
     return null;
   }
-  const lines = text.split("\n");
+  if (!stat) {
+    cache.body = null;
+    return null;
+  }
+  // 他人が用意したファイルをタイトルに使わない
+  if (typeof process.getuid === "function" && stat.uid !== process.getuid()) return null;
+  let lines: string[];
+  const prev = cache.body;
+  if (prev && prev.file === file && prev.mtimeMs === stat.mtimeMs && prev.size === stat.size) {
+    lines = prev.lines;
+  } else {
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      return null;
+    }
+    lines = text.split("\n");
+    cache.body = { file, mtimeMs: stat.mtimeMs, size: stat.size, lines };
+  }
   const skill = sanitize(lines[0] ?? "");
   if (!skill || skill.includes(" ") || skill.includes("\t")) return null;
   const model = sanitize(lines[1] ?? "");
   // 3行目は dispatch.sh が書く期限（epoch 秒）。あれば mtime より優先する。
+  // 期限の経過は tick ごとに見る。ファイルの再読込は mtime と size が変わったときだけ。
   const expiry = (lines[2] ?? "").trim();
   if (/^\d+$/.test(expiry)) {
     if (Date.now() > Number(expiry) * 1000) return null;
@@ -166,9 +194,18 @@ export default function (pi: ExtensionAPI) {
   let overlayShown: string | null = null;
   let overlaying = false;
   let returnActive: string | null = null;
+  // セッション key の実パス解決は tick の外で一度だけ行う。
+  let sessionKeyCache: string | null = null;
+  const overlayCache: { body: StateBody | null } = { body: null };
 
   function remember(ctx: ExtensionContext) {
     uiCtx = ctx;
+    if (sessionKeyCache === null) sessionKeyCache = sessionKey(ctx);
+  }
+
+  function currentOverlay(ctx: ExtensionContext) {
+    if (sessionKeyCache === null) sessionKeyCache = sessionKey(ctx);
+    return readOverlay(root, sessionKeyCache, overlayCache);
   }
 
   // 接頭辞の算出に使う。拡張は base だけでは書かない。
@@ -203,7 +240,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   function apply(ctx: ExtensionContext) {
-    const overlay = readOverlay(ctx, root);
+    const overlay = currentOverlay(ctx);
     if (overlay) {
       beginOverlay(ctx, overlay.skill, overlay.model, true);
       return;
@@ -218,7 +255,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   function refreshOverlay(ctx: ExtensionContext) {
-    const overlay = readOverlay(ctx, root);
+    const overlay = currentOverlay(ctx);
     if (overlay) {
       beginOverlay(ctx, overlay.skill, overlay.model, false);
       return;
@@ -226,6 +263,7 @@ export default function (pi: ExtensionAPI) {
     endOverlay(ctx);
   }
 
+  // tick は stat だけ。中身は mtime と size が変わったときだけ読む。
   const timer = setInterval(() => {
     if (uiCtx) refreshOverlay(uiCtx);
   }, 50);
@@ -240,7 +278,9 @@ export default function (pi: ExtensionAPI) {
   }
 
   pi.on("session_start", async (_event, ctx) => {
-    remember(ctx);
+    sessionKeyCache = sessionKey(ctx);
+    overlayCache.body = null;
+    uiCtx = ctx;
   });
 
   pi.on("before_agent_start", async (event, ctx) => {

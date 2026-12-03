@@ -111,4 +111,40 @@ printf '%s\n' "$out2" | awk -F'\t' '$1 == "TARGET" { print $2 }' | grep -qxF lat
 printf '%s\n' "$out2" | grep -qF '2025-01-05-later-003-ASK.md' &&
   fail "the ASK of a pending SPEC session must not be listed"
 
+# ASK が最古 NNN でも、TARGET の日付と RETRO 名の日付は SPEC/REVIEW の最小 NNN で一致する
+cat >"$s/2025-01-01-askfirst-001-ASK.md" <<'EOF'
+---
+title: "From Ask"
+status: done
+---
+EOF
+cat >"$s/2025-02-02-askfirst-002-SPEC.md" <<'EOF'
+---
+title: "From Spec"
+status: implemented
+---
+EOF
+mk_review "$s/2025-02-02-askfirst-003-REVIEW.md" fixed fixed
+out="$("$LST" "$s")"
+assert_row TARGET askfirst "$s/2025-02-02-askfirst-002-SPEC.md" \
+  "TARGET should be the lowest SPEC/REVIEW even when an ASK has a lower NNN"
+assert_row ASK askfirst "$s/2025-01-01-askfirst-001-ASK.md" \
+  "the earlier ASK is still an ASK row and not the TARGET"
+NR="$ROOT/skills/ichy-retrospective/scripts/new-retro-file.sh"
+retro_out="$("$NR" "$s/2025-02-02-askfirst-002-SPEC.md" 2>"$tmpd/askfirst.err")"
+retro_expected="$d/.pistack/retrospecives/2025-02-02-askfirst-RETRO.md"
+[[ "$retro_out" == "$retro_expected" ]] ||
+  fail "RETRO date should match the TARGET date (got $retro_out)"
+retro_body="$(cat "$retro_expected")"
+[[ "$retro_body" == *'title: "From Spec"'* ]] ||
+  fail "RETRO title should come from the lowest SPEC/REVIEW, not the ASK"
+[[ "$retro_body" == *'session_date: 2025-02-02'* ]] ||
+  fail "session date should be the TARGET file's date"
+[[ "$retro_body" == *'session_id: "askfirst/2025-02-02/2"'* ]] ||
+  fail "session id NNN should be the lowest SPEC/REVIEW"
+[[ "$retro_body" == *"$s/2025-01-01-askfirst-001-ASK.md"* ]] ||
+  fail "the ASK remains a source"
+[[ "$retro_body" != *'title: "From Ask"'* ]] ||
+  fail "ASK title must not name the RETRO"
+
 echo "test-list-retro-targets: OK"

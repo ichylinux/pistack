@@ -5,8 +5,10 @@
 #   list-retro-targets.sh [dir|report.md|spec.md]
 #
 # stdout is TSV, one row per file:
-#   TARGET  <slug>  <session file>   (the lowest NNN file of a deletable session)
-#   ASK     <slug>  <ask file>       (same slug as a TARGET row)
+#   TARGET  <slug>  <session file>   (the lowest NNN SPEC or REVIEW of a deletable
+#                                     session; its date is the session start date)
+#   ASK     <slug>  <ask file>       (same slug as a TARGET row; an ASK does not
+#                                     set the start date or become the TARGET)
 # A session with an unresolved REVIEW, a SPEC-only session, and a session with a
 # newer unreviewed SPEC never appear. The deletion rule lives in
 # cleanup-reviews.sh; this script runs its dry run and reads the DELETE lines

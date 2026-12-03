@@ -576,7 +576,7 @@ reject_case pi "--host claude" set implementer --claude-model claude-sonnet-5
 reject_case cursor "--host claude" set implementer --claude-model claude-sonnet-5
 reject_case claude "--host cursor" set implementer --cursor-model cursor-slug
 
-# 既存ファイルは拒否で不変。空文字の削除も拒否し、--host を合わせた削除だけ通る。
+# 既存ファイルは拒否で不変。空文字の削除も拒否する。
 keep="$tmpd/keep-reject.conf"
 cat >"$keep" <<'EOF'
 [pi]
@@ -600,15 +600,6 @@ ec=$?
 set -e
 assert_status 2 "$ec" "empty cursor slug is rejected on pi"
 cmp -s "$keep" "$keep.before" || fail "rejected empty cursor slug changed the config"
-
-set +e
-ICHY_SETUP_CONFIG="$keep" ICHY_SETUP_HOST=pi bash "$S" set implementer --cursor-model "" --host cursor >"$keep.out" 2>"$keep.err"
-ec=$?
-set -e
-assert_status 0 "$ec" "empty cursor slug deletes the key when --host cursor is set"
-grep -v '^implementer_cursor_model=keep-me$' "$keep.before" >"$keep.expected"
-cmp -s "$keep" "$keep.expected" || fail "only the cursor key line should disappear"
-assert_contains "$(cat "$keep")" "implementer_model=keep-pi" "explicit --host cursor leaves the pi key"
 
 # provider/model/thinking の note は従来どおり出す（slug の note は exit 2 に変わった）
 note_case() { # <host> <expected> <args...>

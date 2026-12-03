@@ -91,9 +91,9 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 `ichy-models.sh launch <role> --host <host>` は、`pi` なら起動コマンド、`cursor` なら `cursor-model: <slug>`、`claude` なら `claude-model: <slug>`、未設定なら `inherit` を出す。
 
-検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると、検出ホストと違う slug は exit 2 になる）。
+検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると、選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違う slug は exit 2 になる）。
 
-`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が検出ホストと違うセクションを指すときは exit 2 で拒否する（`--host <書き込み先>` を明示すれば書ける）。`dispatch.sh` は `[pi]` だけを読む。
+`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。`dispatch.sh` は `[pi]` だけを読む。
 
 ## ネスト禁止
 
@@ -133,7 +133,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 同じ skill と label を状態ファイルへ書く。パスは `ICHY_MODE_TITLE_STATE` が空でなければそのファイル。空なら `${TMPDIR:-/tmp}/pistack-subagent-title-<key>` で、`<key>` はリポジトリルートの実パスと、親セッションの id（空なら親の cwd の実パス）を `/` でつないだ文字列の `/` と `:` を `_` にしたもの。1行目が skill、2行目が label、3行目が期限（epoch 秒。`--timeout` + 60秒）。書けないときは警告を1行出して続行し、子は起動する。子の終了時（成功、失敗、タイムアウト、シグナル）に消す。`--dry-run` では行もファイルも出さない。
 
-セッション id は両者で同じ値を使う。`dispatch.sh` は bash ツールが子に注入する `PI_SESSION_ID` を読む。pi は `PI_SESSION_ID` を bash / powershell ツールの子プロセスにだけ注入し、拡張の `process.env` には入れない。したがって拡張は環境変数ではなく、`ExtensionContext` の `ctx.sessionManager.getSessionId()` を key にする（環境変数は ctx から取れないときの上書きにだけ使う）。
+セッション id は両者で同じ値を使う。`dispatch.sh` は bash ツールが子に注入する `PI_SESSION_ID` を読む。pi は `PI_SESSION_ID` を bash / powershell ツールの子プロセスにだけ注入し、拡張の `process.env` には入れない。したがって拡張は環境変数ではなく、`ExtensionContext` の `ctx.sessionManager.getSessionId()` を key にする（環境変数は ctx から取れないときの上書きにだけ使う）。この一致は bash ツールが `PI_SESSION_ID` を子に注入する構成（pi の既定）が前提である。`exposeSessionEnvironment: false` で bash ツールを作り直す構成ではタイトルは出ない（stderr のモデル行と PdM の報告は影響を受けない）。
 
 `extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。ファイルがある間、タイトルは子の skill と label になる。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
 

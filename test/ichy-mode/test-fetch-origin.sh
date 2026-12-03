@@ -139,6 +139,7 @@ stop_needles=(
   'ignored file would be overwritten'
   '衝突しない無視ファイルは止めない。'
   '未追跡の `.pistack` とその配下だけは未コミットにしない。'
+  '現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。'
   '他 worktree が既定ブランチを checkout しているときと、rebase / merge / cherry-pick の途中は、先端と一致していても止める。'
   'checkout blocked'
   'detached で先端と一致しないときは止める。'
@@ -776,6 +777,34 @@ assert_eq "$(sha "$WORK" feature)" "$feature" "pistack clash moved feature"
 assert_eq "$(sha "$WORK" HEAD)" "$feature" "pistack clash moved HEAD"
 assert_eq "$(branch_of "$WORK")" "feature" "pistack clash left feature"
 assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "local-session" "pistack clash replaced the session"
+
+# 作業ツリーが動いたあとに post-checkout が失敗しても、既定ブランチは先端のまま。
+pair hook-ff
+git -C "$WORK" switch -q -c feature
+printf 'feat\n' >"$WORK/feat.txt"
+git -C "$WORK" add feat.txt
+git -C "$WORK" commit -qm feat
+feature="$(sha "$WORK" feature)"
+main_before="$(sha "$WORK" main)"
+advance hook-remote 'from-origin'
+tip="$(sha "$ORIGIN" HEAD)"
+[[ "$main_before" != "$tip" ]] || fail "setup: main should be behind the tip"
+cat >"$WORK/.git/hooks/post-checkout" <<'EOF'
+#!/bin/sh
+exit 1
+EOF
+chmod +x "$WORK/.git/hooks/post-checkout"
+run_at "$WORK"
+assert_eq "$run_status" 0 "post-checkout failure still checks out"
+assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "post-checkout stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "post-checkout wrote stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$tip" "post-checkout missed the tip"
+assert_eq "$(sha "$WORK" main)" "$tip" "post-checkout left main behind"
+assert_eq "$(sha "$WORK" feature)" "$feature" "post-checkout moved feature"
+assert_eq "$(branch_of "$WORK")" "main" "post-checkout stayed off main"
+cmp -s "$WORK/file.txt" "$ORIGIN/file.txt" || fail "post-checkout did not update the tracked file"
+porcelain="$(git -C "$WORK" -c color.ui=false status --porcelain=v1 -- file.txt)"
+[[ -z "$porcelain" ]] || fail "post-checkout left a staged change (got [$porcelain])"
 
 # --- 他 worktree と rebase の途中では ref を動かさない -----------------------
 
