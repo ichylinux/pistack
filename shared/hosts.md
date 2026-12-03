@@ -18,9 +18,9 @@ pistack のスキルは3つのホストで動く。呼び出し記法・子の�
 
 PdM が子の起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
 
-- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`、なければ `[pi]` の provider / model / thinking、なければ親の `PI_*`。
-- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承。
-- `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。
+- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`、なければ `[pi]` の provider / model / thinking、なければ親の `PI_*`。エフォートだけは、その起動の判断で替える。渡し方は「子起動時のエフォート」。
+- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > `cursor_model` > 親の継承。エフォートだけは、その起動の判断で替える。渡し方は「子起動時のエフォート」。
+- `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。エフォートだけは、その起動の判断で替える。渡し方は「子起動時のエフォート」。
 - `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、子の作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
 
 ## 一覧
@@ -93,7 +93,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると、選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違う slug は exit 2 になる）。
 
-`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。`dispatch.sh` は `[pi]` だけを読む。
+`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。`dispatch.sh` は `[pi]` だけを読む。保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。
 
 ## ネスト禁止
 
@@ -127,6 +127,8 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 `dispatch.sh` は、`--dry-run` でないとき、子の起動前に stderr へ1行出す。値は dry-run の `provider` / `model` / `thinking` と同じ解決値である。
 
+親がその1回だけ前置した `ICHY_MODE_THINKING` は明示 env としてこの解決に入る。報告に使うのはこの解決値であり、保存値そのものではない。
+
 `dispatch: model <role> <skill> <label>`
 
 `role` は `review` / `fix` / `execute` / `cleanup` / `retro`。`skill` は `ichy-review` / `ichy-fix` / `ichy-execute` / `ichy-cleanup` / `ichy-retrospective`。`retro` の skill は `ichy-retrospective`。
@@ -141,4 +143,28 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 ### Cursor / Claude Code
 
-`dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。
+`dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。保存した slug ではない。
+
+## 子起動時のエフォート
+
+保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。親がその起動の中身で選んだエフォートだけを、その起動に使う。モデルの族と provider は変えない。`models.conf` は書き換えない。判断の手順は ichy-mode の SKILL.md にある。ここは渡し方だけを書く。
+
+### pi
+
+その1回の `dispatch.sh` だけ、選んだ値を `ICHY_MODE_THINKING` として命令の前置で付ける。後続の子へ export しない。優先順（明示 env > 設定 > 親の `PI_REASONING_LEVEL`）は変えない。選んだ値が、この優先順で付く値と同じときは前置しない。未設定で親の値も無いときは thinking を足さない。`off` と `none` は、保存されていない限り前置しない。
+
+### Cursor / Claude Code
+
+解決した slug のエフォート接尾辞だけを替えてから、Task / `Agent` の `model` に渡す。明示 env（`ICHY_MODE_CURSOR_MODEL` / `ICHY_MODE_CLAUDE_MODEL`）も基の slug であり、エフォートの固定ではない。設定の slug も同じである。
+
+替え方は `bash <skill-dir>/scripts/effort-slug.sh --slug <slug> --effort <level>` である。stdout の1行が新しい slug である。難易度の判断はスクリプトがしない。同じエフォートなら元の slug が返る。接尾辞が無ければ、族を推測して slug を作らず、そのまま起動する。level が8語の外、引数が不正のときは exit 2 で、stdout に slug を出さない。そのときも族を推測して slug を作らず、解決した値のまま起動する。`inherit` と、接尾辞の無いモデル名も同じである。
+
+末尾の `fast` はエフォートではない。エフォートは `fast` の直前のトークンであり、`fast` は残す。直前がエフォート語でなければ exit 2 とし、そのまま起動する。
+
+使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は、保存されていない限り親が選ばない。
+
+`--show --slug <slug>` は、今のエフォートトークンだけを stdout に出す。無ければ exit 2。
+
+### 報告
+
+報告のモデル行は、保存値ではなく、その起動に実際に渡した値である。子が自分で書いたモデルは使わない。pi は `dispatch.sh` が stderr に出した label である。前置した `ICHY_MODE_THINKING` は明示 env としてその label に入る。Cursor / Claude Code は Task / `Agent` に渡した slug だけである。effort を別に足さない。省略したときは `inherit`。
