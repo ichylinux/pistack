@@ -50,10 +50,10 @@ supersedes: []
 
 - [x] FR-001: `ichy-retrospective` はセッションから「決定と理由 / 学び・教訓 / 再利用できるパターン / 想定外だったこと / 次回への申し送り」を抽出し、`.pistack/retrospecives/<session-date>-<slug>-RETRO.md` に1セッション1ファイルで保存する。決定は「背景・決定・理由・影響」で書く。
 - [x] FR-002: 単独起動の既定対象は、`cleanup-reviews.sh` のドライランが `DELETE` と判定するセッション（同じ slug は1つにまとめる）だけ。PdM からは引数のセッション（`YYYY-MM-DD-<slug>-<NNN>-(SPEC|REVIEW).md`）を対象にする。抽出手順は共通。
-- [x] FR-003: 同じ slug の `*-ASK.md` を列挙して読み、`Q-###` から決定・理由・学びを拾う（本文の丸写しはしない）。ASK のパスを RETRO の「対象セッション」に記録する。
+- [x] FR-003: 同じ slug の `*-ASK.md` を列挙して読み、`Q-###` から決定・理由・学びを拾う（本文の丸写しはしない）。ASK のパスは RETRO に記録しない。cleanup が SPEC / REVIEW / ASK を消したあとも RETRO は残るので、セッションのファイルパスもファイル名も書かない。
 - [x] FR-004: 既存 RETRO があるセッションは既定でスキップ（stderr に `skip (exists): <path>`、stdout にパス）。`--force` で上書き。RETRO 名はセッション開始日と slug で一意にし、別の日付で始まった同 slug の別セッションを上書きしない。
 - [x] FR-005: 削除は行わない。SPEC / REVIEW / ASK / RETRO のどれも retro は消さない。
-- [x] セッションの識別子: `<slug>/<セッション開始日>/<最小 NNN の数値>`（SPEC / REVIEW の最小 NNN。ASK は開始点に含めない。RETRO の `session_id`、RETRO 名の日付・slug と同じ開始点から作る）。内容の編集でもファイルの追加でも変わらない。開始点（最小 NNN のファイル）が後から増減しても、既存 RETRO の `session_id` を正として同じセッションとみなし、RETRO は1本のまま `--force` で上書きできる。同じ slug・同じ日付でも、既存 RETRO の `session_id` が一致せず `sources` も交差しなければ別セッションとして扱う。`session_id` の無い旧 RETRO は、記録済みの `session_date` とその日付の SPEC / REVIEW の最小 NNN から `session_id` を作る。その日付の SPEC / REVIEW が無いときだけ、今回の最小 NNN に合わせ、`session_date` も同時に更新する。
+- [x] セッションの識別子: `<slug>/<セッション開始日>/<最小 NNN の数値>`（SPEC / REVIEW の最小 NNN。ASK は開始点に含めない。RETRO の `session_id`、RETRO 名の日付・slug と同じ開始点から作る）。内容の編集でもファイルの追加でも変わらない。開始ファイルが残ったまま開始点が下がっても、既存 RETRO の `session_id` を正として同じセッションとみなし、RETRO は1本のまま `--force` で上書きできる。同じ slug・同じ日付でも、`session_id` が一致せず、その開始日と NNN の SPEC / REVIEW も残っていなければ別セッションとして扱う。開始ファイルを消した残りは別セッションである（ファイル一覧を残すと、cleanup で消えるファイルへの参照になる）。新しい RETRO には `sources` もファイルパスも書かない。`session_id` の無い旧 RETRO だけは、記録済みの `sources` が交差すれば同一セッションとし、その `session_date` とその日付の SPEC / REVIEW の最小 NNN から `session_id` を作る。その日付の SPEC / REVIEW が無いときだけ、今回の最小 NNN に合わせ、`session_date` も同時に更新する。書き換え後の RETRO には `sources` を書き戻さない。
 - [x] FR-006: `cleanup-reviews.sh` は削除対象セッションと同じ slug の `*-ASK.md` を `DELETE [ASK][<status>]` として表示し、`--apply` で SPEC / REVIEW と一緒に削除する。`--keep-latest` / `--keep-superseded` は ASK を残さない（セッションが解決済みなら ASK は削除）。未解決セッションの ASK は表示して残す。明示パスに ASK を渡すと従来どおり `not a report name` で exit 1。git 管理下の ASK は `--allow-tracked` のときだけ削除する。
 - [x] FR-007: `dispatch.sh retro --title <title> --task <task>` が `skills/ichy-retrospective/SKILL.md` を子に渡し、モデルは `reviewer` ロール設定を使う。`--title` は retro でも必須。`ichy-mode` の標準パターンに「セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す」（`... → review → retro → cleanup --apply`）を追加し、cleanup の前に retro を1回挟む。retro が失敗または RETRO 未保存なら cleanup に進まない。
 - [x] FR-008: `shared/hosts.md` の子起動方法・`subagent_type` 表・ワーカー一覧に `retro` / `ichy-retrospective` を追加する。`agents/ichy-retrospective.md` は `model: inherit` と `disallowedTools: Agent` を持ち、`.cursor/agents/ichy-retrospective.md` を symlink する。
@@ -69,7 +69,7 @@ supersedes: []
 ## 5. 受け入れ基準
 
 - [x] AC-001: `skills/ichy-retrospective/scripts/list-retro-targets.sh` が、cleanup で DELETE になる slug だけを `TARGET` 行で出し、未解決・SPEC のみ・未レビュー SPEC のあるセッションを出さない。同じ slug は1行にまとめる。同 slug の ASK は `ASK` 行、解決済みでないセッションの ASK は出さない。
-- [x] AC-002: `new-retro-file.sh <session path>` が `<parent>/retrospecives/<session-date>-<slug>-RETRO.md` を作り、stdout に絶対パスを出す。ファイルは 0600、ディレクトリは 0700。テンプレートに 5 分類（決定と理由の「背景・決定・理由・影響」を含む）と、同 slug の ASK / SPEC / REVIEW のパスが入る。
+- [x] AC-002: `new-retro-file.sh <session path>` が `<parent>/retrospecives/<session-date>-<slug>-RETRO.md` を作り、stdout に絶対パスを出す。ファイルは 0600、ディレクトリは 0700。テンプレートに 5 分類（決定と理由の「背景・決定・理由・影響」を含む）が入る。同 slug の ASK / SPEC / REVIEW のパスもファイル名も入れない。
 - [x] AC-003: 既存 RETRO があるとき `new-retro-file.sh` は内容を変えず stderr に `skip (exists): <path>`、exit 0。`--force` は上書きする。同 slug でもセッション開始日が違えば別ファイルになる。
 - [x] AC-004: `cleanup-reviews.sh` のドライランが解決済みセッションの ASK を `DELETE [ASK][done]` で出し、`--apply` で SPEC / REVIEW と一緒に消す。`--keep-latest` / `--keep-superseded` でも ASK は消える。未解決セッションの ASK は `KEEP ... <- session unresolved` で残る。
 - [x] AC-005: ASK を明示パスで渡すと exit 1 で `not a report name`（従来どおり）。git 管理下の ASK は既定で残り、`--allow-tracked` で消える。
@@ -86,7 +86,7 @@ supersedes: []
   - 変更: `skills/ichy-mode/SKILL.md`、`skills/ichy-mode/scripts/dispatch.sh`、`skills/ichy-cleanup/SKILL.md`、`skills/ichy-cleanup/scripts/cleanup-reviews.sh`、`test/ichy-cleanup/test-cleanup-reviews.sh`、`test/ichy-mode/test-dispatch.sh`、`test/tooling/test-hosts-doc.sh`、`test/tooling/test-skill-host-drift.sh`、`test/tooling/test-claude-agents.sh`、`shared/hosts.md`、`README.md`。
 - 既存パターンとの整合:
   - 対象列挙は cleanup の判定を再利用する。`list-retro-targets.sh` は `cleanup-reviews.sh` のドライラン出力の `DELETE` 行から slug を拾い、同じディレクトリの `*-ASK.md` を突き合わせる（判定を二重実装しない）。
-  - RETRO 名は SPEC / REVIEW のうち最小 `NNN` のファイルの日付（セッション開始日）を使い、再実行しても同じパスになる。ASK は sources に入るが、開始日・タイトル・`session_id` の NNN は決めない。`list-retro-targets.sh` の TARGET はその SPEC / REVIEW なので、TARGET の日付と RETRO 名の日付は一致する。
+  - RETRO 名は SPEC / REVIEW のうち最小 `NNN` のファイルの日付（セッション開始日）を使い、再実行しても同じパスになる。ASK は材料であり、開始日・タイトル・`session_id` の NNN は決めない。パスは RETRO に書かない。`list-retro-targets.sh` の TARGET はその SPEC / REVIEW なので、TARGET の日付と RETRO 名の日付は一致する。
   - ASK の削除は cleanup のセッション判定（解決済み）に従い、SPEC / REVIEW の履歴フラグとは独立させる。ASK の内容は RETRO に移っている前提。
 - データ・API・権限: RETRO は `.pistack/retrospecives/`（sessions の兄弟）。スクリプトは symlink を拒否し、既存 RETRO を `--force` なしで上書きしない。
 - 代替案と却下理由:
@@ -99,7 +99,7 @@ supersedes: []
 | ID | 層 | ケース | 期待結果 |
 | --- | --- | --- | --- |
 | AC-001 | integration | 解決済み / 未解決 / SPEC のみ / 未レビュー SPEC / ASK ありのディレクトリで `list-retro-targets.sh` | 解決済み slug の `TARGET` とその `ASK` 行だけ。未解決 slug の ASK は出ない |
-| AC-002 | integration | 空のプロジェクトで `new-retro-file.sh <REVIEW path>` | `retrospecives/<session-date>-<slug>-RETRO.md` が 0600 で作られ、5 分類と ASK / SPEC / REVIEW のパスを含む |
+| AC-002 | integration | 空のプロジェクトで `new-retro-file.sh <REVIEW path>` | `retrospecives/<session-date>-<slug>-RETRO.md` が 0600 で作られ、5 分類を含み、ASK / SPEC / REVIEW のパスは含まない |
 | AC-003 | integration | 2回目の `new-retro-file.sh`、`--force`、別日付の同 slug | 2回目は `skip (exists)` で内容不変、`--force` で上書き、別日付は別ファイル |
 | AC-004 | integration | ASK ありの解決済みセッションを `cleanup-reviews.sh`（ドライラン / `--apply` / `--keep-latest` / `--keep-superseded`）、未解決セッション | `DELETE [ASK]` 表示、`--apply` で ASK も消える、フラグでも消える、未解決は `KEEP ... <- session unresolved` |
 | AC-005 | integration | ASK の明示パス、git 管理下の ASK | 明示パスは exit 1 `not a report name`、追跡 ASK は既定で残り `--allow-tracked` で消える |
@@ -141,7 +141,8 @@ supersedes: []
 - 003 R-004: 同日・同 slug の別セッションは上書きしない。当初は最小 NNN ファイルの内容ハッシュ（`fingerprint`）で判定し、004 R-001 で内容に依存しない `session_id` に置き換えた。
 - 004 R-001: RETRO の frontmatter に `session_id`（`<slug>/<セッション開始日>/<最小 NNN>`。内容に依存しないセッションの識別子）を記録する。既存 RETRO の `session_id` が一致するか、`session_id` の無い旧 RETRO の `sources` が交差すれば同一セッションとして同じ RETRO を `--force` で上書きする。どちらも成り立たないときだけ別セッションとして既定 `skip (other session)`、`--force` でも `refusing to overwrite another session` で拒否する。
 - 005 R-001 / 005 R-002: 開始点（最小 NNN）が後から増減しても、既存 RETRO の `session_id` が一致するか `sources` が交差すれば同一セッションとして同じ RETRO に寄せ、1本のまま `--force` で上書きする（`session_date` も初回の値のまま）。旧 RETRO の3ケース（交差、非交差、由来なし）をテストに追加した。
-- 003 R-005: セッション開始日・タイトル・`session_id` の NNN は SPEC / REVIEW の最小 NNN に揃えた。ASK は sources に残し、TARGET にはしない。ASK がより小さい NNN でも、TARGET の日付と RETRO 名の日付は一致する。
+- 003 R-005: セッション開始日・タイトル・`session_id` の NNN は SPEC / REVIEW の最小 NNN に揃えた。ASK は当時 sources に残し、TARGET にはしない。ASK がより小さい NNN でも、TARGET の日付と RETRO 名の日付は一致する。
+- その後: 新しい RETRO には `sources` もセッションのファイルパスもファイル名も書かない。cleanup が SPEC / REVIEW / ASK を消すため。同一セッションは `session_id` の一致か、記録済みの開始 SPEC / REVIEW が残っていること。開始ファイルを消した残りは別セッション。`session_id` の無い旧 RETRO だけ `sources` の交差を読む。書き換えでは `sources` を書き戻さない。
 
 ## 10. 変更履歴
 
@@ -153,3 +154,4 @@ supersedes: []
 | 2026-12-03 | 002 | 006 R-001 対応（SKILL.md・usage・§9 の R-004 を上記の挙動に合わせ、判定語を doc テストで固定） |
 | 2026-12-03 | 002 | 006 対応（旧 RETRO の session_id は記録済み session_date とその日付の最小 NNN から作る。§9 をレポート番号で辿れるようにした） |
 | 2026-12-03 | 002 | 003 R-005 対応（開始点は SPEC / REVIEW の最小 NNN。ASK は sources のみ） |
+| 2026-12-03 | 002 | RETRO からセッションファイルのパスとファイル名を外す。cleanup が消すファイルを参照しない。同一セッションは `session_id` か、残っている開始 SPEC / REVIEW。旧 RETRO だけ `sources` 交差 |

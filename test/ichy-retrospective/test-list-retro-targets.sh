@@ -142,8 +142,10 @@ retro_body="$(cat "$retro_expected")"
   fail "session date should be the TARGET file's date"
 [[ "$retro_body" == *'session_id: "askfirst/2025-02-02/2"'* ]] ||
   fail "session id NNN should be the lowest SPEC/REVIEW"
-[[ "$retro_body" == *"$s/2025-01-01-askfirst-001-ASK.md"* ]] ||
-  fail "the ASK remains a source"
+[[ "$retro_body" != *"$s/2025-01-01-askfirst-001-ASK.md"* ]] ||
+  fail "the ASK path must not be recorded in the RETRO"
+[[ "$retro_body" != *'.pistack/sessions'* ]] ||
+  fail "the RETRO must not reference session files"
 [[ "$retro_body" != *'title: "From Ask"'* ]] ||
   fail "ASK title must not name the RETRO"
 

@@ -65,9 +65,12 @@ assert_contains "$body" 'slug: "demo"' "frontmatter slug"
 assert_contains "$body" 'session_date: 2025-01-01' "frontmatter session date is the lowest NNN file's date"
 assert_contains "$body" 'session_id: "demo/2025-01-01/1"' "frontmatter session id is slug/date/lowest NNN"
 assert_contains "$body" '# RETRO: Demo Feature' "heading uses the session title"
-assert_contains "$body" "$s/2025-01-01-demo-001-SPEC.md" "SPEC path is a source"
-assert_contains "$body" "$s/2025-01-01-demo-002-REVIEW.md" "REVIEW path is a source"
-assert_contains "$body" "$s/2025-01-01-demo-003-ASK.md" "the same-slug ASK is a source"
+assert_contains "$body" '## 対象セッション' "session section"
+assert_not_contains "$body" '.pistack/sessions' "a RETRO must not reference session files"
+assert_not_contains "$body" 'sources:' "a RETRO must not record sources"
+assert_not_contains "$body" '-SPEC.md' "a RETRO must not name a SPEC file"
+assert_not_contains "$body" '-REVIEW.md' "a RETRO must not name a REVIEW file"
+assert_not_contains "$body" '-ASK.md' "a RETRO must not name an ASK file"
 assert_contains "$body" '## 決定と理由' "decision section"
 assert_contains "$body" '## 学び・教訓' "lesson section"
 assert_contains "$body" '## 再利用できるパターン' "reusable pattern section"
@@ -244,7 +247,7 @@ printf '%s\n' '---' 'status: fixed' '---' >"$s_edit/2025-07-07-edit-002-REVIEW.m
 "$NR" "$s_edit/2025-07-07-edit-001-SPEC.md" --force >/dev/null 2>"$tmpd/edit-force.err"
 assert_not_contains "$(cat "$retro_edit")" 'MANUAL-E' "an edited and extended session must still be the same session"
 assert_contains "$(cat "$retro_edit")" 'session_id: "edit/2025-07-07/1"' "the session id survives edits and additions"
-assert_contains "$(cat "$retro_edit")" "$s_edit/2025-07-07-edit-002-REVIEW.md" "the new file is recorded as a source"
+assert_not_contains "$(cat "$retro_edit")" '.pistack/sessions' "an added file must not be recorded as a path"
 
 # --- 開始点が後から下がっても、同じセッションの RETRO は1本のまま ---
 d_lower="$tmpd/proj-lower"
@@ -265,7 +268,7 @@ assert_status 0 "$ec" "a session that gained an earlier NNN must be overwritable
 [[ "$out_lower" == "$retro_lower" ]] || fail "a session that gained an earlier NNN keeps its RETRO (got $out_lower)"
 assert_not_contains "$(cat "$retro_lower")" 'MANUAL-L' "an added earlier file must still be the same session"
 assert_contains "$(cat "$retro_lower")" 'session_id: "lower/2025-08-08/2"' "the session id must not follow the lowest NNN downwards"
-assert_contains "$(cat "$retro_lower")" "$s_lower/2025-08-08-lower-001-ASK.md" "the added earlier file is recorded as a source"
+assert_not_contains "$(cat "$retro_lower")" '.pistack/sessions' "an added earlier ASK must not be recorded as a path"
 
 # --- 開始日が後から前にずれても、2本目の RETRO を作らない ---
 d_early="$tmpd/proj-early"
@@ -303,9 +306,20 @@ mkdir -p "$s_legacy"
 printf '%s\n' '---' 'title: "Legacy"' '---' >"$s_legacy/2025-10-10-legacy-001-SPEC.md"
 "$NR" "$s_legacy/2025-10-10-legacy-001-SPEC.md" >/dev/null
 retro_legacy="$d_legacy/.pistack/retrospecives/2025-10-10-legacy-RETRO.md"
-# session_id を落として旧 RETRO の形にする
-{ grep -v '^session_id:' "$retro_legacy"; printf '%s\n' 'MANUAL-G'; } >"$tmpd/legacy-body.md"
-cat "$tmpd/legacy-body.md" >"$retro_legacy"
+# 旧 RETRO は session_id が無く、sources だけを持つ。新しい RETRO は sources を書かないので、ここで手で置く。
+spec_legacy="$(cd "$s_legacy" && pwd)/2025-10-10-legacy-001-SPEC.md"
+cat >"$retro_legacy" <<EOF
+---
+title: "Legacy"
+slug: "legacy"
+session_date: 2025-10-10
+date: 2025-10-10
+sources:
+  - "$spec_legacy"
+status: draft
+---
+MANUAL-G
+EOF
 out_legacy=""
 set +e
 out_legacy="$("$NR" "$s_legacy/2025-10-10-legacy-001-SPEC.md" --force 2>"$tmpd/legacy-force.err")"
@@ -315,6 +329,8 @@ assert_status 0 "$ec" "--force must be allowed on a legacy RETRO of the same ses
 [[ "$out_legacy" == "$retro_legacy" ]] || fail "a legacy RETRO must keep its path (got $out_legacy)"
 assert_not_contains "$(cat "$retro_legacy")" 'MANUAL-G' "a legacy RETRO whose sources intersect is the same session"
 assert_contains "$(cat "$retro_legacy")" 'session_id: "legacy/2025-10-10/1"' "--force writes the session id into a legacy RETRO"
+assert_not_contains "$(cat "$retro_legacy")" 'sources:' "rewriting a legacy RETRO must drop sources"
+assert_not_contains "$(cat "$retro_legacy")" "$spec_legacy" "rewriting a legacy RETRO must drop the session path"
 
 # --- 旧 RETRO に、より前の日付のファイルを足しても session_id の日付は session_date と一致する ---
 d_legacy_move="$tmpd/proj-legacy-move"
@@ -323,8 +339,18 @@ mkdir -p "$s_legacy_move"
 printf '%s\n' '---' 'title: "LegacyMove"' '---' >"$s_legacy_move/2025-09-09-leg-002-SPEC.md"
 "$NR" "$s_legacy_move/2025-09-09-leg-002-SPEC.md" >/dev/null
 retro_legacy_move="$d_legacy_move/.pistack/retrospecives/2025-09-09-leg-RETRO.md"
-grep -v '^session_id:' "$retro_legacy_move" >"$tmpd/legacy-move-body.md"
-cat "$tmpd/legacy-move-body.md" >"$retro_legacy_move"
+spec_legacy_move="$(cd "$s_legacy_move" && pwd)/2025-09-09-leg-002-SPEC.md"
+cat >"$retro_legacy_move" <<EOF
+---
+title: "LegacyMove"
+slug: "leg"
+session_date: 2025-09-09
+date: 2025-09-09
+sources:
+  - "$spec_legacy_move"
+status: draft
+---
+EOF
 printf '%s\n' '---' 'status: done' '---' >"$s_legacy_move/2025-08-01-leg-001-ASK.md"
 out_legacy_move=""
 set +e
@@ -336,6 +362,8 @@ assert_status 0 "$ec" "--force must rewrite a legacy RETRO after an earlier file
 move_body="$(cat "$retro_legacy_move")"
 assert_contains "$move_body" 'session_date: 2025-09-09' "a legacy RETRO keeps the recorded session date"
 assert_contains "$move_body" 'session_id: "leg/2025-09-09/2"' "a legacy session id uses the recorded date and that date's lowest NNN"
+assert_not_contains "$move_body" 'sources:' "rewriting a moved legacy RETRO must drop sources"
+assert_not_contains "$move_body" "$spec_legacy_move" "rewriting a moved legacy RETRO must drop the session path"
 [[ "$(find "$d_legacy_move/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
   fail "moving the start point of a legacy RETRO must not create a second file"
 
@@ -347,8 +375,21 @@ printf '%s\n' '---' 'title: "LegacyGone"' '---' >"$s_legacy_gone/2025-09-09-gone
 printf '%s\n' '---' 'status: fixed' '---' >"$s_legacy_gone/2025-10-10-gone-003-REVIEW.md"
 "$NR" "$s_legacy_gone/2025-09-09-gone-002-SPEC.md" >/dev/null
 retro_legacy_gone="$d_legacy_gone/.pistack/retrospecives/2025-09-09-gone-RETRO.md"
-grep -v '^session_id:' "$retro_legacy_gone" >"$tmpd/legacy-gone-body.md"
-cat "$tmpd/legacy-gone-body.md" >"$retro_legacy_gone"
+gone_dir="$(cd "$s_legacy_gone" && pwd)"
+spec_legacy_gone="$gone_dir/2025-09-09-gone-002-SPEC.md"
+review_legacy_gone="$gone_dir/2025-10-10-gone-003-REVIEW.md"
+cat >"$retro_legacy_gone" <<EOF
+---
+title: "LegacyGone"
+slug: "gone"
+session_date: 2025-09-09
+date: 2025-09-09
+sources:
+  - "$spec_legacy_gone"
+  - "$review_legacy_gone"
+status: draft
+---
+EOF
 rm -f "$s_legacy_gone/2025-09-09-gone-002-SPEC.md"
 out_legacy_gone=""
 set +e
@@ -360,6 +401,8 @@ assert_status 0 "$ec" "--force must rewrite a legacy RETRO when the recorded dat
 gone_body="$(cat "$retro_legacy_gone")"
 assert_contains "$gone_body" 'session_date: 2025-10-10' "session_date moves with the id when the recorded date has no file"
 assert_contains "$gone_body" 'session_id: "gone/2025-10-10/3"' "the session id uses the remaining file's date and NNN"
+assert_not_contains "$gone_body" 'sources:' "rewriting a legacy RETRO must not write the remaining path back"
+assert_not_contains "$gone_body" "$review_legacy_gone" "rewriting a legacy RETRO must drop the remaining session path"
 
 # --- 旧 RETRO でも sources が交差しなければ別セッション（上書きしない） ---
 d_legacy2="$tmpd/proj-legacy-other"
@@ -417,5 +460,67 @@ ec=$?
 set -e
 assert_status 1 "$ec" "--force must not overwrite a RETRO with no provenance"
 assert_contains "$(cat "$retro_legacy3")" 'MANUAL-B' "a RETRO with no provenance must stay unchanged"
+
+# --- 開始 SPEC が残ったまま、より小さい NNN の SPEC を足しても同じ RETRO ---
+d_lspec="$tmpd/proj-lower-spec"
+s_lspec="$d_lspec/.pistack/sessions"
+mkdir -p "$s_lspec"
+printf '%s\n' '---' 'title: "LowerSpec"' '---' >"$s_lspec/2025-08-08-lspec-002-SPEC.md"
+"$NR" "$s_lspec/2025-08-08-lspec-002-SPEC.md" >/dev/null
+retro_lspec="$d_lspec/.pistack/retrospecives/2025-08-08-lspec-RETRO.md"
+printf '%s\n' 'MANUAL-S' >>"$retro_lspec"
+printf '%s\n' '---' 'title: "Earlier"' '---' >"$s_lspec/2025-08-08-lspec-001-SPEC.md"
+out_lspec="$("$NR" "$s_lspec/2025-08-08-lspec-002-SPEC.md" 2>"$tmpd/lspec.err")"
+[[ "$out_lspec" == "$retro_lspec" ]] || fail "a lower SPEC must keep the same RETRO (got $out_lspec)"
+grep -qF "skip (exists): $retro_lspec" "$tmpd/lspec.err" || fail "a lower SPEC is the same session"
+assert_contains "$(cat "$retro_lspec")" 'MANUAL-S' "skip must not overwrite when a lower SPEC is added"
+"$NR" "$s_lspec/2025-08-08-lspec-002-SPEC.md" --force >/dev/null
+body_lspec="$(cat "$retro_lspec")"
+assert_not_contains "$body_lspec" 'MANUAL-S' "--force overwrites the same session after a lower SPEC"
+assert_contains "$body_lspec" 'session_id: "lspec/2025-08-08/2"' "the session id must not follow a lower SPEC"
+assert_not_contains "$body_lspec" '.pistack/sessions' "a lower SPEC must not be recorded as a path"
+[[ "$(find "$d_lspec/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "a lower SPEC must not create a second RETRO"
+
+# --- より前の日付の SPEC を足しても、開始ファイルが残っていれば RETRO は1本 ---
+d_edate="$tmpd/proj-early-spec"
+s_edate="$d_edate/.pistack/sessions"
+mkdir -p "$s_edate"
+printf '%s\n' '---' 'title: "EarlySpec"' '---' >"$s_edate/2025-09-09-edate-002-SPEC.md"
+"$NR" "$s_edate/2025-09-09-edate-002-SPEC.md" >/dev/null
+retro_edate="$d_edate/.pistack/retrospecives/2025-09-09-edate-RETRO.md"
+printf '%s\n' '---' 'title: "EarlierDate"' '---' >"$s_edate/2025-08-01-edate-001-SPEC.md"
+out_edate="$("$NR" "$s_edate/2025-08-01-edate-001-SPEC.md" 2>"$tmpd/edate.err")"
+[[ "$out_edate" == "$retro_edate" ]] || fail "an earlier SPEC must keep the recorded RETRO (got $out_edate)"
+grep -qF "skip (exists): $retro_edate" "$tmpd/edate.err" || fail "an earlier SPEC is the same session"
+[[ ! -e "$d_edate/.pistack/retrospecives/2025-08-01-edate-RETRO.md" ]] ||
+  fail "an earlier SPEC must not create a second RETRO"
+"$NR" "$s_edate/2025-08-01-edate-001-SPEC.md" --force >/dev/null
+body_edate="$(cat "$retro_edate")"
+assert_contains "$body_edate" 'session_id: "edate/2025-09-09/2"' "the session id must not follow an earlier SPEC"
+assert_contains "$body_edate" 'session_date: 2025-09-09' "the session date must not follow an earlier SPEC"
+assert_not_contains "$body_edate" '.pistack/sessions' "an earlier SPEC must not be recorded as a path"
+
+# --- 開始 SPEC を消した残りは、ファイル一覧を残さないので別セッション ---
+d_sg="$tmpd/proj-start-gone"
+s_sg="$d_sg/.pistack/sessions"
+mkdir -p "$s_sg"
+printf '%s\n' '---' 'title: "StartGone"' '---' >"$s_sg/2025-08-08-sg-001-SPEC.md"
+printf '%s\n' '---' 'status: fixed' '---' >"$s_sg/2025-08-08-sg-003-REVIEW.md"
+"$NR" "$s_sg/2025-08-08-sg-001-SPEC.md" >/dev/null
+retro_sg="$d_sg/.pistack/retrospecives/2025-08-08-sg-RETRO.md"
+printf '%s\n' 'MANUAL-SG' >>"$retro_sg"
+rm -f "$s_sg/2025-08-08-sg-001-SPEC.md"
+out_sg="$("$NR" "$s_sg/2025-08-08-sg-003-REVIEW.md" 2>"$tmpd/sg.err")"
+[[ "$out_sg" == "$retro_sg" ]] || fail "a removed start file should still report the RETRO path (got $out_sg)"
+grep -qF "skip (other session): $retro_sg" "$tmpd/sg.err" ||
+  fail "removing the start file makes the remainder another session"
+set +e
+"$NR" "$s_sg/2025-08-08-sg-003-REVIEW.md" --force >/dev/null 2>"$tmpd/sg-force.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "--force must not overwrite a RETRO whose start file is gone"
+grep -qF 'refusing to overwrite another session' "$tmpd/sg-force.err" || fail "removed start file refusal message"
+assert_contains "$(cat "$retro_sg")" 'MANUAL-SG' "the RETRO stays when the start file is gone"
 
 echo "test-new-retro-file: OK"

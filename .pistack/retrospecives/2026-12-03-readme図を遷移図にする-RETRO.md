@@ -3,9 +3,6 @@ title: "README図を遷移図にする"
 slug: "readme図を遷移図にする"
 session_date: 2026-12-03
 date: 2026-12-03
-sources:
-  - "/agent/repos/pistack/.pistack/sessions/2026-12-03-readme図を遷移図にする-001-SPEC.md"
-  - "/agent/repos/pistack/.pistack/sessions/2026-12-03-readme図を遷移図にする-002-REVIEW.md"
 session_id: "readme図を遷移図にする/2026-12-03/1"
 status: draft
 ---
@@ -16,9 +13,6 @@ status: draft
 
 - slug: readme図を遷移図にする
 - セッション開始日: 2026-12-03
-- ファイル:
-  - /agent/repos/pistack/.pistack/sessions/2026-12-03-readme図を遷移図にする-001-SPEC.md
-  - /agent/repos/pistack/.pistack/sessions/2026-12-03-readme図を遷移図にする-002-REVIEW.md
 
 ## 決定と理由
 
@@ -54,7 +48,7 @@ status: draft
 
 ### D-005 前の flowchart SPEC は supersede せず、status も変えない
 
-- 背景: `.pistack/sessions/2026-12-03-readmeセッションワークフロー図-001-SPEC.md` は flowchart を要求し、status: implemented である。この依頼は新しい作業である。
+- 背景: 前の依頼は flowchart を要求し、status: implemented である。この依頼は新しい作業である。
 - 決定: この SPEC の `supersedes` は空。前の SPEC は改訂せず、status も変えない。ファイルも変えない。
 - 理由: SPEC の参照根拠とやらないこと。レビューはそのファイルを読み、今回の差分は触っていないと確認した。
 - 影響: flowchart を要求する implemented の SPEC と、`stateDiagram-v2` を要求する implemented の SPEC が併存する。現行の README の図の契約は今回の SPEC である。
@@ -84,7 +78,7 @@ status: draft
 ## 次回への申し送り
 
 - 指摘は無し。severity は全0。status は ok。fix は0回。対応ログは空。次のアクションはなし。残課題はなし。未解決の質問はなし。判断はなし。ASK は無い。
-- 前の SPEC `.pistack/sessions/2026-12-03-readmeセッションワークフロー図-001-SPEC.md` は flowchart を要求したまま status: implemented。今回は supersede していない。現行の図の契約は今回の SPEC。
+- 前の flowchart の仕様は status: implemented のまま。今回は supersede していない。現行の図の契約は、stateDiagram-v2 にするこの決定である。
 - 初回レビューの must-fix が空で fix を0回にして retro へ進む経路は図に無い。手順の正本は `skills/ichy-mode/SKILL.md`。
 - レビューは `./scripts/verify.sh` と `bash test/tooling/test-docs-pistack.sh` を再実行していない。実装メモではどちらも exit 0。NFR-002 はスイート全体の exit 0 を受け入れに含めない。再確認する合格は `bash test/tooling/test-readme-session-flow.sh` の exit 0。
 - mermaid 12.4.1 はブロックを文法として受理した。Node 上では描画前の DOMPurify で止まった。描画の目視はしていない。受け入れには含まない。
