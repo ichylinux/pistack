@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "2026-12-03-ichy-retrospective-005-REVIEW.md の R-001〜R-006 の解消確認と、対応後の未コミット差分全体（未追跡ファイルを含む）"
 scope: "skills/ichy-retrospective（SKILL.md と scripts 2本）、test/ichy-retrospective、SPEC の識別子要件とレビュー対応節。005 の low 4件は状態の引き継ぎのみ"
 severity: { critical: 0, high: 0, medium: 1, low: 4, info: 1 }
-status: fixed
+status: superseded
 supersedes: ["2026-12-03-ichy-retrospective-005-REVIEW.md"]
 ---
 
