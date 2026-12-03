@@ -176,16 +176,14 @@ stateDiagram-v2
   review1 --> fix: レビューして直して
   fix --> review2: レビューして直して
   review2 --> retro
-  retro --> [*]: レビューして直して
+  retro --> cleanup
   [*] --> execute: 実装して
   execute --> review1
   review1 --> fix: 実装して
   fix --> review2: 実装して
-  retro --> [*]: 実装して
   [*] --> execute: セッション完了まで進める
   review1 --> fix: セッション完了まで進める
   fix --> review2: セッション完了まで進める
-  retro --> cleanup: セッション完了まで進める
   [*] --> execute: 仕様だけ先に
   review1 --> [*]: 仕様だけ先に
 ```
