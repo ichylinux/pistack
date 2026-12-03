@@ -725,7 +725,6 @@ assert_contains "$(cat "$hosts_doc")" "ichy-retrospective" "hosts names the retr
 assert_contains "$(cat "$hosts_doc")" "model slug" "hosts names the non-pi slug"
 assert_contains "$(cat "$hosts_doc")" "exposeSessionEnvironment" "hosts names the bash session injection prerequisite"
 assert_contains "$(cat "$readme")" "子が終わると ichy-mode に戻す" "README restores ichy-mode"
-assert_contains "$(cat "$readme")" "専用の「モデル」行" "README names the report line"
 assert_not_contains "$(cat "$readme")" "親はずっと" "README no longer says the parent title stays"
 line64="$(sed -n '64p' "$hosts_doc")"
 line104="$(sed -n '104p' "$hosts_doc")"

@@ -111,29 +111,6 @@ lacks skills/ichy-mode/SKILL.md 'Q-001'
 lacks skills/ichy-mode/SKILL.md 'Q-002'
 lacks skills/ichy-mode/SKILL.md 'Q-003'
 
-mode_section="$(awk '
-  /^### ichy-mode$/ { f=1; next }
-  /^### / && f { exit }
-  f { print }
-' README.md)"
-[[ -n "$mode_section" ]] || fail "README.md should have a ### ichy-mode section"
-for needle in \
-  'fetch-origin.sh' \
-  'origin/HEAD' \
-  '未完了セッションの判定、序盤ゲート、子の起動より前' \
-  'ワーカーは取得しない' \
-  '子は起動しない' \
-  '作業ツリーは動かさない' \
-  'ホスト差分にはしない' \
-  '現在ブランチが既定ブランチで、先行または分岐のため fast-forward できないときは止める。' \
-  '既定ブランチ以外は、そのコミットを残して作業ツリーを先端に合わせる。'
-do
-  grep -qF -- "$needle" <<<"$mode_section" \
-    || fail "README.md ichy-mode section should mention: $needle"
-done
-grep -qF -- 'Q-001' <<<"$mode_section" \
-  && fail "README.md ichy-mode section should not mention Q-001" || true
-
 stop_needles=(
   '先端が追跡されていない無視ファイルと同じパスを持つときは止める。'
   'ignored file would be overwritten'
@@ -150,17 +127,10 @@ stop_needles=(
 )
 for needle in "${stop_needles[@]}"; do
   has skills/ichy-mode/SKILL.md "$needle"
-  grep -qF -- "$needle" <<<"$mode_section" \
-    || fail "README.md ichy-mode section should mention: $needle"
 done
 
-# sequencer の停止は、同じ説明を1回だけ書く。
-for doc in skills/ichy-mode/SKILL.md; do
-  count="$(grep -oF -- 'rebase / merge / cherry-pick の途中は' "$doc" | wc -l)"
-  assert_eq "$count" 1 "$doc should mention the sequencer stop once"
-done
-assert_eq "$(grep -oF -- 'rebase / merge / cherry-pick の途中は' <<<"$mode_section" | wc -l)" 1 \
-  "README.md ichy-mode section should mention the sequencer stop once"
+count="$(grep -oF -- 'rebase / merge / cherry-pick の途中は' skills/ichy-mode/SKILL.md | wc -l)"
+assert_eq "$count" 1 "skills/ichy-mode/SKILL.md should mention the sequencer stop once"
 
 lacks skills/ichy-mode/HOSTS.md 'fetch-origin'
 lacks skills/ichy-mode/scripts/dispatch.sh 'fetch-origin'

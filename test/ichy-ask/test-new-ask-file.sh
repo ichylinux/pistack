@@ -14,15 +14,13 @@ fail() {
   exit 1
 }
 
-# README の Q ブロック要素一覧。
-# ヘルパファイルは置かない（verify.sh は test/<name>/test-*.sh 以外の .sh を拒否する）。
-readme_q_elements() {
-  local marker='`Q-###` ブロック:' hits line rest
-  hits="$(grep -cF -- "$marker" "$ROOT/README.md" || true)"
-  [[ "$hits" -eq 1 ]] || fail "README.md should have exactly one Q-block element list, got $hits"
-  line="$(grep -F -- "$marker" "$ROOT/README.md")"
+skill_q_elements() {
+  local marker='`Q-###` ブロックを追記する:' hits line rest
+  hits="$(grep -cF -- "$marker" "$ROOT/skills/ichy-ask/SKILL.md" || true)"
+  [[ "$hits" -eq 1 ]] || fail "SKILL.md should have exactly one Q-block element list, got $hits"
+  line="$(grep -F -- "$marker" "$ROOT/skills/ichy-ask/SKILL.md")"
   rest="${line#*"$marker"}"
-  rest="$(printf '%s\n' "$rest" | sed 's/）.*//' | sed 's/・/\n/g')"
+  rest="$(printf '%s\n' "$rest" | sed 's/。.*//' | sed -e 's/`//g' -e 's/ \/ /\n/g')"
   printf '%s\n' "$rest" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | sort -u
 }
 
@@ -63,8 +61,8 @@ assert_contains "$body" "## 質問と回答" "Q&A section"
 assert_contains "$body" "### Q-001" "first question block"
 assert_contains "$body" "確度: 未回答" "question starts unanswered"
 outside="$(printf '%s\n' "$body" | sed '/^<!--$/,/^-->$/d')"
-expected_q="$(readme_q_elements)"
-[[ -n "$expected_q" ]] || fail "README Q-block element list is empty"
+expected_q="$(skill_q_elements)"
+[[ -n "$expected_q" ]] || fail "SKILL.md Q-block element list is empty"
 qblock="$(printf '%s\n' "$outside" | awk '/^### Q-001$/{f=1; next} f && /^## /{exit} f')"
 [[ -n "$qblock" ]] || fail "Q-001 block should exist outside the HTML comment"
 while IFS= read -r element; do
@@ -85,8 +83,8 @@ actual_q="$(
     sort -u
 )"
 if [[ "$actual_q" != "$expected_q" ]]; then
-  printf 'README:\n%s\nQ-001:\n%s\n' "$expected_q" "$actual_q" >&2
-  fail "Q-001 elements differ from README"
+  printf 'SKILL.md:\n%s\nQ-001:\n%s\n' "$expected_q" "$actual_q" >&2
+  fail "Q-001 elements differ from SKILL.md"
 fi
 assert_contains "$body" "## わかったこと" "findings section"
 assert_contains "$body" "## 未解決・追加で聞きたいこと" "open questions section"

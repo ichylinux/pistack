@@ -34,6 +34,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
    - 依頼の目的・利用者・解決する問題を一文で言い直す。
    - README / AGENTS.md / 近傍コード / 既存テスト / 関連 issue を読み、現状の仕組みと制約を把握する。
    - 保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。リポジトリに `docs/specs/` や `specs/` を作らない。
+   - 旧既定の `docs/specs/` にある SPEC は自動移行されない。残すときは `new-spec-file.sh` に `--dir docs/specs` を渡す。
 2. **要件を分解する**
    - 機能要件 `FR-###` / 非機能要件 `NFR-###` / 受け入れ基準 `AC-###` に分ける。
    - `AC-###` は**自動テストで判定できる形**（入力・操作・期待結果）で書く。曖昧な「使いやすい」「速い」は数値か観測可能な条件にする。

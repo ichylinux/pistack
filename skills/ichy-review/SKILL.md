@@ -24,7 +24,34 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
    - 出力されたパスを控える。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。
    - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大60文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/sessions/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
-   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。残したい旧レポートはリネームする（`for f in .pistack/sessions/*-REVIEW-*.md; do ... mv ...; done`。手順は README の ichy-review 節）。
+   - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。残したい旧レポートは、保存先で次を実行してリネームする。
+
+     ```bash
+     pdir=.pistack/sessions
+     seen=0
+     migrated=0
+     for f in "$pdir"/*-REVIEW-*.md; do
+       [[ -e "$f" ]] || continue
+       b=${f##*/}
+       new=$(printf '%s\n' "$b" | sed -E 's/^([0-9]{4}-[0-9]{2}-[0-9]{2})-REVIEW-(.+)-([0-9]+)\.md$/\1-\2-\3-REVIEW.md/')
+       [[ "$new" != "$b" ]] || continue
+       seen=$((seen + 1))
+       if [[ -e "$pdir/$new" ]]; then
+         printf 'skip (exists): %s -> %s\n' "$b" "$new" >&2
+         printf '  新旧どちらも現行に見えます。日付と内容を比べて、不要な方を削除してください: %s\n' "$pdir/$new" >&2
+         continue
+       fi
+       mv -- "$f" "$pdir/$new"
+       migrated=$((migrated + 1))
+     done
+     if [[ "$seen" -eq 0 ]]; then
+       printf '移行対象の旧形式レポートはありません: %s\n' "$pdir" >&2
+     elif [[ "$migrated" -eq 0 ]]; then
+       printf '移行したレポートはありません（すべて移動先が存在）: %s\n' "$pdir" >&2
+     fi
+     ```
+
+   - `tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/sessions/` で連番は維持される。
    - 自分でファイル名を組み立てない。スクリプトを使う。
 3. **レビューする**
    - 対象を最後まで読む。推測で書かず、根拠は `path:line` で示す。

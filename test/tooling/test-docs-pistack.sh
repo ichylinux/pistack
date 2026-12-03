@@ -21,7 +21,6 @@ lacks() {
 
 canonical='保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。'
 for doc in \
-  README.md \
   skills/ichy-review/SKILL.md \
   skills/ichy-execute/SKILL.md \
   skills/ichy-ask/SKILL.md \
@@ -40,6 +39,7 @@ for doc in README.md skills/*/SKILL.md; do
   lacks "$doc" 'CLEANUP_REVIEWS_TMP_DIR'
 done
 for doc in skills/*/SKILL.md; do
+  [[ "$doc" == "skills/ichy-review/SKILL.md" ]] && continue
   lacks "$doc" 'tmp/pistack'
 done
 for script in \
@@ -59,18 +59,12 @@ done
 lacks README.md 'git 管理は任意'
 lacks README.md 'git 管理外'
 lacks README.md '追跡しないなら、そのリポジトリの .gitignore'
-has README.md 'pdir=.pistack/sessions'
-has README.md '`tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/sessions/` で連番は維持される。'
-# bash 3.2 のイメージは BusyBox grep で、grep -o は1行に1件しか出さない。
-tmp_hits=0
-while IFS= read -r line || [[ -n "$line" ]]; do
-  rest="$line"
-  while [[ "$rest" == *tmp/pistack* ]]; do
-    tmp_hits=$((tmp_hits + 1))
-    rest="${rest#*tmp/pistack}"
-  done
-done < README.md
-[[ "$tmp_hits" -eq 2 ]] || fail "README.md should mention tmp/pistack only in the leftover sentence (got $tmp_hits)"
+has skills/ichy-review/SKILL.md 'pdir=.pistack/sessions'
+has skills/ichy-review/SKILL.md '`tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/sessions/` で連番は維持される。'
+review_tmp="$(grep -o -- 'tmp/pistack' skills/ichy-review/SKILL.md | wc -l | tr -d ' ')"
+[[ "$review_tmp" -eq 2 ]] || fail "ichy-review SKILL.md should mention tmp/pistack only in the leftover sentence (got $review_tmp)"
+readme_tmp="$(grep -o -- 'tmp/pistack' README.md | wc -l | tr -d ' ' || true)"
+[[ "${readme_tmp:-0}" -eq 0 ]] || fail "README.md should not mention tmp/pistack (got $readme_tmp)"
 lacks README.md 'カレントの `tmp/pistack/`'
 lacks README.md '実行ディレクトリに `tmp/` があれば'
 
@@ -86,16 +80,13 @@ host_n="$(printf '%s\n' "$host_hits" | grep -c . || true)"
 [[ "$host_hits" == 104:* ]] || fail "the only tmp/pistack mention in shared/hosts.md should be line 104 (got $host_hits)"
 
 has skills/ichy-execute/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'
-has README.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'
 lacks skills/ichy-execute/SKILL.md 'docs/specs/YYYY-MM-DD-<slug>.md'
 lacks README.md 'docs/specs/YYYY-MM-DD-<slug>.md'
 lacks skills/ichy-execute/SKILL.md '5. <cwd>/docs/specs (created)'
 
-has README.md 'docs/specs'
-has README.md '自動移行されない'
-has README.md '--dir docs/specs'
-
-has README.md '最大60文字'
+has skills/ichy-execute/SKILL.md 'docs/specs'
+has skills/ichy-execute/SKILL.md '自動移行されない'
+has skills/ichy-execute/SKILL.md '--dir docs/specs'
 has skills/ichy-review/SKILL.md '最大60文字'
 has skills/ichy-review/SKILL.md '既定の対象から除く'
 has skills/ichy-execute/SKILL.md '最大60文字'
@@ -103,41 +94,11 @@ has skills/ichy-execute/SKILL.md '最大60文字'
 has skills/ichy-ask/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
 has skills/ichy-ask/SKILL.md '最大60文字'
 has skills/ichy-ask/SKILL.md '共有連番'
-has README.md 'YYYY-MM-DD-<slug>-<NNN>-ASK.md'
 has skills/ichy-ask/SKILL.md 'append-ask-answer.sh'
 has skills/ichy-ask/SKILL.md 'finalize-ask.sh'
-has README.md 'append-ask-answer.sh'
-has README.md 'finalize-ask.sh'
 has skills/ichy-ask/SKILL.md '最初の質問より前に'
 grep -qxF -- '### ichy-ask' README.md || fail "README.md should mention: ### ichy-ask"
-q_block_elements() {
-  local file="$1" marker="$2" hits line rest
-  hits="$(grep -cF -- "$marker" "$file" || true)"
-  [[ "$hits" -eq 1 ]] || fail "$file should have exactly one Q-block element list, got $hits"
-  line="$(grep -F -- "$marker" "$file")"
-  rest="${line#*"$marker"}"
-  case "$marker" in
-    '`Q-###` ブロック:')
-      rest="$(printf '%s\n' "$rest" | sed 's/）.*//' | sed 's/・/\n/g')"
-      ;;
-    '`Q-###` ブロックを追記する:')
-      rest="$(printf '%s\n' "$rest" | sed 's/。.*//' | sed -e 's/`//g' -e 's/ \/ /\n/g')"
-      ;;
-    *)
-      fail "unknown Q-block marker"
-      ;;
-  esac
-  printf '%s\n' "$rest" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e '/^$/d' | sort -u
-}
-readme_q="$(q_block_elements README.md '`Q-###` ブロック:')"
-skill_q="$(q_block_elements skills/ichy-ask/SKILL.md '`Q-###` ブロックを追記する:')"
-[[ -n "$readme_q" && -n "$skill_q" ]] || fail "Q-block element list is empty"
-if [[ "$readme_q" != "$skill_q" ]]; then
-  printf 'README:\n%s\nSKILL.md:\n%s\n' "$readme_q" "$skill_q" >&2
-  fail "Q-block element lists differ"
-fi
 has skills/ichy-cleanup/SKILL.md '*-ASK.md'
-has README.md '*-ASK.md'
 
 lacks README.md 'レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`'
 lacks README.md '既定の対象: カレントの `tmp/`（無ければ `/tmp/`）で最新の'
@@ -156,28 +117,21 @@ lacks skills/ichy-fix/SKILL.md 'レポートは `tmp/` 配下のまま。'
 lacks skills/ichy-cleanup/SKILL.md 'レポートはカレントの `tmp/` 配下のみ'
 lacks skills/ichy-mode/SKILL.md '子のレポートはそのディレクトリの `tmp/` に出る'
 
-has README.md '*-SPEC.md'
 has skills/ichy-cleanup/SKILL.md '*-SPEC.md'
 has skills/ichy-mode/SKILL.md '*-SPEC.md'
-has README.md 'spec only; no REVIEW in session'
-has README.md '[SPEC]'
-has README.md 'file(s)'
 has skills/ichy-cleanup/SKILL.md 'spec only; no REVIEW in session'
 has skills/ichy-cleanup/SKILL.md '[REVIEW]'
 has skills/ichy-cleanup/SKILL.md '[SPEC]'
 has skills/ichy-cleanup/SKILL.md 'file(s)'
 has skills/ichy-cleanup/SKILL.md 'セッション全体'
 has skills/ichy-cleanup/scripts/cleanup-reviews.sh '*-SPEC.md'
-has README.md 'nothing to delete'
-has README.md 'ignoring'
+has skills/ichy-cleanup/SKILL.md 'nothing to delete'
+has skills/ichy-cleanup/SKILL.md 'ignoring'
 has skills/ichy-cleanup/SKILL.md '解決判定には使わない'
-has README.md 'newer SPEC pending review'
-has README.md 'session has newer SPEC pending review'
-has README.md 'すべて `superseded`'
 has skills/ichy-cleanup/SKILL.md 'newer SPEC pending review'
+has skills/ichy-cleanup/SKILL.md 'session has newer SPEC pending review'
 has skills/ichy-cleanup/SKILL.md 'すべて `superseded`'
 has skills/ichy-cleanup/SKILL.md '`NNN` の数値順'
-has README.md '`NNN` の数値順'
 lacks README.md 'REVIEW が1件もない SPEC のみのセッションは削除しない'
 lacks README.md '未レビューの SPEC（SPEC のみのセッション、または'
 lacks skills/ichy-cleanup/SKILL.md 'SPEC-only sessions are never touched'
@@ -193,17 +147,13 @@ lacks README.md '`*-SPEC.md` は一覧にも削除対象にも出ず'
 lacks skills/ichy-cleanup/SKILL.md '削除対象は `*-REVIEW.md` のみ'
 lacks skills/ichy-cleanup/SKILL.md '`*-SPEC.md` は対象外'
 
-has README.md 'YYYY-MM-DD-<slug>-<NNN>-REVIEW.md'
-has README.md '*-REVIEW.md'
 has skills/ichy-review/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-REVIEW.md'
 has skills/ichy-fix/SKILL.md '*-REVIEW.md'
 has skills/ichy-cleanup/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-REVIEW.md'
 has skills/ichy-mode/SKILL.md '*-REVIEW.md'
 
-for doc in README.md skills/ichy-review/SKILL.md; do
-  has "$doc" '旧形式'
-  has "$doc" 'リネーム'
-done
+has skills/ichy-review/SKILL.md '旧形式'
+has skills/ichy-review/SKILL.md 'リネーム'
 lacks README.md 'ファイル名: `YYYY-MM-DD-REVIEW-'
 
 for script in \
@@ -218,12 +168,52 @@ done
 
 has skills/ichy-cleanup/SKILL.md '明示パス'
 has skills/ichy-cleanup/SKILL.md 'not a report name'
-has README.md 'not a report name'
 lacks skills/ichy-cleanup/SKILL.md '明示パスを渡したときを除く'
 
-for doc in README.md skills/ichy-setup/SKILL.md; do
-  has "$doc" '--inherit'
-  has "$doc" 'role_field=inherit'
-done
+has skills/ichy-setup/SKILL.md '--inherit'
+has skills/ichy-setup/SKILL.md 'role_field=inherit'
+
+intro_name=""
+intro_lines=0
+intro_body=""
+intro_in=0
+intro_seen=0
+flush_intro() {
+  [[ -n "$intro_name" ]] || return 0
+  intro_seen=1
+  [[ "$intro_lines" -le 8 ]] || fail "README ### $intro_name is a manual ($intro_lines non-empty lines, max 8)"
+  case "$intro_body" in
+    *"skills/${intro_name}/SKILL.md"*) ;;
+    *) fail "README ### $intro_name should link to skills/$intro_name/SKILL.md" ;;
+  esac
+  case "$intro_body" in
+    *'```'*) fail "README ### $intro_name should not contain a code block" ;;
+  esac
+}
+while IFS= read -r intro_line || [[ -n "$intro_line" ]]; do
+  if [[ "$intro_line" == "## スキル一覧" ]]; then
+    intro_in=1
+    continue
+  fi
+  [[ "$intro_in" -eq 1 ]] || continue
+  if [[ "$intro_line" == "## "* ]]; then
+    break
+  fi
+  if [[ "$intro_line" == "### "* ]]; then
+    flush_intro
+    intro_name="${intro_line#\#\#\# }"
+    intro_lines=0
+    intro_body=""
+    continue
+  fi
+  [[ -n "$intro_name" ]] || continue
+  intro_body="${intro_body}${intro_line}
+"
+  case "$intro_line" in
+    *[![:space:]]*) intro_lines=$((intro_lines + 1)) ;;
+  esac
+done < README.md
+flush_intro
+[[ "$intro_seen" -eq 1 ]] || fail "README skill list has no entries"
 
 echo "test-docs-pistack: OK"
