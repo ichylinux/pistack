@@ -50,8 +50,10 @@ need 'CURSOR_AGENT' 'the Cursor agent env'
 need 'CURSOR_SESSION_ID' 'the Cursor session env'
 need 'pi --list-models' 'the pi model list command'
 need '| `retro` | `reviewer` | `ichy-retrospective` |' 'the retro worker row'
-grep -F '| `subagent_type` |' "$DOC" | grep -qF 'ichy-retrospective' ||
+# grep -q は一致した時点で終了する。pipefail だと書き手の SIGPIPE が失敗になる。
+if ! grep -F '| `subagent_type` |' "$DOC" | grep -F 'ichy-retrospective' >/dev/null; then
   fail "the subagent_type row must name ichy-retrospective"
+fi
 child_spawn="$(awk '/^## 子の起動方法/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
 [[ -n "$child_spawn" ]] || fail "shared/hosts.md is missing the child-spawn section"
 printf '%s\n' "$child_spawn" | grep -qF 'ichy-retrospective' ||
