@@ -11,8 +11,8 @@ slug: "origin-sync"
 - status: accepted
 - source: ichy-mode-origin-fetch D-001
 - 背景: 子を動かす前の作業ツリーが origin の既定ブランチの先端と違うことがあり、古いソースで判断していた。
-- 決定: `git fetch origin` のあと、既定ブランチ（origin/HEAD）に作業ツリーを合わせる。取得は未完了セッション判定・序盤ゲート・子の起動より前で、再開でも新規でも必ず行う。ワーカーは自分では取得しない。3ホスト共通の手順とし、ホスト差分にはしない。
-- 理由: 中央の最新を取り込んで古いソースで判断しないこと、後で non-fast-forward で詰まらないことが取得の意図である。
+- 決定: 既定ブランチ（origin/HEAD）に作業ツリーを合わせる。`git fetch origin` はエージェントセッション ID（`CURSOR_SESSION_ID` または `PI_SESSION_ID`）ごとに、そのセッションで ichy-mode が初めて動くときだけ行う。同じ ID の再入時は fetch しない。取得スクリプト自体は未完了セッション判定・序盤ゲート・子の起動より前で、再開でも新規でも毎回実行する。ワーカーは自分では取得しない。3ホスト共通の手順とし、ホスト差分にはしない。
+- 理由: 中央の最新を取り込んで古いソースで判断しないこと、後で non-fast-forward で詰まらないことが取得の意図である。同一エージェントセッション内の連続呼び出しで毎回 fetch する必要はない。
 - 影響: `skills/ichy-mode/scripts/` に決定論的な取得スクリプトを置き、SKILL.md の手順・README の ichy-mode 節・回帰テストで固定する。`dispatch.sh` は変えない。
 
 ## ADR-002 取得に失敗したら止め、子を起動しない
@@ -84,4 +84,14 @@ slug: "origin-sync"
 - 決定: detached で先端が祖先でないときは止める。祖先であるときは `already-aligned`。何も動かさず exit 1 とするのは、先端が祖先でないときだけである。
 - 理由: 辿れないコミットを作らない。
 - 影響: detached の扱いが停止条件に加わる。ローカルブランチ（`refs/heads`）のどれにもコミットが載らないことを、`git for-each-ref --contains ... refs/heads` でテストが見る。
+
+## ADR-009 エージェントセッションごとの fetch は初回だけ
+
+- id: ADR-009
+- status: accepted
+- source: ichy-mode-origin-fetch D-009
+- 背景: 同一 Cursor チャットで ichy-mode を再入するたびに `git fetch origin` が走り、レイテンシだけが積み上がっていた。子は既に fetch しないが、PdM のゲートは毎回ネットワークしていた。
+- 決定: `CURSOR_SESSION_ID` または `PI_SESSION_ID` が取れるとき、`$TMPDIR` のマーカーで「この ID で fetch 済み」を記録する。2 回目以降は `git fetch origin` を省略し、キャッシュされたリモート追跡 ref だけで合わせる判定を行う。fetch を省略して祖先側にいる成功の stdout は `session-cached` とする。ID が取れないときは毎回 fetch する。
+- 理由: セッションの最初に一度リモートと握り合わせれば、同じエージェントセッションの連続呼び出しで毎回 fetch する必要はない。
+- 影響: `fetch-origin.sh` と SKILL.md の origin 節・契約テスト。`ICHY_ORIGIN_FORCE_FETCH=1` で毎回 fetch に戻せる。
 

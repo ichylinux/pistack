@@ -29,7 +29,7 @@
 | セッション進行と retro / cleanup | [ADR-004](ichy-mode.md#adr-004-実装しては仕様作成と初回実装を終えてから-review-に入る) | 実装しては仕様作成と初回実装を終えてから review に入る | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
-| 起動時の origin 同期 | [ADR-001](origin-sync.md#adr-001-起動時に-fetch-し、originhead-の既定ブランチへ作業ツリーを合わせる) | 起動時に fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-001](origin-sync.md#adr-001-起動時に-fetch-し、originhead-の既定ブランチへ作業ツリーを合わせる) | エージェントセッションごとに初回だけ fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-002](origin-sync.md#adr-002-取得に失敗したら止め、子を起動しない) | 取得に失敗したら止め、子を起動しない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-003](origin-sync.md#adr-003-合わせられないときは止め、作業ツリーを動かさない) | 合わせられないときは止め、作業ツリーを動かさない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-004](origin-sync.md#adr-004-未追跡の-pistack-だけは-dirty-判定から外す) | 未追跡の .pistack/ だけは dirty 判定から外す | accepted | origin-sync.md |
@@ -37,6 +37,7 @@
 | 起動時の origin 同期 | [ADR-006](origin-sync.md#adr-006-無視ファイルを上書きしうるときは成功扱いにしない) | 無視ファイルを上書きしうるときは成功扱いにしない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-007](origin-sync.md#adr-007-ref-は-switch-が成功してから進め、失敗したら戻す) | ref は switch が成功してから進め、失敗したら戻す | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-008](origin-sync.md#adr-008-detached-で先端が祖先でないときは止める) | detached で先端が祖先でないときは止める | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-009](origin-sync.md#adr-009-エージェントセッションごとの-fetch-は初回だけ) | エージェントセッションごとの fetch は初回だけ | accepted | origin-sync.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は-adr-に切り出せる4項目で書く) | 残す内容は5分類。決定は ADR に切り出せる4項目で書く | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-1セッション1ファイル。名前は開始日と-slug-だけで決める) | 1セッション1ファイル。名前は開始日と slug だけで決める | accepted | retrospective.md |

@@ -81,6 +81,18 @@ run_at() {
   fi
 }
 
+run_at_with_env() {
+  local dir="$1"
+  shift
+  : >"$tmpd/stdout.txt"
+  : >"$tmpd/stderr.txt"
+  if (cd "$dir" && env "$@" bash "$SCRIPT" >"$tmpd/stdout.txt" 2>"$tmpd/stderr.txt"); then
+    run_status=0
+  else
+    run_status=$?
+  fi
+}
+
 sha() {
   git -C "$1" rev-parse "$2"
 }
@@ -92,9 +104,11 @@ branch_of() {
 # --- 手順の文言 -------------------------------------------------------------
 
 has skills/ichy-mode/SKILL.md '## origin の取得'
-has skills/ichy-mode/SKILL.md '起動直後に行う。再開でも新規でも行う。未完了セッションの判定、序盤ゲート、子の起動より前である。'
+has skills/ichy-mode/SKILL.md '起動直後に行う。再開でも新規でも `fetch-origin.sh` は毎回実行する。未完了セッションの判定、序盤ゲート、子の起動より前である。'
 has skills/ichy-mode/SKILL.md 'fetch-origin.sh'
 has skills/ichy-mode/SKILL.md 'git fetch origin'
+has skills/ichy-mode/SKILL.md 'CURSOR_SESSION_ID'
+has skills/ichy-mode/SKILL.md 'session-cached'
 has skills/ichy-mode/SKILL.md 'origin/HEAD'
 has skills/ichy-mode/SKILL.md '未コミットにはステージ済みと未追跡を含む。'
 has skills/ichy-mode/SKILL.md '現在ブランチが別の名前でも、先端と同じコミットなら動かさない。'
@@ -1129,5 +1143,26 @@ assert_eq "$(sha "$WORK" HEAD)" "$tip" "def at tip missed the tip"
 assert_eq "$(sha "$WORK" main)" "$tip" "def at tip moved main off the tip"
 assert_eq "$(sha "$WORK" feature)" "$feature" "def at tip moved feature"
 git -C "$WORK" cat-file -e "$feature" || fail "def at tip dropped the original commit"
+
+# --- エージェントセッション: 2 回目は fetch しない -------------------------
+
+sess_tmp="$(mktemp -d)"
+pair sess-cache
+advance sess-remote-1 'sess-remote-1'
+run_at_with_env "$WORK" TMPDIR="$sess_tmp" CURSOR_SESSION_ID=test-session-cache
+assert_eq "$run_status" 0 "session first run"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "session first run stdout"
+ff1="$(sha "$WORK" HEAD)"
+advance sess-remote-2 'sess-remote-2'
+run_at_with_env "$WORK" TMPDIR="$sess_tmp" CURSOR_SESSION_ID=test-session-cache
+assert_eq "$run_status" 0 "session second run"
+assert_file "$tmpd/stdout.txt" "fetch-origin: session-cached" "session second run stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$ff1" "session second run should not advance without fetch"
+[[ "$(sha "$ORIGIN" HEAD)" != "$ff1" ]] || fail "setup: origin should be ahead after sess-remote-2"
+run_at_with_env "$WORK" TMPDIR="$sess_tmp" CURSOR_SESSION_ID=test-session-other
+assert_eq "$run_status" 0 "other session refetches"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "other session stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "other session should catch up"
+rm -rf "$sess_tmp"
 
 echo "test-fetch-origin: OK"

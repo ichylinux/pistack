@@ -6,6 +6,7 @@
 # プロジェクトルートで、引数なしで実行する。
 # 成功時の stdout は次のどれか1行。
 #   fetch-origin: already-aligned
+#   fetch-origin: session-cached
 #   fetch-origin: fast-forward
 #   fetch-origin: checkout
 # 先端が HEAD の祖先であるときは、未コミットがあっても作業ツリーも index もローカルブランチの ref も動かさない。
@@ -128,6 +129,56 @@ untracked_pistack_would_overwrite() {
   return 1
 }
 
+# エージェントセッションごとに fetch は初回だけ。マーカーは $TMPDIR に置く。
+repo_root=""
+agent_session_key=""
+skip_fetch=0
+
+origin_agent_session_key() {
+  if [[ -n "${CURSOR_SESSION_ID:-}" ]]; then
+    printf '%s' "$CURSOR_SESSION_ID"
+    return 0
+  fi
+  if [[ -n "${PI_SESSION_ID:-}" ]]; then
+    printf '%s' "$PI_SESSION_ID"
+    return 0
+  fi
+  printf ''
+}
+
+origin_sync_marker_path() {
+  local tmp_root key
+  tmp_root="${TMPDIR:-/tmp}"
+  while [[ "$tmp_root" == */ ]]; do
+    tmp_root="${tmp_root%/}"
+  done
+  [[ -n "$tmp_root" ]] || tmp_root="/tmp"
+  key="$(printf '%s/%s' "$repo_root" "$agent_session_key" | tr '/:' '_')"
+  printf '%s/pistack-origin-sync-%s' "$tmp_root" "$key"
+}
+
+origin_sync_mark_success() {
+  local dest tmp
+  [[ -n "$agent_session_key" ]] || return 0
+  dest="$(origin_sync_marker_path)"
+  tmp="${dest}.tmp.$$"
+  if ! ( set -C; printf '%s\n' "$agent_session_key" >"$tmp" ) 2>/dev/null; then
+    rm -f "$tmp" 2>/dev/null || true
+    return 0
+  fi
+  mv -f "$tmp" "$dest" 2>/dev/null || rm -f "$tmp" 2>/dev/null || true
+}
+
+succeed_aligned() {
+  origin_sync_mark_success
+  if [[ "$skip_fetch" -eq 1 ]]; then
+    printf '%s\n' "fetch-origin: session-cached"
+  else
+    printf '%s\n' "fetch-origin: already-aligned"
+  fi
+  exit 0
+}
+
 if [[ "${ICHY_MODE_SUBAGENT:-}" == "1" ]]; then
   die "refusing nested fetch"
 fi
@@ -156,8 +207,25 @@ if ! git remote get-url origin >/dev/null 2>&1; then
   die "origin is missing"
 fi
 
-if ! GIT_TERMINAL_PROMPT=0 git fetch origin >/dev/null 2>&1; then
-  die "fetch failed"
+repo_root="$(git rev-parse --show-toplevel)"
+repo_root="$(cd "$repo_root" && pwd -P)"
+
+agent_session_key="$(origin_agent_session_key)"
+if [[ -n "$agent_session_key" && "${ICHY_ORIGIN_FORCE_FETCH:-}" != "1" ]]; then
+  marker_path="$(origin_sync_marker_path)"
+  if [[ -f "$marker_path" ]]; then
+    marker_key=""
+    IFS= read -r marker_key <"$marker_path" || true
+    if [[ "$marker_key" == "$agent_session_key" ]]; then
+      skip_fetch=1
+    fi
+  fi
+fi
+
+if [[ "$skip_fetch" -eq 0 ]]; then
+  if ! GIT_TERMINAL_PROMPT=0 git fetch origin >/dev/null 2>&1; then
+    die "fetch failed"
+  fi
 fi
 
 sym="$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"
@@ -180,8 +248,7 @@ if operation_in_progress; then
   die "checkout blocked"
 fi
 if [[ -n "$head" ]] && git merge-base --is-ancestor "$tip" "$head" >/dev/null 2>&1; then
-  printf '%s\n' "fetch-origin: already-aligned"
-  exit 0
+  succeed_aligned
 fi
 
 if ! git -c color.ui=false status --porcelain=v1 --untracked-files=normal >/dev/null 2>&1; then
@@ -226,6 +293,7 @@ finish() {
   local label="$1" now
   now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
   [[ "$now" == "$tip" ]] || die "checkout failed"
+  origin_sync_mark_success
   printf '%s\n' "fetch-origin: $label"
   exit 0
 }
