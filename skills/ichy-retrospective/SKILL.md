@@ -19,7 +19,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 - **削除しない。** SPEC / REVIEW / ASK / RETRO のどれも消さない。削除は `ichy-cleanup` だけが行う。
 - **1セッション1ファイル。** 既存 RETRO はスキップする。作り直すときだけ `--force` を使う。
 - **子は非対話。** 判断があるときは question で止まらない。判断が無く、振る舞いが変わる不明点があるときだけ質問を1つ返す。
-- コミット・プッシュはしない（依頼があったときだけ）。既存の文体・命名・テスト流儀に合わせる。
+- コミットとプルリクエストは `scripts/commit-mode.sh` の結果に従う（条件は `HOSTS.md`）。`none` のときはコミットもプッシュもしない（依頼があったときだけ）。`pr` のときは、今回保存または更新した RETRO があるとき、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。既存の文体・命名・テスト流儀に合わせる。
 
 ## 入力
 
@@ -57,8 +57,17 @@ description: Distill a finished ichy session into a retrospective — decisions 
    - セッション開始日は、そのセッションの SPEC がある日付（その日の SPEC / REVIEW の最小 NNN の日付）である。ASK は開始日を決めない。その日付に SPEC が無い、より後の REVIEW は直前のセッションの続きであり、RETRO は1本のまま開始日は SPEC の日付である。別の日付の SPEC は別セッションの開始であり、別ファイルになる。同 slug でもセッション開始日が違えば別ファイルになる。別の日付で始まった同 slug の別セッションを上書きしない。ファイルが同居していても先の RETRO は `--force` では書き換わらない。同じ日付でより小さい NNN が後から足されたときだけ、記録済みの開始ファイルが残っている限り同じ RETRO のままである。
    - 保存に失敗したら、そのセッションを成功として報告しない。PdM 経由なら cleanup に進ませない（要約の状態を `failed` にする）。
    - 保存先は `<cwd>/.pistack/retrospecives/<session-date>-<slug>-RETRO.md`。セッションは `<...>/.pistack/sessions` の実ディレクトリに限る（symlink と外のパスは拒否）。ディレクトリはスクリプトが作る。スキルは git add も .gitignore も書かない。
-5. **報告する**（12行以内）
+5. **反映する**
+   - リポジトリルート（`scripts/verify.sh` があるディレクトリ）で次を実行する。
+     ```bash
+     bash scripts/commit-mode.sh
+     ```
+   - stdout が `none` のときは、コミットもプッシュもしない。依頼があったときだけ行う。
+   - stdout が `pr` のときは、今回保存または `--force` で更新した RETRO だけをコミットし、プッシュし、既定ブランチ向けのプルリクエストを作る。main へ入れるにはプルリクエストが必要である。対象が 0 件、またはすべて skip で差分が無いときは作らない。ブランチ名と PR の作り方は、その実行環境が定めるものに従う。
+   - 保存に失敗したセッションのファイルは含めない。保存できた分はプルリクエストに含めてよい。要約では失敗を成功にしない。
+6. **報告する**（12行以内）
    - 各セッションの RETRO パスと状態（`created` / `skipped` / `failed`）、決定数、未解決を返す。
+   - `pr` でプルリクエストを作ったときは、要約に `PR:` 行を1行足す。全体で12行以内。
 
 ## 判定
 
@@ -85,7 +94,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 - セッションファイル（SPEC / REVIEW / ASK）のパスとファイル名を RETRO に書くこと。cleanup がそれらを消す。
 - ADR ファイルの作成、RETRO の採番し直し、セッション本文のコピー。
 - レビュー・修正・実装（`ichy-review` / `ichy-fix` / `ichy-execute`）。
-- 根拠の無い決定・理由・学びの補完、依頼なしのコミット・プッシュ。
+- 根拠の無い決定・理由・学びの補完。`none` のときの依頼なしのコミット・プッシュ。`pr` のときに、差分があるのにプルリクエストを作らないこと。
 
 ## 要約（12行以内）
 
@@ -97,6 +106,7 @@ RETRO: /abs/path/to/retrospecives/YYYY-MM-DD-<slug>-RETRO.md
 学び: n / 再利用: n / 想定外: n / 申し送り: n
 未解決: なし / <残したこと>
 次: ichy-cleanup で SPEC / REVIEW / ASK を削除（RETRO の保存を確認してから）
+PR: <url>（`pr` で作ったときだけ）
 ```
 
 - 複数セッションを蒸留したときは、`RETRO:` 行をセッションごとに繰り返す（全体で12行以内）。
