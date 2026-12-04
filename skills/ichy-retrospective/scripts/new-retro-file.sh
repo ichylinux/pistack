@@ -3,10 +3,14 @@
 #
 #   new-retro-file.sh <YYYY-MM-DD-<slug>-<NNN>-SPEC.md|...-REVIEW.md> [--force]
 #
-# Naming: <session-date>-<slug>-RETRO.md, where <session-date> is the date of
-# the lowest NNN SPEC or REVIEW. An ASK is material and does not set the date,
-# the title, or the NNN. The date keeps the record 1:1 with the session even
-# when a later session reuses the same slug. One session = one RETRO.
+# Naming: <session-date>-<slug>-RETRO.md, where <session-date> is the start
+# date of the target's session: the date of the SPEC that starts it, and the
+# date of the lowest NNN SPEC or REVIEW on that date. An ASK is material and
+# does not set the date, the title, or the NNN. A later REVIEW on a date with
+# no SPEC continues that session and stays in the same file. A SPEC on another
+# date starts another session and gets its own file. Adding a lower NNN on the
+# same date keeps this RETRO while the recorded start SPEC or REVIEW is still
+# present. One session = one RETRO.
 # Location: the `retrospecives` directory next to the session directory
 # (<cwd>/.pistack/sessions -> <cwd>/.pistack/retrospecives). The session
 # directory must be a real `<...>/.pistack/sessions`, so the record can never be
@@ -19,16 +23,19 @@
 # SPEC or REVIEW>`, fixed by the first run. A different session that reuses the
 # same slug on the same day is `skip (other session): <path>` and is never
 # overwritten, not even by --force.
-# The same session is an exact `session_id`, or a later lower NNN while the
-# recorded start SPEC or REVIEW is still present. A RETRO without `session_id`
-# (the old form) is matched by the intersection of its `sources`. New RETROs
-# do not write `sources`. Once the recorded start file is gone, the remainder
-# is another session: a stored file list would be the only way to tell it from
-# a new session, and that list would point at files cleanup deletes.
+# The same session is an exact `session_id`, or a lower NNN on the same date
+# while the recorded start SPEC or REVIEW is still present. A coexisting
+# session with its own start date is not that case: its RETRO is a different
+# file and is never overwritten. A RETRO without `session_id` (the old form)
+# is matched by the intersection of its `sources`. New RETROs do not write
+# `sources`. Once the recorded start file is gone, the remainder is another
+# session: a stored file list would be the only way to tell it from a new
+# session, and that list would point at files cleanup deletes.
 # The next --force on an old RETRO writes `session_id` from the recorded
-# session date and the lowest NNN SPEC or REVIEW on that date, or, when that
-# date has no such file left, moves the identifier and the session date
-# together to the current lowest NNN. It does not write the file list back.
+# session date and the lowest NNN SPEC or REVIEW on that date. That file is
+# sought across the slug, not only on the target's date. When that date has no
+# such file left, the identifier and the session date move together to the
+# current lowest NNN. It does not write the file list back.
 # The script never deletes session files.
 # The script creates the retrospecives directory (mode 700 only when this
 # process creates it) and the file (mode 600). It refuses symlinks.
@@ -45,16 +52,19 @@ Create the RETRO record for one session and print its absolute path.
                   (another session's RETRO is skipped, and rejected even with --force)
 
 Naming: <session-date>-<slug>-RETRO.md under the `retrospecives` directory next
-to the session directory. <session-date> is the date of the lowest NNN SPEC or
-REVIEW of the first run (an ASK does not set the date, the title, or the NNN).
-Adding a lower NNN keeps the same RETRO while the recorded start SPEC or REVIEW
-is still present. The session file must live in <...>/.pistack/sessions.
+to the session directory. <session-date> is the date of the SPEC that starts the
+session, and the date of the lowest NNN SPEC or REVIEW on that date (an ASK
+does not set the date, the title, or the NNN). A later REVIEW on a date with no
+SPEC continues that session. A SPEC on another date is another session and gets
+its own file. Adding a lower NNN on the same date keeps the same RETRO while the
+recorded start SPEC or REVIEW is still present. The session file must live in
+<...>/.pistack/sessions.
 
 The RETRO does not record session file paths. A session is identified by
 `session_id` (`<slug>/<session date>/<lowest NNN>`), recorded in the RETRO and
-fixed by the first run. The same session is that id, or a later lower NNN while
-the recorded start SPEC or REVIEW is still present. A RETRO without `session_id`
-(the old form) is matched by the intersection of its `sources`.
+fixed by the first run. The same session is that id, or a lower NNN on the same
+date while the recorded start SPEC or REVIEW is still present.
+A RETRO without `session_id` (the old form) is matched by the intersection of its `sources`.
 EOF
 }
 
@@ -93,11 +103,12 @@ done
 }
 
 base="${target##*/}"
-[[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(SPEC|REVIEW)\.md$ ]] || {
+[[ "$base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || {
   echo "new-retro-file: not a session name: $target (expected YYYY-MM-DD-<slug>-<NNN>-SPEC.md or -REVIEW.md)" >&2
   exit 1
 }
-slug="${BASH_REMATCH[1]}"
+target_date="${BASH_REMATCH[1]}"
+slug="${BASH_REMATCH[2]}"
 
 session_dir="$(cd "$(dirname "$target")" && pwd)"
 # symlink と .pistack/ 外を弾く。cd は論理パスなので、リンクは -L で先に見る。
@@ -118,49 +129,106 @@ if [[ "${session_dir##*/}" != "sessions" || "${session_parent##*/}" != ".pistack
   exit 1
 fi
 
-first=""
-first_seq=""
-first_date=""
-sources=""
+# 同じ slug のファイル。date, nnn, kind, path。
+catalog=""
 shopt -s nullglob
 for f in "$session_dir"/*-SPEC.md "$session_dir"/*-REVIEW.md "$session_dir"/*-ASK.md; do
   b="${f##*/}"
   [[ "$b" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-([0-9]+)-(SPEC|REVIEW|ASK)\.md$ ]] || continue
   [[ "${BASH_REMATCH[2]}" == "$slug" ]] || continue
-  n=$((10#${BASH_REMATCH[3]}))
-  kind="${BASH_REMATCH[4]}"
-  sources="$sources$f"$'\n'
-  # 開始日・タイトル・session_id の NNN は SPEC / REVIEW だけ。ASK は材料であり、RETRO にはパスを書かない。
-  [[ "$kind" == "ASK" ]] && continue
-  if [[ -z "$first" ]] || ((n < first_seq)) ||
-    { ((n == first_seq)) && [[ "${BASH_REMATCH[1]}" < "$first_date" ]]; }; then
-    first="$f"
-    first_seq="$n"
-    first_date="${BASH_REMATCH[1]}"
-  fi
+  catalog="$catalog${BASH_REMATCH[1]}"$'\t'"$((10#${BASH_REMATCH[3]}))"$'\t'"${BASH_REMATCH[4]}"$'\t'"$f"$'\n'
 done
 shopt -u nullglob
+
+# セッション開始日は SPEC がある日付。その日の SPEC / REVIEW の最小 NNN が開始点。
+# その日付に SPEC が無い、より後の REVIEW は直前のセッションの続き。
+# 別の日付の SPEC は別セッションの開始。ASK は開始日・タイトル・NNN を決めない。
+# 前のセッションが無い REVIEW だけの日付は、その日付自身が開始日。
+spec_dates=""
+review_dates=""
+while IFS=$'\t' read -r d n kind path; do
+  [[ -n "$d" ]] || continue
+  case "$kind" in
+    SPEC) spec_dates="$spec_dates$d"$'\n' ;;
+    REVIEW) review_dates="$review_dates$d"$'\n' ;;
+  esac
+done <<<"$catalog"
+spec_dates="$(printf '%s' "$spec_dates" | sed '/^$/d' | sort -u)"
+review_dates="$(printf '%s' "$review_dates" | sed '/^$/d' | sort -u)"
+start_dates="$spec_dates"
+if [[ -n "$review_dates" ]]; then
+  while IFS= read -r rd; do
+    [[ -n "$rd" ]] || continue
+    earlier_spec=""
+    if [[ -n "$spec_dates" ]]; then
+      earlier_spec="$(printf '%s\n' "$spec_dates" | awk -v d="$rd" '$0 <= d { print; exit }')"
+    fi
+    if [[ -z "$earlier_spec" ]]; then
+      start_dates="$start_dates$rd"$'\n'
+    fi
+  done <<<"$review_dates"
+fi
+start_dates="$(printf '%s' "$start_dates" | sed '/^$/d' | sort -u)"
+
+session_start=""
+while IFS= read -r sd; do
+  [[ -n "$sd" ]] || continue
+  if [[ "$sd" == "$target_date" || "$sd" < "$target_date" ]]; then
+    session_start="$sd"
+  fi
+done <<<"$start_dates"
+next_start=""
+if [[ -n "$session_start" ]]; then
+  while IFS= read -r sd; do
+    [[ -n "$sd" ]] || continue
+    if [[ "$sd" > "$session_start" ]]; then
+      next_start="$sd"
+      break
+    fi
+  done <<<"$start_dates"
+fi
+first_start=""
+if [[ -n "$start_dates" ]]; then
+  first_start="$(printf '%s\n' "$start_dates" | head -n 1)"
+fi
+
+first=""
+first_seq=""
+sources=""
+while IFS=$'\t' read -r d n kind path; do
+  [[ -n "$d" ]] || continue
+  [[ -n "$session_start" ]] || continue
+  in_session=0
+  if [[ "$kind" == "ASK" ]]; then
+    if [[ "$d" < "$session_start" ]]; then
+      if [[ "$session_start" == "$first_start" ]]; then
+        in_session=1
+      fi
+    elif [[ "$d" == "$session_start" ]]; then
+      in_session=1
+    elif [[ "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
+      in_session=1
+    fi
+  elif [[ "$d" == "$session_start" ]]; then
+    in_session=1
+  elif [[ "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
+    in_session=1
+  fi
+  [[ "$in_session" -eq 1 ]] || continue
+  sources="$sources$path"$'\n'
+  [[ "$kind" == "ASK" ]] && continue
+  [[ "$d" == "$session_start" ]] || continue
+  if [[ -z "$first" ]] || ((n < first_seq)); then
+    first="$path"
+    first_seq="$n"
+  fi
+done <<<"$catalog"
+first_date="$session_start"
 
 [[ -n "$first" ]] || {
   echo "new-retro-file: no session file found for slug: $slug in $session_dir" >&2
   exit 1
 }
-
-# セッションのタイトルは SPEC / REVIEW の最小 NNN の frontmatter から取る（無ければ slug）。
-title="$(
-  awk '
-    NR == 1 && /^---\r?$/ { fm = 1; next }
-    fm && /^---\r?$/ { exit }
-    fm && /^title:/ {
-      line = $0
-      sub(/\r$/, "", line)
-      sub(/^title:[ \t]*/, "", line)
-      print line
-      exit
-    }
-  ' "$first" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g'
-)"
-[[ -n "$title" ]] || title="$slug"
 
 yaml_escape() {
   printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
@@ -204,7 +272,8 @@ session_date="$first_date"
 }
 
 # 既存 RETRO がこのセッションのものかを判定する。
-# session_id があるときは、完全一致か、記録済みの開始 SPEC / REVIEW がまだあるか。
+# session_id があるときは、完全一致か、同じ開始日でより小さい NNN の開始ファイルが
+# まだ残っているか（開始点が同じ日付で下がった場合）。
 # session_id が無い旧 RETRO だけ、記録済み sources の交差で判定する。
 # 新しい RETRO には sources を書かない。
 retro_sources_intersect() { # <retro>
@@ -219,24 +288,31 @@ retro_sources_intersect() { # <retro>
 }
 
 # session_id は <slug>/<YYYY-MM-DD>/<NNN>。右から日付と NNN を取る。
-recorded_start_still_present() { # <session_id>
-  local id="$1" rest date nnn n source base
+session_id_parts() { # <session_id> ; sets id_date / id_nnn
+  local id="$1" rest
+  id_date=""
+  id_nnn=""
   [[ -n "$id" ]] || return 1
-  nnn="${id##*/}"
+  id_nnn="${id##*/}"
   rest="${id%/*}"
   [[ "$rest" != "$id" ]] || return 1
-  date="${rest##*/}"
-  [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
-  [[ "$nnn" =~ ^[0-9]+$ ]] || return 1
-  n=$((10#$nnn))
-  while IFS= read -r source; do
-    [[ -n "$source" ]] || continue
-    base="${source##*/}"
-    [[ "$base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
-    [[ "${BASH_REMATCH[1]}" == "$date" ]] || continue
-    [[ $((10#${BASH_REMATCH[2]})) -eq $n ]] || continue
-    return 0
-  done <<<"$sources"
+  id_date="${rest##*/}"
+  [[ "$id_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+  [[ "$id_nnn" =~ ^[0-9]+$ ]] || return 1
+  id_nnn=$((10#$id_nnn))
+  return 0
+}
+
+# その日付と NNN の SPEC / REVIEW がまだセッションにあるか。
+start_file_present() { # <date> <nnn>
+  local rd rn rk rp
+  while IFS=$'\t' read -r rd rn rk rp; do
+    [[ "$rk" == "SPEC" || "$rk" == "REVIEW" ]] || continue
+    [[ "$rd" == "$1" ]] || continue
+    if [[ "$rn" -eq "$2" ]]; then
+      return 0
+    fi
+  done <<<"$catalog"
   return 1
 }
 
@@ -252,17 +328,20 @@ if [[ -d "$retro_dir" ]]; then
       break
     fi
   done
-  # 2) 開始点が下がっても、記録済みの開始 SPEC / REVIEW が残っていれば同じ RETRO。
-  #    session_id の無い旧 RETRO だけ、sources の交差で寄せる。
+  # 2) 同じ開始日でより小さい NNN が後から足されたときは、記録済みの開始ファイルが
+  #    残っている限り同じ RETRO。別開始日の同居セッションはこれに当たらない。
+  #    旧 RETRO（session_id なし）だけ sources の交差で寄せる。
   if [[ -z "$existing_retro" ]]; then
     for cand in "$retro_dir"/*-"$slug"-RETRO.md; do
       [[ -f "$cand" ]] || continue
       cand_id="$(retro_frontmatter_field "$cand" session_id | sed -n '1p')"
       if [[ -n "$cand_id" ]]; then
-        if recorded_start_still_present "$cand_id"; then
-          existing_retro="$cand"
-          break
-        fi
+        session_id_parts "$cand_id" || continue
+        [[ "$id_date" == "$first_date" ]] || continue
+        ((id_nnn > first_seq)) || continue
+        start_file_present "$id_date" "$id_nnn" || continue
+        existing_retro="$cand"
+        break
       elif retro_sources_intersect "$cand"; then
         existing_retro="$cand"
         break
@@ -282,17 +361,16 @@ if [[ -n "$existing_retro" ]]; then
   elif [[ -n "$recorded_date" ]]; then
     # 旧 RETRO は記録済みの日付を正にする。その日付の SPEC / REVIEW が無いときだけ、
     # 今回の最小 NNN と日付を組で使い、ID と session_date をずらさない。
+    # 記録済み日付のファイルは、対象の日付に限らず同じ slug の catalog から探す。
     dated_seq=""
-    while IFS= read -r source; do
-      [[ -n "$source" ]] || continue
-      source_base="${source##*/}"
-      [[ "$source_base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-.+-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || continue
-      [[ "${BASH_REMATCH[1]}" == "$recorded_date" ]] || continue
-      n=$((10#${BASH_REMATCH[2]}))
+    while IFS=$'\t' read -r d n kind path; do
+      [[ -n "$d" ]] || continue
+      [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || continue
+      [[ "$d" == "$recorded_date" ]] || continue
       if [[ -z "$dated_seq" ]] || ((n < dated_seq)); then
         dated_seq="$n"
       fi
-    done <<<"$sources"
+    done <<<"$catalog"
     if [[ -n "$dated_seq" ]]; then
       session_id="$slug/$recorded_date/$dated_seq"
       session_date="$recorded_date"
@@ -337,6 +415,73 @@ if [[ ! -d "$retro_dir" ]]; then
   if [[ "$created" -eq 1 ]]; then
     chmod 700 "$retro_dir"
   fi
+fi
+
+frontmatter_title() { # <file>
+  awk '
+    NR == 1 && /^---\r?$/ { fm = 1; next }
+    fm && /^---\r?$/ { exit }
+    fm && /^title:/ {
+      line = $0
+      sub(/\r$/, "", line)
+      sub(/^title:[ \t]*/, "", line)
+      print line
+      exit
+    }
+  ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g'
+}
+
+# title は session_id が指す開始ファイルから取る。無ければその開始日で title のある
+# SPEC / REVIEW、それでも無ければこのセッションの中で title のある最初の SPEC / REVIEW。
+# 探す範囲は同じ slug の catalog。別セッションの title は拾わない。無ければ slug。
+title=""
+sid_nnn="${session_id##*/}"
+sid_rest="${session_id%/*}"
+sid_date="${sid_rest##*/}"
+exact_title=""
+date_title=""
+date_nnn=""
+any_title=""
+any_nnn=""
+any_date=""
+if [[ "$sid_nnn" =~ ^[0-9]+$ && "$sid_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+  sid_nnn=$((10#$sid_nnn))
+  while IFS=$'\t' read -r d n kind path; do
+    [[ -n "$d" ]] || continue
+    [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || continue
+    t="$(frontmatter_title "$path")"
+    if [[ "$d" == "$sid_date" && "$n" -eq "$sid_nnn" && -n "$t" ]]; then
+      exact_title="$t"
+    fi
+    if [[ "$d" == "$sid_date" && -n "$t" ]]; then
+      if [[ -z "$date_nnn" ]] || ((n < date_nnn)); then
+        date_nnn="$n"
+        date_title="$t"
+      fi
+    fi
+    in_this=0
+    if [[ -n "$session_start" && "$d" == "$session_start" ]]; then
+      in_this=1
+    elif [[ -n "$session_start" && "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
+      in_this=1
+    fi
+    if [[ "$in_this" -eq 1 && -n "$t" ]]; then
+      if [[ -z "$any_nnn" ]] || ((n < any_nnn)) || { ((n == any_nnn)) && [[ "$d" < "$any_date" ]]; }; then
+        any_nnn="$n"
+        any_date="$d"
+        any_title="$t"
+      fi
+    fi
+  done <<<"$catalog"
+fi
+if [[ -n "$exact_title" ]]; then
+  title="$exact_title"
+elif [[ -n "$date_title" ]]; then
+  title="$date_title"
+elif [[ -n "$any_title" ]]; then
+  title="$any_title"
+else
+  title="$slug"
 fi
 
 today="$(date +%Y-%m-%d)"

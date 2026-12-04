@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "2026-12-03-ichy-retrospective-006-REVIEW.md の R-001〜R-006 の解消確認と、その修正で新たに入った差分（回帰を含む）"
 scope: "skills/ichy-retrospective（SKILL.md・scripts 2本）、test/ichy-retrospective（3本）、test/tooling/test-hosts-doc.sh、SPEC の FR-004/AC-003/§9・§10。006 の low 4件と info 1件は状態の引き継ぎのみ"
 severity: { critical: 0, high: 0, medium: 2, low: 1, info: 1 }
-status: open
+status: superseded
 supersedes: ["2026-12-03-ichy-retrospective-006-REVIEW.md"]
 ---
 
@@ -57,7 +57,7 @@ supersedes: ["2026-12-03-ichy-retrospective-006-REVIEW.md"]
   2. 実装を FR-004 / AC-003 / Q-003 に合わせる: `:255-271` の第2パスで、記録済み `session_date` が今回の開始日（`first_date`）と違う候補は同一セッションにしない。開始点が前に動く同一セッション（`test-new-retro-file.sh:485-503`）は、日付が動くケースとして別扱いにするか、`session_date` の一致を条件から外す代わりに RETRO 側の開始ファイルの存在だけを見る、など規則を明文化する。この場合、旧 RETRO の移行（`:266`）と `sources` 交差の扱いも同時に見直す。
   3. どちらを選ぶにせよ、`SPEC` の FR-004・AC-003・テスト計画と `SKILL.md:70-78`・usage・`test-skill-doc.sh` の語を一致させる。
 - 確認方法: 同居ケースの integration テスト（R-002）で、決めた規則どおりのパス・ID・本文（`MANUAL` 行の存否）を assert する。`./scripts/verify.sh` と `test/ichy-retrospective/*` が green。自動化できない残余はなし。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [medium] テストケース不十分: 同一 slug・別開始日のセッションが同居するケースが無く、別セッション／同一セッションの境界が実質検証されていない
 - 観点: tests
@@ -74,7 +74,7 @@ supersedes: ["2026-12-03-ichy-retrospective-006-REVIEW.md"]
   - 自動化できない残余と理由: RETRO 本文の蒸留品質だけ（主観評価で自動判定できない）。
   - 手動で確認する場合: 不要（上記はすべて自動化できる）。
 - 確認方法: 追加テストが現行実装で赤くなることを先に確認してから R-001 を直す。修正後 `env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` が green。
-- 状態: open
+- 状態: fixed
 
 ### R-003 [low] （006 R-006 の残り）`title` の取得元が開始ファイル固定で、REVIEW が開始点だと slug に落ち、吸収したセッションでは ID・日付とタイトルが食い違う
 - 観点: correctness
@@ -83,7 +83,7 @@ supersedes: ["2026-12-03-ichy-retrospective-006-REVIEW.md"]
 - 根拠: `/tmp` の再現: `2025-01-01-r-001-REVIEW.md`（`title:` 無し）+ `2025-01-01-r-002-SPEC.md`（`title: "Real Title"`）→ RETRO は `title: "r"` / `# RETRO: r` / `session_id: "r/2025-01-01/1"`。R-001 の再現2でも `title: "Sess B2"` に対し `session_id: "two/2025-08-01/2"`。
 - 修正案: `title` の取得元を「`session_id` が指す開始ファイル（なければ開始日と同じ日付の SPEC / REVIEW、それでも無ければ `title:` を持つ最初の SPEC / REVIEW）」にし、`--force` の再生成でもタイトルが識別子と同じセッションを指すようにする。REVIEW しか無いセッションのためのフォールバック（slug）は残してよいが、その場合も `title:` を持つファイルがあればそちらを優先する。
 - 確認方法: integration テストに (a) REVIEW が開始点（`title:` 無し）で `title:` を持つ SPEC があるケース、(b) 後のセッションを吸収した `--force` で `title` と `session_id` の日付が一致するケース、を足す。現行実装で落ちることを先に確認する。
-- 状態: open
+- 状態: fixed
 
 ### R-004 [info] 旧 RETRO は開始ファイルが消えると書き直せず、復旧手順が SKILL.md に無い
 - 観点: errors
@@ -92,7 +92,7 @@ supersedes: ["2026-12-03-ichy-retrospective-006-REVIEW.md"]
 - 根拠: `/tmp` の再現: `2025-01-01-l-001-SPEC` + `-002-REVIEW` で RETRO 作成 → `session_id` を落として `sources` に `001-SPEC` を書く → `001-SPEC` を削除 → `002-REVIEW` で `--force` → `refusing to overwrite another session: .../2025-01-01-l-RETRO.md`、exit 1。既存 RETRO は不変（安全側）。
 - 修正案: SKILL.md の「判定」に復旧手順を1行足す（「旧 RETRO の開始ファイルが消えている場合は、RETRO の frontmatter に `session_id` を手で足してから `--force` する」）。実装変更は不要。
 - 確認方法: 文言の追加のみ。doc テストに1語追加して固定してよい。自動テストで挙動を変えない。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -131,3 +131,14 @@ supersedes: ["2026-12-03-ichy-retrospective-006-REVIEW.md"]
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-04
+
+- R-001: fixed。判断は ASK Q-003 と SPEC FR-004 / AC-003（同 slug でも開始日が違えば別ファイル）。実装を合わせた。対象ファイルと同じセッションだけを材料にし、別開始日の同居は別 RETRO にする。より小さい NNN が同じ日付かより前の日付で足され、記録済みの開始ファイルが残っているときは、今までどおり 1 本のまま（`session_id` と `session_date` は初回の値）。SKILL.md・usage・SPEC の識別子の文と §9 / §10 を同じ規則に揃えた。
+- R-002: fixed。同居（同じ NNN の別開始日、より小さい NNN がより後の日付、後のセッションに続き番号がある場合）、`--force` でも先の RETRO が不変なこと、開始点が前に動くときの `title` を integration で固定した。開始ファイル削除後の別セッションは既存ケースのまま。`test-skill-doc.sh` が SPEC の FR-004 / AC-003 の語と SKILL.md の一致を見る。修正前に `bash test/ichy-retrospective/test-new-retro-file.sh` が `the title stays on the file the session id names` で落ちることを確認してから直した。
+- R-003: fixed。`title` は `session_id` が指す開始ファイル、無ければ同じ開始日で `title` のある SPEC / REVIEW、それでも無ければ `title` のある最初の SPEC / REVIEW、無ければ slug。REVIEW 開始点で SPEC に title があるケースと、開始点が前に動いた `--force` で title が識別子側に残るケースをテストした。
+- R-004: fixed。SKILL.md の判定に、旧 RETRO の開始ファイルが消えているときは frontmatter へ `session_id` を手で足してから `--force` する、と 1 行足した。挙動は変えていない。doc テストでその文を固定した。
+- 検証: 修正前 `bash test/ichy-retrospective/test-new-retro-file.sh` は失敗。修正後 `bash test/ichy-retrospective/test-new-retro-file.sh`、`test-skill-doc.sh`、`test-list-retro-targets.sh` は OK。`env -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` は `verify: all checks passed`（exit 0）。途中 `test-dispatch.sh` の timeout watcher（`sleep 1800`）が 1 回止まり、その sleep を止めたあとテストは OK になり、スイートは完走した。
+- 触ったファイル: `skills/ichy-retrospective/scripts/new-retro-file.sh`、`skills/ichy-retrospective/SKILL.md`、`test/ichy-retrospective/test-new-retro-file.sh`、`test/ichy-retrospective/test-skill-doc.sh`、`.pistack/sessions/2026-12-03-ichy-retrospective-002-SPEC.md`、本レポート。
+- 追加発見: `ichy-mode` の `dispatch.sh` が、子の終了後に timeout watcher の `wait` から戻らないことがある（今回は `FAKE_PI_EXIT=7` の経路で `sleep 1800` が残った）。対象外のため未修正。次のレビューへ。
+- 残 open: 0

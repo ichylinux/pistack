@@ -34,16 +34,33 @@ need 'どちらも成り立たないときだけ別セッションとして扱�
 need '`skip (other session): <path>`' 'the other-session message'
 need '`refusing to overwrite another session`' 'the other-session refusal'
 
-# 判定: 名前と ID は初回で固定され、開始ファイルが残っていれば同じ RETRO に寄る
+# 判定: 名前と ID は初回で固定され、同じ開始日の小さい NNN なら同じ RETRO に寄る
 need '開始ファイルが残ったまま開始点が下がっても' 'the fixed-start-point rule'
-need '記録済みの開始日と NNN の SPEC / REVIEW が残っていれば' 'the start file still present rule'
+need '同じ開始日でより小さい NNN の SPEC / REVIEW がまだ残っているか' 'the same-date start file rule'
 need '新しい RETRO にセッションのファイルパスもファイル名も書かない' 'no session file references'
 need '`session_date` も初回の値のまま' 'the fixed session date'
 need '`--force` は同じセッションの再蒸留にだけ効き' 'the --force scope'
 need '既知の限界' 'the legacy sources limitation'
 
-# 旧挙動（開始日が違えば別 RETRO、--force は無条件の上書き、本文へファイルを並べる）が戻っていない
-forbid '同じ slug でも開始日が違えば別の RETRO' 'the superseded naming rule'
+# 別開始日（別の日付の SPEC）は別ファイル。SPEC の無い日の REVIEW は続き。
+# 恒久的な契約なので SKILL.md だけを読む（セッション配下の SPEC は cleanup で消える）。
+for phrase in \
+  '同 slug でもセッション開始日が違えば別ファイルになる' \
+  '別の日付で始まった同 slug の別セッションを上書きしない' \
+  '同じ日付でより小さい NNN が後から足されたときだけ' \
+  'その日付に SPEC が無い、より後の REVIEW は直前のセッションの続きであり' \
+  '別の日付の SPEC は別セッションの開始であり'
+do
+  need "$phrase" "the start-date rule"
+done
+need '残っている SPEC / REVIEW のうち最小 NNN の日付と NNN' 'the legacy recovery value'
+need 'frontmatter に `session_id` を手で足してから `--force` する' 'legacy start-file recovery'
+need '対象の日付に限らず、同じ slug の SPEC / REVIEW から探す' 'legacy recorded-date lookup'
+need '各 TARGET の直後の ASK 行だけを読む' 'per-session ASK rows'
+need '別セッションの ASK は読まない' 'ASK stays with its session'
+forbid '日付が変わるファイルは、その日付を開始日とする別の記録として扱う' 'splitting one session by date'
+
+# 旧挙動（--force は無条件の上書き、本文へファイルを並べる）が戻っていない
 forbid '`--force`（既存 RETRO の上書き）' 'the superseded --force scope'
 forbid '読んだファイルは RETRO の「対象セッション」に並ぶ' 'listing session files in the RETRO'
 
@@ -66,6 +83,7 @@ need_usage 'fixed by the first run' 'the fixed start point'
 need_usage 'A RETRO without `session_id`' 'the legacy RETRO rule'
 need_usage 'does not record session file paths' 'no session paths'
 need_usage 'the recorded start SPEC or REVIEW is still present' 'the start file rule'
+need_usage 'lower NNN on the same date' 'the same-date start point rule'
 need_usage 'is matched by the intersection of its `sources`' 'the legacy sources rule'
 forbid_usage 'overwrite an existing RETRO (default: skip it)' 'the superseded --force scope'
 
