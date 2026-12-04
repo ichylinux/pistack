@@ -118,6 +118,25 @@ insert_before_fence_close() {
   '
 }
 
+check_exception_scope() {
+  # 例外は最初の子より後の子だけである。出す依頼の最初の子を例外に含めない。
+  has_text "$1" '`レビューして` 単独、`解決済みを掃除して`、序盤ゲートの打ち切り（`abandoned`）、`choose` の停止そのもの、子の再起動、最初の子より後に起動する `review` / `fix` / `retro` / `cleanup` の子の直前は、この判定より優先する明示の例外である。' '席を外せる一言'
+  lacks_text "$1" '子の再起動、`review` / `fix` / `retro` / `cleanup` の各子の直前は' '席を外せる一言'
+  has_text "$1" '`レビューして直して` の最初の子（`review`）と、`指摘に対応して` の最初の子（`fix`）の直前には出す。' '席を外せる一言'
+}
+
+expect_scope_mutation_fails() {
+  local label="$1" mutated="$2" rc
+  [[ "$mutated" != "$seat" ]] || fail "fixture unchanged: $label"
+  set +e
+  (
+    check_exception_scope "$mutated"
+  ) >/dev/null 2>&1
+  rc=$?
+  set -e
+  [[ "$rc" -eq 1 ]] || fail "$label should exit 1 (got ${rc})"
+}
+
 skill="skills/ichy-mode/SKILL.md"
 seat="$(section "$skill" '## 席を外せる一言')"
 steps="$(section "$skill" '## 手順')"
@@ -131,7 +150,7 @@ sessions="$(section "$skill" '## 未完了セッション')"
 [[ -n "$sessions" ]] || fail "missing ## 未完了セッション"
 
 has_text "$seat" '判定は、そのセッションで最初に子を起動する直前の1回かどうかである。' '席を外せる一言'
-has_text "$seat" '`レビューして` 単独、`解決済みを掃除して`、序盤ゲートの打ち切り（`abandoned`）、`choose` の停止そのもの、子の再起動、`review` / `fix` / `retro` / `cleanup` の各子の直前は、この判定より優先する明示の例外である。' '席を外せる一言'
+check_exception_scope "$seat"
 has_text "$seat" 'そのセッションで最初に子を起動する直前に、PdM はユーザへ一文を出す。' '席を外せる一言'
 has_text "$seat" '出すのはその1回だけである。' '席を外せる一言'
 has_text "$seat" '自分でやるステップそのものでは出さない。' '席を外せる一言'
@@ -184,6 +203,9 @@ expect_drop_fails '席を外せる一言' "$seat" 'ASK が無い resume、題名
 expect_drop_fails '席を外せる一言' "$seat" 'この判定より優先する明示の例外である。'
 expect_drop_fails '席を外せる一言' "$seat" '子を起動せずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。'
 expect_drop_fails '席を外せる一言' "$seat" '自分でやったステップのあとでも、そのセッションで最初に起動する子の直前には出す。'
+qualified='最初の子より後に起動する `review` / `fix` / `retro` / `cleanup` の子の直前は'
+expect_scope_mutation_fails '無限定の例外要約' "${seat/"$qualified"/'`review` / `fix` / `retro` / `cleanup` の各子の直前は'}"
+expect_scope_mutation_fails '最初の子に出す行の欠落' "${seat/'`レビューして直して` の最初の子（`review`）と、`指摘に対応して` の最初の子（`fix`）の直前には出す。'/}"
 expect_count_drop_fails "$gate" 'この段では出さない' 2 '序盤ゲート'
 expect_drop_fails '序盤ゲート' "$gate" '席を外せる一言も出さない。未回答の項目を報告する。'
 expect_drop_fails '序盤ゲート' "$gate" 'この再起動では「席を外せる一言」を出さない。'
