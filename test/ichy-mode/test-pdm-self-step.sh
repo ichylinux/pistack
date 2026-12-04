@@ -110,6 +110,30 @@ has_text "$gate" '序盤ゲート（ユーザにしか分からない製品判�
 has_text "$gate" '画面に出す文言、互換を壊すかどうか、セキュリティ上の選び方' '序盤ゲート'
 has_text "$gate" '判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。' '序盤ゲート'
 
+lacks_text "$principles" 'その ASK ファイルだけは PdM が書く。' '原則'
+has_text "$principles" '序盤ゲートの ASK ファイルは PdM が書く。' '原則'
+has_text "$gate" '次の2文は、序盤ゲートのあいだだけに掛かる。ゲートを出たあとの、起動直前の自分実行には掛からない。' '序盤ゲート'
+has_text "$gate" 'PdM はコードを編集しない。REVIEW と SPEC は書かない。' '序盤ゲート'
+has_text "$principles" '自分でやるときも、コミットとプッシュはしない。`commit-mode.sh` が `pr` で、そのステップの完了にコミットまたはプルリクエストが含まれるときは、そのステップは子に渡す。' '原則'
+has_text "$principles" 'PdM 自身はコミットしない。' '原則'
+has_text "$avoid" '自分でやるときにコミットまたはプッシュをすること。' 'やらないこと'
+
+# 逆の文が残るフィクスチャは、同じ断言で exit 1 になる。
+old_ask='その ASK ファイルだけは PdM が書く。'
+new_ask='序盤ゲートの ASK ファイルは PdM が書く。'
+bad_principles="${principles/$new_ask/$old_ask}"
+printf '%s\n' "$bad_principles" | grep -qF -- "$old_ask" || fail "fixture should contain the old ASK sentence"
+if printf '%s\n' "$bad_principles" | grep -qF -- "$new_ask"; then
+  fail "fixture should drop the corrected ASK sentence"
+fi
+set +e
+(
+  lacks_text "$bad_principles" "$old_ask" '原則'
+) >/dev/null 2>&1
+fixture_rc=$?
+set -e
+[[ "$fixture_rc" -eq 1 ]] || fail "fixture with the old ASK sentence should exit 1 (got ${fixture_rc})"
+
 lacks_text "$body" 'PdM は手を動かさない。' 'SKILL.md'
 lacks_text "$body" '実務は必ずサブエージェントに渡す。' 'SKILL.md'
 lacks_text "$body" 'PdM 自身はコード編集・レビュー・レポート作成をしない。' 'SKILL.md'
