@@ -9,7 +9,7 @@
 | ADR 正典の運用 | [ADR-003](adr.md#adr-003-ジャンル名は既存を最優先で再利用し、新規は最後の手段にする) | ジャンル名は既存を最優先で再利用し、新規は最後の手段にする | accepted | adr.md |
 | ADR 正典の運用 | [ADR-004](adr.md#adr-004-索引-readmemd-を作り、ジャンル×adr-の一覧・状態・所在を自動更新する) | 索引 README.md を作り、ジャンル×ADR の一覧・状態・所在を自動更新する | accepted | adr.md |
 | ADR 正典の運用 | [ADR-005](adr.md#adr-005-後の-retro-が決定を覆したら、該当-adr-をインプレースで書き換える) | 後の RETRO が決定を覆したら、該当 ADR をインプレースで書き換える | accepted | adr.md |
-| ADR 正典の運用 | [ADR-006](adr.md#adr-006-ichy-mode-に新しい役割は足さず、参照と報告の最小限だけを置く) | ichy-mode に新しい役割は足さず、参照と報告の最小限だけを置く | accepted | adr.md |
+| ADR 正典の運用 | [ADR-006](adr.md#adr-006-ichy-mode-に新しい役割は足さず、乖離に気づいたら-cleanup-のあと-ichy-adr-を実行する) | ichy-mode に新しい役割は足さず、乖離に気づいたら cleanup のあと ichy-adr を実行する | accepted | adr.md |
 | ADR 正典の運用 | [ADR-007](adr.md#adr-007-正典の書き込みは-fail-closed。書く前に検査し、失敗したら何も確定しない) | 正典の書き込みは fail-closed。書く前に検査し、失敗したら何も確定しない | accepted | adr.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | 削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
