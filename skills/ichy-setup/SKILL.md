@@ -59,7 +59,8 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - 検出が実態と違うとユーザが言ったときだけホストの上書きを付ける（値は `HOSTS.md` を見る。この確認のために質問を増やさない）。
 3. **ロールごとに1問ずつ聞く**
    - 順序は `pdm` → `implementer` → `reviewer` → `techlead`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（4ロールをまとめて聞かない）。
-   - 各質問は3行以内: (a) そのロールが何をするか（`pdm`=ichy-mode 本体 / `implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review・ichy-cleanup / `techlead`=ichy-retrospective）、(b) 現在値、(c) 候補2〜4件と「変更しない（親継承）」。
+   - 質問の本文は3行以内: (a) そのロールが何をするか（`pdm`=ichy-mode 本体 / `implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review・ichy-cleanup / `techlead`=ichy-retrospective）、(b) 現在値。
+   - 続けて候補を**縦に1行1件**で並べる。`1. ` のように**各行の先頭に番号**を置き、1行に2件以上並べない（横に繋げない）。最後の番号を「変更しない（親継承）」にする。
    - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。
    - `provider` / `model` / `effort` を使うならその3項目、ホスト固有のモデル slug を使うなら slug を1つ聞く。slug を知らなければ1回だけ聞く。ホスト間で model id を写さない。
    - ユーザが「おまかせ」「残りも同じで」と言ったら、以降のロールは同じ値で埋めて質問を打ち切る。
