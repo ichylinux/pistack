@@ -11,7 +11,7 @@
 #   ichy-models.sh validate [--host H]
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute, ichy-fix) /
-#        reviewer (ichy-review, ichy-cleanup)
+#        reviewer (ichy-review, ichy-cleanup) / techlead (ichy-retrospective)
 # One file, three sections. [pi] holds provider/model/thinking.
 # [cursor] holds cursor_model, [claude] holds claude_model. get and set follow
 # the field, not the detected host. The detected host labels show and launch,
@@ -39,7 +39,7 @@
 #       3 prerequisite missing (pi for --check)
 set -euo pipefail
 
-ROLES="pdm implementer reviewer"
+ROLES="pdm implementer reviewer techlead"
 FIELDS="provider model thinking cursor_model claude_model"
 HOSTS="pi cursor claude"
 THINKING_LEVELS="off minimal low medium high xhigh max"
@@ -470,7 +470,7 @@ cmd_show() {
 
 cmd_launch() {
   local role host line c d
-  [[ $# -ge 1 ]] || die "launch needs a role (pdm|implementer|reviewer)"
+  [[ $# -ge 1 ]] || die "launch needs a role (pdm|implementer|reviewer|techlead)"
   role="$1"
   shift
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
@@ -546,7 +546,7 @@ cmd_set() {
   local role p_set m_set t_set c_set d_set i_set p_val m_val t_val c_val d_val check
   local p m t c d pi_bin check_provider
 
-  [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer)"
+  [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer|techlead)"
   role="$1"
   shift
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
@@ -736,7 +736,7 @@ cmd_set() {
 
 cmd_unset() {
   local role field file
-  [[ $# -ge 1 ]] || die "unset needs a role (pdm|implementer|reviewer)"
+  [[ $# -ge 1 ]] || die "unset needs a role (pdm|implementer|reviewer|techlead)"
   role="$1"
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
   file="$(config_path)"

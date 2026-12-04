@@ -142,8 +142,10 @@ retro_body="$(cat "$retro_expected")"
   fail "session date should be the TARGET file's date"
 [[ "$retro_body" == *'session_id: "askfirst/2025-02-02/2"'* ]] ||
   fail "session id NNN should be the lowest SPEC/REVIEW"
-[[ "$retro_body" == *"$s/2025-01-01-askfirst-001-ASK.md"* ]] ||
-  fail "the ASK remains a source"
+[[ "$retro_body" != *"$s/2025-01-01-askfirst-001-ASK.md"* ]] ||
+  fail "the ASK path must not be recorded in the RETRO"
+[[ "$retro_body" != *'.pistack/sessions'* ]] ||
+  fail "the RETRO must not reference session files"
 [[ "$retro_body" != *'title: "From Ask"'* ]] ||
   fail "ASK title must not name the RETRO"
 
@@ -165,6 +167,75 @@ printf '%s\n' "$nits" | awk -F'\t' '$1 == "TARGET" && $2 == "nits" { found = 1 }
   fail "a review with only low and info open should be a TARGET"
 printf '%s\n' "$nits" | awk -F'\t' '$1 == "ASK" && $2 == "nits" { found = 1 } END { exit(found ? 0 : 1) }' ||
   fail "the ASK of a low-only session should be listed"
+
+# 同居する同 slug は、開始日ごとに1行（後発の NNN が大きくても吸収しない）
+cd_s="$tmpd/coexist"
+cs="$cd_s/.pistack/sessions"
+mkdir -p "$cs"
+printf '%s\n' '---' 'title: "Sess A"' '---' >"$cs/2025-01-01-two-001-SPEC.md"
+mk_review "$cs/2025-01-01-two-002-REVIEW.md" fixed fixed
+printf '%s\n' '---' 'title: "Sess B"' '---' >"$cs/2025-02-02-two-003-SPEC.md"
+mk_review "$cs/2025-02-02-two-004-REVIEW.md" fixed fixed
+co_out="$("$LST" "$cs")"
+co_rows="$(printf '%s\n' "$co_out" | awk -F'\t' '$1 == "TARGET" { print $3 }' | sort)"
+co_expected="$(printf '%s\n' "$cs/2025-01-01-two-001-SPEC.md" "$cs/2025-02-02-two-003-SPEC.md" | sort)"
+[[ "$co_rows" == "$co_expected" ]] ||
+  fail "a coexisting same-slug session should be its own TARGET row (got [$co_rows])"
+[[ "$(printf '%s\n' "$co_out" | awk -F'\t' '$1 == "TARGET" && $2 == "two"' | wc -l)" -eq 2 ]] ||
+  fail "one TARGET row per session start date"
+NR="$ROOT/skills/ichy-retrospective/scripts/new-retro-file.sh"
+co_a="$("$NR" "$cs/2025-01-01-two-001-SPEC.md" 2>/dev/null)"
+co_b="$("$NR" "$cs/2025-02-02-two-003-SPEC.md" 2>/dev/null)"
+[[ "$co_a" == "$cd_s/.pistack/retrospecives/2025-01-01-two-RETRO.md" ]] ||
+  fail "the earlier TARGET should name its own RETRO date (got $co_a)"
+[[ "$co_b" == "$cd_s/.pistack/retrospecives/2025-02-02-two-RETRO.md" ]] ||
+  fail "the later TARGET should name its own RETRO date (got $co_b)"
+[[ "$(find "$cd_s/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 2 ]] ||
+  fail "each TARGET should produce its own RETRO"
+
+# 複数日の1セッション（SPEC が先、REVIEW が後）は TARGET 1行。SPEC だけの日付を分けない。
+sp="$tmpd/span"
+ss="$sp/.pistack/sessions"
+mkdir -p "$ss"
+printf '%s\n' '---' 'title: "Multi Day"' 'status: implemented' '---' >"$ss/2026-12-03-multi-002-SPEC.md"
+printf '%s\n' '---' 'status: done' '---' >"$ss/2026-12-03-multi-001-ASK.md"
+mk_review "$ss/2026-12-04-multi-003-REVIEW.md" fixed fixed
+span_out="$("$LST" "$ss")"
+span_targets="$(printf '%s\n' "$span_out" | awk -F'\t' '$1 == "TARGET" { print $3 }')"
+[[ "$span_targets" == "$ss/2026-12-03-multi-002-SPEC.md" ]] ||
+  fail "a multi-day session should be one TARGET on the SPEC date (got [$span_targets])"
+[[ "$(printf '%s\n' "$span_out" | awk -F'\t' '$1 == "TARGET"' | wc -l)" -eq 1 ]] ||
+  fail "a SPEC-only date of a continued session must not be a second TARGET"
+[[ "$(printf '%s\n' "$span_out" | awk -F'\t' '$1 == "ASK"' | wc -l)" -eq 1 ]] ||
+  fail "the continued session lists its ASK once"
+printf '%s\n' "$span_out" | awk -F'\t' -v p="$ss/2026-12-03-multi-001-ASK.md" '
+  $1 == "ASK" && $3 == p { found = 1 }
+  END { exit(found ? 0 : 1) }
+' || fail "the ASK of a multi-day session should be listed"
+span_retro="$("$NR" "$ss/2026-12-04-multi-003-REVIEW.md" 2>/dev/null)"
+[[ "$span_retro" == "$sp/.pistack/retrospecives/2026-12-03-multi-RETRO.md" ]] ||
+  fail "the one TARGET should produce one RETRO on the SPEC date (got $span_retro)"
+[[ "$(find "$sp/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "a multi-day session must produce one RETRO"
+
+# 同居する2セッションでは、ASK はそれぞれの TARGET にだけ付く。
+ad="$tmpd/asksplit"
+as="$ad/.pistack/sessions"
+mkdir -p "$as"
+printf '%s\n' '---' 'title: "Sess A"' 'status: implemented' '---' >"$as/2025-01-01-pair-001-SPEC.md"
+mk_review "$as/2025-01-01-pair-002-REVIEW.md" fixed fixed
+printf '%s\n' '---' 'status: done' '---' >"$as/2025-01-01-pair-003-ASK.md"
+printf '%s\n' '---' 'title: "Sess B"' 'status: implemented' '---' >"$as/2025-02-02-pair-004-SPEC.md"
+mk_review "$as/2025-02-02-pair-005-REVIEW.md" fixed fixed
+printf '%s\n' '---' 'status: done' '---' >"$as/2025-02-02-pair-006-ASK.md"
+pair_out="$("$LST" "$as")"
+pair_expected="$(printf '%s\n' \
+  "$(printf 'TARGET\tpair\t%s' "$as/2025-01-01-pair-001-SPEC.md")" \
+  "$(printf 'ASK\tpair\t%s' "$as/2025-01-01-pair-003-ASK.md")" \
+  "$(printf 'TARGET\tpair\t%s' "$as/2025-02-02-pair-004-SPEC.md")" \
+  "$(printf 'ASK\tpair\t%s' "$as/2025-02-02-pair-006-ASK.md")")"
+[[ "$pair_out" == "$pair_expected" ]] ||
+  fail "each of two TARGETs should be followed by only its own ASK (got [$pair_out])"
 
 # 解決済みだが git 追跡中のセッションは DELETE にならない。蒸留の対象には残す。
 # must-fix が open の追跡セッションは対象にしない。

@@ -92,6 +92,9 @@ implementer_thinking=medium
 reviewer_provider=cfg-rev-provider
 reviewer_model=cfg-rev-model
 reviewer_thinking=xhigh
+techlead_provider=cfg-tl-provider
+techlead_model=cfg-tl-model
+techlead_thinking=medium
 CONF
 
 for case_role in review fix execute cleanup retro; do
@@ -104,6 +107,11 @@ for case_role in review fix execute cleanup retro; do
     assert_contains "$out" "cfg_role=implementer" "$case_role cfg role"
     assert_contains "$out" $'arg=cfg-impl-provider' "$case_role provider from config"
     assert_contains "$out" $'arg=cfg-impl-model' "$case_role model from config"
+    assert_contains "$out" $'arg=medium' "$case_role effort from config"
+  elif [[ "$case_role" == "retro" ]]; then
+    assert_contains "$out" "cfg_role=techlead" "$case_role cfg role"
+    assert_contains "$out" $'arg=cfg-tl-provider' "$case_role provider from config"
+    assert_contains "$out" $'arg=cfg-tl-model' "$case_role model from config"
     assert_contains "$out" $'arg=medium' "$case_role effort from config"
   else
     assert_contains "$out" "cfg_role=reviewer" "$case_role cfg role"
@@ -221,13 +229,25 @@ assert_contains "$(cat "$tmpd/cleanup.txt")" "skill_dir=$ROOT/skills/ichy-cleanu
 bash "$D" execute --task "build it" --dry-run >"$tmpd/execute.txt"
 assert_contains "$(cat "$tmpd/execute.txt")" "skill_dir=$ROOT/skills/ichy-execute" "execute role"
 
-# --- retro loads ichy-retrospective with the reviewer model (title is required) ---
+# --- retro loads ichy-retrospective with the techlead model (title is required) ---
 bash "$D" retro --task "distill it" --title "Retro" --dry-run >"$tmpd/retro.txt"
 retro_out="$(cat "$tmpd/retro.txt")"
 assert_contains "$retro_out" "role=retro" "retro role"
-assert_contains "$retro_out" "cfg_role=reviewer" "retro cfg role"
+assert_contains "$retro_out" "cfg_role=techlead" "retro cfg role"
 assert_contains "$retro_out" "skill_dir=$ROOT/skills/ichy-retrospective" "retro skill dir"
 assert_contains "$retro_out" "title=Retro" "retro title"
+
+# --- retro without a techlead config inherits the parent, not the reviewer ---
+printf 'reviewer_provider=cfg-rev-provider\nreviewer_model=cfg-rev-model\nreviewer_thinking=xhigh\n' \
+  >"$tmpd/no-techlead.conf"
+retro_inh="$(
+  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  ICHY_SETUP_CONFIG="$tmpd/no-techlead.conf" \
+    bash "$D" retro --task "distill it" --title "Retro" --dry-run
+)"
+assert_not_contains "$retro_inh" "cfg-rev-provider" "retro does not fall back to the reviewer provider"
+assert_not_contains "$retro_inh" "cfg-rev-model" "retro does not fall back to the reviewer model"
+assert_not_contains "$retro_inh" $'arg=xhigh' "retro does not fall back to the reviewer effort"
 
 # --- keep-tmp keeps the instructions and task files -----------------------
 keep_out="$(bash "$D" review --task "keep it" --title "Keep" --dry-run --keep-tmp 2>"$tmpd/keep.err")"

@@ -1,6 +1,6 @@
 ---
 name: ichy-setup
-description: Configure the provider, model, and effort (thinking level) for each pistack role, plus the per-host model slug. PdM is ichy-mode, implementer is ichy-execute / ichy-fix, and reviewer is ichy-review / ichy-cleanup. Use when asked to set or inspect role models (モデルを設定, モデルの設定, ロールごとのモデル, エフォートを変える, PdM のモデル, 実装者のモデル, レビューワのモデル, 使用モデルを確認, ホストのモデル slug).
+description: Configure the provider, model, and effort (thinking level) for each pistack role, plus the per-host model slug. PdM is ichy-mode, implementer is ichy-execute / ichy-fix, reviewer is ichy-review / ichy-cleanup, and techlead is ichy-retrospective. Use when asked to set or inspect role models (モデルを設定, モデルの設定, ロールごとのモデル, エフォートを変える, PdM のモデル, 実装者のモデル, レビューワのモデル, 使用モデルを確認, ホストのモデル slug).
 ---
 
 # ichy-setup
@@ -16,8 +16,9 @@ description: Configure the provider, model, and effort (thinking level) for each
 | `pdm` | `ichy-mode` 本体（親） | 次に PdM を起動するときのモデル引数（実行中は `/model` で変える） |
 | `implementer` | `ichy-execute` / `ichy-fix` | 子起動時の provider / model / effort、またはホスト固有のモデル slug |
 | `reviewer` | `ichy-review` / `ichy-cleanup` | 同左 |
+| `techlead` | `ichy-retrospective` | 同左 |
 
-3ロールとも、モデルの指定方法（provider / model / effort か、ホスト固有のモデル slug か）は `HOSTS.md` に従う。`pdm` は親、`implementer` は `ichy-execute` / `ichy-fix`、`reviewer` は `ichy-review` / `ichy-cleanup`。`fix` は実装作業なので `implementer` を使う。
+4ロールとも、モデルの指定方法（provider / model / effort か、ホスト固有のモデル slug か）は `HOSTS.md` に従う。`pdm` は親、`implementer` は `ichy-execute` / `ichy-fix`、`reviewer` は `ichy-review` / `ichy-cleanup`、`techlead` は `ichy-retrospective`。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
 
 設定は**1ファイル**。`show` の `host:` が今のホストで、書き込み先は `HOSTS.md` のモデル節に従う。
 
@@ -40,7 +41,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 空文字を渡すとそのキーを消す（例: `--provider "" --model ""`、ホスト固有のモデル slug を空にする）。ロール単位で消すなら `unset`。
 - 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、子起動は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
 - `inherit` は予約値（同名の model / slug は設定できない）。
-- 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。
+- 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。`techlead` も同じで、未設定なら `reviewer` にフォールバックせず親を継承する。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。
 
 ## 優先順位
 
@@ -57,8 +58,8 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - `show` の `host:` をそのまま使う。書き込み先は `HOSTS.md` のモデル節に従う。明示フラグの扱いも同じ節に従う。
    - 検出が実態と違うとユーザが言ったときだけホストの上書きを付ける（値は `HOSTS.md` を見る。この確認のために質問を増やさない）。
 3. **ロールごとに1問ずつ聞く**
-   - 順序は `pdm` → `implementer` → `reviewer`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（3ロールをまとめて聞かない）。
-   - 各質問は3行以内: (a) そのロールが何をするか（`pdm`=ichy-mode 本体 / `implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review・ichy-cleanup）、(b) 現在値、(c) 候補2〜4件と「変更しない（親継承）」。
+   - 順序は `pdm` → `implementer` → `reviewer` → `techlead`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（4ロールをまとめて聞かない）。
+   - 各質問は3行以内: (a) そのロールが何をするか（`pdm`=ichy-mode 本体 / `implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review・ichy-cleanup / `techlead`=ichy-retrospective）、(b) 現在値、(c) 候補2〜4件と「変更しない（親継承）」。
    - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。
    - `provider` / `model` / `effort` を使うならその3項目、ホスト固有のモデル slug を使うなら slug を1つ聞く。slug を知らなければ1回だけ聞く。ホスト間で model id を写さない。
    - ユーザが「おまかせ」「残りも同じで」と言ったら、以降のロールは同じ値で埋めて質問を打ち切る。

@@ -1,0 +1,125 @@
+---
+name: ichy-adr
+description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). It does not delete RETROs and it is not a role of ichy-mode.
+---
+
+# ichy-adr
+
+RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保存先は `docs/adr`。1ジャンル1ファイルに複数の ADR を置く。1つの RETRO が複数のジャンルに触れてよく、複数の RETRO が同じジャンルに触れてよい。
+
+ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+## 原則
+
+- **正典は `docs/adr`。** `.pistack/` には書かない。索引は `docs/adr/README.md`。スクリプトがジャンル、ADR、見出し、状態、所在を自動更新する。ADR 列は、その ADR の見出しアンカーへの Markdown リンクである。所在列は相対パスのままである。手で編集しない。
+- **ジャンル名は既存を最優先で再利用する。** 新しいジャンルは最後の手段で、スクリプトには `--new-genre` を渡す。既存ジャンルへの追記に `--new-genre` は渡さない。
+- **同じ規範はインプレースで書き換える。** 同じ ADR id を再度渡すと、その節だけを置き換える。superseded 連鎖は既定にしない。
+- **経緯は、二転三転が判断材料になるときだけ残す。** 残すときは `--history`。`--history` は `### 経緯` の全文置換である。過去の経緯も残すときは、既存の経緯を含めて渡す。後の書き換えで経緯フラグを省くと、既存の `### 経緯` は残る。消すときだけ `--clear-history`。
+- **分割に閾値は設けない。** 1ファイルでは決定の単位が追えなくなったと実行時に判断したときだけ `split-genre.sh` を呼ぶ。スクリプトは件数や行数では分割しない。
+- **根拠の無い決定を足さない。** RETRO の背景、決定、理由、影響を超えて補完しない。書けない項目は空のまま渡す。
+- **消えるファイルを参照しない。** `--source` はパスにしない。RETRO の slug と `D-###` を空白区切りで書く。`source must not be a path` はスラッシュを拒否する。
+- **RETRO は消さない。** 削除はしない。
+- コミット・プッシュはしない（依頼があったときだけ）。
+
+## 入力
+
+- RETRO。既定は `<cwd>/.pistack/retrospecives/` の `YYYY-MM-DD-<slug>-RETRO.md`。パスを渡されたときはそのファイルだけ。
+- 正典ディレクトリ。既定は `<cwd>/docs/adr`。テストや試し書きは、このパスを一時ディレクトリにする。
+- 判断があるときの ASK。回答はジャンルの再利用、インプレース、経緯、分割のしかたに既に反映されている。聞き直さない。
+
+## 手順
+
+1. **材料を列挙する**
+   - RETRO のパスを渡されたときも `list-genres.sh` を実行する。パスの有無にかかわらず、手順3の前に既存ジャンルを列挙する。
+   ```bash
+   bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/docs/adr
+   ```
+   - RETRO のパスを渡されたときは、`list-retros.sh` を呼ばない。そのパスだけを手順2の `parse-retro.sh` に渡す。他の RETRO は処理しない。
+   - パスが無いときは、次で RETRO の全件を列挙する。
+   ```bash
+   bash <skill-dir>/scripts/list-retros.sh
+   ```
+   - 正典ディレクトリが無いときはジャンルは0件。ディレクトリは作らない。
+   - RETRO が0件なら正典を作らず、`0 retros` と報告して終わる。
+2. **決定を読む**
+   ```bash
+   bash <skill-dir>/scripts/parse-retro.sh <RETRO>
+   ```
+   - `## 決定と理由` の `### D-###` だけを読む。各ブロックの背景、決定、理由、影響を使う。
+   - 節が無い、id が重複、symlink は失敗。その RETRO を成功として報告しない。
+3. **ジャンルを決める**
+   - 手順1で列挙した `list-genres.sh` の slug を最優先で再利用する。パスを渡されたときも、その列挙を省かない。意味が既存のどれにも乗らないときだけ新しい slug を作り、`--new-genre` を付ける。
+   - 既存が無いのに `--new-genre` を省くと `refusing new genre` で失敗する。既存への `--new-genre` は `genre already exists` で失敗する。
+4. **ADR を書く**
+   ```bash
+   bash <skill-dir>/scripts/apply-adr.sh --docs <cwd>/docs/adr \
+     --genre <slug> --adr ADR-00N --heading "<見出し>" \
+     --background "<背景>" --decision "<決定>" --reason "<理由>" --impact "<影響>" \
+     [--title "<ジャンルの表示名>"] [--status accepted] [--source "<slug> D-00N"] \
+     [--history "<経緯>"] [--new-genre] [--part <part>]
+   ```
+   - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。同じ規範は既存の id を再利用する。再利用がインプレース書き換えである。
+   - `--status` を省いた更新は、今の状態を保つ。新規の既定は `accepted`。
+   - `--source` を省いた更新は、今の source を保つ。値に `/` を入れない。
+   - ファイルとディレクトリが同じ slug で同居しているときは `ambiguous genre path` で止まり、手で解消するまで書かない。`apply-adr.sh` と `split-genre.sh` は書く前に検査し、索引の更新に失敗したときはジャンルファイルも索引も変えない。同居を手で解消したあと、`render-index.sh` を再実行する。
+5. **濃さで分ける**
+   - 閾値は設けない。分けると判断したときだけ、すべての ADR id を2つ以上の part に一度で割り当てる。
+   ```bash
+   bash <skill-dir>/scripts/split-genre.sh --docs <cwd>/docs/adr --genre <slug> --map <map>
+   ```
+   - map の1行は `<part> ADR-001 ADR-002`。漏れた id は `unassigned adr` で失敗し、元のファイルは残る。
+   - 分けたあとの更新は `--part <part>`。同じ ADR id が別の part にあるときは `adr is in another part` で失敗し、所有している part を更新する。ファイルのままのジャンルに `--part` を渡すと `genre is a file` で失敗する。新しい part の表示名は、兄弟 part の表示名を使う。
+   - `--new-genre` と `--part` は同時に渡さない。同時だと失敗し、ファイルは作らない。新規ジャンルはフラットファイルで作り、分割は `split-genre.sh` だけが行う。
+   - 分割したジャンルで `--title` を渡すと、全部の part の表示名をその値に揃える。索引のジャンル列もその名前になる。
+6. **索引を確認する**
+   - `apply-adr.sh` と `split-genre.sh` が `render-index.sh` を呼ぶ。索引だけ直すときは次を実行する。
+   ```bash
+   bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr
+   ```
+7. **報告する**（12行以内）
+
+## 判定
+
+| 状況 | 扱い |
+| --- | --- |
+| 既存 slug に意味が乗る | その slug を再利用する。`--new-genre` は付けない |
+| どの既存 slug にも乗らない | `--new-genre`。最後の手段 |
+| 同じ規範の新しい RETRO | 同じ ADR id でインプレース。旧 id の節は残さない |
+| 決定が二転三転し、経緯が判断材料になる | `--history` で `### 経緯` を全文置換する。過去の経緯も残すときは既存の文を含めて渡す |
+| 経緯が判断材料にならない | 経緯節を足さない。既にある経緯は、消す指示が無い限り残す |
+| 1ファイルでは単位が追えない | `split-genre.sh`。件数と行数では決めない |
+| RETRO が0件 | 正典を作らない |
+
+- ジャンルの並びは slug のバイト順、同じジャンル内は ADR 番号順。
+- 新規ディレクトリは `0755`、書いたファイルは `0644`。既存ディレクトリのモードは変えない。
+- symlink の正典ディレクトリ、ジャンル、RETRO は `refusing symlink` で拒否する。
+
+## やらないこと
+
+- superseded 連鎖を既定で作ること。件数や行数の閾値で分割すること。
+- SPEC / REVIEW / ASK / RETRO の削除。セッションファイルのパスを ADR に書くこと。
+- ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
+- 根拠の無い決定の補完。依頼なしのコミット・プッシュ。
+- この作業の試し書きで、リポジトリの `docs/adr` に実データの ADR を置くこと。
+
+## 要約（12行以内）
+
+```text
+正典: /abs/path/to/docs/adr/README.md
+状態: updated | unchanged | 0 retros
+入力: RETRO n / 決定 n
+ジャンル: n（新規 n / 再利用 n）
+ADR: 追加 n / 書き換え n
+分割: なし / <genre>
+未解決: なし
+次: 索引を読んで正典を確認
+```
+
+- 正典本文は貼らない。求められたときだけ該当節を出す。
+- 入力が0件のときは `正典:` を書かず、状態を `0 retros` にする。
+
+## 引き継ぎ
+
+- 正典を読むのは、依頼の判断に要るときだけにする。報告のためだけに読み直さない。
+- セッション終了時の RETRO が正典と矛盾または乖離する報告は、ichy-mode の PdM が行う。このスキルは正典を更新する側である。
+- 決定の材料は `ichy-retrospective` の RETRO である。RETRO を消すのは `ichy-cleanup` であり、このスキルは消さない。

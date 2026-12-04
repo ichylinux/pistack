@@ -130,6 +130,12 @@ Claude Code 向けの補足:
 
 [skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
 
+### ichy-adr
+
+RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典と索引を更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
+
+[skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
+
 ### ichy-ask
 
 質問と回答を ASK ファイルに残す。実装、レビュー、修正はしない。Pi は `/skill:ichy-ask`、Cursor は `/ichy-ask`、Claude Code は `/skill-ichy-ask`。
@@ -153,6 +159,31 @@ Claude Code 向けの補足:
 PdM、実装者、レビューワが使うモデルと thinking level を設定する。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
 
 [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
+
+## セッションの流れ
+
+この図は説明であり、手順の正本は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) である。入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は正本にある。
+
+```mermaid
+stateDiagram-v2
+  state "ichy-mode（PdM）" as mode
+  state "序盤ゲート（PdM が ASK を書く）" as gate
+  state "ichy-execute" as execute
+  state "ichy-review" as review1
+  state "ichy-fix" as fix
+  state "ichy-review" as review2
+  state "ichy-retrospective" as retro
+  state "ichy-cleanup" as cleanup
+  [*] --> mode
+  mode --> gate
+  gate --> execute
+  execute --> review1
+  review1 --> fix
+  fix --> review2
+  review2 --> retro
+  retro --> cleanup
+  cleanup --> [*]
+```
 
 ## スキルを追加する
 
