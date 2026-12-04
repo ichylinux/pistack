@@ -58,7 +58,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | `execute` | `implementer` | `ichy-execute` |
 | `review` | `reviewer` | `ichy-review` |
 | `fix` | `implementer` | `ichy-fix` |
-| `retro` | `reviewer` | `ichy-retrospective` |
+| `retro` | `techlead` | `ichy-retrospective` |
 | `cleanup` | `reviewer` | `ichy-cleanup` |
 
 `run_in_background` は常に `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。独立したレビューだけなら並列にできるが、採番が衝突しうるので推奨しない。

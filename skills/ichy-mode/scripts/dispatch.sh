@@ -20,7 +20,7 @@
 #
 # Model (first match wins): ICHY_MODE_PROVIDER / ICHY_MODE_MODEL /
 # ICHY_MODE_THINKING, then the ichy-setup role config (execute/fix=implementer,
-# review/cleanup/retro=reviewer), then the parent's PI_PROVIDER / PI_MODEL /
+# review/cleanup=reviewer, retro=techlead), then the parent's PI_PROVIDER / PI_MODEL /
 # PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv (words split, globs not
 # expanded); ICHY_PI overrides pi.
 #
@@ -146,6 +146,7 @@ esac
 # Map the dispatch role onto an ichy-setup role for model settings.
 case "$role" in
   execute | fix) cfg_role="implementer" ;;
+  retro) cfg_role="techlead" ;;
   *) cfg_role="reviewer" ;;
 esac
 

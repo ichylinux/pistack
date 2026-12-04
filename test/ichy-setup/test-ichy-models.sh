@@ -60,6 +60,7 @@ assert_contains "$out" "status: missing" "show reports a missing config"
 assert_contains "$out" "pdm" "show lists pdm"
 assert_contains "$out" "implementer" "show lists implementer"
 assert_contains "$out" "reviewer" "show lists reviewer"
+assert_contains "$out" "techlead" "show lists techlead"
 assert_contains "$out" "PdM: 設定なし" "show explains the pdm fallback"
 [[ ! -e "$tmpd/models.conf" ]] || fail "show must not create the config"
 
@@ -79,6 +80,15 @@ assert_contains "$body" "reviewer_provider=cmd" "config stores provider"
 assert_contains "$body" "reviewer_model=deepseek/x" "config stores model"
 assert_contains "$body" "reviewer_thinking=high" "config stores thinking"
 assert_not_contains "$body" "reviewer_effort=" "config does not store effort"
+
+# --- techlead is a first-class role (retro uses it) -----------------------
+bash "$S" set techlead --provider tl --model deepseek/tl --thinking low >/dev/null
+assert_eq "tl" "$(get_value techlead provider)" "techlead provider roundtrip"
+assert_eq "deepseek/tl" "$(get_value techlead model)" "techlead model roundtrip"
+assert_eq "low" "$(get_value techlead thinking)" "techlead thinking roundtrip"
+bash "$S" set techlead --inherit >/dev/null
+assert_contains "$(cat "$tmpd/models.conf")" "techlead_model=inherit" "techlead records inherit"
+expect_status 1 "inherited techlead is unset for get" get techlead model
 section="$(awk '
   /^\[pi\]/ { s = "pi" }
   /^\[cursor\]/ { s = "cursor" }

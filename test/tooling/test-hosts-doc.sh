@@ -50,7 +50,7 @@ need 'CURSOR_AGENT' 'the Cursor agent env'
 need 'CURSOR_SESSION_ID' 'the Cursor session env'
 need 'pi --list-models' 'the pi model list command'
 need '| `fix` | `implementer` | `ichy-fix` |' 'the fix worker row'
-need '| `retro` | `reviewer` | `ichy-retrospective` |' 'the retro worker row'
+need '| `retro` | `techlead` | `ichy-retrospective` |' 'the retro worker row'
 # grep -q は一致した時点で終了する。pipefail だと書き手の SIGPIPE が失敗になる。
 if ! grep -F '| `subagent_type` |' "$DOC" | grep -F 'ichy-retrospective' >/dev/null; then
   fail "the subagent_type row must name ichy-retrospective"
