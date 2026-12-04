@@ -130,6 +130,12 @@ Claude Code 向けの補足:
 
 [skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
 
+### ichy-adr
+
+RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典と索引を更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
+
+[skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
+
 ### ichy-ask
 
 質問と回答を ASK ファイルに残す。実装、レビュー、修正はしない。Pi は `/skill:ichy-ask`、Cursor は `/ichy-ask`、Claude Code は `/skill-ichy-ask`。

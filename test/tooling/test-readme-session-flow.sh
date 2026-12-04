@@ -71,6 +71,7 @@ expected_s='ichy-review
 ichy-fix
 ichy-cleanup
 ichy-retrospective
+ichy-adr
 ichy-ask
 ichy-execute
 ichy-mode

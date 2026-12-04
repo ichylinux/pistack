@@ -1,0 +1,97 @@
+#!/usr/bin/env bash
+# ichy-adr の技能文書と、隣接スキルへの最小追記の契約テスト。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SKILL="$ROOT/skills/ichy-adr/SKILL.md"
+RETRO="$ROOT/skills/ichy-retrospective/SKILL.md"
+MODE="$ROOT/skills/ichy-mode/SKILL.md"
+
+fail() {
+  echo "test-skill-doc: FAIL: $*" >&2
+  exit 1
+}
+
+need() {
+  grep -qF -- "$1" "$2" || fail "$2 is missing: $1"
+}
+
+[[ -f "$SKILL" ]] || fail "missing $SKILL"
+[[ -L "$ROOT/skills/ichy-adr/HOSTS.md" ]] || fail "HOSTS.md is not a symlink"
+[[ "$(readlink "$ROOT/skills/ichy-adr/HOSTS.md")" == "../../shared/hosts.md" ]] || fail "HOSTS.md target"
+[[ -e "$ROOT/skills/ichy-adr/HOSTS.md" ]] || fail "HOSTS.md is dangling"
+
+need 'HOSTS.md' "$SKILL"
+need 'を先に読む' "$SKILL"
+need 'docs/adr' "$SKILL"
+need '--new-genre' "$SKILL"
+need 'refusing new genre' "$SKILL"
+need '### 経緯' "$SKILL"
+need '閾値は設けない' "$SKILL"
+need 'インプレース' "$SKILL"
+need 'superseded 連鎖は既定にしない' "$SKILL"
+need '0 retros' "$SKILL"
+need 'list-genres.sh' "$SKILL"
+need 'list-retros.sh' "$SKILL"
+need 'parse-retro.sh' "$SKILL"
+need 'apply-adr.sh' "$SKILL"
+need 'split-genre.sh' "$SKILL"
+need 'render-index.sh' "$SKILL"
+need 'source must not be a path' "$SKILL"
+need '複数の RETRO' "$SKILL"
+need '1つの RETRO' "$SKILL"
+need '最後の手段' "$SKILL"
+need '既存を最優先' "$SKILL"
+need '全文置換' "$SKILL"
+need '既存の経緯を含めて渡す' "$SKILL"
+need '既存が無いのに' "$SKILL"
+need 'adr is in another part' "$SKILL"
+need '再実行する' "$SKILL"
+need 'list-retros.sh` を呼ばない' "$SKILL"
+need 'パスを渡されたときも `list-genres.sh` を実行する' "$SKILL"
+need 'その列挙を省かない' "$SKILL"
+need '全部の part の表示名' "$SKILL"
+need '--new-genre` と `--part` は同時に渡さない' "$SKILL"
+awk '
+  BEGIN { in_block = 0; saw = 0; bad = 0; retros = 0 }
+  /パスが無いときは/ { saw = 1; next }
+  saw && !in_block && /^[[:space:]]*```/ { in_block = 1; next }
+  in_block && /^[[:space:]]*```/ { exit }
+  in_block && /list-genres\.sh/ { bad = 1 }
+  in_block && /list-retros\.sh/ { retros = 1 }
+  END { if (!saw || !retros || bad) exit 1 }
+' "$SKILL" || fail "no-path block should list retros only"
+if grep -qF '既存があるのに' "$SKILL"; then
+  fail "new-genre sentence is reversed"
+fi
+
+if grep -qF 'dispatch.sh' "$SKILL"; then
+  fail "SKILL.md names dispatch.sh"
+fi
+if grep -qF 'subagent_type' "$SKILL"; then
+  fail "SKILL.md names subagent_type"
+fi
+if grep -qF '/skill:' "$SKILL"; then
+  fail "SKILL.md contains a host invocation"
+fi
+if grep -E 'Q-[0-9]+|(^|[^A-Za-z])R-[0-9]+' "$SKILL" "$ROOT"/skills/ichy-adr/scripts/*.sh >/dev/null; then
+  fail "skill sources contain a session id"
+fi
+
+need '正典へ上げるのは `ichy-adr`' "$RETRO"
+need '渡す単位は RETRO の `D-###` である。' "$RETRO"
+
+need '## 正典' "$MODE"
+need 'docs/adr' "$MODE"
+need '判断に要るときだけ' "$MODE"
+need '矛盾または乖離' "$MODE"
+need '報告するためだけに正典を読み直さない' "$MODE"
+need 'このスキルの役割には加えない' "$MODE"
+
+need '### ichy-adr' "$ROOT/README.md"
+[[ -f "$ROOT/skills/ichy-adr/SKILL.md" ]] || fail "README target missing"
+
+grep -q 'expected 9 SKILL.md files' "$ROOT/test/tooling/test-skill-host-drift.sh" || fail "drift count"
+grep -q 'expected 9 skills with HOSTS.md' "$ROOT/test/tooling/test-hosts-doc.sh" || fail "hosts count"
+
+echo "test-skill-doc: OK"

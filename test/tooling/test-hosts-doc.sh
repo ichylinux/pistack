@@ -144,7 +144,7 @@ host_of() { # <env assignments...>
 [[ "$(host_of CURSOR_SESSION_ID=session)" == "cursor" ]] || fail "CURSOR_SESSION_ID must be detected"
 [[ "$(host_of)" == "pi" ]] || fail "plain environment must fall back to pi"
 
-# 8スキルすべてに HOSTS.md symlink があり、shared/hosts.md を指す
+# 9スキルすべてに HOSTS.md symlink があり、shared/hosts.md を指す
 count=0
 for skill_md in "$ROOT"/skills/*/SKILL.md; do
   [[ -e "$skill_md" ]] || fail "no skills found"
@@ -159,7 +159,7 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
   [[ "$resolved" == "$DOC" ]] || fail "$name/HOSTS.md resolves to $resolved, expected $DOC"
   count=$((count + 1))
 done
-[[ "$count" -eq 8 ]] || fail "expected 8 skills with HOSTS.md, found $count"
+[[ "$count" -eq 9 ]] || fail "expected 9 skills with HOSTS.md, found $count"
 
 # 配布後の経路: ~/.claude/skills/<name>（ディレクトリ symlink）の内側の
 # ../../shared/hosts.md が解決でき、子が HOSTS.md を読めること。

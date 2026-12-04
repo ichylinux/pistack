@@ -94,7 +94,7 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
   grep -q 'HOSTS\.md' "$skill_md" || fail "$rel must reference HOSTS.md"
   count=$((count + 1))
 done
-[[ "$count" -eq 8 ]] || fail "expected 8 SKILL.md files, found $count"
+[[ "$count" -eq 9 ]] || fail "expected 9 SKILL.md files, found $count"
 
 # ワーカー定義も同じ検査にかける（ホスト固有の道具名を共有ファイルへ戻さない）
 agent_count=0
