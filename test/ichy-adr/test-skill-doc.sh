@@ -87,6 +87,25 @@ need '判断に要るときだけ' "$MODE"
 need '矛盾または乖離' "$MODE"
 need '報告するためだけに正典を読み直さない' "$MODE"
 need 'このスキルの役割には加えない' "$MODE"
+need 'cleanup --apply` が成功したあと' "$MODE"
+need 'ichy-adr` をインラインで実行する' "$MODE"
+need 'ユーザへの乖離の報告はしない' "$MODE"
+need '残` に乖離の行は書かない' "$MODE"
+need '乖離に気づいていないときは実行しない' "$MODE"
+need '他の RETRO は処理しない' "$MODE"
+if grep -qF 'PdM はユーザに報告する' "$MODE"; then
+  fail "mode still reports canon divergence to the user"
+fi
+if grep -qF '報告は要約の `残` に1行書く' "$MODE"; then
+  fail "mode still records canon divergence in 残"
+fi
+
+need 'cleanup --apply` が成功したあと' "$SKILL"
+need 'ユーザへの乖離の報告はしない' "$SKILL"
+need 'このスキルをインラインで実行する' "$SKILL"
+if grep -qF '乖離する報告は、ichy-mode の PdM が行う' "$SKILL"; then
+  fail "adr handoff still reports divergence to the user"
+fi
 
 need '### ichy-adr' "$ROOT/README.md"
 need '決定がすべて正典へ書けた RETRO は消す。' "$ROOT/README.md"
