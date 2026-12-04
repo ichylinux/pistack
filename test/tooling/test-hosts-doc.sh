@@ -51,6 +51,11 @@ need 'CURSOR_SESSION_ID' 'the Cursor session env'
 need 'pi --list-models' 'the pi model list command'
 need '| `fix` | `implementer` | `ichy-fix` |' 'the fix worker row'
 need '| `retro` | `techlead` | `ichy-retrospective` |' 'the retro worker row'
+need '| `cleanup` | `staff` | `ichy-cleanup` |' 'the cleanup worker row'
+model_res="$(awk '/^## モデル解決の優先順/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
+[[ -n "$model_res" ]] || fail "shared/hosts.md is missing the model-resolution section"
+printf '%s\n' "$model_res" | grep -qF '`cleanup` は `staff`' ||
+  fail "model resolution must map cleanup to staff"
 # grep -q は一致した時点で終了する。pipefail だと書き手の SIGPIPE が失敗になる。
 if ! grep -F '| `subagent_type` |' "$DOC" | grep -F 'ichy-retrospective' >/dev/null; then
   fail "the subagent_type row must name ichy-retrospective"

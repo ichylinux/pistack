@@ -30,7 +30,12 @@
 # （NNN は 3 桁ゼロ詰めだが 1000 以上は 4 桁。日付は共有連番より優先しない）。
 # セッションに未解決の REVIEW が1件でも残れば、そのセッションの 001 以降はすべて残す。
 # superseded はセッションが解決済みなら既定で削除（--keep-superseded で SPEC / REVIEW とも残す）。
-# git 管理下かどうかは削除条件にしない（SPEC / ASK も同じ）。削除は rm のみ。
+# git 管理下かどうかは削除条件にしない（SPEC / ASK も同じ）。削除は rm。
+# --apply で削除に成功した追跡ファイルだけを、その後 1 コミットにまとめる。
+# メッセージは 1 行の chore(cleanup): 完了した ichy セッションを削除。
+# パスは git commit -- <pathspec> だけ。一括 add と commit -a は使わない。
+# ドライランでは git を呼ばない。toplevel が取れないときはコミットせず、エラーにもしない。
+# コミット失敗時は削除を戻さず、stderr に cleanup-reviews: commit failed: を出して exit 1。
 # 明示パスに ASK を渡すと従来どおり `not a report name` で exit 1。
 # 上記を満たして削除してよいセッションでも、隣の retrospecives/ に
 # フロントマターの slug と session_date が一致する *-RETRO.md が無いときは残す。
@@ -119,6 +124,19 @@ warn_legacy() {
   n="$(legacy_count "$d")"
   ((n > 0)) || return 0
   printf 'cleanup-reviews: %s legacy report(s) ignored in %s\n' "$n" "$d" >&2
+}
+
+# 削除前に絶対パスへ畳む。親ディレクトリは残っている前提。
+physical_path() {
+  local p="$1" parent base
+  case "$p" in
+    /*) ;;
+    *) p="$PWD/$p" ;;
+  esac
+  parent="${p%/*}"
+  base="${p##*/}"
+  parent="$(cd "$parent" && pwd -P)"
+  printf '%s/%s\n' "$parent" "$base"
 }
 
 
@@ -442,11 +460,43 @@ if ((apply == 0)); then
 fi
 
 deleted=0
+repo_root=""
+if repo_root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"; then
+  :
+else
+  repo_root=""
+fi
+rels=()
 for f in "${deletable[@]}"; do
+  rel=""
+  if [[ -n "$repo_root" ]]; then
+    phys="$(physical_path "$f")"
+    case "$phys" in
+      "$repo_root"/*)
+        # index にだけあるファイルは削除をコミットできないので、HEAD にあるものだけを追跡済みとみなす。
+        if git -C "$repo_root" cat-file -e "HEAD:${phys#"$repo_root"/}" 2>/dev/null; then
+          rel="${phys#"$repo_root"/}"
+        fi
+        ;;
+    esac
+  fi
   if rm -f -- "$f"; then
     deleted=$((deleted + 1))
+    if [[ -n "$rel" ]]; then
+      rels+=("$rel")
+    fi
   else
     echo "failed to delete: $f" >&2
   fi
 done
 echo "deleted $deleted file(s); $((file_total - deleted)) left in $dir"
+if ((${#rels[@]} > 0)); then
+  commit_msg='chore(cleanup): 完了した ichy セッションを削除'
+  if commit_out="$(git --literal-pathspecs -C "$repo_root" commit -m "$commit_msg" -- "${rels[@]}" 2>&1)"; then
+    printf 'committed %s deletion(s) in %s\n' "${#rels[@]}" "$repo_root"
+  else
+    one_line="$(printf '%s' "$commit_out" | tr '\n' ' ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+    printf 'cleanup-reviews: commit failed: %s\n' "$one_line" >&2
+    exit 1
+  fi
+fi

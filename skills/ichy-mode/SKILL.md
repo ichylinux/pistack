@@ -31,7 +31,7 @@ PdM はユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-f
 
 子（実装者・レビューワ）のモデルの族と provider は `ichy-setup` のロール設定に従う。エフォートは保存値を既定にし、子を起動する手順でその起動だけ替える。解決の優先順と、ホストごとのフィールド名と、選んだエフォートの渡し方は `HOSTS.md` を見る。
 
-- ロール対応: `execute` / `fix` → `implementer`、`review` / `cleanup` → `reviewer`、`retro` → `techlead`。`pdm` はこのプロセス自身。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
+- ロール対応: `execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。`pdm` はこのプロセス自身。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
 - 設定は1つの `pistack/models.conf`。`ichy-setup` がどのセクションに書くかは `HOSTS.md` のモデル解決の優先順に従う。
 - PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
@@ -273,7 +273,7 @@ ASK が無い resume と、題名の無い `続き` でも、最初の子を起�
 レビュータイトル: <固定のタイトル。再開でも再レビューでも変えない>
 入力レポート: <fix、review-open の再レビュー、またはループ出口の retro で、そのセッションの最新 *-REVIEW.md の絶対パス。それ以外の review / cleanup は n/a>
 今回の範囲: <例: critical と high のみ / 指摘 R-001〜R-004 / 全件>
-制約: `scripts/commit-mode.sh` が `none` ならコミット・プッシュしない。`pr` なら変更をプルリクエストにする。範囲外を変更しない。<ユーザ指定があれば転記>
+制約: `scripts/commit-mode.sh` が `none` ならコミット・プッシュしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。`pr` なら変更をプルリクエストにする。範囲外を変更しない。<ユーザ指定があれば転記>
 返すもの: SKILL.md の「要約」形式（12行以内）と、作成/更新したレポートの絶対パス
 ```
 
@@ -283,6 +283,7 @@ ASK が無い resume と、題名の無い `続き` でも、最初の子を起�
 - `fix` にはレポートのパスを必ず渡す。渡さないと子が別レポートを選ぶことがある。
 - ループ出口の `retro` では、対象と入力レポートに、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを書く。「ユーザは削除を承認済み」とは書かない。`--force` は書かない。
 - `実装して`、`レビューして直して`、およびセッション完了の `cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。`--force` は書かない。ドライランでユーザに戻らない。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。cleanup の `対象` はそのセッションの SPEC または REVIEW の絶対パスである。そのタイトルのセッションだけが削除対象になる。他タイトルと未解決セッションは消さない。RETRO は残す。`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない。`--force` は書かない。
+- cleanup 子のタスク文の制約には、`scripts/commit-mode.sh` が `none` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う、と書く。この削除コミットは PdM のコミットではない。PdM 自身はコミットしない。自分でやるときも、コミットとプッシュはしない。
 
 ## 利用上限
 
@@ -335,7 +336,7 @@ review と fix の最大3周には数えない。
 - `ichy-ask` を子として起動すること。子の起動に `ask` を渡すこと。序盤ゲートはサブエージェントにしない。
 - サブエージェントの出力をそのまま貼る、レポートを読まずに「完了」と言う。
 - レビュータイトルを途中で変える（セッションが分裂し、`superseded` と採番が壊れる）。
-- 無限ループ。`commit-mode.sh` が `none` のときの依頼なしの `git commit` / `git push`。`pr` のときに、差分があるのにプルリクエストを作らせないこと。ユーザ確認なしの `cleanup --apply` は、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼であり、最新 REVIEW の `--must-fix` が空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。PdM が直接削除しない。
+- 無限ループ。`commit-mode.sh` が `none` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。`pr` のときに、差分があるのにプルリクエストを作らせないこと。ユーザ確認なしの `cleanup --apply` は、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼であり、最新 REVIEW の `--must-fix` が空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。PdM が直接削除しない。
 - `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` の手順をこのスキルに写して再実装すること（各 SKILL.md が正）。
 
 ## 報告フォーマット

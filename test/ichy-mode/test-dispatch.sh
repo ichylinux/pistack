@@ -105,6 +105,9 @@ reviewer_thinking=xhigh
 techlead_provider=cfg-tl-provider
 techlead_model=cfg-tl-model
 techlead_thinking=medium
+staff_provider=cfg-staff-provider
+staff_model=cfg-staff-model
+staff_thinking=low
 CONF
 
 for case_role in review fix execute cleanup retro; do
@@ -123,6 +126,11 @@ for case_role in review fix execute cleanup retro; do
     assert_contains "$out" $'arg=cfg-tl-provider' "$case_role provider from config"
     assert_contains "$out" $'arg=cfg-tl-model' "$case_role model from config"
     assert_contains "$out" $'arg=medium' "$case_role effort from config"
+  elif [[ "$case_role" == "cleanup" ]]; then
+    assert_contains "$out" "cfg_role=staff" "$case_role cfg role"
+    assert_contains "$out" $'arg=cfg-staff-provider' "$case_role provider from config"
+    assert_contains "$out" $'arg=cfg-staff-model' "$case_role model from config"
+    assert_contains "$out" $'arg=low' "$case_role effort from config"
   else
     assert_contains "$out" "cfg_role=reviewer" "$case_role cfg role"
     assert_contains "$out" $'arg=cfg-rev-provider' "$case_role provider from config"
@@ -130,6 +138,9 @@ for case_role in review fix execute cleanup retro; do
     assert_contains "$out" $'arg=xhigh' "$case_role effort from config"
   fi
 done
+mode_skill="$(cat "$ROOT/skills/ichy-mode/SKILL.md")"
+assert_contains "$mode_skill" '`cleanup` → `staff`' "mode maps cleanup to staff"
+assert_not_contains "$mode_skill" '`review` / `cleanup` → `reviewer`' "cleanup is not on reviewer"
 
 # --- explicit ICHY_MODE_* beats the role config ----------------------------
 out="$(
@@ -881,15 +892,25 @@ assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
   "fix without implementer_fallback is not a usage limit"
 
 printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/rev.conf"
+printf '[pi]\nstaff_fallback=prov-a/model-b\n' >"$tmpd/staff.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/staff.conf" \
+  bash "$D" cleanup --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "cleanup uses staff_fallback"
+assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "cleanup prints the usage-limit line"
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/rev.conf" \
   bash "$D" cleanup --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
 ec=$?
 set -e
-assert_status 5 "$ec" "cleanup uses reviewer_fallback"
-assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "cleanup prints the usage-limit line"
+assert_status 9 "$ec" "cleanup ignores reviewer_fallback"
+assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "cleanup without staff_fallback is not a usage limit"
 
 printf '[pi]\ntechlead_fallback=prov-a/model-b\n' >"$tmpd/tl.conf"
 set +e

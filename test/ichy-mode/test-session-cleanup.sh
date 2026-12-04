@@ -191,6 +191,11 @@ has_text "$task" '他タイトルと未解決セッションは消さない' '�
 has_text "$task" '`入力レポート` は n/a のままである' 'タスク文'
 has_text "$task" '子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない' 'タスク文'
 has_text "$task" 'この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない' 'タスク文'
+has_text "$task" 'scripts/commit-mode.sh` が `none` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う' 'タスク文'
+has_text "$task" 'この削除コミットは PdM のコミットではない。PdM 自身はコミットしない。' 'タスク文'
+has_text "$task" '`scripts/commit-mode.sh` が `none` ならコミット・プッシュしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。' 'タスク文'
+lacks_text "$task" '`scripts/commit-mode.sh` が `none` ならコミット・プッシュしない。' 'タスク文'
+has_text "$avoid" '`commit-mode.sh` が `none` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。' 'やらないこと'
 
 has_text "$avoid" 'ユーザ確認なしの `cleanup --apply` は、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼であり、最新 REVIEW の `--must-fix` が空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。' 'やらないこと'
 lacks_text "$avoid" '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言い' 'やらないこと'

@@ -2,7 +2,7 @@
 # Detect a terminal usage-limit failure and choose the next fallback model.
 #
 #   quota-fallback.sh match [--file <path>]
-#   quota-fallback.sh select --role <role>
+#   quota-fallback.sh select --role <pdm|implementer|reviewer|techlead|staff>
 #       [--failed-provider <p>] [--failed-model <m>]
 #       [--resolved-provider <p>] [--resolved-model <m>]
 #       [--effort <level>]
@@ -434,8 +434,8 @@ cmd_select() {
   done
 
   case "$role" in
-    pdm | implementer | reviewer | techlead) ;;
-    *) die "unknown role: ${role:-<empty>} (expected pdm|implementer|reviewer|techlead)" ;;
+    pdm | implementer | reviewer | techlead | staff) ;;
+    *) die "unknown role: ${role:-<empty>} (expected pdm|implementer|reviewer|techlead|staff)" ;;
   esac
   if [[ -n "$effort" ]] && ! is_level "$effort"; then
     die "invalid effort: $effort"

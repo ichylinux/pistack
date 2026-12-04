@@ -59,7 +59,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | `review` | `reviewer` | `ichy-review` |
 | `fix` | `implementer` | `ichy-fix` |
 | `retro` | `techlead` | `ichy-retrospective` |
-| `cleanup` | `reviewer` | `ichy-cleanup` |
+| `cleanup` | `staff` | `ichy-cleanup` |
 
 `run_in_background` は常に `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。独立したレビューだけなら並列にできるが、採番が衝突しうるので推奨しない。
 
@@ -93,7 +93,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると、選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違う slug は exit 2 になる）。
 
-`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。`dispatch.sh` は `[pi]` だけを読む。保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。
+`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。`dispatch.sh` は `[pi]` だけを読む。読むロールはステップ対応表に従う。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。
 
 ## ネスト禁止
 
@@ -194,7 +194,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。
 
-代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` / `cleanup` は `reviewer`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。サブスクを先に並べるかは設定する人の責任である。pistack は auth.json や価格の有無から推定しない。
+代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。サブスクを先に並べるかは設定する人の責任である。pistack は auth.json や価格の有無から推定しない。
 
 設定例（実在のモデル ID ではない）:
 
@@ -206,7 +206,7 @@ implementer_fallback=<provider>/<model>,inherit
 選出は PdM が次を実行し、価格も一覧も自分で判定しない。
 
 ```bash
-bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|techlead> \
+bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|staff|techlead> \
   --failed-provider "<失敗した起動の provider>" --failed-model "<失敗した起動の model>" \
   --resolved-provider "<親の provider>" --resolved-model "<親の model>" \
   --effort "<失敗した起動に渡した段>" \

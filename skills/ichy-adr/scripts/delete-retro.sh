@@ -96,7 +96,16 @@ append_sources() {
       line = $0
       sub(/^- source:[[:space:]]*/, "", line)
       sub(/[[:space:]]+$/, "", line)
-      if (line != "") print line
+      if (line == "") next
+      print line
+      # One line may list several sources: "a D-001 b D-002". Emit each
+      # "<slug> <id>" pair so every RETRO in a merged ADR is found.
+      n = split(line, tok, /[[:space:]]+/)
+      for (i = 2; i <= n; i++) {
+        if (tok[i] ~ /^D-[0-9]+$/ && tok[i-1] !~ /^D-[0-9]+$/) {
+          print tok[i-1] " " tok[i]
+        }
+      }
     }
   ' "$1" >>"$sources_file"
 }

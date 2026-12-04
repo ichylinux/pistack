@@ -61,6 +61,7 @@ assert_contains "$out" "pdm" "show lists pdm"
 assert_contains "$out" "implementer" "show lists implementer"
 assert_contains "$out" "reviewer" "show lists reviewer"
 assert_contains "$out" "techlead" "show lists techlead"
+assert_contains "$out" "staff" "show lists staff"
 assert_contains "$out" "PdM: 設定なし" "show explains the pdm fallback"
 [[ ! -e "$tmpd/models.conf" ]] || fail "show must not create the config"
 
@@ -89,6 +90,26 @@ assert_eq "low" "$(get_value techlead thinking)" "techlead thinking roundtrip"
 bash "$S" set techlead --inherit >/dev/null
 assert_contains "$(cat "$tmpd/models.conf")" "techlead_model=inherit" "techlead records inherit"
 expect_status 1 "inherited techlead is unset for get" get techlead model
+
+# --- staff is the cleanup role (same fields as the other roles) ------------
+bash "$S" set staff --provider st --model deepseek/st --thinking medium >/dev/null
+assert_eq "st" "$(get_value staff provider)" "staff provider roundtrip"
+assert_eq "deepseek/st" "$(get_value staff model)" "staff model roundtrip"
+assert_eq "medium" "$(get_value staff thinking)" "staff thinking roundtrip"
+assert_eq "pi --provider st --model deepseek/st --thinking medium" "$(bash "$S" launch staff --host pi)" "staff launch line"
+bash "$S" set staff --cursor-model composer-test --host cursor >/dev/null
+assert_eq "composer-test" "$(get_value staff cursor_model)" "staff cursor_model roundtrip"
+assert_eq "cursor-model: composer-test" "$(bash "$S" launch staff --host cursor)" "staff cursor launch"
+bash "$S" set staff --claude-model haiku-test --host claude >/dev/null
+assert_eq "haiku-test" "$(get_value staff claude_model)" "staff claude_model roundtrip"
+assert_eq "claude-model: haiku-test" "$(bash "$S" launch staff --host claude)" "staff claude launch"
+bash "$S" set staff --fallback 'prov-a/model-b,inherit' >/dev/null
+assert_eq "prov-a/model-b,inherit" "$(get_value staff fallback)" "staff fallback roundtrip"
+assert_contains "$(bash "$S" validate)" "ok:" "staff settings validate"
+setup_skill="$(cat "$ROOT/skills/ichy-setup/SKILL.md")"
+assert_contains "$setup_skill" '判断がスクリプトに寄っていて、モデルが担うのは出力の読み取りと報告だけ' "staff admission line"
+assert_contains "$setup_skill" 'cleanup は不可逆削除と削除コミットを行うため、軽い作業ではなく、判断がスクリプト側にあるので staff に載せる' "cleanup reason is on the staff row"
+assert_contains "$setup_skill" 'pdm` → `implementer` → `reviewer` → `techlead` → `staff`' "question order ends with staff"
 section="$(awk '
   /^\[pi\]/ { s = "pi" }
   /^\[cursor\]/ { s = "cursor" }

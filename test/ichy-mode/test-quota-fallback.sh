@@ -415,6 +415,24 @@ sec=$?
 set -e
 assert_status 2 "$sec" "an unknown role exits 2"
 assert_contains "$(cat "$tmpd/sel.err")" "unknown role" "an unknown role names the role"
+assert_contains "$(cat "$tmpd/sel.err")" "staff" "an unknown role lists staff"
+printf '[pi]\nstaff_fallback=inherit\n' >"$tmpd/models.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/models.conf" ICHY_PI="$tmpd/no-such-pi" \
+  bash "$Q" select --role staff \
+    --failed-provider prov-a --failed-model model-a \
+    --resolved-provider other --resolved-model other-model \
+    --effort high \
+    --models-store "$tmpd/store.json" \
+    --cursor-list "$tmpd/cursor.json" \
+    --list-models "$tmpd/list.txt" >"$tmpd/sel.out" 2>"$tmpd/sel.err"
+sec=$?
+set -e
+assert_status 0 "$sec" "staff is an accepted role"
+assert_eq "inherit" "$(cat "$tmpd/sel.out")" "staff fallback inherit is adopted"
+assert_not_contains "$(cat "$tmpd/sel.err")" "unknown role" "staff is not an unknown role"
+usage="$(bash "$Q" --help 2>&1)"
+assert_contains "$usage" 'pdm|implementer|reviewer|techlead|staff' "usage lists staff"
 
 write_fb 'prov-a/model-close'
 run_select --failed-provider prov-a --failed-model model-a \
@@ -511,7 +529,8 @@ for needle in \
   'v1 では検出しない' \
   'auth.json' \
   'unknown model' \
-  '明示の provider と model を付けない再起動'
+  '明示の provider と model を付けない再起動' \
+  '`cleanup` は `staff`'
 do
   assert_contains "$hosts" "$needle" "hosts usage-limit section mentions: $needle"
 done

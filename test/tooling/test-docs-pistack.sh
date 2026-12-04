@@ -34,7 +34,8 @@ do
   lacks "$doc" '追跡するかは各リポジトリの判断'
 done
 
-has skills/ichy-cleanup/SKILL.md '追跡ファイルを消すと、その削除は作業ツリーの未コミット変更（` D`）として残る。ichy-mode の origin 取得は未追跡の `.pistack` だけを未コミットに数えないので、先端が HEAD の祖先でないときに次の起動が `uncommitted changes` で止まる。後始末は、ユーザが（または依頼があったときに）その削除をコミットすることである。'
+has skills/ichy-cleanup/SKILL.md '`--apply` で削除に成功した追跡ファイルは、cleanup が `chore(cleanup): 完了した ichy セッションを削除` として1コミットにまとめる。未追跡の削除はコミットしない。`git rev-parse --show-toplevel` が失敗する（リポジトリ外）ときはコミットせず、エラーにもしない。ドライランでは HEAD も index も動かさない。'
+lacks skills/ichy-cleanup/SKILL.md '未コミット変更（` D`）として残る'
 
 retro_adr004="$(awk '
   /^## ADR-004 / { on = 1; next }
@@ -72,20 +73,6 @@ case "$retro_adr004_decision" in
   *) fail "retrospective ADR-004 decision should enumerate DELETE and no RETRO KEEP lines" ;;
 esac
 lacks docs/adr/retrospective.md 'DELETE 行を読むだけにする'
-
-spec_cleanup_002='.pistack/sessions/2026-12-04-cleanupはgit管理下を気にしない-002-SPEC.md'
-[[ -f "$spec_cleanup_002" ]] || fail "$spec_cleanup_002 missing"
-spec_out_scope="$(awk '
-  /^### やらないこと/ { on = 1; next }
-  /^### / && on { exit }
-  on { print }
-' "$spec_cleanup_002")"
-case "$spec_out_scope" in
-  *'ADR-004'*) ;;
-  *) fail "$spec_cleanup_002 out-of-scope should mention ADR-004 exclusions" ;;
-esac
-echo "$spec_out_scope" | grep -qF 'ADR-002 の当該語以外。' &&
-  fail "$spec_cleanup_002 still says ADR-002 only in out-of-scope"
 
 for doc in README.md skills/*/SKILL.md; do
   lacks "$doc" 'NEW_REVIEW_TMP_DIR'

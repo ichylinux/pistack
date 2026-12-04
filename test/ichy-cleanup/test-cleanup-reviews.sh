@@ -2,6 +2,9 @@
 # cleanup-reviews.sh の回帰テスト（bash 3.2 でも動くこと）
 set -euo pipefail
 
+# 利用者のグローバル / システムの git 設定（hooksPath、gpgsign など）に左右されない。
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CR="$ROOT/skills/ichy-cleanup/scripts/cleanup-reviews.sh"
 NF="$ROOT/skills/ichy-review/scripts/new-review-file.sh"
@@ -697,7 +700,22 @@ assert_contains "$out" 'nothing to delete' "superseded kept while session unreso
 # --- git 管理下かどうかは削除条件にしない。--allow-tracked は未知オプション ---
 assert_not_contains "$(cat "$CR")" '--allow-tracked' "script has no --allow-tracked"
 assert_not_contains "$(cat "$CR")" 'is_tracked' "script has no is_tracked"
-assert_not_contains "$(cat "$CR")" 'git -C' "script does not run git"
+# git と副コマンドのあいだの -C "<dir>" や --literal-pathspecs などのグローバルオプションも許す。
+git_call_re='git([[:space:]]+(-C[[:space:]]+[^[:space:]]+|--[a-z-]+))*[[:space:]]+'
+forbidden_git() { # <script-path> <subcommand-regex>
+  grep -Eq "${git_call_re}$2" "$1"
+}
+for sub in 'add[[:space:]]+-A' 'commit[[:space:]]+-a' 'checkout' 'rm([[:space:]]|$)'; do
+  if forbidden_git "$CR" "$sub"; then
+    fail "script must not call git $sub"
+  fi
+done
+sed 's/^deleted=0$/git -C "$repo_root" add -A\ndeleted=0/' "$CR" >"$tmpd/cr-add-a.sh"
+forbidden_git "$tmpd/cr-add-a.sh" 'add[[:space:]]+-A' || fail "forbidden git pattern must catch git -C <dir> add -A"
+assert_contains "$(cat "$CR")" 'rev-parse --show-toplevel' "script resolves the repo toplevel"
+assert_contains "$(cat "$CR")" 'commit -m' "script commits with an explicit message"
+# 新しめの git は index の完全一致を優先するので振る舞いでは差が出ない。グロブ解釈を明示で止める。
+assert_contains "$(cat "$CR")" 'git --literal-pathspecs -C "$repo_root" commit' "script commits with literal pathspecs"
 adr002="$(awk 'BEGIN { p=0 } /^## ADR-002 / { p=1; print; next } /^## / { if (p) exit } p { print }' "$ROOT/docs/adr/cleanup.md")"
 assert_not_contains "$adr002" '--allow-tracked' "ADR-002 drops --allow-tracked"
 assert_contains "$adr002" '`--force` は書かない' "ADR-002 still refuses --force"
@@ -719,15 +737,27 @@ if command -v git >/dev/null 2>&1; then
   mk_case "$d" tracked fixed R-001:high:fixed
   commit_all "$d"
   head_before="$(git -C "$d" rev-parse HEAD)"
-  out="$(cd "$d" && "$CR" --apply)"
+  out="$(cd "$d" && "$CR" --apply 2>"$tmpd/git-ok.err")"
   assert_contains "$out" 'DELETE [REVIEW][fixed' "tracked REVIEW is a delete candidate"
   assert_not_contains "$out" 'tracked by git' "tracked REVIEW has no tracked reason"
   assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "tracked REVIEW deleted without a flag"
   [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked REVIEW should be deleted"
   [[ -f "$d/.pistack/retrospecives/2025-01-01-tracked-RETRO.md" ]] || fail "RETRO must survive a tracked delete"
-  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "cleanup must not commit"
+  [[ "$(git -C "$d" rev-parse HEAD)" != "$head_before" ]] || fail "tracked delete should advance HEAD"
+  [[ "$(git -C "$d" rev-list --count "$head_before"..HEAD)" == "1" ]] || fail "tracked delete is one commit"
+  [[ "$(git -C "$d" log -1 --format=%s)" == "chore(cleanup): 完了した ichy セッションを削除" ]] || fail "cleanup commit subject"
+  [[ -z "$(git -C "$d" log -1 --format=%b)" ]] || fail "cleanup commit message is one line"
+  names="$(git -C "$d" diff-tree --no-commit-id --name-only -r HEAD)"
+  [[ "$names" == ".pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "commit contains only the deleted REVIEW (got $names)"
   porcelain="$(git -C "$d" -c color.ui=false status --porcelain)"
-  assert_contains "$porcelain" ' D .pistack/sessions/2025-01-01-tracked-001-REVIEW.md' "tracked delete remains an uncommitted deletion"
+  [[ -z "$porcelain" ]] || fail "tracked delete should leave a clean worktree (got $porcelain)"
+  top="$(git -C "$d" rev-parse --show-toplevel)"
+  assert_contains "$out" "committed 1 deletion(s) in $top" "tracked delete reports the commit"
+  case "$out" in
+    *"deleted 1 file(s); 0 left in $d/.pistack/sessions"*committed\ 1\ deletion\(s\)*) ;;
+    *) fail "committed line must follow the deleted summary" ;;
+  esac
+  [[ ! -s "$tmpd/git-ok.err" ]] || fail "successful commit should be quiet on stderr"
 
   d="$tmpd/git-reject-flag"
   mkdir -p "$d/tmp"
@@ -747,20 +777,29 @@ if command -v git >/dev/null 2>&1; then
   mk_spec "$d" tracked 001 implemented
   commit_all "$d"
   mk_seq "$d" tracked 002 fixed R-001:high:fixed
+  head_before="$(git -C "$d" rev-parse HEAD)"
   out="$(cd "$d" && "$CR" --apply)"
   assert_not_contains "$out" 'tracked by git' "mixed session has no tracked reason"
   assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "tracked SPEC and untracked REVIEW are both deleted"
   [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-001-SPEC.md" ]] || fail "tracked SPEC should be deleted"
   [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-002-REVIEW.md" ]] || fail "untracked REVIEW should be deleted with the SPEC"
+  [[ "$(git -C "$d" rev-list --count "$head_before"..HEAD)" == "1" ]] || fail "mixed session is one commit"
+  names="$(git -C "$d" diff-tree --no-commit-id --name-only -r HEAD)"
+  [[ "$names" == ".pistack/sessions/2025-01-01-tracked-001-SPEC.md" ]] || fail "commit contains only the tracked SPEC (got $names)"
+  top="$(git -C "$d" rev-parse --show-toplevel)"
+  assert_contains "$out" "committed 1 deletion(s) in $top" "mixed session commits only the tracked file"
 
   d="$tmpd/git-unresolved"
   mkdir -p "$d/tmp"
   mk_case "$d" tracked open R-001:high:open
   commit_all "$d"
+  head_before="$(git -C "$d" rev-parse HEAD)"
   out="$(cd "$d" && "$CR" --apply)"
   assert_contains "$out" 'unresolved (status=open, open 1/1)' "tracked unresolved stays unresolved"
   assert_not_contains "$out" 'tracked by git' "tracked unresolved has no tracked reason"
+  assert_not_contains "$out" 'committed ' "tracked unresolved does not commit"
   [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked unresolved REVIEW must stay"
+  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "keeping a tracked file must not commit"
 
   d="$tmpd/git-spec-only"
   mkdir -p "$d/tmp"
@@ -776,10 +815,177 @@ if command -v git >/dev/null 2>&1; then
   mk_case "$d" tracked fixed R-001:high:fixed
   drop_retros "$d"
   commit_all "$d"
+  head_before="$(git -C "$d" rev-parse HEAD)"
   out="$(cd "$d" && "$CR" --apply)"
   assert_contains "$out" 'no RETRO for this session; run ichy-retrospective first' "tracked session without RETRO stays"
   assert_not_contains "$out" 'tracked by git' "missing RETRO is not a tracked reason"
+  assert_not_contains "$out" 'committed ' "missing RETRO is not committed"
   [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked session without RETRO must stay"
+  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "missing RETRO must not commit"
+
+  # 未追跡だけならコミットしない
+  d="$tmpd/git-untracked-only"
+  mkdir -p "$d"
+  echo base >"$d/keep.txt"
+  (
+    cd "$d"
+    git init -q .
+    git config user.email t@example.com
+    git config user.name t
+    git add keep.txt
+    git commit -qm init
+  )
+  mkdir -p "$d/tmp"
+  mk_case "$d" loose fixed R-001:high:fixed
+  head_before="$(git -C "$d" rev-parse HEAD)"
+  out="$(cd "$d" && "$CR" --apply)"
+  assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "untracked-only session is deleted"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-loose-001-REVIEW.md" ]] || fail "untracked REVIEW should be deleted"
+  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "untracked-only delete must not commit"
+  assert_not_contains "$out" 'committed ' "untracked-only delete reports no commit"
+
+  # ドライランは HEAD も index も動かさない
+  d="$tmpd/git-dry"
+  mkdir -p "$d/tmp"
+  mk_case "$d" tracked fixed R-001:high:fixed
+  commit_all "$d"
+  head_before="$(git -C "$d" rev-parse HEAD)"
+  cp "$d/.git/index" "$tmpd/index-dry"
+  out="$(cd "$d" && "$CR")"
+  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "dry-run must not move HEAD"
+  cmp -s "$d/.git/index" "$tmpd/index-dry" || fail "dry-run must not touch the index"
+  [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "dry-run must keep the file"
+  assert_contains "$out" 'dry run:' "dry-run still reports the dry run line"
+  assert_not_contains "$out" 'committed ' "dry-run must not report a commit"
+
+  # リポジトリ外では従来どおり削除し、コミットしない
+  d="$tmpd/outside-git"
+  mkdir -p "$d/tmp"
+  mk_case "$d" plain fixed R-001:high:fixed
+  if git -C "$d" rev-parse --show-toplevel >/dev/null 2>&1; then
+    fail "outside-git fixture must not be inside a repository"
+  fi
+  set +e
+  out="$(cd "$d" && "$CR" --apply 2>"$tmpd/outside.err")"
+  ec=$?
+  set -e
+  assert_status 0 "$ec" "outside a repository should exit 0"
+  assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "outside a repository still deletes"
+  assert_not_contains "$out" 'committed ' "outside a repository does not commit"
+  assert_not_contains "$(cat "$tmpd/outside.err")" 'cleanup-reviews: commit failed:' "outside a repository is not a commit error"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-plain-001-REVIEW.md" ]] || fail "outside a repository should delete the file"
+
+  # 無関係なステージ済み変更を巻き込まない
+  d="$tmpd/git-partial"
+  mkdir -p "$d/tmp"
+  mk_case "$d" tracked fixed R-001:high:fixed
+  echo base >"$d/other.txt"
+  echo base >"$d/dirty.txt"
+  commit_all "$d"
+  echo staged >"$d/other.txt"
+  git -C "$d" add -- other.txt
+  echo unstaged >>"$d/dirty.txt"
+  echo loose >"$d/loose.txt"
+  out="$(cd "$d" && "$CR" --apply)"
+  names="$(git -C "$d" diff-tree --no-commit-id --name-only -r HEAD)"
+  [[ "$names" == ".pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "partial commit contains only the session file (got $names)"
+  [[ "$(git -C "$d" log -1 --format=%s)" == "chore(cleanup): 完了した ichy セッションを削除" ]] || fail "partial commit subject"
+  staged="$(git -C "$d" diff --cached --name-only)"
+  [[ "$staged" == "other.txt" ]] || fail "unrelated staged file must stay staged (got $staged)"
+  unstaged="$(git -C "$d" diff --name-only)"
+  [[ "$unstaged" == "dirty.txt" ]] || fail "unrelated unstaged edit must stay unstaged (got $unstaged)"
+  [[ -f "$d/loose.txt" ]] || fail "unrelated untracked file must stay"
+  assert_not_contains "$out" 'other.txt' "summary does not mention the unrelated file"
+  top="$(git -C "$d" rev-parse --show-toplevel)"
+  assert_contains "$out" "committed 1 deletion(s) in $top" "partial commit reports one deletion"
+
+  # index にだけあるファイル（git add 済み・未コミット）は追跡済みとみなさない
+  d="$tmpd/git-index-only"
+  mkdir -p "$d"
+  echo base >"$d/keep.txt"
+  (
+    cd "$d"
+    git init -q .
+    git config user.email t@example.com
+    git config user.name t
+    git add keep.txt
+    git commit -qm init
+  )
+  mkdir -p "$d/tmp"
+  mk_case "$d" staged fixed R-001:high:fixed
+  git -C "$d" add -- .pistack/sessions
+  head_before="$(git -C "$d" rev-parse HEAD)"
+  set +e
+  out="$(cd "$d" && "$CR" --apply 2>"$tmpd/index-only.err")"
+  ec=$?
+  set -e
+  assert_status 0 "$ec" "index-only session should exit 0"
+  assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "index-only session is deleted"
+  assert_not_contains "$out" 'committed ' "index-only delete reports no commit"
+  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "index-only delete must not commit"
+  [[ ! -s "$tmpd/index-only.err" ]] || fail "index-only delete should be quiet on stderr (got $(cat "$tmpd/index-only.err"))"
+
+  # HEAD にあるものと index にだけあるものが混ざるとき、コミットは HEAD 側だけ
+  d="$tmpd/git-index-mixed"
+  mkdir -p "$d/tmp"
+  mk_case "$d" tracked fixed R-001:high:fixed
+  commit_all "$d"
+  mk_case "$d" staged fixed R-001:high:fixed
+  git -C "$d" add -- .pistack/sessions
+  head_before="$(git -C "$d" rev-parse HEAD)"
+  set +e
+  out="$(cd "$d" && "$CR" --apply 2>"$tmpd/index-mixed.err")"
+  ec=$?
+  set -e
+  assert_status 0 "$ec" "mixed HEAD / index-only should exit 0"
+  assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "mixed HEAD / index-only both deleted"
+  [[ "$(git -C "$d" rev-list --count "$head_before"..HEAD)" == "1" ]] || fail "mixed HEAD / index-only is one commit"
+  names="$(git -C "$d" diff-tree --no-commit-id --name-only -r HEAD)"
+  [[ "$names" == ".pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "commit contains only the HEAD file (got $names)"
+  top="$(git -C "$d" rev-parse --show-toplevel)"
+  assert_contains "$out" "committed 1 deletion(s) in $top" "mixed HEAD / index-only commits one deletion"
+
+  # パスはグロブではなく文字どおりに扱う
+  d="$tmpd/git-literal"
+  mkdir -p "$d/tmp"
+  mk_case "$d" '[ab]' fixed R-001:high:fixed
+  mk_case "$d" a open R-001:high:open
+  commit_all "$d"
+  echo 'unstaged edit' >>"$d/.pistack/sessions/2025-01-01-a-001-REVIEW.md"
+  head_before="$(git -C "$d" rev-parse HEAD)"
+  out="$(cd "$d" && "$CR" --apply)"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-[ab]-001-REVIEW.md" ]] || fail "bracket slug REVIEW should be deleted"
+  [[ "$(git -C "$d" rev-list --count "$head_before"..HEAD)" == "1" ]] || fail "literal pathspec delete is one commit"
+  names="$(git -C "$d" diff-tree --no-commit-id --name-only -r HEAD)"
+  [[ "$names" == ".pistack/sessions/2025-01-01-[ab]-001-REVIEW.md" ]] || fail "commit contains only the bracket slug file (got $names)"
+  unstaged="$(git -C "$d" diff --name-only)"
+  [[ "$unstaged" == ".pistack/sessions/2025-01-01-a-001-REVIEW.md" ]] || fail "glob-matching file must stay unstaged (got $unstaged)"
+
+  # コミット失敗時は削除が残り、exit 1
+  d="$tmpd/git-hook"
+  mkdir -p "$d/tmp"
+  mk_case "$d" tracked fixed R-001:high:fixed
+  commit_all "$d"
+  mkdir -p "$d/.git/hooks"
+  cat >"$d/.git/hooks/pre-commit" <<'EOF'
+#!/bin/sh
+echo "hook refused" >&2
+exit 1
+EOF
+  chmod +x "$d/.git/hooks/pre-commit"
+  head_before="$(git -C "$d" rev-parse HEAD)"
+  set +e
+  out="$(cd "$d" && "$CR" --apply 2>"$tmpd/hook.err")"
+  ec=$?
+  set -e
+  assert_status 1 "$ec" "failed commit should exit 1"
+  assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "failed commit still reports the deletion"
+  assert_not_contains "$out" 'committed ' "failed commit does not report committed"
+  [[ "$(wc -l <"$tmpd/hook.err" | tr -d ' ')" == "1" ]] || fail "commit failure is one stderr line"
+  assert_contains "$(cat "$tmpd/hook.err")" 'cleanup-reviews: commit failed:' "commit failure prefix"
+  assert_contains "$(cat "$tmpd/hook.err")" 'hook refused' "commit failure includes the hook message"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "failed commit must not restore the file"
+  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "failed commit must not move HEAD"
 else
   echo "test-cleanup-reviews: skip git checks (git not found)" >&2
 fi
@@ -1043,12 +1249,19 @@ if command -v git >/dev/null 2>&1; then
     git add -A
     git commit -qm init
   )
+  head_before="$(git -C "$d" rev-parse HEAD)"
   out="$(cd "$d" && "$CR" .pistack --apply)"
   assert_not_contains "$out" 'tracked by git' "a tracked ASK has no tracked reason"
   assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "a tracked ASK is deleted with the session"
   [[ ! -e "$d/.pistack/sessions/2025-01-01-sess-002-ASK.md" ]] || fail "the tracked ASK should be deleted"
   [[ ! -e "$d/.pistack/sessions/2025-01-01-sess-001-REVIEW.md" ]] || fail "the tracked REVIEW should be deleted with the ASK"
   [[ -f "$d/.pistack/retrospecives/2025-01-01-sess-RETRO.md" ]] || fail "RETRO must survive a tracked ASK delete"
+  [[ "$(git -C "$d" rev-list --count "$head_before"..HEAD)" == "1" ]] || fail "tracked ASK and REVIEW are one commit"
+  names="$(git -C "$d" diff-tree --no-commit-id --name-only -r HEAD | sort)"
+  expected="$(printf '%s\n' .pistack/sessions/2025-01-01-sess-001-REVIEW.md .pistack/sessions/2025-01-01-sess-002-ASK.md | sort)"
+  [[ "$names" == "$expected" ]] || fail "commit contains the REVIEW and the ASK (got $names)"
+  top="$(git -C "$d" rev-parse --show-toplevel)"
+  assert_contains "$out" "committed 2 deletion(s) in $top" "tracked ASK session reports two deletions"
 else
   echo "test-cleanup-reviews: skip git ASK checks (git not found)" >&2
 fi

@@ -161,6 +161,29 @@ run_delete --docs "$docs" "$wrong"
 [[ "$rc" -eq 1 ]] || fail "wrong slug source should exit 1"
 [[ -f "$wrong" ]] || fail "wrong source deleted the RETRO"
 
+# 1行に複数の source が並ぶ節も、ペアごとに出典として数える
+multi_a="$retro_dir/2026-12-04-multia-RETRO.md"
+multi_b="$retro_dir/2026-12-04-multib-RETRO.md"
+multi_docs="$tmp/multi-docs"
+write_retro "$multi_a" multia "$(dec D-001 one; printf '\n'; dec D-002 two)"
+write_retro "$multi_b" multib "$(dec D-001 one)"
+apply_new "$multi_docs" iota ADR-001 'multia D-001 multib D-001 multia D-002'
+run_delete --docs "$multi_docs" "$multi_a"
+[[ "$rc" -eq 0 ]] || fail "multi-source line should delete multia, got $rc: $(cat "$tmp/last.err")"
+[[ ! -e "$multi_a" ]] || fail "multi-source RETRO was not deleted"
+run_delete --docs "$multi_docs" "$multi_b"
+[[ "$rc" -eq 0 ]] || fail "multi-source line should delete multib, got $rc"
+[[ ! -e "$multi_b" ]] || fail "second multi-source RETRO was not deleted"
+
+# 複数並びでも、slug の一部や別 slug のペアは出典にしない
+multi_c="$retro_dir/2026-12-04-multic-RETRO.md"
+write_retro "$multi_c" multic "$(dec D-001 one; printf '\n'; dec D-002 two)"
+apply_new "$multi_docs" kappa ADR-001 'xmultic D-001 multic D-002'
+run_delete --docs "$multi_docs" "$multi_c"
+[[ "$rc" -eq 1 ]] || fail "partial slug match should keep the RETRO"
+[[ -f "$multi_c" ]] || fail "partial slug match deleted the RETRO"
+grep -q 'source missing: multic D-001' "$tmp/last.err" || fail "multi missing message"
+
 index_only="$retro_dir/2026-12-04-index-RETRO.md"
 index_docs="$tmp/index-docs"
 write_retro "$index_only" indexed "$(dec D-001 one)"

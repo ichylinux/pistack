@@ -39,14 +39,15 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
 4. **ユーザーに確認**
    - 削除は取り消せない。git 管理下かどうかは問わない。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。SPEC と ASK も消えることを伝える。
-   - 追跡ファイルを消すと、その削除は作業ツリーの未コミット変更（` D`）として残る。ichy-mode の origin 取得は未追跡の `.pistack` だけを未コミットに数えないので、先端が HEAD の祖先でないときに次の起動が `uncommitted changes` で止まる。後始末は、ユーザが（または依頼があったときに）その削除をコミットすることである。
+   - `--apply` で削除に成功した追跡ファイルは、cleanup が `chore(cleanup): 完了した ichy セッションを削除` として1コミットにまとめる。未追跡の削除はコミットしない。`git rev-parse --show-toplevel` が失敗する（リポジトリ外）ときはコミットせず、エラーにもしない。ドライランでは HEAD も index も動かさない。
    - 依頼が「消して」と明確なら確認を飛ばしてよい。曖昧なら1問だけ聞く。
 5. **削除**
    ```bash
    bash <skill-dir>/scripts/cleanup-reviews.sh --apply
    ```
    集計は `deleted N file(s); M left in <dir>`、ドライランは `dry run: N file(s) would be deleted`、削除対象が無いときは `nothing to delete (N file(s) checked)`。件数は SPEC / ASK を含むファイル数（明示パス時は対象セッション内のファイル数）。
-6. **報告** — 削除件数、残件数、残した理由の要点を5行以内で返す。
+   `--apply` では、削除に成功したファイルのうち git で追跡されているもの（HEAD にあるもの。`git add` しただけのファイルは含めない）だけを、その後 `git commit -- <pathspec>` で1コミットにする。他のステージ済み・未ステージ・未追跡の変更は含めない。`git add -A` と `git commit -a` は使わない。追跡ファイルが1件も消えていなければコミットしない。コミットに成功したときだけ、集計の次の行に `committed N deletion(s) in <toplevel>` を出す。N はコミットした追跡ファイル数、`<toplevel>` は `git rev-parse --show-toplevel` のパスである。コミットが失敗しても削除は戻さない。stderr に `cleanup-reviews: commit failed: ...` を1行出し、exit 1。削除件数の stdout は失敗時も出す。
+6. **報告** — 削除件数、残件数、残した理由の要点を5行以内で返す。追跡ファイルをコミットしたときは、その件数と toplevel も返す。
 
 ## 判定
 
@@ -77,7 +78,8 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 - `--keep-latest` / `--keep-superseded` で `superseded` の SPEC だけが残ったセッションは、残ったファイルの日付が `session_date` のままなら、次の cleanup（フラグなし）で削除できる（SPEC がすべて `superseded` のため）。
 - `superseded` を消すと新レポートの `supersedes` は履歴参照として宙に浮く。これは既定で許容する（旧ファイルの内容は新ファイルと git 履歴に残る）。
 - フロントマターが `fixed` / `ok` / `open` / `partial` でも、must-fix（low / info 以外。重要度が空・未知の値も含む）の未対応、または `question` が1件でもあれば、そのセッションは未解決として残す。low と info の open だけでは残さない。表示の `open <未対応>/<総数>` は重要度を分けず、low と info も含む。
-- git 管理下かどうかは SPEC / REVIEW / ASK の削除条件にしない。
+- git 管理下かどうかは SPEC / REVIEW / ASK の削除条件にしない。未追跡ファイルも、他の削除条件を満たせば削除する。
+- `--apply` で削除に成功した追跡ファイルは、セッションディレクトリを含むリポジトリで1コミットにまとめる。コミットに含めるパスは、その成功した追跡ファイルだけである。ドライランは git の HEAD も index も動かさない。リポジトリ外ではコミットしない。
 
 ## やらないこと
 
@@ -86,4 +88,4 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 - RETRO（`.pistack/retrospecives/`）の削除・作成・書き換え。読むのは、削除してよいかを slug と `session_date` で決めるときだけである。
 - セッションに属さないファイル、空ディレクトリの削除。
 - `list-findings.sh` の変更（SPEC を指摘レポートとして扱わない）。
-- `git add` / `git commit` / `git checkout` / `git rm`。削除は `rm` のみ。
+- `git add -A`、`git commit -a`、`git checkout`、`git rm`。削除そのものは `rm`。`--apply` で削除に成功した追跡ファイルだけを `git commit -- <pathspec>` で1コミットにまとめることはする。ドライランでは git を動かさない。
