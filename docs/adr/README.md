@@ -53,6 +53,7 @@
 | ichy-setup のホスト別設定 | [ADR-002](setup.md#adr-002-既存の他ホストの-slug-設定は残す) | 既存の他ホストの slug 設定は残す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-003](setup.md#adr-003-テストは-exit-2-の拒否だけを足し、--host-明示の通過ケースは足さない) | テストは exit 2 の拒否だけを足し、--host 明示の通過ケースは足さない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-004](setup.md#adr-004-受理条件は-slug-フラグのセクションと選択したホストの一致) | 受理条件は slug フラグのセクションと選択したホストの一致 | accepted | setup.md |
+| スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-001](title.md#adr-001-io-は-nodefs-の-default-export-のプロパティ経由で呼ぶ) | IO は node:fs の default export のプロパティ経由で呼ぶ | accepted | title.md |
 | pistack タイトル拡張 | [ADR-002](title.md#adr-002-size-だけの変化は新規断言せず、mtime-と-size-をキャッシュキーにし続ける) | size だけの変化は新規断言せず、mtime と size をキャッシュキーにし続ける | accepted | title.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-タイトル用の値は状態ファイル経由にし、子の実行中だけ表示する) | タイトル用の値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
