@@ -25,8 +25,11 @@ fi
 copy="$tmpd/repo"
 mkdir -p "$copy"
 # .git と .pistack（セッションと RETRO）を持たない複製を作る。
+# root で展開すると所有者を保持したディレクトリを git が拒否する
+# （bash 3.2 のコンテナは root で、マウント元の uid が残る）。
 (cd "$ROOT" && tar -cf - --exclude=.git --exclude=.pistack --exclude=tmp .) |
-  (cd "$copy" && tar -xf -)
+  (cd "$copy" && tar -xf - --no-same-owner)
+chown "$(id -u):$(id -g)" "$copy"
 
 git -C "$copy" init -q
 [[ ! -e "$copy/.pistack" ]] || fail "the copy must not contain .pistack"
