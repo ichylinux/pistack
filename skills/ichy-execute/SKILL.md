@@ -44,7 +44,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
    bash <skill-dir>/scripts/new-spec-file.sh "<仕様タイトル>"
    ```
    - 出力された絶対パスを控える。保存先の優先順位は `--dir`、空でない `$SPEC_DIR`、`<cwd>/.pistack/sessions`。
-   - 命名は `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。`slug` はタイトルの正規化で**最大60文字（超過分は切り捨て）**（`new-review-file.sh` と同じ上限・同じ規則）。`NNN` は同 slug の SPEC と REVIEW を合わせた最大 + 1（001 始まり、日付が変わっても継続）。同タイトルのセッションでは `001-SPEC` → `002-REVIEW` → `003-REVIEW` のように実施順が並ぶ。採番は保存先ディレクトリ内で閉じるので、`--dir` / `$SPEC_DIR` を既定と変えると REVIEW とは別系列になる。
+   - 命名は `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。`slug` はタイトルの正規化で**最大40文字（超過分は切り捨て）**（`new-review-file.sh` と同じ上限・同じ規則）。`NNN` は同 slug の SPEC と REVIEW を合わせた最大 + 1（001 始まり、日付が変わっても継続）。同タイトルのセッションでは `001-SPEC` → `002-REVIEW` → `003-REVIEW` のように実施順が並ぶ。採番は保存先ディレクトリ内で閉じるので、`--dir` / `$SPEC_DIR` を既定と変えると REVIEW とは別系列になる。
    - 同じ slug の直前の SPEC があれば `supersedes` に入り、`number` は共有連番の次の値になる。旧 SPEC は `status: superseded` になる（`--no-touch-old` で旧版を保持）。REVIEW の `status` には触れない。旧 SPEC に `status:` 行が無いと supersede できないため、スクリプトは新 SPEC を作らずに exit 1 で止まる。
    - 自分でファイル名を組み立てない。スクリプトを使う。
 4. **SPEC を埋める**

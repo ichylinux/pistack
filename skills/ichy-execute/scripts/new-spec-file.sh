@@ -154,8 +154,43 @@ slug="$(
     tr -s '[:space:]' '-' |
     sed -e 's#[/\\:*?"<>|]#-#g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//'
 )"
-# slug は最大60文字（超過分は切り捨て）。new-review-file.sh と同じ規則・同じ上限。
-slug="${slug:0:60}"
+# 最大40文字。C/POSIX では ${var:0:n} がバイト単位になり UTF-8 を分断するため、
+# 符号点を数えて切る。呼び出しはコマンド置換なので、ここでの LC_ALL=C は外に出ない。
+# new-review-file.sh / new-ask-file.sh と同じ規則・同じ上限。
+truncate_slug_chars() {
+  local s="$1" out="" b o
+  local i=0 n=0 len=0 width=0 k=0 co=0
+  LC_ALL=C
+  len=${#s}
+  while [[ "$i" -lt "$len" && "$n" -lt 40 ]]; do
+    b="${s:i:1}"
+    o=$(printf '%d' "'$b")
+    if [[ "$o" -le 127 ]]; then
+      width=1
+    elif [[ "$o" -ge 192 && "$o" -le 223 ]]; then
+      width=2
+    elif [[ "$o" -ge 224 && "$o" -le 239 ]]; then
+      width=3
+    elif [[ "$o" -ge 240 && "$o" -le 247 ]]; then
+      width=4
+    else
+      break
+    fi
+    [[ $((i + width)) -le "$len" ]] || break
+    k=1
+    while [[ "$k" -lt "$width" ]]; do
+      co=$(printf '%d' "'${s:i+k:1}")
+      [[ "$co" -ge 128 && "$co" -le 191 ]] || break
+      k=$((k + 1))
+    done
+    [[ "$k" -eq "$width" ]] || break
+    out+="${s:i:width}"
+    i=$((i + width))
+    n=$((n + 1))
+  done
+  printf '%s' "$out"
+}
+slug="$(truncate_slug_chars "$slug")"
 [[ -n "$slug" ]] || slug="untitled"
 
 # YAML double-quoted scalar: fold line breaks/tabs to spaces, escape \ and ".

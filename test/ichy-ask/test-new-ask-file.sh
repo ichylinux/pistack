@@ -160,12 +160,79 @@ out="$(cd "$tmpd/no-tmp" && NEW_REVIEW_TMP_DIR="$fb" bash "$NA" "Fallback Title"
 [[ ! -e "$tmpd/no-tmp/tmp" ]] || fail "stale env must not create tmp/"
 [[ ! -e "/tmp/pistack/${out##*/}" ]] || fail "stale env must not write /tmp/pistack"
 
-# --- slug: 60文字上限・サニタイズ・空は untitled ---
+# --- slug: 40文字上限・サニタイズ・空は untitled ---
 mkdir -p "$tmpd/slug"
 long_title="$(printf '%*s' 70 '' | tr ' ' x)"
 out="$(cd "$tmpd/slug" && bash "$NA" "$long_title")"
-[[ "${out##*/}" == "$today-${long_title:0:60}-001-ASK.md" ]] ||
-  fail "slug should be truncated to 60 chars (got ${out##*/})"
+[[ "${out##*/}" == "$today-${long_title:0:40}-001-ASK.md" ]] ||
+  fail "slug should be truncated to 40 chars (got ${out##*/})"
+
+# --- 40文字ちょうどはそのまま。41文字目以降は落ち、先頭は残る。C ロケールの日本語は分断しない ---
+mkdir -p "$tmpd/slug-bound"
+exact40="head-$(printf 'b%.0s' {1..35})"
+[[ "$(printf '%s' "$exact40" | LC_ALL=C wc -c | tr -d ' ')" -eq 40 ]] ||
+  fail "exact40 fixture should be 40 bytes"
+out="$(cd "$tmpd/slug-bound" && LC_ALL=C LANG=C bash "$NA" "$exact40")"
+[[ "${out##*/}" == "$today-${exact40}-001-ASK.md" ]] ||
+  fail "40-char slug should be kept whole (got ${out##*/})"
+
+pad39="$(printf 'b%.0s' {1..34})"
+title41="head-${pad39}zqrest"
+expect40="head-${pad39}z"
+[[ "$(printf '%s' "$expect40" | LC_ALL=C wc -c | tr -d ' ')" -eq 40 ]] ||
+  fail "expect40 fixture should be 40 bytes"
+out="$(cd "$tmpd/slug-bound" && LC_ALL=C LANG=C bash "$NA" "$title41")"
+[[ "${out##*/}" == "$today-${expect40}-001-ASK.md" ]] ||
+  fail "41st char onward should be dropped and the head kept (got ${out##*/})"
+
+ja_pad="$(printf 'あ%.0s' {1..34})"
+ja_title="head-${ja_pad}いか"
+ja_expect="head-${ja_pad}い"
+out="$(cd "$tmpd/slug-bound" && LC_ALL=C LANG=C bash "$NA" "$ja_title")"
+[[ "${out##*/}" == "$today-${ja_expect}-001-ASK.md" ]] ||
+  fail "C locale should keep the first 40 characters of a multibyte title (got ${out##*/})"
+ja_slug="${out##*/}"
+ja_slug="${ja_slug#"$today-"}"
+ja_slug="${ja_slug%-001-ASK.md}"
+printf '%s' "$ja_slug" | iconv -f UTF-8 -t UTF-8 >/dev/null ||
+  fail "multibyte slug should be valid UTF-8"
+ja_bytes="$(printf '%s' "$ja_slug" | LC_ALL=C wc -c | tr -d ' ')"
+[[ "$ja_bytes" -eq 110 ]] ||
+  fail "multibyte slug should be 40 characters (110 bytes), got $ja_bytes"
+
+# --- UTF-8 ロケールでも符号点40文字で切る。引用符とバックスラッシュを含む境界は失敗しない ---
+utf8_locale=""
+if LC_ALL=C.UTF-8 bash -c 's=あ; [[ ${#s} -eq 1 ]]' 2>/dev/null; then
+  utf8_locale=C.UTF-8
+elif LC_ALL=C.utf8 bash -c 's=あ; [[ ${#s} -eq 1 ]]' 2>/dev/null; then
+  utf8_locale=C.utf8
+fi
+if [[ -n "$utf8_locale" ]]; then
+  mkdir -p "$tmpd/slug-utf8"
+  out="$(cd "$tmpd/slug-utf8" && LC_ALL="$utf8_locale" LANG="$utf8_locale" bash "$NA" "$ja_title")"
+  [[ "${out##*/}" == "$today-${ja_expect}-001-ASK.md" ]] ||
+    fail "UTF-8 locale should keep the first 40 characters (got ${out##*/})"
+  utf8_slug="${out##*/}"
+  utf8_slug="${utf8_slug#"$today-"}"
+  utf8_slug="${utf8_slug%-001-ASK.md}"
+  printf '%s' "$utf8_slug" | iconv -f UTF-8 -t UTF-8 >/dev/null ||
+    fail "UTF-8 locale slug should be valid UTF-8"
+  utf8_bytes="$(printf '%s' "$utf8_slug" | LC_ALL=C wc -c | tr -d ' ')"
+  [[ "$utf8_bytes" -eq 110 ]] ||
+    fail "UTF-8 locale slug should be 40 characters (110 bytes), got $utf8_bytes"
+else
+  echo "test-new-ask-file: skip UTF-8 locale slug case" >&2
+fi
+
+mkdir -p "$tmpd/slug-quote"
+qpad="$(printf 'b%.0s' {1..38})"
+qtitle="${qpad}\\'zrest"
+qexpect="${qpad}-'"
+[[ "$(printf '%s' "$qexpect" | LC_ALL=C wc -c | tr -d ' ')" -eq 40 ]] ||
+  fail "quote boundary fixture should be 40 bytes"
+out="$(cd "$tmpd/slug-quote" && bash "$NA" "$qtitle")"
+[[ "${out##*/}" == "$today-${qexpect}-001-ASK.md" ]] ||
+  fail "quote and backslash title should truncate at 40 characters (got ${out##*/})"
 
 out="$(cd "$tmpd/slug" && bash "$NA" "A / B: C?")"
 [[ "${out##*/}" == "$today-a-b-c-001-ASK.md" ]] || fail "slug sanitization (got ${out##*/})"

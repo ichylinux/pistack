@@ -104,14 +104,92 @@ out2="$(cd "$d" && NEW_REVIEW_TMP_DIR="$fb" "$NF" "stale env")"
 # --- R-001: 20文字を超える slug でも SPEC/REVIEW の共有連番が続く ---
 d="$tmpd/long-slug"
 mkdir -p "$d/.pistack/sessions"
-long_slug="long-slug-session-title-that-exceeds-twenty-chars"
+long_slug="long-slug-session-title-over-twenty"
 : >"$d/.pistack/sessions/$today-$long_slug-001-SPEC.md"
 : >"$d/.pistack/sessions/$today-$long_slug-002-REVIEW.md"
-out="$(cd "$d" && "$NF" "long slug session title that exceeds twenty chars")"
+out="$(cd "$d" && "$NF" "long slug session title over twenty")"
 [[ "$out" == "$d/.pistack/sessions/$today-$long_slug-003-REVIEW.md" ]] ||
   fail "a slug longer than 20 chars must continue the existing session (got $out)"
 [[ "$(ls "$d/.pistack/sessions" | wc -l | tr -d ' ')" -eq 3 ]] ||
   fail "a long slug must not start a second filename series"
+
+# --- slug は最大40文字（超過分は切り捨て） ---
+d="$tmpd/slug-cap"
+mkdir -p "$d"
+long_title="$(printf '%*s' 70 '' | tr ' ' x)"
+out="$(cd "$d" && "$NF" "$long_title")"
+[[ "${out##*/}" == "$today-${long_title:0:40}-001-REVIEW.md" ]] ||
+  fail "slug should be truncated to 40 chars (got ${out##*/})"
+
+# --- 40文字ちょうどはそのまま。41文字目以降は落ち、先頭は残る。C ロケールの日本語は分断しない ---
+d="$tmpd/slug-bound"
+mkdir -p "$d"
+exact40="head-$(printf 'b%.0s' {1..35})"
+[[ "$(printf '%s' "$exact40" | LC_ALL=C wc -c | tr -d ' ')" -eq 40 ]] ||
+  fail "exact40 fixture should be 40 bytes"
+out="$(cd "$d" && LC_ALL=C LANG=C "$NF" "$exact40")"
+[[ "${out##*/}" == "$today-${exact40}-001-REVIEW.md" ]] ||
+  fail "40-char slug should be kept whole (got ${out##*/})"
+
+pad39="$(printf 'b%.0s' {1..34})"
+title41="head-${pad39}zqrest"
+expect40="head-${pad39}z"
+[[ "$(printf '%s' "$expect40" | LC_ALL=C wc -c | tr -d ' ')" -eq 40 ]] ||
+  fail "expect40 fixture should be 40 bytes"
+out="$(cd "$d" && LC_ALL=C LANG=C "$NF" "$title41")"
+[[ "${out##*/}" == "$today-${expect40}-001-REVIEW.md" ]] ||
+  fail "41st char onward should be dropped and the head kept (got ${out##*/})"
+
+ja_pad="$(printf 'あ%.0s' {1..34})"
+ja_title="head-${ja_pad}いか"
+ja_expect="head-${ja_pad}い"
+out="$(cd "$d" && LC_ALL=C LANG=C "$NF" "$ja_title")"
+[[ "${out##*/}" == "$today-${ja_expect}-001-REVIEW.md" ]] ||
+  fail "C locale should keep the first 40 characters of a multibyte title (got ${out##*/})"
+ja_slug="${out##*/}"
+ja_slug="${ja_slug#"$today-"}"
+ja_slug="${ja_slug%-001-REVIEW.md}"
+printf '%s' "$ja_slug" | iconv -f UTF-8 -t UTF-8 >/dev/null ||
+  fail "multibyte slug should be valid UTF-8"
+ja_bytes="$(printf '%s' "$ja_slug" | LC_ALL=C wc -c | tr -d ' ')"
+[[ "$ja_bytes" -eq 110 ]] ||
+  fail "multibyte slug should be 40 characters (110 bytes), got $ja_bytes"
+
+# --- UTF-8 ロケールでも符号点40文字で切る。引用符とバックスラッシュを含む境界は失敗しない ---
+utf8_locale=""
+if LC_ALL=C.UTF-8 bash -c 's=あ; [[ ${#s} -eq 1 ]]' 2>/dev/null; then
+  utf8_locale=C.UTF-8
+elif LC_ALL=C.utf8 bash -c 's=あ; [[ ${#s} -eq 1 ]]' 2>/dev/null; then
+  utf8_locale=C.utf8
+fi
+if [[ -n "$utf8_locale" ]]; then
+  d="$tmpd/slug-utf8"
+  mkdir -p "$d"
+  out="$(cd "$d" && LC_ALL="$utf8_locale" LANG="$utf8_locale" "$NF" "$ja_title")"
+  [[ "${out##*/}" == "$today-${ja_expect}-001-REVIEW.md" ]] ||
+    fail "UTF-8 locale should keep the first 40 characters (got ${out##*/})"
+  utf8_slug="${out##*/}"
+  utf8_slug="${utf8_slug#"$today-"}"
+  utf8_slug="${utf8_slug%-001-REVIEW.md}"
+  printf '%s' "$utf8_slug" | iconv -f UTF-8 -t UTF-8 >/dev/null ||
+    fail "UTF-8 locale slug should be valid UTF-8"
+  utf8_bytes="$(printf '%s' "$utf8_slug" | LC_ALL=C wc -c | tr -d ' ')"
+  [[ "$utf8_bytes" -eq 110 ]] ||
+    fail "UTF-8 locale slug should be 40 characters (110 bytes), got $utf8_bytes"
+else
+  echo "test-new-review-file: skip UTF-8 locale slug case" >&2
+fi
+
+d="$tmpd/slug-quote"
+mkdir -p "$d"
+qpad="$(printf 'b%.0s' {1..38})"
+qtitle="${qpad}\\'zrest"
+qexpect="${qpad}-'"
+[[ "$(printf '%s' "$qexpect" | LC_ALL=C wc -c | tr -d ' ')" -eq 40 ]] ||
+  fail "quote boundary fixture should be 40 bytes"
+out="$(cd "$d" && "$NF" "$qtitle")"
+[[ "${out##*/}" == "$today-${qexpect}-001-REVIEW.md" ]] ||
+  fail "quote and backslash title should truncate at 40 characters (got ${out##*/})"
 
 # --- NNN は 999 の次が 1000（3桁ゼロ埋めは最小幅） ---
 d="$tmpd/big-seq"
