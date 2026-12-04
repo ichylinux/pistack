@@ -106,30 +106,6 @@ Claude Code 向けの補足:
 
 手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、何をするかだけを書く。
 
-### ichy-review
-
-コード、diff、文書、設計をレビューする。詳細はレポートに残り、チャットには要約だけを返す。Pi は `/skill:ichy-review`、Cursor は `/ichy-review`、Claude Code は `/skill-ichy-review`。
-
-[skills/ichy-review/SKILL.md](skills/ichy-review/SKILL.md)
-
-### ichy-fix
-
-`ichy-review` の未対応の指摘を直し、検証して、レポートに記録する。Pi は `/skill:ichy-fix`、Cursor は `/ichy-fix`、Claude Code は `/skill-ichy-fix`。
-
-[skills/ichy-fix/SKILL.md](skills/ichy-fix/SKILL.md)
-
-### ichy-cleanup
-
-解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。未解決のセッションは残す。Pi は `/skill:ichy-cleanup`、Cursor は `/ichy-cleanup`、Claude Code は `/skill-ichy-cleanup`。
-
-[skills/ichy-cleanup/SKILL.md](skills/ichy-cleanup/SKILL.md)
-
-### ichy-retrospective
-
-終わったセッションの決定と学びを RETRO に残す。ファイルは消さない。削除は `ichy-cleanup` が行う。Pi は `/skill:ichy-retrospective`、Cursor は `/ichy-retrospective`、Claude Code は `/skill-ichy-retrospective`。
-
-[skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
-
 ### ichy-adr
 
 RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典と索引を更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
@@ -142,17 +118,41 @@ RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典�
 
 [skills/ichy-ask/SKILL.md](skills/ichy-ask/SKILL.md)
 
+### ichy-cleanup
+
+解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。未解決のセッションは残す。Pi は `/skill:ichy-cleanup`、Cursor は `/ichy-cleanup`、Claude Code は `/skill-ichy-cleanup`。
+
+[skills/ichy-cleanup/SKILL.md](skills/ichy-cleanup/SKILL.md)
+
 ### ichy-execute
 
 依頼を SPEC に落とし、その仕様から初回実装する。Pi は `/skill:ichy-execute`、Cursor は `/ichy-execute`、Claude Code は `/skill-ichy-execute`。
 
 [skills/ichy-execute/SKILL.md](skills/ichy-execute/SKILL.md)
 
+### ichy-fix
+
+`ichy-review` の未対応の指摘を直し、検証して、レポートに記録する。Pi は `/skill:ichy-fix`、Cursor は `/ichy-fix`、Claude Code は `/skill-ichy-fix`。
+
+[skills/ichy-fix/SKILL.md](skills/ichy-fix/SKILL.md)
+
 ### ichy-mode
 
 依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
 
 [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md)
+
+### ichy-retrospective
+
+終わったセッションの決定と学びを RETRO に残す。ファイルは消さない。削除は `ichy-cleanup` が行う。Pi は `/skill:ichy-retrospective`、Cursor は `/ichy-retrospective`、Claude Code は `/skill-ichy-retrospective`。
+
+[skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
+
+### ichy-review
+
+コード、diff、文書、設計をレビューする。詳細はレポートに残り、チャットには要約だけを返す。Pi は `/skill:ichy-review`、Cursor は `/ichy-review`、Claude Code は `/skill-ichy-review`。
+
+[skills/ichy-review/SKILL.md](skills/ichy-review/SKILL.md)
 
 ### ichy-setup
 

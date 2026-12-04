@@ -66,14 +66,14 @@ expected_h='## 由来
 got_h="$(grep '^## ' "$readme")"
 [[ "$got_h" == "$expected_h" ]] || fail "section headings differ"
 
-expected_s='ichy-review
-ichy-fix
-ichy-cleanup
-ichy-retrospective
-ichy-adr
+expected_s='ichy-adr
 ichy-ask
+ichy-cleanup
 ichy-execute
+ichy-fix
 ichy-mode
+ichy-retrospective
+ichy-review
 ichy-setup'
 got_s="$(awk '
   /^## スキル一覧$/ { f = 1; next }
