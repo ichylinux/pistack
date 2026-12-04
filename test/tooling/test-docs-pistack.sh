@@ -216,4 +216,48 @@ done < README.md
 flush_intro
 [[ "$intro_seen" -eq 1 ]] || fail "README skill list has no entries"
 
+diagram_md="${DOCS_PISTACK_DIAGRAM:-docs/adr/diagram.md}"
+adr004_impact="$(awk '
+  /^## ADR-004 / { on = 1; next }
+  /^## / && on { exit }
+  on && /^- 影響:/ { print; exit }
+' "$diagram_md")"
+[[ -n "$adr004_impact" ]] || fail "ADR-004 impact line missing in $diagram_md"
+case "$adr004_impact" in
+  *7依頼*) fail "ADR-004 impact line contains 7依頼" ;;
+esac
+case "$adr004_impact" in
+  *ラベル*) fail "ADR-004 impact line contains ラベル" ;;
+esac
+case "$adr004_impact" in
+  *9本*) ;;
+  *) fail "ADR-004 impact line should mention 9本" ;;
+esac
+
+if [[ -z "${DOCS_PISTACK_DIAGRAM:-}" ]]; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  awk '
+    /^## ADR-004 / { on = 1 }
+    /^## / && !/^## ADR-004 / { on = 0 }
+    on && /^- 影響:/ && !done {
+      print "- 影響: 図の7依頼は、動かす順序と一致する。"
+      done = 1
+      next
+    }
+    { print }
+  ' docs/adr/diagram.md >"$work/diagram.md"
+  grep -qF -- '- 影響: 図の7依頼は、動かす順序と一致する。' "$work/diagram.md" \
+    || fail "negative ADR-004 copy was not written"
+  status=0
+  DOCS_PISTACK_DIAGRAM="$work/diagram.md" bash "$0" >"$work/out" 2>"$work/err" || status=$?
+  if [[ "$status" -ne 1 ]]; then
+    cat "$work/err" >&2
+    fail "old ADR-004 impact wording should exit 1 (got $status)"
+  fi
+  grep -qF '7依頼' "$work/err" || fail "old ADR-004 impact wording was not rejected for 7依頼"
+  trap - EXIT
+  rm -rf "$work"
+fi
+
 echo "test-docs-pistack: OK"

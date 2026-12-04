@@ -15,7 +15,7 @@
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-statediagram-v2-のサブエージェント遷移を1枚にする) | セッションの流れは stateDiagram-v2 のサブエージェント遷移を1枚にする | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
-| README セッションの流れ図 | [ADR-003](diagram.md#adr-003-辺は13本。依頼種別ラベルを付けず、同じ始点と終点は1本にする) | 辺は13本。依頼種別ラベルを付けず、同じ始点と終点は1本にする | accepted | diagram.md |
+| README セッションの流れ図 | [ADR-003](diagram.md#adr-003-辺は9本。ラベル・戻り辺・単独起動の枝・途中終了は置かない) | 辺は9本。ラベル・戻り辺・単独起動の枝・途中終了は置かない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-005](diagram.md#adr-005-受け入れは行集合テストの単体-exit-0。描画の目視とスイート全体は含めない) | 受け入れは行集合テストの単体 exit 0。描画の目視とスイート全体は含めない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-006](diagram.md#adr-006-前の図の-spec-は-supersede-せず、status-も変えない) | 前の図の SPEC は supersede せず、status も変えない | accepted | diagram.md |
