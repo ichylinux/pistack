@@ -90,30 +90,34 @@ lead="$(awk '
   f { print }
 ' "$readme")"
 lead_text="$(awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' <<<"$lead")"
-expected_lead='この図は説明であり、手順の正本は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) である。依頼の種類は入口で一度決まり、序盤ゲートのあとも同じ依頼の続きである。図はサブエージェント間の遷移であり、例外は正本にある。'
+expected_lead='この図は説明であり、手順の正本は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) である。入口は `ichy-mode` で、利用者は個々のワーカーを直接呼ばない。依頼の種類は `ichy-mode` が入口で一度決まり、序盤ゲートのあとも同じ依頼の続きである。図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は正本にある。'
 [[ "$lead_text" == "$expected_lead" ]] || fail "lead differs"
 
 got_lines="$(awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' <<<"$block" | sort)"
 expected_lines="$(sort <<'EOF'
 stateDiagram-v2
+state "ichy-mode（PdM）" as mode
+state "序盤ゲート（PdM が ASK を書く）" as gate
 state "ichy-execute" as execute
-state "ichy-review" as review1
-state "ichy-review" as review2
+state "ichy-review" as review
 state "ichy-fix" as fix
 state "ichy-retrospective" as retro
 state "ichy-cleanup" as cleanup
-[*] --> review1
-review1 --> [*]
-[*] --> cleanup
-cleanup --> [*]
-[*] --> fix
-fix --> [*]
-review1 --> fix
-fix --> review2
-review2 --> retro
+[*] --> mode
+mode --> gate: 実装して / 仕様だけ先に / レビューして直して
+mode --> review: レビューして（単独）
+mode --> fix: 指摘に対応して
+mode --> cleanup: 解決済みを掃除して
+gate --> execute
+execute --> review
+review --> fix: must-fix あり
+fix --> review: 同タイトルで再レビュー（最大3周）
+review --> retro: must-fix が空
 retro --> cleanup
-[*] --> execute
-execute --> review1
+review --> [*]
+fix --> [*]
+cleanup --> [*]
+retro --> [*]
 EOF
 )"
 if [[ "$got_lines" != "$expected_lines" ]]; then
