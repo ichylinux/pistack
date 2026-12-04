@@ -1,0 +1,97 @@
+---
+genre: "子の起動と利用上限時の代替モデル"
+slug: "dispatch"
+---
+
+# 子の起動と利用上限時の代替モデル
+
+## ADR-001 終端パターンは1ファイルだけが持ち、dispatch は fallback 設定時だけ exit 5 を返す
+
+- id: ADR-001
+- status: accepted
+- source: 利用上限時の代替モデル D-001
+- 背景: 子が利用上限で落ちても、別モデルへ切り替える手順が PdM に無かった。
+- 決定: 大文字小文字を区別する部分文字列の一覧を `skills/ichy-mode/scripts/quota-fallback.sh` だけに置く。dispatch はそのロールの `fallback` が設定されていて、子の終了が 0 でも 124 でもなく、stderr がパターンに一致するときだけ exit 5 と `dispatch: usage limit` を出す。未設定・読めないときは終了コードを変えない。
+- 理由: 検出できる語を1か所に集めると、dispatch のテストと選出のテストが同じ定義を見る。未設定なら何も起きない、が既定として安全。
+- 影響: rate limit / too many requests / 429 単体 / unknown model は対象外。子の 2/3/4 はパターン一致で 5 に置き換わり得る。dispatch 自身の 2/3/4 の意味は変えない。
+
+## ADR-002 利用上限の判定は exit 5 かつ dispatch: usage limit 行あり
+
+- id: ADR-002
+- status: accepted
+- source: 利用上限時の代替モデル D-002
+- 背景: 子自身が 5 で終了した場合もそのまま 5 になる。
+- 決定: 終了コードだけでは判定しない。stderr に `dispatch: usage limit` があるときだけ利用上限とする。
+- 理由: 終了コードを再利用すると子の失敗と衝突する。行を条件にすれば、表を増やさずに区別できる。
+- 影響: PdM の手順と HOSTS の終了コード表にこの条件を書く。テストは「子 exit 5・行なし → 利用上限ではない」「子 exit 5・行あり → 利用上限」を固定する。
+
+## ADR-003 inherit の解決値は、明示指定なしの再起動で dispatch が実際に解決する値
+
+- id: ADR-003
+- status: accepted
+- source: 利用上限時の代替モデル D-003
+- 背景: `--resolved-*` を親の `PI_PROVIDER` / `PI_MODEL` と定義したが、dispatch の解決順は「明示 env > ロール設定 > 親」である。ロール設定があると `inherit` の再起動はロール設定のモデルに戻る。
+- 決定: `--resolved-*` は、明示の provider/model を付けずに再起動したときに dispatch が実際に解決する provider/model とする。ロールの model が具体値ならそれを使い、provider も具体値のときだけ使う（未設定または `inherit` なら空）。ロールの model が未設定または `inherit` なら親を使う。
+- 理由: 「inherit = 親」という定義は、ロール設定がある構成で嘘になる。比較に使う値は実挙動でなければ、停止すべきケースで採用してしまう。
+- 影響: HOSTS の定義、SKILL の手順、`select` の引数の意味を同じ定義に揃える。ロール設定のモデルが失敗モデルと同じなら exit 4 になる。
+
+## ADR-004 --failed-* が空なら解決値を失敗モデルとして扱う
+
+- id: ADR-004
+- status: accepted
+- source: 利用上限時の代替モデル D-004
+- 背景: inherit 起動では PdM が `--failed-*` を空で渡す。空だと失敗モデルの価格が欠損扱いになり、具体候補が1件も選ばれず、同じ親モデルを再起動していた。
+- 決定: スクリプト側で `--failed-*` が空のときは `--resolved-*` を失敗モデルとして使う。
+- 理由: PdM に resolved を failed として渡させるより、スクリプト側の既定の方が事故が少ない。
+- 影響: 既定の inherit 起動でも具体候補が選ばれる。`inherit` は失敗モデルと同じと判定されて exit 4 になる。空の入力をテストする。
+
+## ADR-005 価格はローカル JSON の cost.output を読み、0 をコードに埋めない
+
+- id: ADR-005
+- status: accepted
+- source: 利用上限時の代替モデル D-005
+- 背景: 代替候補を「近い価格」で選ぶには単価が要る。`pi --list-models` に価格列は無い。
+- 決定: `~/.pi/agent/models-store.json` の provider → models[].cost.output を使う。provider が無い、cost が無い、output が無い、はすべて欠損。欠損なら具体候補を選ばず `inherit` に落ちる。
+- 理由: 価格 0 の provider 名をコードに書くと、ファイルの cost を読む前提に反する。0 は欠損と同じ扱いにする。
+- 影響: `models-store.json` に無い provider では具体候補が選ばれず inherit になる。これは仕様であり、警告を出すかは残課題。
+
+## ADR-006 同じ provider の base id が同じ候補は変種として飛ばす
+
+- id: ADR-006
+- status: accepted
+- source: 利用上限時の代替モデル D-006
+- 背景: 実カタログの変種は `@1m` / `@300k` / `:fast` / `:slow` / `:free` だったが、実装は `@256k` / `@500k` / `-fast` しか剥がしていなかった。
+- 決定: 末尾の `@256k` / `@500k` / `@300k` / `@1m` / `-fast` / `:fast` / `:slow` / `:free` を繰り返し除いたものを base id とし、同じ provider で base id が同じなら飛ばす。別 provider では飛ばさない。
+- 理由: 同じモデルの容量違い・速度違いを別候補として数えると、代替を尽くす前に同じモデルを何度も再起動する。
+- 影響: テストのフィクスチャは実カタログの接尾辞を持つ。接尾辞の追加は実データを見て決める。
+
+## ADR-007 dispatch は起動時に自分をスナップショットして exec する
+
+- id: ADR-007
+- status: accepted
+- source: 利用上限時の代替モデル D-007
+- 背景: bash はスクリプトを逐次読みながら実行する。子（execute / fix）は実行中の `dispatch.sh` を同じパスに上書きでき、オフセットずれの構文エラーで親が落ちた。
+- 決定: 起動時に一時ファイルへコピーし、そのスナップショットを `exec bash` する（元の `script_dir` は環境変数で渡す）。
+- 理由: 実行中の in-place 書き換えを禁止しても、子は `mv` で置換できる。実行側がスナップショットを持てば、書き換えのタイミングに依存しない。
+- 影響: `mktemp` / `cp` の失敗を終了コード表に入れるのは残課題。回帰テストはスキルツリーのコピーと、fake pi による遅延書き換えで作る。
+
+## ADR-008 v1 の利用上限検出と代替列は pi だけ
+
+- id: ADR-008
+- status: accepted
+- source: 利用上限時の代替モデル D-008
+- 背景: Cursor / Claude Code には provider が無く、ホスト固有の slug は単一値で、順序列の器が無い。
+- 決定: Cursor / Claude Code では検出しない。終了コードも子の再起動も変えない。代替列は読まない。
+- 理由: 順序列を持てない環境で「次を試す」を実装すると、状態をどこかに持つ必要が出る。
+- 影響: HOSTS に「v1 では pi 以外は検出しない」と明記する。設定例に実在のモデル ID や価格を書かない。
+
+## ADR-009 読めない fallback は、このプロセスの [[ -r ]] が偽のとき子の終了コードを保つ
+
+- id: ADR-009
+- status: accepted
+- source: 読めないfallbackは子の終了を保つ D-001 読めないfallbackは子の終了を保つ D-002
+- 背景: 「an unreadable fallback keeps the child status」が、root で動く `scripts/verify-bash32.sh` だけ失敗した。Linux では root が mode 000 のファイルを読めるため、chmod 000 のフィクスチャは uid 0 で readable になる。
+- 決定: フィクスチャは自分自身を指す symlink にし、`[[ -r ]]` を uid 0 でも uid 1000 でも偽にする。このプロセスから `[[ -r ]]` が真なら、表明の前に失敗させる。`dispatch.sh` と `ichy-models.sh` は変えず、`read_value` の可読判定は `[[ -r ]]` のまま、exit 5 の条件も変えない。mode 000 が root で読めるときの追加表明は足さない。
+- 理由: 可読性は `read_value` の `[[ -r ]]` と一致させ、プロセスが実際に読める設定を読めない扱いにしない。root のとき表明をスキップする案、chmod 000 のままにする案、mode ビットを見る案は却下した。契約の分岐は `[[ -r ]]` で、偽側はこのフィクスチャ、真側は既存の読める設定で固定されている。
+- 影響: 変更は `test/ichy-mode/test-dispatch.sh`。symlink に `chmod` を残すとループへ chmod して `set -e` で落ちるので残さない。uid 1000 と bash 3.2.57 の uid 0 の両方で `test-dispatch: OK`。
+

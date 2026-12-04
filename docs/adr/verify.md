@@ -19,9 +19,9 @@ slug: "verify"
 
 - id: ADR-002
 - status: accepted
-- source: ichy-mode-origin-fetch D-009
+- source: ichy-mode-origin-fetch D-009 fetch-originゲートの緩和 D-004
 - 背景: 実装に停止条件と `.pistack/` 例外が入ったあと、SKILL.md と SPEC はその停止を書いておらず、逆のことを書いていた。
-- 決定: 手順と README の停止条件の列挙、SPEC の要件・テスト計画を実装に合わせる。SPEC は版を重ね、前の版を supersede する。
+- 決定: 手順と README の停止条件の列挙、SPEC の要件・テスト計画、正典 `docs/adr` の該当 ADR を実装に合わせる。判断（ASK）が正典の更新を決めていなくても、実装と正典は一致させる。索引は生成物として再生成する。SPEC は版を重ね、前の版を supersede する。
 - 理由: 正本が実装と違うと、次の担当が古い契約で判断する。
 - 影響: 判定表と停止条件が文書の正本になる。
 
@@ -29,9 +29,9 @@ slug: "verify"
 
 - id: ADR-003
 - status: accepted
-- source: ichy-retrospective D-011
+- source: ichy-retrospective D-011 fetch-originゲートの緩和 D-005
 - 背景: 実装だけが先に進み、SKILL が旧挙動を説明し続ける期間が複数回あった。子は SKILL を読んで動くので、誤った報告や誤った上書き説明につながる。
-- 決定: 判定語（同一セッションの条件、`--force` の範囲、`skip` の2種、復旧手順の `session_id` の値）を SKILL と usage に書き、`grep -qF` の doc テストで固定する。SKILL が引用する stderr 文言がスクリプトに実在することも突き合わせる。
+- 決定: 判定語（同一セッションの条件、`--force` の範囲、`skip` の2種、復旧手順の `session_id` の値など）を SKILL と usage に書き、`grep -qF` の doc テストで固定する。新しい文の存在と旧文の不在を両方固定する。SKILL が引用する stderr 文言がスクリプトに実在することも突き合わせる。SKILL.md の契約文は実装と1対1にする。
 - 理由: 文字列契約なら、doc だけが先に変わる drift を `./scripts/verify.sh` で検出できる。
 - 影響: 文言を変えるたびに doc テストも直す必要がある。契約はセッションファイルではなく SKILL / usage にだけ置く。
 
@@ -64,4 +64,54 @@ slug: "verify"
 - 決定: その要求を外す。
 - 理由: 手順を消したのに、手順の存在を要求するテストを残すと矛盾する。
 - 影響: 手順を消す変更は、必ずドキュメントテストの期待も一緒に直す。
+
+## ADR-007 文書検査は、語の不在だけでなく肯定と否定を組にし、崩したコピーで落ちることを同じテストで確かめる
+
+- id: ADR-007
+- status: accepted
+- source: readmeのセッションの流れをゴールデンルートに D-005 readmeのセッションの流れをゴールデンルートに D-006
+- 背景: 行集合の一致は順不同で、リードの段落構造と状態宣言の並びは未検査だった。ADR の影響行の再発防止に「ラベル」の不在だけを見る検査を置いたが、「7依頼」に戻したコピーは通った。
+- 決定: 契約の再発防止は既存テストに否定ケースを足す形にする。分割・段落内空行・文追加・並び入れ替えなど崩したコピーを同じテスト内で実行し、exit 1 を確認する。文書の行は肯定（例: `9本` がある）と否定（例: `7依頼` と `ラベル` が無い）を組にして検査し、旧文言のコピーを注入して exit 1 を確認する。禁止語を含むと説明が不正確になるときは、行の文言を検査の語彙に合わせる。
+- 理由: 検査を足すだけでは退行を捕まえたか分からない。1語の不在だけでは、その語を避けた旧契約が通る。
+- 影響: テストが仕様の実行可能な写しになる。期待値を変えるときは否定ケースも同時に直す。同じ契約を語る正典の行は、テストの語彙に合わせて書き直す。
+
+## ADR-008 実行環境が無い要件の未検証は open のまま残し、resolved にしない
+
+- id: ADR-008
+- status: accepted
+- source: adr-索引の文書リンク D-006
+- 背景: 要件は bash 3.2 での動作だが、検証環境は bash 4.4.20 と GNU Awk 4.2.1 のみで、代替の awk も bash 3.2 も無かった。
+- 決定: 実行環境が無いことを確認したうえで、状態を open のまま維持し、resolved にしない。コードは変えない。
+- 理由: 未実行を「対応済み」と書くと、根拠のない完了になるため。
+- 影響: 残課題として次回に申し送る。修正は「実環境で実行」か「依存前提の明記」のどちらか。
+
+## ADR-009 完了の確認は契約テストだけにし、チャット発話の手動確認は残さない
+
+- id: ADR-009
+- status: accepted
+- source: ask後に席を外せる一言 D-006 pdmが判断して自分で対応 D-006
+- 背景: チャットに出た一文は実行中の発話であり、テストからは見えない。文言の矛盾は、仕様が列挙した文の有無だけを見るテストでは残ったまま exit 0 になった。
+- 決定: 完了の確認は契約テストと `./scripts/verify.sh` だけである。スキルに意味と条件が書いてあることを見る。契約テストは、新しい文の有無と旧文の不在に加え、残した禁止と境界の文が残っていることも成功条件にし、旧文を戻したフィクスチャで exit 1 を確認する。手動確認は残さない。
+- 理由: 観測すべきは条件がスキルに書いてあることであり、そこは自動化できる。矛盾は文言なので、手動確認には残さない。
+- 影響: `test-leave-seat.sh` と `test-pdm-self-step.sh` が、各文を削ったフィクスチャで exit 1 になる。
+
+## ADR-010 検証コマンドは CURSOR_AGENT と ICHY_MODE_SUBAGENT を外して実行する
+
+- id: ADR-010
+- status: accepted
+- source: ask後に席を外せる一言 D-007
+- 背景: `dispatch.sh` は子に `ICHY_MODE_SUBAGENT=1` を export する。子が verify を実行すると `test-dispatch.sh` が `dispatch: refusing nested dispatch` で exit 4 になる。`CURSOR_AGENT` があるとホストを cursor と判定し、範囲外の `test-ichy-models.sh` が exit 1 になる。
+- 決定: 記録する検証コマンドは `env -u CURSOR_AGENT -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` とし、環境依存の理由を1行添える。`test-dispatch.sh` 側で環境を分離する恒久対策は範囲外として残す。
+- 理由: 子環境で赤になるコマンドを記録すると、次の子がその赤を変更の失敗と誤認する。外すと pi 判定になり、GitHub Actions の `./scripts/verify.sh` と同じ解決になる。
+- 影響: SPEC の検証コマンドをこの形で書く。
+
+## ADR-011 verify-bash32 のコンテナに python3 を入れる
+
+- id: ADR-011
+- status: accepted
+- source: 読めないfallbackは子の終了を保つ D-003
+- 背景: 同じイメージ（`bash:3.2.57`）では `apk add git nodejs` のあと python3 が無く、`test-quota-fallback.sh` が `python3 is required` で落ちる。dispatch が先に落ちていたため、失敗ランでは見えていなかった。
+- 決定: `scripts/verify-bash32.sh` のコンテナに python3 を入れる。
+- 理由: quota-fallback のテストが python3 を要求し、nodejs には含まれない。
+- 影響: `./scripts/verify-bash32.sh` は `verify: all checks passed`（`test-dispatch: OK`、`test-quota-fallback: OK`）。
 

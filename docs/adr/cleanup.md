@@ -5,15 +5,15 @@ slug: "cleanup"
 
 # セッション削除
 
-## ADR-001 削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する
+## ADR-001 セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する
 
 - id: ADR-001
 - status: accepted
-- source: ichy-retrospective D-006
+- source: ichy-retrospective D-006 adr後にretroを消す D-001
 - 背景: 削除の責務が2スキルに割れると、どちらが消したか追えなくなる。ASK は従来 cleanup の対象外で、セッション削除後に孤児として残っていた。
 - 決定: retro は保存だけ行い、何も消さない。同じセッションの ASK は cleanup が SPEC / REVIEW と一緒に削除する。未解決セッションの ASK は `KEEP ... <- session unresolved` で残し、明示パスは従来どおり `not a report name` で拒否する。`--keep-latest` / `--keep-superseded` でも解決済みセッションの ASK は残さない。
 - 理由: 削除の入口を1つに保てる。ASK の内容は RETRO に移っている前提を置けるので孤児を残さない。
-- 影響: cleanup の ASK は残す仕様を反転させる。ASK の材料化は retrospective ジャンルの ADR に従う。
+- 影響: cleanup の ASK は残す仕様を反転させる。ASK の材料化は retrospective ジャンルの ADR に従う。RETRO の削除は cleanup ではなく ichy-adr が行う（ADR 正典の運用 ADR-011）。
 
 ## ADR-002 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする
 
@@ -24,4 +24,128 @@ slug: "cleanup"
 - 決定: 実装して・レビューして直して・セッション完了の cleanup --apply では、対象にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。入力レポートは n/a のまま。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` は書かない。テンプレートの対象にも同じパスを書く。cleanup のスクリプトは変えない。
 - 理由: 前提は他タイトルを消さないこと。`cleanup-reviews.sh` は引数が空なら `$PWD/.pistack/sessions` を対象にし、ディレクトリモードでは slug で絞らない。明示の SPEC か REVIEW だけが同じ slug のセッション全体になる。
 - 影響: `skills/ichy-mode/SKILL.md` の手順・タスク文・テンプレートの対象。`test-session-cleanup.sh` が絶対パス、引数なしでは実行しない、を固定する。
+
+## ADR-003 振り返り済みは RETRO の slug と session_date の一致で判定し、RETRO の無いセッションは消さない
+
+- id: ADR-003
+- status: accepted
+- source: cleanup-は-retro-の無いセッションを消さない D-001
+- 背景: cleanup は REVIEW の `status` と指摘の `状態` だけで削除を決め、RETRO を見ていなかった。RETRO を判定に使うキーが要る。
+- 決定: `.pistack/retrospecives/` を非再帰で見て、frontmatter の `slug` と `session_date` がセッションの両方に一致する `*-RETRO.md` が1つ以上あれば振り返り済みとする。`session_id` の値は一致を左右しない。ファイル名の日付や slug だけでは一致しない。振り返り済みでないセッションは `no RETRO for this session; run ichy-retrospective first` で KEEP する。
+- 理由: `session_id` は開始ファイル（最小 NNN）が消えると値が動く。`--keep-latest` などで開始ファイルが消えると、動くキーでは一致しなくなる。
+- 影響: `session_id` を持たない旧 RETRO も2項目が一致すれば振り返り済みになる。frontmatter にどちらかが無ければ振り返り済みではない。
+
+## ADR-004 RETRO の無いセッションを消す逃げ道フラグは作らない
+
+- id: ADR-004
+- status: accepted
+- source: cleanup-は-retro-の無いセッションを消さない D-002
+- 背景: RETRO を作れなかった古いセッションが永久に残る懸念があった。
+- 決定: `--allow-no-retro` のようなフラグも `--force` の流用もしない。RETRO が無い限り常に KEEP とし、消すときは手で消す。
+- 理由: 安全側の既定を1つに固定する。
+- 影響: 誤ると「永久 KEEP」に落ちる方向の失敗しかない。KEEP 理由文は監査できる英語1文にし、テストで固定する。デッドロックを避けるため、KEEP を入力にする蒸留対象の列挙も同時に直す（RETRO の保存と同一性 ADR-004）。
+
+## ADR-005 RETRO の新しさは見ない
+
+- id: ADR-005
+- status: accepted
+- source: cleanup-は-retro-の無いセッションを消さない D-003
+- 背景: 存在だけを見ると、振り返り後に続きをやったセッションも消せる。厳しくすると同日の続きも消せなくなる。
+- 決定: RETRO の `date`、mtime、本文の新しさは判定に使わない。
+- 理由: 厳密な新しさ比較は同日の続きを消せなくし、得るものが小さい。
+- 影響: 既知の限界として受け入れる。同 slug に開始日が複数あるときは、最古日の RETRO 1本で slug 全体を削除する（開始日ごとではない）。この差は cleanup の SKILL に明記する。
+
+## ADR-006 session_date は残っている SPEC / REVIEW の最古日付とし、ASK の日付は使わない
+
+- id: ADR-006
+- status: accepted
+- source: cleanup-は-retro-の無いセッションを消さない D-004
+- 背景: `session_date` をその回の削除候補だけから求めると、`--keep-latest` が残したファイルの日付とずれる。
+- 決定: その slug に現存する SPEC / REVIEW のファイル名日付のうち最も古い日付1つを使う。ASK のファイル名日付は使わない。最古以外の日付だけが一致する RETRO では slug 全体を残す。
+- 理由: 候補だけから求めると、既に一致している RETRO とずれて、消せるファイルまで残る。
+- 影響: `--keep-latest` で最古のファイルを消すと `session_date` が動き、既存 RETRO と一致しなくなる。残りは `no RETRO` として残り、新しい開始日の RETRO を作ると削除できる。この旨を cleanup の SKILL に書く。
+
+## ADR-007 RETRO ゲートは削除理由が決まる最後の分岐に置き、既存の KEEP 理由を優先する
+
+- id: ADR-007
+- status: accepted
+- source: cleanup-は-retro-の無いセッションを消さない D-006
+- 背景: 未解決、spec only、newer SPEC pending review、`--keep-latest`、`--keep-superseded` などの既存 KEEP 理由がある。
+- 決定: 新しいゲートは `reason` を決める最後の `elif` に足す。既存理由が付いたファイルには掛けない。
+- 理由: 既存の優先順位を1つも変えずに済み、既存テストを書き換えずに緑を保てる。
+- 影響: `--keep-latest` / `--keep-superseded` で残る ASK にも同じゲートが掛かる。RETRO を消さない・作らないは維持する。
+
+## ADR-008 RETRO frontmatter の unescape を書き込み側に合わせる
+
+- id: ADR-008
+- status: accepted
+- source: cleanup-は-retro-の無いセッションを消さない D-007
+- 背景: 書き込み側は `slug` を YAML escape して書くのに、読み取り側は引用符を落とすだけで unescape しなかった。
+- 決定: 囲みの `"` を外してから `\"` と `\\` を戻す。frontmatter 読み取りの共通化（`session-classify.sh` へ寄せる）は範囲外として見送る。
+- 理由: `slug` に `"` や `\` が入ると、正しく作られた RETRO と一致せず永久 KEEP になる。
+- 影響: スキル経由の slug は `"` と `\` を `-` に落とすため、到達するのは手で名付けたファイルだけ。それでも挙動を揃える。
+
+## ADR-009 削除判定に git 追跡を使わない
+
+- id: ADR-009
+- status: accepted
+- source: cleanupはgit管理下を気にしない D-001
+- 背景: 自宅とオフィスの移動で WIP をコミットすることがあり、コミット済みの解決済みセッションが `tracked by git` で残っていた。
+- 決定: git 管理下の SPEC / REVIEW / ASK も、他の削除条件を満たせばフラグなしの `--apply` で削除する。追跡の有無を理由に KEEP しない。削除は `rm` のみ。判定に git を呼ばない。
+- 理由: 追跡の有無が削除を止めると、依頼どおり掃除できない。未解決、spec only、未レビューの新しい SPEC、一致する RETRO が無い、`--keep-latest`、`--keep-superseded`、閉じていないフェンスは今までどおり残す。
+- 影響: `cleanup-reviews.sh` から `is_tracked` を除く。追跡 REVIEW / SPEC / ASK の削除を契約テストで固定する。削除後のコミットはセッション削除 ADR-011 に従う。
+
+## ADR-010 --allow-tracked はオプションごと削除し、6 SKILL の保存先の一文を揃える
+
+- id: ADR-010
+- status: accepted
+- source: cleanupはgit管理下を気にしない D-002 cleanupはgit管理下を気にしない D-006
+- 背景: 判定を外すだけならフラグを残して無視する選択もあった。各技能文書の保存先の説明が追跡条件や `--allow-tracked` を含んでいた。
+- 決定: `--allow-tracked` は受け付けない。渡すと未知オプションと同じく stderr に `unknown option: --allow-tracked` を出し exit 1 とし、ファイルは消さない。`--help` にも載せない。ichy-cleanup / ichy-review / ichy-execute / ichy-ask / ichy-fix / ichy-mode の6つが同じ一文で、git 管理下かどうかを削除条件にしない、と書く。
+- 理由: 残して無視すると誤用に気づきにくい。挙動を一箇所の契約で揃え、再劣化を `test-docs-pistack.sh` で検出する。
+- 影響: 6つの技能文書と手順から `--allow-tracked` を除く。`test-session-cleanup.sh` と doc テストで固定する。
+
+## ADR-011 cleanup は --apply で消した追跡ファイルの削除だけを自分で1コミットにする
+
+- id: ADR-011
+- status: accepted
+- source: cleanupはgit管理下を気にしない D-005 cleanupの削除をgitにコミット D-001
+- 背景: `ichy-cleanup` が git 追跡下のセッションファイルを `rm` すると、未コミットの ` D` が残り、利用者が後始末のコミットをしていた。先端が HEAD の祖先でないとき、次の起動が `uncommitted changes` で止まる。
+- 決定: 削除条件は変えない。`--apply` で `rm` に成功した追跡ファイルだけを、削除後に1コミットへまとめる。メッセージは1行の `chore(cleanup): 完了した ichy セッションを削除`。0件ならコミットしない。ドライランでは git を呼ばない。`git rev-parse --show-toplevel` が失敗する場所ではコミットせず、エラーにもしない。新しいフラグは足さない。
+- 理由: 削除の後始末を利用者に残さない。一方で、git 管理下かどうかを削除条件にしない既存の決定は保つ。
+- 影響: `cleanup-reviews.sh` の出力に、成功時だけ `committed N deletion(s) in <toplevel>` の1行が増える。他の出力文言は変わらない。ichy-cleanup の SKILL.md から「` D` をユーザが後始末する」説明が消えた。
+
+### 経緯
+
+先の決定は、追跡ファイルの削除を未コミットの ` D` として残し、後始末のコミットはユーザ（または依頼があったとき）が行うと技能文書に書いていた。後の依頼で、cleanup 自身が削除した追跡ファイルだけを1コミットにする形に改めた。
+
+## ADR-012 削除コミットは pathspec 限定の git commit -- <path> で行い、add -A / commit -a / git rm を使わない
+
+- id: ADR-012
+- status: accepted
+- source: cleanupの削除をgitにコミット D-002
+- 背景: 利用者の作業ツリーには、無関係なステージ済み・未ステージ・未追跡の変更がありうる。
+- 決定: 削除に成功した追跡ファイルの toplevel 相対パスだけを `git --literal-pathspecs -C <toplevel> commit -m <msg> -- <paths>` に渡す。削除自体は `rm` のまま。
+- 理由: `add -A` + `commit` は無関係な変更を巻き込む。`git rm` は「削除は `rm` のまま」に反する。`--literal-pathspecs` は、slug に残りうる `[` `]` がグロブとして解釈されるのを防ぐ。
+- 影響: ステージ済みの無関係な変更はステージされたまま残る（テストで担保）。
+
+## ADR-013 コミット対象の追跡判定は index ではなく HEAD 基準にする
+
+- id: ADR-013
+- status: accepted
+- source: cleanupの削除をgitにコミット D-003
+- 背景: 初版は `git ls-files --error-unmatch`（index 基準）で判定し、`git add` しただけの未コミットファイルを消すと `git commit -- <path>` が `nothing to commit` で exit 1 になり、成功した削除を失敗として報告していた。
+- 決定: `git cat-file -e HEAD:<rel>` で HEAD にあるファイルだけを追跡済みとみなす。HEAD が無いリポジトリ（初回コミット前）は追跡なし扱い。
+- 理由: コミットに差分が生まれるのは HEAD にあったファイルだけである。
+- 影響: index にだけあるファイルは消えるがコミットされない（exit 0、`committed` 無し、HEAD 不変）。HEAD 側と index 側が混ざるときは HEAD 側だけがコミットに入る。
+
+## ADR-014 コミット失敗時は削除を戻さず、stderr 1行と exit 1 で知らせる。フックと署名は上書きしない
+
+- id: ADR-014
+- status: accepted
+- source: cleanupの削除をgitにコミット D-004
+- 背景: pre-commit フックや署名設定でコミットが失敗しうる。
+- 決定: 失敗しても削除は戻さない。stdout に従来の `deleted ...` 行を出し、`committed` 行は出さない。stderr に `cleanup-reviews: commit failed: <git の文言を1行にしたもの>` を出して exit 1。`--no-verify` も `commit.gpgsign` / `user.*` の上書きもしない。
+- 理由: 利用者のフック・署名の方針を cleanup が迂回しない。
+- 影響: ichy-mode 経由では cleanup 子の失敗として表に出る。
 
