@@ -39,6 +39,16 @@ for a in "$@"; do
   fi
   prev="$a"
 done
+if [[ -n "${FAKE_PI_REWRITE:-}" ]]; then
+  if [[ -n "${FAKE_PI_PARENT_CMD:-}" ]]; then
+    tr '\0' '\n' <"/proc/${PPID}/cmdline" >"$FAKE_PI_PARENT_CMD"
+  fi
+  sleep 0.2
+  printf '(\n' >"$FAKE_PI_REWRITE"
+fi
+if [[ -n "${FAKE_PI_STDERR_EARLY:-}" ]]; then
+  printf '%s\n' "$FAKE_PI_STDERR_EARLY" >&2
+fi
 if [[ -n "${FAKE_PI_SLEEP:-}" ]]; then
   sleep "$FAKE_PI_SLEEP"
 fi
@@ -751,6 +761,210 @@ line104="$(sed -n '104p' "$hosts_doc")"
 [[ "$line64" == *'.pistack/'* ]] || fail "hosts.md line 64 should still name .pistack/"
 [[ "$line104" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] ||
   fail "hosts.md line 104 should keep the historical citation"
+
+# --- usage limit: exit 5 only when that role's fallback is set -------------
+printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/quota.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q.out" 2>"$tmpd/q.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "usage limit with fallback is exit 5"
+assert_contains "$(cat "$tmpd/q.err")" "dispatch: usage limit" "usage limit line"
+assert_contains "$(cat "$tmpd/q.out")" "child summary line" "usage limit keeps stdout"
+
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" execute --task "x" >"$tmpd/q2.out" 2>"$tmpd/q2.err"
+ec=$?
+set -e
+assert_status 9 "$ec" "another role's fallback does not change execute"
+assert_not_contains "$(cat "$tmpd/q2.err")" "dispatch: usage limit" "execute has no usage-limit line"
+
+printf '[pi]\n' >"$tmpd/no-quota.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/no-quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q3.out" 2>"$tmpd/q3.err"
+ec=$?
+set -e
+assert_status 9 "$ec" "unset fallback keeps the child status"
+assert_not_contains "$(cat "$tmpd/q3.err")" "dispatch: usage limit" "unset fallback prints no usage-limit line"
+
+set +e
+FAKE_PI_EXIT=8 FAKE_PI_STDERR=$'429\ntoo many requests\nrate limit' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q4.out" 2>"$tmpd/q4.err"
+ec=$?
+set -e
+assert_status 8 "$ec" "rate limit is not a usage limit"
+assert_not_contains "$(cat "$tmpd/q4.err")" "dispatch: usage limit" "rate limit prints no usage-limit line"
+
+set +e
+FAKE_PI_EXIT=0 FAKE_PI_STDERR='insufficient_quota' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q5.out" 2>"$tmpd/q5.err"
+ec=$?
+set -e
+assert_status 0 "$ec" "success stays 0 when stderr matches"
+assert_not_contains "$(cat "$tmpd/q5.err")" "dispatch: usage limit" "success prints no usage-limit line"
+
+set +e
+FAKE_PI_EXIT=5 FAKE_PI_STDERR='child failed for another reason' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q6.out" 2>"$tmpd/q6.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "child exit 5 without a pattern stays 5"
+assert_not_contains "$(cat "$tmpd/q6.err")" "dispatch: usage limit" "plain exit 5 is not a usage limit"
+
+set +e
+FAKE_PI_STDERR_EARLY='quota exceeded' FAKE_PI_SLEEP=5 \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" --timeout 1 >"$tmpd/q7.out" 2>"$tmpd/q7.err"
+ec=$?
+set -e
+assert_status 124 "$ec" "timeout stays 124 when stderr matches"
+assert_not_contains "$(cat "$tmpd/q7.err")" "dispatch: usage limit" "timeout prints no usage-limit line"
+
+# A matching pattern rewrites every child status except 0 and 124.
+# Exit 5 is a usage limit only when the line is also present.
+for child_ec in 2 3 4 5; do
+  set +e
+  FAKE_PI_EXIT="$child_ec" FAKE_PI_STDERR='GoUsageLimitError' \
+    ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+    bash "$D" review --title t --task "x" >"$tmpd/qc.out" 2>"$tmpd/qc.err"
+  ec=$?
+  set -e
+  assert_status 5 "$ec" "child exit $child_ec with a pattern is a usage limit"
+  assert_contains "$(cat "$tmpd/qc.err")" "dispatch: usage limit" \
+    "child exit $child_ec prints the usage-limit line"
+done
+for child_ec in 2 3 4; do
+  set +e
+  FAKE_PI_EXIT="$child_ec" FAKE_PI_STDERR='child failed for another reason' \
+    ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+    bash "$D" review --title t --task "x" >"$tmpd/qc.out" 2>"$tmpd/qc.err"
+  ec=$?
+  set -e
+  assert_status "$child_ec" "$ec" "child exit $child_ec without a pattern stays"
+  assert_not_contains "$(cat "$tmpd/qc.err")" "dispatch: usage limit" \
+    "child exit $child_ec is not a usage limit"
+done
+
+printf '[pi]\nimplementer_fallback=prov-a/model-b\n' >"$tmpd/impl.conf"
+for role in execute fix; do
+  role_args=(--task "x")
+  if [[ "$role" == "fix" ]]; then
+    role_args+=(--title t)
+  fi
+  set +e
+  FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+    ICHY_SETUP_CONFIG="$tmpd/impl.conf" \
+    bash "$D" "$role" "${role_args[@]}" >"$tmpd/map.out" 2>"$tmpd/map.err"
+  ec=$?
+  set -e
+  assert_status 5 "$ec" "$role uses implementer_fallback"
+  assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+    "$role prints the usage-limit line"
+done
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" fix --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
+ec=$?
+set -e
+assert_status 9 "$ec" "fix ignores reviewer_fallback"
+assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "fix without implementer_fallback is not a usage limit"
+
+printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/rev.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/rev.conf" \
+  bash "$D" cleanup --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "cleanup uses reviewer_fallback"
+assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "cleanup prints the usage-limit line"
+
+printf '[pi]\ntechlead_fallback=prov-a/model-b\n' >"$tmpd/tl.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/tl.conf" \
+  bash "$D" retro --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "retro uses techlead_fallback"
+assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "retro prints the usage-limit line"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" retro --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
+ec=$?
+set -e
+assert_status 9 "$ec" "retro ignores reviewer_fallback"
+assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "retro without techlead_fallback is not a usage limit"
+
+printf '[pi]\nreviewer_fallback=not valid\n' >"$tmpd/bad-fb.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/bad-fb.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
+ec=$?
+set -e
+assert_status 9 "$ec" "an invalid fallback keeps the child status"
+assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "an invalid fallback is not a usage limit"
+
+printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/unread.conf"
+chmod 000 "$tmpd/unread.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/unread.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
+ec=$?
+set -e
+chmod 644 "$tmpd/unread.conf" || true
+assert_status 9 "$ec" "an unreadable fallback keeps the child status"
+assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
+  "an unreadable fallback is not a usage limit"
+
+# A child that rewrites the live script must not truncate what the parent
+# is still reading. The pad keeps the post-wait commands outside the buffer.
+rewrite="$tmpd/rewrite-tree"
+mkdir -p "$rewrite/skills/ichy-review" "$rewrite/skills/ichy-mode/scripts" "$rewrite/work"
+printf '# skill\n' >"$rewrite/skills/ichy-review/SKILL.md"
+awk '
+  {
+    print
+    if ($0 == "wait \"$child\"") {
+      for (i = 0; i < 5000; i++) print "# pad"
+    }
+  }
+' "$D" >"$rewrite/skills/ichy-mode/scripts/dispatch.sh"
+copy="$rewrite/skills/ichy-mode/scripts/dispatch.sh"
+set +e
+env -u ICHY_MODE_SUBAGENT -u ICHY_DISPATCH_SNAPSHOT -u ICHY_DISPATCH_SCRIPT_DIR \
+  -u ICHY_DISPATCH_SNAPSHOT_PATH \
+  FAKE_PI_REWRITE="$copy" FAKE_PI_PARENT_CMD="$tmpd/parent-cmd.txt" \
+  ICHY_SETUP_CONFIG="$tmpd/no-quota.conf" ICHY_MODE_TITLE_STATE="$tmpd/title-rewrite" \
+  bash "$copy" review --title t --task "x" --cwd "$rewrite/work" \
+  >"$tmpd/rw.out" 2>"$tmpd/rw.err"
+ec=$?
+set -e
+assert_status 0 "$ec" "rewriting the live script still exits 0"
+assert_contains "$(cat "$tmpd/rw.out")" "child summary line" "post-wait output survives a rewrite"
+assert_not_contains "$(cat "$tmpd/rw.err")" "syntax error" "a rewrite is not a syntax error"
+[[ "$(head -n 1 "$copy")" == "(" ]] || fail "the invoked script was truncated in place"
+parent_cmd="$(cat "$tmpd/parent-cmd.txt")"
+assert_contains "$parent_cmd" "ichy-dispatch." "the parent runs a private copy"
+assert_not_contains "$parent_cmd" "$copy" "the parent is not reading the rewritten path"
 
 # --- optional real-pi integration (explicit gate) -------------------------
 if [[ "${ICHY_MODE_REAL_PI_TEST:-0}" == "1" ]]; then

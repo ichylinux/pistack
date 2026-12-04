@@ -33,11 +33,45 @@
 # stderr is tailed only with --verbose or when the child fails.
 #
 # Exit: 0 ok / 2 usage / 3 prerequisite missing (pi or the target SKILL.md) /
-#       4 nested dispatch / 124 timeout / otherwise the child's exit status.
+#       4 nested dispatch / 5 usage limit / 124 timeout / otherwise the child.
+# Usage limit is exit 5 only when the role fallback is set and readable and
+# the child stderr matches a terminal pattern. stderr then gains
+# `dispatch: usage limit`. An unset or unreadable fallback keeps the child
+# status. 0 and 124 stay even when the pattern matches. Any other child
+# status, including 2, 3, 4, and 5, can become 5. Exit 5 without that line
+# is the child's own failure.
 set -euo pipefail
 
+# Bash reads this file while it runs. A child that rewrites the same path
+# can shift the next read and stop the parent. Re-exec a private copy and
+# keep sibling scripts in the original directory.
+remove_dispatch_snapshot() {
+  if [[ -n "${ICHY_DISPATCH_SNAPSHOT_PATH:-}" ]]; then
+    rm -f "$ICHY_DISPATCH_SNAPSHOT_PATH"
+  fi
+}
+if [[ -z "${ICHY_DISPATCH_SNAPSHOT:-}" ]]; then
+  _dispatch_src="${BASH_SOURCE[0]}"
+  _dispatch_dir="$(cd "$(dirname "$_dispatch_src")" && pwd)"
+  _dispatch_snap="$(mktemp "${TMPDIR:-/tmp}/ichy-dispatch.XXXXXX")"
+  if ! cp "$_dispatch_src" "$_dispatch_snap"; then
+    rm -f "$_dispatch_snap"
+    echo "dispatch: cannot snapshot $_dispatch_src" >&2
+    exit 3
+  fi
+  export ICHY_DISPATCH_SNAPSHOT=1
+  export ICHY_DISPATCH_SCRIPT_DIR="$_dispatch_dir"
+  export ICHY_DISPATCH_SNAPSHOT_PATH="$_dispatch_snap"
+  exec bash "$_dispatch_snap" "$@"
+  _dispatch_ec=$?
+  rm -f "$_dispatch_snap"
+  echo "dispatch: cannot re-exec snapshot" >&2
+  exit "$_dispatch_ec"
+fi
+trap remove_dispatch_snapshot EXIT
+
 usage() {
-  sed -n '2,35p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,38p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # Dispatch is flat: a subagent may not start another one.
@@ -163,7 +197,11 @@ if [[ -n "$title" ]]; then
   title="$(printf '%s' "$title" | tr '\n\r\t' '   ')"
 fi
 
-script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -n "${ICHY_DISPATCH_SCRIPT_DIR:-}" ]]; then
+  script_dir="$ICHY_DISPATCH_SCRIPT_DIR"
+else
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+fi
 skills_root="$(cd "$script_dir/../.." && pwd)"
 repo_root="$(cd -P "$script_dir/../../.." && pwd -P)"
 skill_dir="$skills_root/$skill"
@@ -213,6 +251,7 @@ if [[ "$dry_run" -ne 1 ]] && ! command -v "$pi_bin" >/dev/null 2>&1; then
 fi
 
 cleanup_dispatch() {
+  remove_dispatch_snapshot
   if [[ -n "${title_state:-}" ]]; then
     rm -f "$title_state" "${title_state}.tmp.$$"
   fi
@@ -429,6 +468,7 @@ terminate_child() { # <TERM|KILL>
 (
   cd "$cwd" || exit 1
   export ICHY_MODE_SUBAGENT=1
+  unset ICHY_DISPATCH_SNAPSHOT ICHY_DISPATCH_SCRIPT_DIR ICHY_DISPATCH_SNAPSHOT_PATH
   if [[ "$use_setsid" -eq 1 ]]; then
     exec setsid "$pi_bin" ${args[@]+"${args[@]}"} </dev/null
   fi
@@ -478,6 +518,24 @@ if [[ -f "$marker" ]]; then
   status=124
 fi
 
+# A usage limit is exit 5 plus the stderr line `dispatch: usage limit`.
+# That happens only when this role has a readable fallback list and the
+# child stderr matches a terminal pattern. An unset or unreadable list
+# keeps the child status. 0 and 124 are never rewritten. Any other child
+# status, including 2, 3, 4, and 5, can become 5. Exit 5 without the line
+# is the child's own failure, not a usage limit.
+usage_limit=0
+if [[ "$status" -ne 0 && "$status" -ne 124 && -s "$stderr_file" ]]; then
+  quota_sh="$script_dir/quota-fallback.sh"
+  if [[ -f "$quota_sh" ]]; then
+    fb="$(config_get "$cfg_role" fallback || true)"
+    if [[ -n "$fb" ]] && bash "$quota_sh" match --file "$stderr_file"; then
+      usage_limit=1
+      status=5
+    fi
+  fi
+fi
+
 if [[ -s "$stdout_file" ]]; then
   cat "$stdout_file"
 fi
@@ -486,6 +544,9 @@ if [[ -s "$stderr_file" && ( "$verbose" -eq 1 || "$status" -ne 0 ) ]]; then
 fi
 if [[ ! -s "$stdout_file" && "$status" -eq 0 ]]; then
   echo "dispatch: child produced no output" >&2
+fi
+if [[ "$usage_limit" -eq 1 ]]; then
+  echo "dispatch: usage limit" >&2
 fi
 
 exit "$status"

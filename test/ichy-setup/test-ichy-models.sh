@@ -684,4 +684,125 @@ for f in "$ROOT"/skills/*/SKILL.md; do
   ' "$f" || fail "${f##*/} must not run both host slug flags in one code block"
 done
 
+# --- fallback list ----------------------------------------------------------
+fb="$tmpd/fb.conf"
+ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --fallback 'prov-a/model-a, inherit' >/dev/null
+assert_eq "prov-a/model-a,inherit" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" get implementer fallback)" \
+  "fallback roundtrip trims spaces"
+assert_contains "$(cat "$fb")" "implementer_fallback=prov-a/model-a,inherit" "fallback is stored in the file"
+assert_contains "$(cat "$fb")" "[pi]" "fallback lives in the pi section"
+assert_eq "pi" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" launch implementer)" \
+  "launch argv omits an unset pi model even when fallback is set"
+
+ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --provider alpha --model alpha-model --fallback 'prov-a/model-a,inherit' >/dev/null
+assert_eq "pi --provider alpha --model alpha-model" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" launch implementer)" \
+  "launch argv does not include fallback"
+
+ICHY_SETUP_CONFIG="$fb" bash "$S" set reviewer --model inherit --fallback inherit >/dev/null
+assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" get reviewer fallback)" \
+  "fallback inherit is returned"
+set +e
+ICHY_SETUP_CONFIG="$fb" bash "$S" get reviewer model >/dev/null 2>"$tmpd/fb-model.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "a model inherit marker is still unset"
+
+show_fb="$(ICHY_SETUP_CONFIG="$fb" bash "$S" show)"
+assert_contains "$show_fb" "fallback（利用上限の代替。未設定は -）" "show names fallback"
+printf '%s\n' "$show_fb" | grep -E '^reviewer[[:space:]]+inherit$' >/dev/null ||
+  fail "show lists a fallback inherit"
+printf '%s\n' "$show_fb" | grep -E '^implementer[[:space:]]+prov-a/model-a,inherit$' >/dev/null ||
+  fail "show lists a concrete fallback"
+
+set +e
+ICHY_SETUP_CONFIG="$fb" bash "$S" set techlead --fallback 'not-a-pair' >/dev/null 2>"$tmpd/fb-bad.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "fallback without a slash is rejected"
+set +e
+ICHY_SETUP_CONFIG="$fb" bash "$S" set techlead --fallback 'a/b,,c/d' >/dev/null 2>"$tmpd/fb-bad.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "empty fallback piece is rejected"
+set +e
+ICHY_SETUP_CONFIG="$fb" bash "$S" set techlead --fallback '--offline' >/dev/null 2>"$tmpd/fb-bad.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "fallback option injection is rejected"
+assert_not_contains "$(cat "$fb")" "techlead_fallback=" "rejected fallback is not stored"
+
+ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --fallback '' >/dev/null
+set +e
+ICHY_SETUP_CONFIG="$fb" bash "$S" get implementer fallback >/dev/null 2>"$tmpd/fb-empty.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "empty fallback deletes the key"
+assert_not_contains "$(cat "$fb")" "implementer_fallback=" "empty fallback removes the key"
+assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" get reviewer fallback)" \
+  "clearing one fallback keeps the other"
+
+ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --fallback 'prov-a/model-a' >/dev/null
+ICHY_SETUP_CONFIG="$fb" bash "$S" unset implementer >/dev/null
+set +e
+ICHY_SETUP_CONFIG="$fb" bash "$S" get implementer fallback >/dev/null
+ec=$?
+set -e
+assert_status 1 "$ec" "unset clears fallback"
+
+printf 'implementer_fallback=prov-a/model-a\n' >"$tmpd/flat-fb.conf"
+assert_eq "prov-a/model-a" "$(ICHY_SETUP_CONFIG="$tmpd/flat-fb.conf" bash "$S" get implementer fallback)" \
+  "a headerless fallback is the pi section"
+assert_eq "ok: $tmpd/flat-fb.conf" "$(ICHY_SETUP_CONFIG="$tmpd/flat-fb.conf" bash "$S" validate)" \
+  "validate accepts a fallback list"
+
+printf 'implementer_fallback=bad value\n' >"$tmpd/bad-fb.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-fb.conf" bash "$S" validate >/dev/null 2>"$tmpd/bad-fb.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "validate rejects an invalid fallback"
+assert_contains "$(cat "$tmpd/bad-fb.err")" "invalid implementer_fallback" "validate names the bad fallback"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-fb.conf" bash "$S" get implementer fallback >/dev/null 2>"$tmpd/bad-fb-get.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "get rejects an invalid fallback"
+printf 'implementer_model=alpha-model\nimplementer_fallback=--offline\n' >"$tmpd/bad-fb-launch.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/bad-fb-launch.conf" bash "$S" launch implementer >/dev/null 2>"$tmpd/bad-fb-launch.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "launch rejects an invalid fallback"
+
+ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" \
+  bash "$S" set implementer --fallback 'alpha/alpha-model,inherit' --check >/dev/null ||
+  fail "--check should accept a listed fallback entry"
+assert_eq "alpha/alpha-model,inherit" \
+  "$(ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" bash "$S" get implementer fallback)" \
+  "--check writes the fallback list"
+set +e
+ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" \
+  bash "$S" set reviewer --fallback 'alpha/no-such' --check >/dev/null 2>"$tmpd/fb-check.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "--check rejects an unknown fallback entry"
+assert_contains "$(cat "$tmpd/fb-check.err")" "model not found" "--check names the missing fallback"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" bash "$S" get reviewer fallback >/dev/null
+ec=$?
+set -e
+assert_status 1 "$ec" "failed fallback --check does not write"
+ICHY_PI="$tmpd/nope-pi" ICHY_SETUP_CONFIG="$tmpd/fb-inh.conf" \
+  bash "$S" set pdm --fallback inherit --check >/dev/null ||
+  fail "--check must skip an inherit-only fallback when pi is missing"
+assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$tmpd/fb-inh.conf" bash "$S" get pdm fallback)" \
+  "inherit-only fallback is stored without --check calling pi"
+
+ICHY_SETUP_CONFIG="$tmpd/fb-note.conf" ICHY_SETUP_HOST=claude \
+  bash "$S" set reviewer --fallback 'prov-a/model-b' >/dev/null 2>"$tmpd/fb-note.err"
+assert_contains "$(cat "$tmpd/fb-note.err")" "fallback is not used on the claude host" \
+  "writing fallback on claude notes that it is unused"
+assert_contains "$(cat "$tmpd/fb-note.conf")" "reviewer_fallback=prov-a/model-b" \
+  "fallback is still stored from the claude host"
+
 echo "test-ichy-models: OK"

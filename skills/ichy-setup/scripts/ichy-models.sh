@@ -4,15 +4,15 @@
 #   ichy-models.sh show [--host pi|cursor|claude]
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
-#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model> [--host H]
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--claude-model S] [--inherit] [--check] [--host H]
+#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback> [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--claude-model S] [--fallback LIST] [--inherit] [--check] [--host H]
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute, ichy-fix) /
 #        reviewer (ichy-review, ichy-cleanup) / techlead (ichy-retrospective)
-# One file, three sections. [pi] holds provider/model/thinking.
+# One file, three sections. [pi] holds provider/model/thinking/fallback.
 # [cursor] holds cursor_model, [claude] holds claude_model. get and set follow
 # the field, not the detected host. The detected host labels show and launch,
 # prints a note when provider/model/thinking is written on cursor or claude, and
@@ -34,13 +34,15 @@
 # (exit 1) so dispatch.sh falls back to the parent, and launch never puts it in
 # argv. validate accepts it. A concrete provider still needs a concrete
 # model: model=inherit does not satisfy that, and set/validate reject it.
+# fallback is the exception: inherit is one list entry, so get prints it and
+# exits 0. An unset fallback still exits 1. launch never puts fallback in argv.
 #
 # Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
 #       3 prerequisite missing (pi for --check)
 set -euo pipefail
 
 ROLES="pdm implementer reviewer techlead"
-FIELDS="provider model thinking cursor_model claude_model"
+FIELDS="provider model thinking cursor_model claude_model fallback"
 HOSTS="pi cursor claude"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 # A stored value that means "inherit the parent session".
@@ -198,6 +200,73 @@ check_thinking() { # <value>
 
 valid_token() { # <label> <value>
   check_token "$2" || die "$1 has invalid characters: $2"
+}
+
+# fallback is provider/model or inherit, comma-separated, in search order.
+# Spaces around commas are accepted. An empty piece is invalid.
+normalize_fallback() { # <value>; prints the canonical list or returns 1
+  local raw="$1" rest entry out=""
+  rest="$raw"
+  while true; do
+    entry="${rest%%,*}"
+    if [[ "$rest" == *","* ]]; then
+      rest="${rest#*,}"
+    else
+      rest=""
+    fi
+    while [[ "$entry" == [[:space:]]* ]]; do
+      entry="${entry#?}"
+    done
+    while [[ "$entry" == *[[:space:]] ]]; do
+      entry="${entry%?}"
+    done
+    [[ -n "$entry" ]] || return 1
+    if [[ "$entry" != "inherit" ]]; then
+      [[ "$entry" == */* ]] || return 1
+      check_token "${entry%%/*}" || return 1
+      check_token "${entry#*/}" || return 1
+    fi
+    if [[ -n "$out" ]]; then
+      out="$out,$entry"
+    else
+      out="$entry"
+    fi
+    [[ -n "$rest" ]] || break
+  done
+  printf '%s\n' "$out"
+}
+
+check_fallback() { # <value>
+  normalize_fallback "$1" >/dev/null
+}
+
+fallback_has_concrete() { # <value>
+  local norm rest entry
+  [[ -n "$1" ]] || return 1
+  norm="$(normalize_fallback "$1")" || return 1
+  rest="$norm"
+  while true; do
+    entry="${rest%%,*}"
+    if [[ "$rest" == *","* ]]; then
+      rest="${rest#*,}"
+    else
+      rest=""
+    fi
+    if [[ "$entry" != "inherit" ]]; then
+      return 0
+    fi
+    [[ -n "$rest" ]] || break
+  done
+  return 1
+}
+
+fallback_is_inherit_only() { # <value>
+  [[ -n "$1" ]] || return 1
+  normalize_fallback "$1" >/dev/null || return 1
+  if fallback_has_concrete "$1"; then
+    return 1
+  fi
+  return 0
 }
 
 read_value() { # <role> <field>; fails when unset/empty
@@ -363,23 +432,25 @@ launch_line() { # <role>
 }
 
 launch_line_if_safe() {
-  local role="$1" p m t c d
+  local role="$1" p m t c d fb
   p="$(read_value "$role" provider || true)"
   m="$(read_value "$role" model || true)"
   t="$(read_value "$role" thinking || true)"
   c="$(read_value "$role" cursor_model || true)"
   d="$(read_value "$role" claude_model || true)"
+  fb="$(read_value "$role" fallback || true)"
   if [[ -n "$p" ]] && ! is_inherit "$p"; then check_token "$p" || return 1; fi
   if [[ -n "$m" ]] && ! is_inherit "$m"; then check_token "$m" || return 1; fi
   if [[ -n "$t" ]] && ! is_inherit "$t"; then check_thinking "$t" || return 1; fi
   if [[ -n "$c" ]] && ! is_inherit "$c"; then check_token "$c" || return 1; fi
   if [[ -n "$d" ]] && ! is_inherit "$d"; then check_token "$d" || return 1; fi
+  if [[ -n "$fb" ]] && ! check_fallback "$fb"; then return 1; fi
   if [[ -n "$p" ]] && ! is_inherit "$p" && { [[ -z "$m" ]] || is_inherit "$m"; }; then return 1; fi
   launch_line "$role"
 }
 
 show_pi_section() {
-  local label role p m t
+  local label role p m t fb
   label="$1"
   printf '\n[pi] provider / model / effort（%s）\n' "$label"
   printf '%-12s %-16s %-40s %-8s\n' role provider model effort
@@ -390,6 +461,11 @@ show_pi_section() {
     printf '%-12s %-16s %-40s %-8s\n' "$role" "${p:--}" "${m:--}" "${t:--}"
   done
   printf '優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
+  printf 'fallback（利用上限の代替。未設定は -）\n'
+  for role in $ROLES; do
+    fb="$(read_value "$role" fallback || true)"
+    printf '%-12s %s\n' "$role" "${fb:--}"
+  done
 }
 
 show_slug_section() { # <section> <field> <env-name> <label>
@@ -531,11 +607,14 @@ cmd_get() {
     exit 1
   fi
   # An inherit marker resolves to the parent, exactly like an absent key.
-  if is_inherit "$value"; then
+  # fallback keeps inherit: it is one entry in the candidate list.
+  if is_inherit "$value" && [[ "$field" != "fallback" ]]; then
     exit 1
   fi
   if [[ "$field" == "thinking" ]]; then
     check_thinking "$value" || die "invalid ${role}_thinking: $value"
+  elif [[ "$field" == "fallback" ]]; then
+    check_fallback "$value" || die "invalid ${role}_fallback: $value"
   else
     check_token "$value" || die "invalid ${role}_${field}: $value"
   fi
@@ -543,8 +622,9 @@ cmd_get() {
 }
 
 cmd_set() {
-  local role p_set m_set t_set c_set d_set i_set p_val m_val t_val c_val d_val check
-  local p m t c d pi_bin check_provider
+  local role p_set m_set t_set c_set d_set f_set i_set p_val m_val t_val c_val d_val f_val check
+  local p m t c d f pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
+  local need_pi concrete_model concrete_fb
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer|techlead)"
   role="$1"
@@ -556,12 +636,14 @@ cmd_set() {
   t_set=0
   c_set=0
   d_set=0
+  f_set=0
   i_set=0
   p_val=""
   m_val=""
   t_val=""
   c_val=""
   d_val=""
+  f_val=""
   check=0
 
   while [[ $# -gt 0 ]]; do
@@ -621,6 +703,17 @@ cmd_set() {
         d_set=1
         shift
         ;;
+      --fallback)
+        [[ $# -ge 2 ]] || die "--fallback needs a value"
+        f_val="$2"
+        f_set=1
+        shift 2
+        ;;
+      --fallback=*)
+        f_val="${1#*=}"
+        f_set=1
+        shift
+        ;;
       --inherit)
         i_set=1
         shift
@@ -639,9 +732,9 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $i_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --claude-model / --inherit)"
-  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 ) ]]; then
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $i_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --claude-model / --fallback / --inherit)"
+  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 ) ]]; then
     die "--inherit cannot be combined with field options"
   fi
   if [[ $i_set -eq 1 && $check -eq 1 ]]; then
@@ -662,6 +755,15 @@ cmd_set() {
   if [[ $t_set -eq 1 ]]; then t="$t_val"; else t="$(read_value "$role" thinking || true)"; fi
   if [[ $c_set -eq 1 ]]; then c="$c_val"; else c="$(read_value "$role" cursor_model || true)"; fi
   if [[ $d_set -eq 1 ]]; then d="$d_val"; else d="$(read_value "$role" claude_model || true)"; fi
+  if [[ $f_set -eq 1 ]]; then
+    if [[ -n "$f_val" ]]; then
+      f="$(normalize_fallback "$f_val")" || die "invalid fallback: $f_val"
+    else
+      f=""
+    fi
+  else
+    f="$(read_value "$role" fallback || true)"
+  fi
 
   if [[ -n "$p" ]] && ! is_inherit "$p"; then valid_token "provider" "$p"; fi
   if [[ -n "$m" ]] && ! is_inherit "$m"; then valid_token "model" "$m"; fi
@@ -670,6 +772,9 @@ cmd_set() {
   fi
   if [[ -n "$c" ]] && ! is_inherit "$c"; then valid_token "cursor_model" "$c"; fi
   if [[ -n "$d" ]] && ! is_inherit "$d"; then valid_token "claude_model" "$d"; fi
+  if [[ -n "$f" ]] && ! check_fallback "$f"; then
+    die "invalid fallback: $f"
+  fi
   # An inherited provider needs no model: dispatch.sh skips it either way.
   # A concrete provider needs a concrete model. model=inherit is not one.
   if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then
@@ -680,23 +785,63 @@ cmd_set() {
   fi
 
   if [[ $check -eq 1 ]]; then
-    [[ -n "$m" ]] || die "--check needs a model"
-    # Nothing to verify when the model is inherited.
-    if ! is_inherit "$m"; then
+    concrete_model=0
+    concrete_fb=0
+    if [[ -n "$m" ]] && ! is_inherit "$m"; then
+      concrete_model=1
+    fi
+    if [[ -n "$f" ]] && fallback_has_concrete "$f"; then
+      concrete_fb=1
+    fi
+    need_pi=0
+    if [[ "$concrete_model" -eq 1 || "$concrete_fb" -eq 1 ]]; then
+      need_pi=1
+    fi
+    if [[ "$need_pi" -eq 0 ]]; then
+      if [[ -z "$m" ]] && ! fallback_is_inherit_only "$f"; then
+        die "--check needs a model"
+      fi
+    else
       pi_bin="${ICHY_PI:-pi}"
       if ! command -v "$pi_bin" >/dev/null 2>&1; then
         printf 'ichy-models: pi not found for --check (set ICHY_PI)\n' >&2
         exit 3
       fi
-      check_provider="$p"
-      # An inherited provider places no constraint on the concrete model.
-      if is_inherit "$check_provider"; then check_provider=""; fi
-      if ! "$pi_bin" --list-models 2>/dev/null |
-        awk -v p="$check_provider" -v m="$m" '
-          NR > 1 && $2 == m && (p == "" || $1 == p) { found = 1 }
-          END { exit(found ? 0 : 1) }
-        '; then
-        die "model not found in pi --list-models: ${check_provider:+$check_provider/}$m"
+      if [[ "$concrete_model" -eq 1 ]]; then
+        check_provider="$p"
+        # An inherited provider places no constraint on the concrete model.
+        if is_inherit "$check_provider"; then check_provider=""; fi
+        if ! "$pi_bin" --list-models 2>/dev/null |
+          awk -v p="$check_provider" -v m="$m" '
+            NR > 1 && $2 == m && (p == "" || $1 == p) { found = 1 }
+            END { exit(found ? 0 : 1) }
+          '; then
+          die "model not found in pi --list-models: ${check_provider:+$check_provider/}$m"
+        fi
+      fi
+      if [[ "$concrete_fb" -eq 1 ]]; then
+        fb_norm="$(normalize_fallback "$f")"
+        fb_rest="$fb_norm"
+        while true; do
+          fb_entry="${fb_rest%%,*}"
+          if [[ "$fb_rest" == *","* ]]; then
+            fb_rest="${fb_rest#*,}"
+          else
+            fb_rest=""
+          fi
+          if [[ "$fb_entry" != "inherit" ]]; then
+            fb_prov="${fb_entry%%/*}"
+            fb_model="${fb_entry#*/}"
+            if ! "$pi_bin" --list-models 2>/dev/null |
+              awk -v p="$fb_prov" -v m="$fb_model" '
+                NR > 1 && $1 == p && $2 == m { found = 1 }
+                END { exit(found ? 0 : 1) }
+              '; then
+              die "model not found in pi --list-models: $fb_prov/$fb_model"
+            fi
+          fi
+          [[ -n "$fb_rest" ]] || break
+        done
       fi
     fi
   fi
@@ -707,11 +852,15 @@ cmd_set() {
   if [[ "$HOST" == "claude" && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ) ]]; then
     printf 'ichy-models: note: provider/model/thinking are not used on the claude host (use --claude-model)\n' >&2
   fi
+  if [[ "$HOST" != "pi" && $f_set -eq 1 ]]; then
+    printf 'ichy-models: note: fallback is not used on the %s host\n' "$HOST" >&2
+  fi
   if [[ $p_set -eq 1 ]]; then write_value "$role" provider "$p"; fi
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
   if [[ $c_set -eq 1 ]]; then write_value "$role" cursor_model "$c"; fi
   if [[ $d_set -eq 1 ]]; then write_value "$role" claude_model "$d"; fi
+  if [[ $f_set -eq 1 ]]; then write_value "$role" fallback "$f"; fi
   if [[ $i_set -eq 1 ]]; then
     # Record the intent in the current host's section only.
     if [[ "$HOST" == "cursor" ]]; then
@@ -730,8 +879,9 @@ cmd_set() {
   t="$(read_value "$role" thinking || true)"
   c="$(read_value "$role" cursor_model || true)"
   d="$(read_value "$role" claude_model || true)"
-  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s\n' \
-    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}"
+  f="$(read_value "$role" fallback || true)"
+  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s fallback=%s\n' \
+    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}" "${f:--}"
 }
 
 cmd_unset() {
@@ -744,14 +894,14 @@ cmd_unset() {
     printf 'no settings: %s\n' "$file"
     return 0
   fi
-  for field in provider model thinking cursor_model claude_model; do
+  for field in provider model thinking cursor_model claude_model fallback; do
     write_value "$role" "$field" ""
   done
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
 validate_file() { # <file>
-  local file role p m t c d errors
+  local file role p m t c d fb errors
   file="$1"
   if [[ ! -f "$file" ]]; then
     printf 'no config: %s\n' "$file"
@@ -764,6 +914,7 @@ validate_file() { # <file>
     t="$(read_value "$role" thinking || true)"
     c="$(read_value "$role" cursor_model || true)"
     d="$(read_value "$role" claude_model || true)"
+    fb="$(read_value "$role" fallback || true)"
     if [[ -n "$p" ]] && ! is_inherit "$p" && ! check_token "$p"; then
       printf 'invalid %s_provider: %s\n' "$role" "$p" >&2
       errors=$((errors + 1))
@@ -782,6 +933,10 @@ validate_file() { # <file>
     fi
     if [[ -n "$d" ]] && ! is_inherit "$d" && ! check_token "$d"; then
       printf 'invalid %s_claude_model: %s\n' "$role" "$d" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$fb" ]] && ! check_fallback "$fb"; then
+      printf 'invalid %s_fallback: %s\n' "$role" "$fb" >&2
       errors=$((errors + 1))
     fi
     if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then

@@ -45,7 +45,7 @@ PdM が子の起動先を決めるときは、検出したホストで分岐す�
 
 `bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` で必須（無ければ exit 2）。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
 
-終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
+終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `5` 利用上限（そのロールの `fallback` が設定されていて、子の stderr が終端パターンに一致したときだけ。stderr に `dispatch: usage limit` を出す。行が無い exit 5 は子の失敗。未設定なら終了コードは変えない。`0` と `124` はパターンがあっても変えない）/ `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
 
 `dispatch.sh` は子に `--tools read,bash,edit,write,grep,find,ls` を渡す。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする。この固定リストは子の能力の差（一覧の「子のツール集合」）でもある。
 
@@ -183,3 +183,48 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 - `pr`: 変更を残した作業が終わったら、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。ブランチ名と PR の作り方は、その Cloud Agent の実行環境が定めるものに従う。
 
 `ichy-retrospective` は、今回保存または更新した RETRO が差分にあるときだけ作る。対象が 0 件、またはすべて skip で差分が無いときは作らない。`ichy-execute` も実装の差分があるときだけ作る。`ichy-mode` 自身はコミットしない。`none` のとき、子へ渡す制約は「コミット・プッシュしない」。`pr` のときは「変更をプルリクエストにする」。
+
+## 利用上限
+
+再起動の回数、序盤ゲートの1回との分離、最大3周に数えないこと、席を外せる一言を出さないこと、モデル行は実際に渡した値であること、`残` の1行は ichy-mode の SKILL.md が正。ここは検出と、候補の渡し方だけを書く。
+
+### pi
+
+`dispatch.sh` は、そのロールの `[pi]` `<role>_fallback` が設定されていて、子の終了が 0 でも 124 でもなく、子の stderr が終端パターンに一致するときだけ exit 5 を返し、stderr に `dispatch: usage limit` を出す。未設定、または値が読めないときは終了コードを変えない。dispatch 自身の 2 / 3 / 4 の意味は変えない。子の終了コードは 0 と 124 以外なら 5 にし得る。`0` と `124` はパターンがあっても変えない。利用上限は exit 5 かつ stderr に `dispatch: usage limit` があるときだけである。行が無い exit 5 は子の失敗であり、再起動しない。
+
+終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。
+
+代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` / `cleanup` は `reviewer`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。サブスクを先に並べるかは設定する人の責任である。pistack は auth.json や価格の有無から推定しない。
+
+設定例（実在のモデル ID ではない）:
+
+```text
+[pi]
+implementer_fallback=<provider>/<model>,inherit
+```
+
+選出は PdM が次を実行し、価格も一覧も自分で判定しない。
+
+```bash
+bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|techlead> \
+  --failed-provider "<失敗した起動の provider>" --failed-model "<失敗した起動の model>" \
+  --resolved-provider "<親の provider>" --resolved-model "<親の model>" \
+  --effort "<失敗した起動に渡した段>" \
+  --exclude "<既に起動した provider/model または inherit>"
+```
+
+`--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model である。ロールの model が具体値ならそれを使い、provider も具体値ならそれを使う（未設定または inherit なら空）。ロールの model が未設定または inherit なら `--resolved-*` を使う。解決した provider と model が失敗モデルと両方一致するなら停止する。`--effort` は失敗した起動に渡した段で、空なら空にする。`--exclude` は、失敗したモデルと、この起動列で既に起動した代替を繰り返す。スクリプトは回数を覚えない。
+
+stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` を命令の前置で付ける。後続の子へ export しない。`models.conf` は書き換えない。stdout が `inherit` のときは、provider と model の明示 env をその1回に付けない。thinking は、失敗した起動に渡した段を維持する。候補が対応しない段のときだけ、stdout の thinking は丸めた段である。難易度は選び直さない。
+
+終了コード: `0` 採用 / `1` 代替列が未設定 / `2` 引数か値の誤り / `3` 前提不足（`pi --list-models` か python3）/ `4` 停止。0 以外は再起動しない。`4` は候補なしの停止、`1` / `2` / `3` は失敗として stderr を報告して止まる。
+
+規則は列の上からである。inherit なら採用する。解決した provider と model の文字列が失敗モデルと両方一致するなら停止し、後ろの候補は見ない。`pi --list-models` に無い具体候補は飛ばす（1行目は見出し）。同じ provider で base id が同じ変種は飛ばす。base id は末尾の `@256k` / `@500k` / `@300k` / `@1m` / `-fast` / `:fast` / `:slow` / `:free` を繰り返し除いたものである。失敗モデルの output 単価が 0 か欠損なら、残りは判定不能で inherit に落ちる。価格ファイルに無い provider も欠損なので、その失敗では具体候補を選ばない。候補の output が 0 か欠損なら飛ばす。`|候補 - 失敗| / 失敗 >= 0.5` なら飛ばす。それ以外は採用する。全部飛んだら inherit。その inherit の解決が失敗モデルと同じ、または inherit を除外済みなら停止する。
+
+output 単価は `~/.pi/agent/models-store.json` の provider → models[].cost.output（USD per million tokens）である。`pi --list-models` に価格列は無い。cost が無い、output が無い、provider がファイルに無い、は欠損である。0 をコードに埋め込まない。
+
+エフォートの対応段は、provider が cursor のとき `~/.pi/agent/cursor-sdk-model-list.json` の parameters[].id == `reasoning_effort` の values である。それ以外は models-store.json の thinkingLevelMap で、値が null の段は非対応である。対応段の情報自体が無いモデルは、渡した段のままにする。同距離の段は `off none minimal low medium high xhigh max` の手前を採る。
+
+### Cursor / Claude Code
+
+v1 では検出しない。終了コードも子の再起動も変えない。provider が無く、ホスト固有の slug は単一値で、順序列の器が無い。代替列は読まない。
