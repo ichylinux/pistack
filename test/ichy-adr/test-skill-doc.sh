@@ -89,7 +89,35 @@ need '報告するためだけに正典を読み直さない' "$MODE"
 need 'このスキルの役割には加えない' "$MODE"
 
 need '### ichy-adr' "$ROOT/README.md"
+need '決定がすべて正典へ書けた RETRO は消す。' "$ROOT/README.md"
 [[ -f "$ROOT/skills/ichy-adr/SKILL.md" ]] || fail "README target missing"
+
+need 'delete-retro.sh' "$SKILL"
+need '決定がすべて正典へ書けたときだけ' "$SKILL"
+need 'parse 失敗' "$SKILL"
+need 'id 重複' "$SKILL"
+need 'apply 失敗' "$SKILL"
+need '入力に入っていない RETRO は消さない' "$SKILL"
+need 'そのファイルが成功したときだけそのファイルを消す' "$SKILL"
+need '成功した各ファイルだけを消す' "$SKILL"
+need 'ディレクトリ自体は消さない' "$SKILL"
+need '`git rm` はしない' "$SKILL"
+need '列挙が失敗したときは何も消さない' "$SKILL"
+need '成功していない RETRO は消さない' "$SKILL"
+need '写し終えた RETRO を消すのはこのスキルである' "$SKILL"
+need 'を探索も削除もしない' "$SKILL"
+if grep -qF 'It does not delete RETROs' "$SKILL"; then
+  fail "SKILL.md still says it does not delete RETROs"
+fi
+if grep -qF '**RETRO は消さない。**' "$SKILL"; then
+  fail "SKILL.md still forbids every RETRO deletion"
+fi
+if grep -qF 'RETRO を消すのは `ichy-cleanup`' "$SKILL"; then
+  fail "SKILL.md still assigns RETRO deletion to cleanup"
+fi
+if grep -qF 'SPEC / REVIEW / ASK / RETRO の削除' "$SKILL"; then
+  fail "SKILL.md still lists RETRO with session-file deletion"
+fi
 
 grep -q 'expected 9 SKILL.md files' "$ROOT/test/tooling/test-skill-host-drift.sh" || fail "drift count"
 grep -q 'expected 9 skills with HOSTS.md' "$ROOT/test/tooling/test-hosts-doc.sh" || fail "hosts count"

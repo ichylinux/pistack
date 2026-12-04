@@ -1,6 +1,6 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). It does not delete RETROs and it is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). A RETRO file is deleted only after every decision in it is in the canonical ADR. It is not a role of ichy-mode.
 ---
 
 # ichy-adr
@@ -18,7 +18,7 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 - **分割に閾値は設けない。** 1ファイルでは決定の単位が追えなくなったと実行時に判断したときだけ `split-genre.sh` を呼ぶ。スクリプトは件数や行数では分割しない。
 - **根拠の無い決定を足さない。** RETRO の背景、決定、理由、影響を超えて補完しない。書けない項目は空のまま渡す。
 - **消えるファイルを参照しない。** `--source` はパスにしない。RETRO の slug と `D-###` を空白区切りで書く。`source must not be a path` はスラッシュを拒否する。
-- **RETRO は消さない。** 削除はしない。
+- **写し終えた RETRO だけを消す。** そのファイルの決定がすべて正典へ書けたときだけ消す。成功していない RETRO は消さない。
 - コミット・プッシュはしない（依頼があったときだけ）。
 
 ## 入力
@@ -76,7 +76,24 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    ```bash
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr
    ```
-7. **報告する**（12行以内）
+7. **写し終えた RETRO を消す**
+   - その RETRO の決定がすべて正典へ書けたときだけ、そのファイルを消す。成功していない RETRO は消さない。
+   - 各決定の `--source` は、RETRO の slug と `D-###` を空白区切りで渡す。`delete-retro.sh` は、ジャンルファイル（フラットファイルと分割後の part）の `- source:` が `<slug> <id>` をすべて含むときだけ消す。索引の行は根拠にしない。
+   - parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、source が欠けるときは消さない。
+   - 今回の `apply-adr.sh` が1つでも失敗したファイルは成功ではない。そのファイルは `delete-retro.sh` に渡さない。失敗で source が欠けたファイルは、渡しても消えない。
+   - `0 retros` のときは消さない。ディレクトリは作らない。
+   - 入力に入っていない RETRO は消さない。
+   - パスを渡された実行は、そのファイルが成功したときだけそのファイルを消す。
+   ```bash
+   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/docs/adr <RETRO>
+   ```
+   - パスが無い実行は、成功した各ファイルだけを消す。成功したファイルごとに、そのパスを渡して上のコマンドを実行する。今回の apply 失敗が列挙に含まれるときは、引数なしを使わない。
+   - 列挙が成功し、今回の apply 失敗が列挙に無いときは、引数なしで source が揃ったファイルだけを消してよい。列挙が失敗したときは何も消さない。
+   ```bash
+   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/docs/adr
+   ```
+   - `retrospecives` ディレクトリ自体は消さない。`git rm` はしない。
+8. **報告する**（12行以内）
 
 ## 判定
 
@@ -88,7 +105,9 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 | 決定が二転三転し、経緯が判断材料になる | `--history` で `### 経緯` を全文置換する。過去の経緯も残すときは既存の文を含めて渡す |
 | 経緯が判断材料にならない | 経緯節を足さない。既にある経緯は、消す指示が無い限り残す |
 | 1ファイルでは単位が追えない | `split-genre.sh`。件数と行数では決めない |
-| RETRO が0件 | 正典を作らない |
+| RETRO が0件 | 正典を作らない。何も消さない |
+| その RETRO の決定がすべて正典へ書けた | そのファイルだけを消す |
+| parse 失敗、symlink、id 重複、apply 失敗、決定が0件、source が欠ける | そのファイルは消さない |
 
 - ジャンルの並びは slug のバイト順、同じジャンル内は ADR 番号順。
 - 新規ディレクトリは `0755`、書いたファイルは `0644`。既存ディレクトリのモードは変えない。
@@ -97,7 +116,8 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 ## やらないこと
 
 - superseded 連鎖を既定で作ること。件数や行数の閾値で分割すること。
-- SPEC / REVIEW / ASK / RETRO の削除。セッションファイルのパスを ADR に書くこと。
+- SPEC / REVIEW / ASK の削除。成功していない RETRO の削除。`retrospecives` ディレクトリ自体の削除。`git rm`。セッションファイルのパスを ADR に書くこと。
+- `ichy-cleanup` に `.pistack/retrospecives/` の探索や削除を足すこと。
 - ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
 - 根拠の無い決定の補完。依頼なしのコミット・プッシュ。
 - この作業の試し書きで、リポジトリの `docs/adr` に実データの ADR を置くこと。
@@ -122,4 +142,4 @@ ADR: 追加 n / 書き換え n
 
 - 正典を読むのは、依頼の判断に要るときだけにする。報告のためだけに読み直さない。
 - セッション終了時の RETRO が正典と矛盾または乖離する報告は、ichy-mode の PdM が行う。このスキルは正典を更新する側である。
-- 決定の材料は `ichy-retrospective` の RETRO である。RETRO を消すのは `ichy-cleanup` であり、このスキルは消さない。
+- 決定の材料は `ichy-retrospective` の RETRO である。写し終えた RETRO を消すのはこのスキルである。`ichy-cleanup` は `.pistack/retrospecives/` を探索も削除もしない。セッションファイル（SPEC / REVIEW / ASK）を消すのは `ichy-cleanup` のままである。

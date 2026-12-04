@@ -221,3 +221,38 @@ front_genre() {
     }
   ' "$1"
 }
+
+front_slug() {
+  awk '
+    function yaml_unquote(s,    i, n, c, nxt, out) {
+      if (substr(s, 1, 1) != "\"") return s
+      sub(/^"/, "", s)
+      sub(/"$/, "", s)
+      n = length(s)
+      out = ""
+      i = 1
+      while (i <= n) {
+        c = substr(s, i, 1)
+        if (c == "\\" && i < n) {
+          nxt = substr(s, i + 1, 1)
+          if (nxt == "\\" || nxt == "\"") {
+            out = out nxt
+            i += 2
+            continue
+          }
+        }
+        out = out c
+        i++
+      }
+      return out
+    }
+    NR == 1 && /^---$/ { fm = 1; next }
+    fm && /^---$/ { exit }
+    fm && /^slug:[[:space:]]*/ {
+      line = $0
+      sub(/^slug:[[:space:]]*/, "", line)
+      print yaml_unquote(line)
+      exit
+    }
+  ' "$1"
+}

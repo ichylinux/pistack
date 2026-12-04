@@ -108,7 +108,7 @@ Claude Code 向けの補足:
 
 ### ichy-adr
 
-RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典と索引を更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
+RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典と索引を更新する。決定がすべて正典へ書けた RETRO は消す。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 
