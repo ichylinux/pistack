@@ -19,7 +19,7 @@ lacks() {
   fi
 }
 
-canonical='保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。'
+canonical='保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。'
 for doc in \
   skills/ichy-review/SKILL.md \
   skills/ichy-execute/SKILL.md \
@@ -29,9 +29,33 @@ for doc in \
   skills/ichy-mode/SKILL.md
 do
   has "$doc" "$canonical"
+  lacks "$doc" '--allow-tracked'
   lacks "$doc" '追跡しないなら、そのリポジトリの .gitignore'
   lacks "$doc" '追跡するかは各リポジトリの判断'
 done
+
+has skills/ichy-cleanup/SKILL.md '追跡ファイルを消すと、その削除は作業ツリーの未コミット変更（` D`）として残る。ichy-mode の origin 取得は未追跡の `.pistack` だけを未コミットに数えないので、先端が HEAD の祖先でないときに次の起動が `uncommitted changes` で止まる。後始末は、ユーザが（または依頼があったときに）その削除をコミットすることである。'
+
+retro_adr004="$(awk '
+  /^## ADR-004 / { on = 1; next }
+  /^## / && on { exit }
+  on && /^- 影響:/ { print; exit }
+' docs/adr/retrospective.md)"
+[[ -n "$retro_adr004" ]] || fail "retrospective ADR-004 impact line missing"
+case "$retro_adr004" in
+  *'`KEEP`（git 追跡）'*) fail "retrospective ADR-004 impact still says git-tracked KEEP" ;;
+esac
+case "$retro_adr004" in
+  *'`DELETE` に加え、`no RETRO` の `KEEP` も蒸留対象として読む'*) ;;
+  *) fail "retrospective ADR-004 impact should read no RETRO KEEP as a distillation target" ;;
+esac
+case "$retro_adr004" in
+  *'git 追跡は削除条件ではない'*) ;;
+  *) fail "retrospective ADR-004 impact should say git tracking is not a delete condition" ;;
+esac
+lacks docs/adr/retrospective.md '`KEEP`（git 追跡）'
+lacks skills/ichy-retrospective/SKILL.md 'git 追跡のため KEEP'
+has skills/ichy-retrospective/SKILL.md '解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない'
 
 for doc in README.md skills/*/SKILL.md; do
   lacks "$doc" 'NEW_REVIEW_TMP_DIR'

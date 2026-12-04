@@ -21,7 +21,7 @@ slug: "cleanup"
 - status: accepted
 - source: retro後のcleanup D-002
 - 背景: cleanup へ渡す対象がセッションファイルに固定されておらず、引数なしの `cleanup-reviews.sh --apply` は `.pistack/sessions` 全体の解決済みセッションを消しうる。ループを空で抜けたあとの REVIEW は `review-open` に残らないので、対象はコード差分になりうる。
-- 決定: 実装して・レビューして直して・セッション完了の cleanup --apply では、対象にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。入力レポートは n/a のまま。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` と `--allow-tracked` は書かない。テンプレートの対象にも同じパスを書く。cleanup のスクリプトは変えない。
+- 決定: 実装して・レビューして直して・セッション完了の cleanup --apply では、対象にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。入力レポートは n/a のまま。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` は書かない。テンプレートの対象にも同じパスを書く。cleanup のスクリプトは変えない。
 - 理由: 前提は他タイトルを消さないこと。`cleanup-reviews.sh` は引数が空なら `$PWD/.pistack/sessions` を対象にし、ディレクトリモードでは slug で絞らない。明示の SPEC か REVIEW だけが同じ slug のセッション全体になる。
 - 影響: `skills/ichy-mode/SKILL.md` の手順・タスク文・テンプレートの対象。`test-session-cleanup.sh` が絶対パス、引数なしでは実行しない、を固定する。
 

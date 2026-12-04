@@ -95,6 +95,13 @@ cmp -s "$tmpd/mixed-before" "$tmpd/mixed-after" || fail "list-findings must not 
 
 # AC-003: 同じ並びに解決済みの新形式を足すと、cleanup はそれだけ消し、rename しない
 write_report "$d/2025-01-03-current-001-REVIEW.md" fixed "NEW FORMAT BODY"
+mkdir -p "$tmpd/retrospecives"
+cat >"$tmpd/retrospecives/2025-01-03-current-RETRO.md" <<'EOF'
+---
+slug: "current"
+session_date: 2025-01-03
+---
+EOF
 listing "$d" "$tmpd/cleanup-before"
 
 set +e

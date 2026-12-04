@@ -25,6 +25,111 @@ assert_status() { # <expected> <actual> <msg>
   [[ "$2" -eq "$1" ]] || fail "$3 (expected $1, got $2)"
 }
 
+# 既存の削除期待は、一致する RETRO がある前提のままにする。
+# session_date は cleanup と同じく、その slug の SPEC / REVIEW の最古日付。
+seed_slug_retro() { # <sessions_dir> <slug>
+  local sessions="$1" slug="$2" f base date best="" retro_dir retro b
+  local ng=0
+  shopt -q nullglob && ng=1
+  shopt -s nullglob
+  for f in "$sessions"/*-SPEC.md "$sessions"/*-REVIEW.md; do
+    base="${f##*/}"
+    [[ "$base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-[0-9]+-(SPEC|REVIEW)\.md$ ]] || continue
+    [[ "${BASH_REMATCH[2]}" == "$slug" ]] || continue
+    date="${BASH_REMATCH[1]}"
+    if [[ -z "$best" || "$date" < "$best" ]]; then
+      best="$date"
+    fi
+  done
+  [[ "$ng" -eq 1 ]] || shopt -u nullglob
+  [[ -n "$best" ]] || return 0
+  retro_dir="$(dirname "$sessions")/retrospecives"
+  mkdir -p "$retro_dir"
+  retro="$retro_dir/$best-$slug-RETRO.md"
+  ng=0
+  shopt -q nullglob && ng=1
+  shopt -s nullglob
+  for f in "$retro_dir"/*-RETRO.md; do
+    b="${f##*/}"
+    [[ "$b" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-RETRO\.md$ ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
+    if [[ "$f" == "$retro" ]]; then
+      continue
+    fi
+    rm -f -- "$f"
+  done
+  [[ "$ng" -eq 1 ]] || shopt -u nullglob
+  cat >"$retro" <<EOF
+---
+title: "t"
+slug: "$slug"
+session_date: $best
+date: $best
+session_id: "not-used"
+status: draft
+---
+EOF
+}
+
+seed_retro() { # <workdir>
+  local sessions="$1/.pistack/sessions" f base slug seen=""
+  local ng=0
+  [[ -d "$sessions" ]] || return 0
+  shopt -q nullglob && ng=1
+  shopt -s nullglob
+  for f in "$sessions"/*-SPEC.md "$sessions"/*-REVIEW.md; do
+    base="${f##*/}"
+    [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(SPEC|REVIEW)\.md$ ]] || continue
+    slug="${BASH_REMATCH[1]}"
+    if printf '%s\n' "$seen" | grep -qxF -- "$slug"; then
+      continue
+    fi
+    seen="${seen}${slug}"$'\n'
+    seed_slug_retro "$sessions" "$slug"
+  done
+  [[ "$ng" -eq 1 ]] || shopt -u nullglob
+}
+
+note_session_retro() { # <file>
+  local file="$1" base slug sessions
+  base="${file##*/}"
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(SPEC|REVIEW)\.md$ ]] || return 0
+  case "$file" in
+    */.pistack/sessions/*) ;;
+    *) return 0 ;;
+  esac
+  slug="${BASH_REMATCH[1]}"
+  sessions="$(dirname "$file")"
+  [[ "${sessions##*/}" == "sessions" ]] || return 0
+  seed_slug_retro "$sessions" "$slug"
+}
+
+drop_retros() { # <workdir>
+  rm -rf -- "$1/.pistack/retrospecives"
+}
+
+write_retro() { # <workdir> <slug> <session_date> [--no-session-id]
+  local dir="$1" slug="$2" date="$3" no_id=0 retro_dir retro
+  if [[ "${4:-}" == "--no-session-id" ]]; then
+    no_id=1
+  fi
+  retro_dir="$dir/.pistack/retrospecives"
+  mkdir -p "$retro_dir"
+  retro="$retro_dir/$date-$slug-RETRO.md"
+  {
+    echo '---'
+    echo 'title: "t"'
+    printf 'slug: "%s"\n' "$slug"
+    echo "session_date: $date"
+    echo "date: $date"
+    if [[ "$no_id" -eq 0 ]]; then
+      echo 'session_id: "other/1999-01-01/9"'
+    fi
+    echo 'status: draft'
+    echo '---'
+  } >"$retro"
+}
+
 # mk_report <file> <status|-> [<ID>:<severity>:<state> ...]
 mk_report() {
   local file="$1" status="$2" spec id rest sev state
@@ -55,6 +160,7 @@ mk_report() {
     echo '## テスト / UAT'
     echo
   } >"$file"
+  note_session_retro "$file"
 }
 
 mk_case() { # <dir> <slug> <status|-> [findings...]
@@ -180,6 +286,7 @@ d="$tmpd/cross-parse"
 mkdir -p "$d/tmp"
 (cd "$d" && "$NF" "topic 2" >/dev/null)
 (cd "$d" && "$NF" "topic 2" >/dev/null)
+seed_retro "$d"
 out="$(cd "$d" && "$CR" --keep-latest --apply)"
 [[ ! -e "$d/.pistack/sessions/$(date +%Y-%m-%d)-topic-2-001-REVIEW.md" ]] || fail "new-review-file and cleanup should agree on the slug"
 [[ -f "$d/.pistack/sessions/$(date +%Y-%m-%d)-topic-2-002-REVIEW.md" ]] || fail "newest generated report should be kept"
@@ -587,50 +694,92 @@ out="$(cd "$d" && "$CR" --apply)"
 assert_contains "$out" 'nothing to delete' "superseded kept while session unresolved"
 [[ -f "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "superseded must be kept with open session"
 
-# --- git 管理下は既定で残す ---
+# --- git 管理下かどうかは削除条件にしない。--allow-tracked は未知オプション ---
+assert_not_contains "$(cat "$CR")" '--allow-tracked' "script has no --allow-tracked"
+assert_not_contains "$(cat "$CR")" 'is_tracked' "script has no is_tracked"
+assert_not_contains "$(cat "$CR")" 'git -C' "script does not run git"
+adr002="$(awk 'BEGIN { p=0 } /^## ADR-002 / { p=1; print; next } /^## / { if (p) exit } p { print }' "$ROOT/docs/adr/cleanup.md")"
+assert_not_contains "$adr002" '--allow-tracked' "ADR-002 drops --allow-tracked"
+assert_contains "$adr002" '`--force` は書かない' "ADR-002 still refuses --force"
+
 if command -v git >/dev/null 2>&1; then
+  commit_all() { # <dir>
+    (
+      cd "$1"
+      git init -q .
+      git config user.email t@example.com
+      git config user.name t
+      git add -A
+      git commit -qm init
+    )
+  }
+
   d="$tmpd/git"
   mkdir -p "$d/tmp"
   mk_case "$d" tracked fixed R-001:high:fixed
-  (
-    cd "$d"
-    git init -q .
-    git config user.email t@example.com
-    git config user.name t
-    git add -A
-    git commit -qm init
-  )
+  commit_all "$d"
+  head_before="$(git -C "$d" rev-parse HEAD)"
   out="$(cd "$d" && "$CR" --apply)"
-  assert_contains "$out" 'tracked by git; pass --allow-tracked to delete' "tracked reason"
-  [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked file must be kept"
-  out="$(cd "$d" && "$CR" --allow-tracked --apply)"
-  assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "tracked file deleted with --allow-tracked"
+  assert_contains "$out" 'DELETE [REVIEW][fixed' "tracked REVIEW is a delete candidate"
+  assert_not_contains "$out" 'tracked by git' "tracked REVIEW has no tracked reason"
+  assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "tracked REVIEW deleted without a flag"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked REVIEW should be deleted"
+  [[ -f "$d/.pistack/retrospecives/2025-01-01-tracked-RETRO.md" ]] || fail "RETRO must survive a tracked delete"
+  [[ "$(git -C "$d" rev-parse HEAD)" == "$head_before" ]] || fail "cleanup must not commit"
+  porcelain="$(git -C "$d" -c color.ui=false status --porcelain)"
+  assert_contains "$porcelain" ' D .pistack/sessions/2025-01-01-tracked-001-REVIEW.md' "tracked delete remains an uncommitted deletion"
 
-  # SPEC も git 管理下なら既定で残し、--allow-tracked で削除する
+  d="$tmpd/git-reject-flag"
+  mkdir -p "$d/tmp"
+  mk_case "$d" tracked fixed R-001:high:fixed
+  commit_all "$d"
+  set +e
+  out="$(cd "$d" && "$CR" --allow-tracked --apply 2>"$tmpd/allow.err")"
+  ec=$?
+  set -e
+  assert_status 1 "$ec" "--allow-tracked should exit 1"
+  assert_contains "$(cat "$tmpd/allow.err")" 'unknown option: --allow-tracked' "--allow-tracked is an unknown option"
+  [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "--allow-tracked must not delete"
+
+  # 追跡済み SPEC と、その後の未追跡 REVIEW は両方消える
   d="$tmpd/git-spec"
   mkdir -p "$d/tmp"
   mk_spec "$d" tracked 001 implemented
-  (
-    cd "$d"
-    git init -q .
-    git config user.email t@example.com
-    git config user.name t
-    git add -A
-    git commit -qm init
-  )
+  commit_all "$d"
   mk_seq "$d" tracked 002 fixed R-001:high:fixed
   out="$(cd "$d" && "$CR" --apply)"
-  assert_contains "$out" 'KEEP   [SPEC][implemented' "tracked SPEC is labelled SPEC"
-  assert_contains "$out" 'tracked by git; pass --allow-tracked to delete' "tracked SPEC reason"
-  assert_contains "$out" "deleted 1 file(s); 1 left in $d/.pistack/sessions" "only the untracked REVIEW is deleted"
-  [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-SPEC.md" ]] || fail "tracked SPEC must be kept"
-  [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-002-REVIEW.md" ]] || fail "untracked REVIEW should be deleted"
-  # SPEC だけでは未レビュー扱いで消せないので、解決済み REVIEW を足してから許可する
-  mk_seq "$d" tracked 003 fixed R-001:high:fixed
-  out="$(cd "$d" && "$CR" --allow-tracked --apply)"
-  assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "tracked SPEC deleted with --allow-tracked"
-  [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-001-SPEC.md" ]] || fail "tracked SPEC should be deleted with --allow-tracked"
-  [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-003-REVIEW.md" ]] || fail "new REVIEW should be deleted with the SPEC"
+  assert_not_contains "$out" 'tracked by git' "mixed session has no tracked reason"
+  assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "tracked SPEC and untracked REVIEW are both deleted"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-001-SPEC.md" ]] || fail "tracked SPEC should be deleted"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-tracked-002-REVIEW.md" ]] || fail "untracked REVIEW should be deleted with the SPEC"
+
+  d="$tmpd/git-unresolved"
+  mkdir -p "$d/tmp"
+  mk_case "$d" tracked open R-001:high:open
+  commit_all "$d"
+  out="$(cd "$d" && "$CR" --apply)"
+  assert_contains "$out" 'unresolved (status=open, open 1/1)' "tracked unresolved stays unresolved"
+  assert_not_contains "$out" 'tracked by git' "tracked unresolved has no tracked reason"
+  [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked unresolved REVIEW must stay"
+
+  d="$tmpd/git-spec-only"
+  mkdir -p "$d/tmp"
+  mk_spec "$d" solo 001 draft
+  commit_all "$d"
+  out="$(cd "$d" && "$CR" --apply)"
+  assert_contains "$out" 'spec only; no REVIEW in session' "tracked SPEC-only stays spec only"
+  assert_not_contains "$out" 'tracked by git' "tracked SPEC-only has no tracked reason"
+  [[ -f "$d/.pistack/sessions/2025-01-01-solo-001-SPEC.md" ]] || fail "tracked SPEC-only must stay"
+
+  d="$tmpd/git-no-retro"
+  mkdir -p "$d/tmp"
+  mk_case "$d" tracked fixed R-001:high:fixed
+  drop_retros "$d"
+  commit_all "$d"
+  out="$(cd "$d" && "$CR" --apply)"
+  assert_contains "$out" 'no RETRO for this session; run ichy-retrospective first' "tracked session without RETRO stays"
+  assert_not_contains "$out" 'tracked by git' "missing RETRO is not a tracked reason"
+  [[ -f "$d/.pistack/sessions/2025-01-01-tracked-001-REVIEW.md" ]] || fail "tracked session without RETRO must stay"
 else
   echo "test-cleanup-reviews: skip git checks (git not found)" >&2
 fi
@@ -732,6 +881,7 @@ ec=$?
 set -e
 [[ $ec -eq 0 ]] || fail "--help should exit 0"
 assert_contains "$out" 'usage:' "--help prints usage"
+assert_not_contains "$out" '--allow-tracked' "--help does not mention --allow-tracked"
 
 # --- 閉じていないフェンスは指摘0件として削除しない ---
 d="$tmpd/unclosed"
@@ -775,6 +925,7 @@ d="$tmpd/crlf"
 mkdir -p "$d/.pistack/sessions"
 printf '%s\r\n' '---' 'status: fixed' '---' '' '### R-001 [high] crlf' '- 状態: fixed' \
   >"$d/.pistack/sessions/2025-01-01-crlf-001-REVIEW.md"
+seed_retro "$d"
 out="$(cd "$d" && "$CR" .pistack --apply)"
 [[ ! -e "$d/.pistack/sessions/2025-01-01-crlf-001-REVIEW.md" ]] || fail "CRLF fixed report should be deleted"
 assert_contains "$out" "deleted 1 file(s)" "CRLF fixed report is deleted"
@@ -878,37 +1029,268 @@ set -e
 assert_status 1 "$ec" "ASK path should be rejected"
 assert_contains "$(cat "$tmpd/ask.err")" "not a report name" "ASK rejection message"
 
-# --- git 管理下の ASK は既定で残し、--allow-tracked で削除する ---
+# --- git 管理下の ASK も、解決済みセッションなら一緒に削除する ---
 if command -v git >/dev/null 2>&1; then
-  make_tracked_ask_repo() { # <dir>
-    local repo="$1"
-    mkdir -p "$repo/.pistack/sessions"
-    mk_report "$repo/.pistack/sessions/2025-01-01-sess-001-REVIEW.md" fixed R-001:high:fixed
-    printf '%s\n' '---' 'status: done' '---' >"$repo/.pistack/sessions/2025-01-01-sess-002-ASK.md"
-    (
-      cd "$repo"
-      git init -q .
-      git config user.email t@example.com
-      git config user.name t
-      git add -A
-      git commit -qm init
-    )
-  }
-
-  d="$tmpd/git-ask-kept"
-  make_tracked_ask_repo "$d"
+  d="$tmpd/git-ask"
+  mkdir -p "$d/.pistack/sessions"
+  mk_report "$d/.pistack/sessions/2025-01-01-sess-001-REVIEW.md" fixed R-001:high:fixed
+  printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-sess-002-ASK.md"
+  (
+    cd "$d"
+    git init -q .
+    git config user.email t@example.com
+    git config user.name t
+    git add -A
+    git commit -qm init
+  )
   out="$(cd "$d" && "$CR" .pistack --apply)"
-  assert_contains "$out" 'KEEP   [ASK][done' "a tracked ASK is kept by default"
-  assert_contains "$out" 'tracked by git; pass --allow-tracked to delete' "the tracked ASK reason"
-  [[ -f "$d/.pistack/sessions/2025-01-01-sess-002-ASK.md" ]] || fail "a tracked ASK must survive a plain --apply"
-
-  d="$tmpd/git-ask-deleted"
-  make_tracked_ask_repo "$d"
-  out="$(cd "$d" && "$CR" .pistack --allow-tracked --apply)"
-  assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "--allow-tracked deletes the tracked ASK with the session"
-  [[ ! -e "$d/.pistack/sessions/2025-01-01-sess-002-ASK.md" ]] || fail "the tracked ASK should be deleted with --allow-tracked"
+  assert_not_contains "$out" 'tracked by git' "a tracked ASK has no tracked reason"
+  assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "a tracked ASK is deleted with the session"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-sess-002-ASK.md" ]] || fail "the tracked ASK should be deleted"
+  [[ ! -e "$d/.pistack/sessions/2025-01-01-sess-001-REVIEW.md" ]] || fail "the tracked REVIEW should be deleted with the ASK"
+  [[ -f "$d/.pistack/retrospecives/2025-01-01-sess-RETRO.md" ]] || fail "RETRO must survive a tracked ASK delete"
 else
   echo "test-cleanup-reviews: skip git ASK checks (git not found)" >&2
 fi
+
+retro_keep='no RETRO for this session; run ichy-retrospective first'
+
+# --- RETRO が slug と最古 session_date で一致すれば削除する。session_id は見ない ---
+d="$tmpd/retro-match"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-title-001-SPEC.md" implemented
+mk_report "$d/.pistack/sessions/2025-01-01-title-002-REVIEW.md" fixed R-001:high:fixed
+drop_retros "$d"
+write_retro "$d" title 2025-01-01
+retro="$d/.pistack/retrospecives/2025-01-01-title-RETRO.md"
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "matching RETRO dry-run deletes the REVIEW"
+assert_contains "$out" 'DELETE [SPEC][implemented' "matching RETRO dry-run deletes the SPEC"
+assert_contains "$out" 'dry run: 2 file(s) would be deleted' "matching RETRO dry-run count"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-002-REVIEW.md" ]] || fail "dry-run must keep the REVIEW"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "matching RETRO deletes the session"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-title-001-SPEC.md" ]] || fail "SPEC should be deleted when RETRO matches"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-title-002-REVIEW.md" ]] || fail "REVIEW should be deleted when RETRO matches"
+[[ -f "$retro" ]] || fail "RETRO must survive cleanup"
+
+# --- RETRO ディレクトリが無い、または空なら削除しない ---
+d="$tmpd/retro-missing"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" title fixed R-001:high:fixed
+drop_retros "$d"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "missing RETRO dir keeps the session"
+assert_contains "$out" 'nothing to delete' "missing RETRO dir deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "session must survive when the RETRO dir is missing"
+[[ ! -e "$d/.pistack/retrospecives" ]] || fail "cleanup must not create the RETRO dir"
+
+d="$tmpd/retro-empty"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" title fixed R-001:high:fixed
+drop_retros "$d"
+mkdir -p "$d/.pistack/retrospecives"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "empty RETRO dir keeps the session"
+assert_contains "$out" 'nothing to delete' "empty RETRO dir deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "session must survive an empty RETRO dir"
+
+# --- 別 slug / 別 session_date の RETRO では削除しない ---
+d="$tmpd/retro-other-slug"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" title fixed R-001:high:fixed
+drop_retros "$d"
+write_retro "$d" other 2025-01-01
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "RETRO for another slug keeps the session"
+assert_contains "$out" 'nothing to delete' "another slug RETRO deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "session must survive another slug's RETRO"
+
+d="$tmpd/retro-other-date"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" title fixed R-001:high:fixed
+drop_retros "$d"
+write_retro "$d" title 2025-02-02
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "RETRO with another session_date keeps the session"
+assert_contains "$out" 'nothing to delete' "another session_date deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "session must survive another session_date"
+
+# --- session_id の無い旧 RETRO でも slug と session_date が一致すれば削除する ---
+d="$tmpd/retro-old"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" title fixed R-001:high:fixed
+drop_retros "$d"
+write_retro "$d" title 2025-01-01 --no-session-id
+if grep -q '^session_id:' "$d/.pistack/retrospecives/2025-01-01-title-RETRO.md"; then
+  fail "old RETRO fixture must not have session_id"
+fi
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "old RETRO deletes the resolved session"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "old RETRO should allow deletion"
+[[ -f "$d/.pistack/retrospecives/2025-01-01-title-RETRO.md" ]] || fail "old RETRO must survive cleanup"
+
+# --- ASK も同じ RETRO ゲートに従う ---
+d="$tmpd/retro-ask"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-sess-001-SPEC.md" implemented
+mk_report "$d/.pistack/sessions/2025-01-01-sess-002-REVIEW.md" fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-sess-003-ASK.md"
+drop_retros "$d"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'KEEP   [ASK][done' "ASK is kept when the session has no RETRO"
+assert_contains "$out" "$retro_keep" "ASK keep reason is the missing RETRO"
+assert_contains "$out" 'nothing to delete' "ASK and the session stay without a RETRO"
+[[ -f "$d/.pistack/sessions/2025-01-01-sess-003-ASK.md" ]] || fail "ASK must survive without a RETRO"
+[[ -f "$d/.pistack/sessions/2025-01-01-sess-002-REVIEW.md" ]] || fail "REVIEW must survive without a RETRO"
+write_retro "$d" sess 2025-01-01
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'DELETE [ASK][done' "ASK is deleted once the RETRO matches"
+assert_contains "$out" "deleted 3 file(s); 0 left in $d/.pistack/sessions" "ASK is deleted with the session"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-sess-003-ASK.md" ]] || fail "ASK should be deleted with a matching RETRO"
+[[ -f "$d/.pistack/retrospecives/2025-01-01-sess-RETRO.md" ]] || fail "RETRO must survive ASK deletion"
+
+# --- session_date は最古の SPEC / REVIEW 日付。slug は分割しない ---
+d="$tmpd/retro-earliest"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-02-title-002-REVIEW.md" fixed R-001:high:fixed
+mk_report "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" fixed R-001:high:fixed
+drop_retros "$d"
+write_retro "$d" title 2025-01-02
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "a later session_date does not unlock the slug"
+assert_contains "$out" 'nothing to delete' "later session_date deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "earlier file must survive a later RETRO"
+[[ -f "$d/.pistack/sessions/2025-01-02-title-002-REVIEW.md" ]] || fail "later file must survive a later-only RETRO"
+write_retro "$d" title 2025-01-01
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "earliest session_date deletes the whole slug"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "earlier file should be deleted with the earliest RETRO"
+[[ ! -e "$d/.pistack/sessions/2025-01-02-title-002-REVIEW.md" ]] || fail "later file should be deleted with the slug"
+
+# --- frontmatter に slug または session_date が無い RETRO は振り返り済みではない ---
+d="$tmpd/retro-no-slug"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" noslug fixed R-001:high:fixed
+drop_retros "$d"
+mkdir -p "$d/.pistack/retrospecives"
+cat >"$d/.pistack/retrospecives/2025-01-01-noslug-RETRO.md" <<'EOF'
+---
+title: "t"
+session_date: 2025-01-01
+status: draft
+---
+EOF
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "RETRO without slug keeps the session"
+assert_contains "$out" 'nothing to delete' "RETRO without slug deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-01-01-noslug-001-REVIEW.md" ]] || fail "session must survive a RETRO that has no slug"
+
+d="$tmpd/retro-no-date"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" nodate fixed R-001:high:fixed
+drop_retros "$d"
+mkdir -p "$d/.pistack/retrospecives"
+cat >"$d/.pistack/retrospecives/2025-01-01-nodate-RETRO.md" <<'EOF'
+---
+title: "t"
+slug: "nodate"
+status: draft
+---
+EOF
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "RETRO without session_date keeps the session"
+assert_contains "$out" 'nothing to delete' "RETRO without session_date deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-01-01-nodate-001-REVIEW.md" ]] || fail "session must survive a RETRO that has no session_date"
+
+# --- ASK のファイル名日付は session_date を動かさない ---
+d="$tmpd/retro-ask-date"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-askdate-001-SPEC.md" implemented
+mk_report "$d/.pistack/sessions/2025-01-05-askdate-002-REVIEW.md" fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2024-12-01-askdate-003-ASK.md"
+drop_retros "$d"
+write_retro "$d" askdate 2025-01-01
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'DELETE [SPEC][implemented' "ASK filename date does not block the SPEC"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "ASK filename date does not block the REVIEW"
+assert_contains "$out" 'DELETE [ASK][done' "ASK is deleted with the session when session_date ignores the ASK date"
+assert_contains "$out" "deleted 3 file(s); 0 left in $d/.pistack/sessions" "ASK date is not the session_date"
+[[ ! -e "$d/.pistack/sessions/2024-12-01-askdate-003-ASK.md" ]] || fail "ASK should be deleted when RETRO matches the SPEC date"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-askdate-001-SPEC.md" ]] || fail "SPEC should be deleted when RETRO matches its date"
+[[ ! -e "$d/.pistack/sessions/2025-01-05-askdate-002-REVIEW.md" ]] || fail "REVIEW should be deleted when RETRO matches the SPEC date"
+
+# --- CRLF の RETRO でも slug と session_date が一致すれば削除する ---
+d="$tmpd/retro-crlf"
+mkdir -p "$d/.pistack/sessions"
+mk_case "$d" t fixed R-001:high:fixed
+drop_retros "$d"
+mkdir -p "$d/.pistack/retrospecives"
+printf '%s\r\n' '---' 'slug: "t"' 'session_date: 2025-01-01' '---' >"$d/.pistack/retrospecives/2025-01-01-t-RETRO.md"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "CRLF RETRO deletes the resolved session"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-t-001-REVIEW.md" ]] || fail "CRLF RETRO should allow deletion"
+[[ -f "$d/.pistack/retrospecives/2025-01-01-t-RETRO.md" ]] || fail "CRLF RETRO must survive cleanup"
+
+# 引用符を含む slug は、RETRO の \" を戻してから一致する
+d="$tmpd/retro-quote-slug"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/retrospecives"
+q_slug='a "b" c'
+mk_report "$d/.pistack/sessions/2025-01-01-$q_slug-001-REVIEW.md" fixed R-001:high:fixed
+drop_retros "$d"
+mkdir -p "$d/.pistack/retrospecives"
+cat >"$d/.pistack/retrospecives/2025-01-01-$q_slug-RETRO.md" <<'EOF'
+---
+title: "t"
+slug: "a \"b\" c"
+session_date: 2025-01-01
+status: draft
+---
+EOF
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "quoted slug RETRO deletes the REVIEW"
+assert_contains "$out" "deleted 1 file(s)" "quoted slug RETRO deletes one file"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-$q_slug-001-REVIEW.md" ]] || fail "quoted slug session should be deleted"
+
+# バックスラッシュを含む slug は、RETRO の \\ を戻してから一致する
+d="$tmpd/retro-backslash-slug"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/retrospecives"
+bs_slug='a\b'
+mk_report "$d/.pistack/sessions/2025-01-01-$bs_slug-001-REVIEW.md" fixed R-001:high:fixed
+drop_retros "$d"
+mkdir -p "$d/.pistack/retrospecives"
+cat >"$d/.pistack/retrospecives/2025-01-01-$bs_slug-RETRO.md" <<'EOF'
+---
+title: "t"
+slug: "a\\b"
+session_date: 2025-01-01
+status: draft
+---
+EOF
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "backslash slug RETRO deletes the REVIEW"
+assert_contains "$out" "deleted 1 file(s)" "backslash slug RETRO deletes one file"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-$bs_slug-001-REVIEW.md" ]] || fail "backslash slug session should be deleted"
+
+# --keep-latest で最古日付のファイルを消すと session_date が動き、既存 RETRO は一致しない
+d="$tmpd/keep-latest-retro-date"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-keepdate-001-SPEC.md" implemented
+mk_report "$d/.pistack/sessions/2025-01-02-keepdate-002-REVIEW.md" fixed R-001:high:fixed
+drop_retros "$d"
+write_retro "$d" keepdate 2025-01-01
+out="$(cd "$d" && "$CR" --keep-latest --apply)"
+assert_contains "$out" "deleted 1 file(s)" "keep-latest deletes the older file when the RETRO matches"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-keepdate-001-SPEC.md" ]] || fail "keep-latest should delete the older SPEC"
+[[ -f "$d/.pistack/sessions/2025-01-02-keepdate-002-REVIEW.md" ]] || fail "keep-latest should keep the newer REVIEW"
+[[ -f "$d/.pistack/retrospecives/2025-01-01-keepdate-RETRO.md" ]] || fail "the original RETRO must survive keep-latest"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "after keep-latest the shifted session_date does not match the old RETRO"
+assert_contains "$out" 'nothing to delete' "the leftover stays until a RETRO matches the new session_date"
+[[ -f "$d/.pistack/sessions/2025-01-02-keepdate-002-REVIEW.md" ]] || fail "leftover REVIEW must stay"
+write_retro "$d" keepdate 2025-01-02
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "deleted 1 file(s)" "a RETRO for the new session_date deletes the leftover"
+[[ ! -e "$d/.pistack/sessions/2025-01-02-keepdate-002-REVIEW.md" ]] || fail "leftover should be deleted once the new RETRO exists"
 
 echo "test-cleanup-reviews: OK"

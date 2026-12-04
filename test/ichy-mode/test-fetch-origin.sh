@@ -112,22 +112,32 @@ lacks skills/ichy-mode/SKILL.md 'Q-002'
 lacks skills/ichy-mode/SKILL.md 'Q-003'
 
 stop_needles=(
-  '先端が追跡されていない無視ファイルと同じパスを持つときは止める。'
+  '先端が HEAD の祖先でなく、先端が追跡されていない無視ファイルと同じパスを持つときは止める。'
   'ignored file would be overwritten'
   '衝突しない無視ファイルは止めない。'
   '未追跡の `.pistack` とその配下だけは未コミットにしない。'
   '現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。'
-  '他 worktree が既定ブランチを checkout しているときと、rebase / merge / cherry-pick の途中は、先端と一致していても止める。'
+  'rebase / merge / cherry-pick の途中は、先端が HEAD の祖先でも先に止める。'
   'checkout blocked'
-  'detached で先端と一致しないときは止める。'
+  '他 worktree が既定ブランチを checkout しているときの停止は、先端が HEAD の祖先でない移動経路だけで判定する。'
+  '祖先での成功はその停止を見ない。'
+  'detached で先端が祖先でないときは止める。'
   'detached HEAD'
-  '一致するときは `already-aligned` のまま。'
-  '先端と一致しているときは、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index も動かさない。'
-  '先端と一致しないときに未コミットがあるときは止める。'
+  '先端が祖先であるときは `already-aligned` のまま。'
+  '先端が HEAD の祖先であるとき（一致を含む）は、rebase / merge / cherry-pick の途中を除き、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index もローカルブランチの ref も動かさない。'
+  'stdout は `already-aligned` である。'
+  '先端が HEAD の祖先でないときに未コミットがあるときは止める。'
 )
 for needle in "${stop_needles[@]}"; do
   has skills/ichy-mode/SKILL.md "$needle"
 done
+
+lacks skills/ichy-mode/SKILL.md 'detached で先端と一致しないときは止める。'
+lacks skills/ichy-mode/SKILL.md '一致するときは `already-aligned` のまま。'
+lacks skills/ichy-mode/SKILL.md '先端と一致しているときは、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index も動かさない。'
+lacks skills/ichy-mode/SKILL.md '先端と一致していても止める。'
+lacks skills/ichy-mode/SKILL.md 'ローカル ref も動かさない。'
+lacks skills/ichy-mode/SKILL.md '先端と一致しないときに未コミットがあるときは止める。'
 
 count="$(grep -oF -- 'rebase / merge / cherry-pick の途中は' skills/ichy-mode/SKILL.md | wc -l)"
 assert_eq "$count" 1 "skills/ichy-mode/SKILL.md should mention the sequencer stop once"
@@ -391,19 +401,45 @@ assert_eq "$(branch_of "$WORK")" "DETACHED" "detached aligned dirty left detache
 assert_eq "$(cat "$WORK/file.txt")" "$body" "detached aligned dirty changed file.txt"
 assert_eq "$(sha "$WORK" :file.txt)" "$index_before" "detached aligned dirty changed the index"
 
-# --- 既定ブランチが先行、または分岐 ------------------------------------------
+# --- 既定ブランチが先行なら成功。分岐は止める --------------------------------
 
 pair ahead
 printf 'local-only\n' >>"$WORK/file.txt"
 git -C "$WORK" add file.txt
 git -C "$WORK" commit -qm local-only
 head_before="$(sha "$WORK" HEAD)"
+main_before="$(sha "$WORK" main)"
 run_at "$WORK"
-assert_eq "$run_status" 1 "ahead"
-assert_file "$tmpd/stderr.txt" "fetch-origin: cannot fast-forward" "ahead stderr"
+assert_eq "$run_status" 0 "ahead"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "ahead stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "ahead wrote stderr"
 assert_eq "$(sha "$WORK" HEAD)" "$head_before" "ahead moved HEAD"
+assert_eq "$(sha "$WORK" main)" "$main_before" "ahead moved main"
 assert_eq "$(branch_of "$WORK")" "main" "ahead moved branch"
 grep -q 'local-only' "$WORK/file.txt" || fail "ahead dropped the local line"
+
+pair ahead-dirty
+printf 'local-only\n' >>"$WORK/file.txt"
+git -C "$WORK" add file.txt
+git -C "$WORK" commit -qm local-only
+printf 'staged\n' >>"$WORK/file.txt"
+git -C "$WORK" add file.txt
+printf 'unstaged\n' >>"$WORK/file.txt"
+printf 'extra\n' >"$WORK/extra.txt"
+head_before="$(sha "$WORK" HEAD)"
+main_before="$(sha "$WORK" main)"
+index_before="$(sha "$WORK" :file.txt)"
+body="$(cat "$WORK/file.txt")"
+run_at "$WORK"
+assert_eq "$run_status" 0 "ahead dirty"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "ahead dirty stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "ahead dirty wrote stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "ahead dirty moved HEAD"
+assert_eq "$(sha "$WORK" main)" "$main_before" "ahead dirty moved main"
+assert_eq "$(branch_of "$WORK")" "main" "ahead dirty moved branch"
+assert_eq "$(cat "$WORK/file.txt")" "$body" "ahead dirty changed file.txt"
+assert_eq "$(cat "$WORK/extra.txt")" "extra" "ahead dirty changed extra.txt"
+assert_eq "$(sha "$WORK" :file.txt)" "$index_before" "ahead dirty changed the index"
 
 pair diverged
 printf 'LOCAL\n' >"$WORK/file.txt"
@@ -419,22 +455,28 @@ assert_eq "$(branch_of "$WORK")" "main" "diverged moved branch"
 grep -q 'LOCAL' "$WORK/file.txt" || fail "diverged replaced the work tree"
 assert_eq "$(sha "$WORK" refs/remotes/origin/main)" "$(sha "$ORIGIN" HEAD)" "diverged should still fetch"
 
-# --- 別ブランチから、ローカル既定が先端、または fast-forward できる -----------
+# --- 別名ブランチが先行なら、既定ブランチへ動かさない ------------------------
 
-pair other-equal
+pair ahead-other
 git -C "$WORK" switch -q -c feature
 printf 'feat\n' >"$WORK/feat.txt"
 git -C "$WORK" add feat.txt
 git -C "$WORK" commit -qm feat
 feature="$(sha "$WORK" feature)"
+main_before="$(sha "$WORK" main)"
+body="$(cat "$WORK/feat.txt")"
 run_at "$WORK"
-assert_eq "$run_status" 0 "checkout equal main"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "equal main stdout"
-assert_eq "$(branch_of "$WORK")" "main" "equal main should land on main"
-assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "equal main missed the tip"
-assert_eq "$(sha "$WORK" feature)" "$feature" "equal main moved feature"
+assert_eq "$run_status" 0 "ahead other branch"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "ahead other branch stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "ahead other branch wrote stderr"
+assert_eq "$(branch_of "$WORK")" "feature" "ahead other branch should stay on feature"
+assert_eq "$(sha "$WORK" HEAD)" "$feature" "ahead other branch moved HEAD"
+assert_eq "$(sha "$WORK" feature)" "$feature" "ahead other branch moved feature"
+assert_eq "$(sha "$WORK" main)" "$main_before" "ahead other branch moved main"
+assert_eq "$(cat "$WORK/feat.txt")" "$body" "ahead other branch changed feat.txt"
 git -C "$WORK" cat-file -e "$feature:feat.txt" || fail "feature commit lost feat.txt"
-[[ ! -e "$WORK/feat.txt" ]] || fail "checkout left the feature file in the work tree"
+
+# --- 別ブランチから、origin が新しいときは fast-forward できる ---------------
 
 pair other-ff
 git -C "$WORK" switch -q -c feature
@@ -487,14 +529,41 @@ git -C "$WORK" add file.txt
 git -C "$WORK" commit -qm ahead-main
 main_sha="$(sha "$WORK" main)"
 git -C "$WORK" switch -q feature
+printf 'unstaged\n' >>"$WORK/feat.txt"
+body="$(cat "$WORK/feat.txt")"
 run_at "$WORK"
-assert_eq "$run_status" 0 "detach ahead main"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "ahead main stdout"
-assert_eq "$(branch_of "$WORK")" "DETACHED" "ahead main should detach"
-assert_eq "$(sha "$WORK" HEAD)" "$(sha "$WORK" refs/remotes/origin/main)" "ahead main missed origin"
-assert_eq "$(sha "$WORK" main)" "$main_sha" "ahead main moved main"
-assert_eq "$(sha "$WORK" feature)" "$feature" "ahead main moved feature"
-[[ "$main_sha" != "$(sha "$WORK" HEAD)" ]] || fail "setup: detached HEAD should not be the ahead main"
+assert_eq "$run_status" 0 "stay ahead of local main"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "ahead local main stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "ahead local main wrote stderr"
+assert_eq "$(branch_of "$WORK")" "feature" "ahead local main should stay on feature"
+assert_eq "$(sha "$WORK" HEAD)" "$feature" "ahead local main moved HEAD"
+assert_eq "$(sha "$WORK" main)" "$main_sha" "ahead local main moved main"
+assert_eq "$(sha "$WORK" feature)" "$feature" "ahead local main moved feature"
+assert_eq "$(cat "$WORK/feat.txt")" "$body" "ahead local main changed feat.txt"
+[[ "$main_sha" != "$(sha "$WORK" HEAD)" ]] || fail "setup: feature HEAD should not be the ahead main"
+
+pair ahead-wt
+git -C "$WORK" switch -q -c feature
+printf 'feat\n' >"$WORK/feat.txt"
+git -C "$WORK" add feat.txt
+git -C "$WORK" commit -qm feat
+feature="$(sha "$WORK" feature)"
+main_before="$(sha "$WORK" main)"
+other="$tmpd/ahead-wt/other"
+git -C "$WORK" worktree add -q "$other" main
+head_other="$(sha "$other" HEAD)"
+body="$(cat "$WORK/feat.txt")"
+run_at "$WORK"
+assert_eq "$run_status" 0 "ahead while other worktree holds main"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "ahead worktree stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "ahead worktree wrote stderr"
+assert_eq "$(branch_of "$WORK")" "feature" "ahead worktree should stay on feature"
+assert_eq "$(sha "$WORK" HEAD)" "$feature" "ahead worktree moved HEAD"
+assert_eq "$(sha "$WORK" feature)" "$feature" "ahead worktree moved feature"
+assert_eq "$(sha "$WORK" main)" "$main_before" "ahead worktree moved main"
+assert_eq "$(sha "$other" HEAD)" "$head_other" "ahead worktree moved the other HEAD"
+assert_eq "$(branch_of "$other")" "main" "ahead worktree left the other worktree"
+assert_eq "$(cat "$WORK/feat.txt")" "$body" "ahead worktree changed feat.txt"
 
 # --- ローカルの既定ブランチが無い --------------------------------------------
 
@@ -656,6 +725,30 @@ assert_eq "$(stat -c %Y "$WORK/nested/a.txt")" "$nested_mtime" "ignored dir touc
 assert_eq "$(sha "$WORK" HEAD)" "$head_before" "ignored dir moved HEAD"
 [[ -d "$WORK/nested" ]] || fail "ignored dir removed the directory"
 
+pair ahead-ign
+printf 'secret\n' >"$ORIGIN/secret.txt"
+git -C "$ORIGIN" add secret.txt
+git -C "$ORIGIN" commit -qm add-secret
+git -C "$WORK" fetch -q origin
+git -C "$WORK" merge -q --ff-only origin/main
+printf 'secret.txt\n' >>"$WORK/.git/info/exclude"
+git -C "$WORK" rm --cached -q secret.txt
+git -C "$WORK" commit -qm drop-secret
+printf 'LOCALSECRET\n' >"$WORK/secret.txt"
+touch -d '2020-01-01 00:00:00' "$WORK/secret.txt"
+secret_mtime="$(stat -c %Y "$WORK/secret.txt")"
+head_before="$(sha "$WORK" HEAD)"
+main_before="$(sha "$WORK" main)"
+run_at "$WORK"
+assert_eq "$run_status" 0 "ahead ignored"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "ahead ignored stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "ahead ignored wrote stderr"
+assert_eq "$(cat "$WORK/secret.txt")" "LOCALSECRET" "ahead ignored replaced the file"
+assert_eq "$(stat -c %Y "$WORK/secret.txt")" "$secret_mtime" "ahead ignored touched the file"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "ahead ignored moved HEAD"
+assert_eq "$(sha "$WORK" main)" "$main_before" "ahead ignored moved main"
+assert_eq "$(branch_of "$WORK")" "main" "ahead ignored moved branch"
+
 # --- 未追跡の .pistack だけでは止まらない。外とステージ済みは止まる ----------
 
 pair pistack-ff
@@ -705,6 +798,23 @@ assert_file "$tmpd/stderr.txt" "fetch-origin: uncommitted changes" "pistack plus
 assert_eq "$(sha "$WORK" HEAD)" "$head_before" "pistack plus edit moved HEAD"
 assert_eq "$(cat "$WORK/file.txt")" "$body" "pistack plus edit reverted the file"
 assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "session" "pistack plus edit removed the session"
+
+# 追跡した .pistack の削除（ D）は、先端が進んでいると uncommitted changes で止まる。
+pair pistack-deleted
+mkdir -p "$WORK/.pistack/sessions"
+printf 'session\n' >"$WORK/.pistack/sessions/x.md"
+git -C "$WORK" add .pistack/sessions/x.md
+git -C "$WORK" commit -qm track-session
+rm -f "$WORK/.pistack/sessions/x.md"
+porcelain="$(git -C "$WORK" -c color.ui=false status --porcelain=v1 -- .pistack/sessions/x.md)"
+assert_eq "$porcelain" " D .pistack/sessions/x.md" "pistack deleted setup"
+advance pistack-deleted-remote 'remote'
+head_before="$(sha "$WORK" HEAD)"
+run_at "$WORK"
+assert_eq "$run_status" 1 "pistack deleted"
+assert_file "$tmpd/stderr.txt" "fetch-origin: uncommitted changes" "pistack deleted stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "pistack deleted moved HEAD"
+[[ ! -e "$WORK/.pistack/sessions/x.md" ]] || fail "pistack deleted restored the file"
 
 # 既定ブランチが遅れ、未追跡の .pistack が先端の同じパスと衝突する。
 pair pistack-ff-clash
@@ -929,7 +1039,7 @@ assert_eq "$(branch_of "$WORK")" "$branch_before" "rebase --apply stopped at the
 assert_eq "$(cat "$WORK/file.txt")" "$body_before" "rebase --apply stopped at the tip changed the file"
 [[ -d "$rebase_apply_dir" ]] || fail "rebase --apply stopped at the tip cleared the rebase"
 
-# --- ブランチに属さない detached は動かさない。先端なら already-aligned ------
+# --- ブランチに属さない detached。祖先なら成功、そうでなければ止める ----------
 
 pair det-unique
 base="$(sha "$WORK" HEAD)"
@@ -937,13 +1047,87 @@ git -C "$WORK" commit --allow-empty -qm only
 only="$(sha "$WORK" HEAD)"
 git -C "$WORK" switch -q --detach "$only"
 git -C "$WORK" branch -f main "$base"
+printf 'local\n' >>"$WORK/file.txt"
+body="$(cat "$WORK/file.txt")"
 run_at "$WORK"
-assert_eq "$run_status" 1 "detached unique"
-assert_file "$tmpd/stderr.txt" "fetch-origin: detached HEAD" "detached unique stderr"
+assert_eq "$run_status" 0 "detached unique"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "detached unique stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "detached unique wrote stderr"
 assert_eq "$(sha "$WORK" HEAD)" "$only" "detached unique moved HEAD"
 assert_eq "$(branch_of "$WORK")" "DETACHED" "detached unique left detached"
 assert_eq "$(sha "$WORK" main)" "$base" "detached unique moved main"
-git -C "$WORK" branch --contains "$only" >/dev/null || fail "detached unique lost the commit"
+assert_eq "$(cat "$WORK/file.txt")" "$body" "detached unique changed file.txt"
 git -C "$WORK" cat-file -t "$only" >/dev/null || fail "detached unique dropped the object"
+
+pair det-behind
+base="$(sha "$WORK" HEAD)"
+advance later 'later'
+git -C "$WORK" switch -q --detach "$base"
+head_before="$(sha "$WORK" HEAD)"
+main_before="$(sha "$WORK" main)"
+run_at "$WORK"
+assert_eq "$run_status" 1 "detached behind"
+assert_file "$tmpd/stderr.txt" "fetch-origin: detached HEAD" "detached behind stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "detached behind should not write stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "detached behind moved HEAD"
+assert_eq "$(branch_of "$WORK")" "DETACHED" "detached behind left detached"
+assert_eq "$(sha "$WORK" main)" "$main_before" "detached behind moved main"
+assert_eq "$(sha "$WORK" refs/remotes/origin/main)" "$(sha "$ORIGIN" HEAD)" "detached behind should still fetch"
+
+# 先端が detached HEAD の子孫で、そのコミットがどのローカルブランチにも無いときは止める。
+pair det-orphan
+base="$(sha "$WORK" HEAD)"
+git -C "$ORIGIN" commit --allow-empty -qm only
+only="$(sha "$ORIGIN" HEAD)"
+advance later 'later'
+git -C "$WORK" fetch -q origin
+git -C "$WORK" switch -q --detach "$only"
+git -C "$WORK" branch -f main "$base"
+# branch --contains は detached HEAD の行も出す。ローカルブランチは refs/heads だけ見る。
+[[ -z "$(git -C "$WORK" for-each-ref --contains "$only" --format='%(refname)' refs/heads)" ]] \
+  || fail "setup: a local branch contains the detached commit"
+git -C "$WORK" merge-base --is-ancestor "$only" "$(sha "$ORIGIN" HEAD)" \
+  || fail "setup: tip should descend from the detached commit"
+if git -C "$WORK" merge-base --is-ancestor "$(sha "$ORIGIN" HEAD)" "$only"; then
+  fail "setup: tip should not be an ancestor of HEAD"
+fi
+heads_before="$(git -C "$WORK" for-each-ref --format='%(refname) %(objectname)' refs/heads)"
+head_before="$(sha "$WORK" HEAD)"
+run_at "$WORK"
+assert_eq "$run_status" 1 "detached orphan"
+assert_file "$tmpd/stderr.txt" "fetch-origin: detached HEAD" "detached orphan stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "detached orphan should not write stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "detached orphan moved HEAD"
+assert_eq "$(branch_of "$WORK")" "DETACHED" "detached orphan left detached"
+assert_eq "$(git -C "$WORK" for-each-ref --format='%(refname) %(objectname)' refs/heads)" "$heads_before" \
+  "detached orphan moved a local ref"
+[[ -z "$(git -C "$WORK" for-each-ref --contains "$only" --format='%(refname)' refs/heads)" ]] \
+  || fail "detached orphan put the commit on a branch"
+git -C "$WORK" cat-file -t "$only" >/dev/null || fail "detached orphan dropped the object"
+assert_eq "$(sha "$WORK" refs/remotes/origin/main)" "$(sha "$ORIGIN" HEAD)" "detached orphan should still fetch"
+
+# --- 別ブランチから、ローカル既定がすでに先端なら checkout する --------------
+
+pair other-def-at-tip
+base="$(sha "$WORK" HEAD)"
+git -C "$WORK" switch -q -c feature
+feature="$(sha "$WORK" feature)"
+[[ "$feature" == "$base" ]] || fail "setup: feature should start at the base"
+advance def-at-tip 'def-at-tip'
+git -C "$WORK" switch -q main
+git -C "$WORK" fetch -q origin
+git -C "$WORK" merge -q --ff-only origin/main
+tip="$(sha "$ORIGIN" HEAD)"
+[[ "$(sha "$WORK" main)" == "$tip" ]] || fail "setup: main should already be the tip"
+git -C "$WORK" switch -q feature
+run_at "$WORK"
+assert_eq "$run_status" 0 "checkout when local main is already the tip"
+assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "def at tip stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "def at tip wrote stderr"
+assert_eq "$(branch_of "$WORK")" "main" "def at tip should land on main"
+assert_eq "$(sha "$WORK" HEAD)" "$tip" "def at tip missed the tip"
+assert_eq "$(sha "$WORK" main)" "$tip" "def at tip moved main off the tip"
+assert_eq "$(sha "$WORK" feature)" "$feature" "def at tip moved feature"
+git -C "$WORK" cat-file -e "$feature" || fail "def at tip dropped the original commit"
 
 echo "test-fetch-origin: OK"

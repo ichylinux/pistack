@@ -16,8 +16,10 @@
 # open, and a session with a newer unreviewed SPEC never appear.
 # Open low and info findings do not keep a session out. The deletion rule lives
 # in cleanup-reviews.sh; this script runs its dry run and reads the DELETE lines
-# instead of re-implementing the decision. A KEEP whose only reason is
-# "tracked by git" is finished too: tracking blocks deletion, not distillation.
+# instead of re-implementing the decision. One KEEP reason is finished too:
+# "no RETRO for this session" (the retrospective has not been saved yet, so
+# cleanup keeps the session; distillation is what produces that RETRO).
+# Git tracking is not a deletion condition, so it is not a KEEP reason.
 # No argument, and .pistack / .pistack/ / ./.pistack, mean <cwd>/.pistack/sessions.
 # The directory is not created.
 set -euo pipefail
@@ -52,7 +54,7 @@ while IFS= read -r line; do
       [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]] || continue
       slugs="$slugs${BASH_REMATCH[1]}"$'\n'
       ;;
-    *'<- tracked by git; pass --allow-tracked to delete')
+    *'<- no RETRO for this session; run ichy-retrospective first')
       base="${line##*/}"
       base="${base%%  <-*}"
       [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]] || continue

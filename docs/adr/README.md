@@ -33,10 +33,10 @@
 | 起動時の origin 同期 | [ADR-002](origin-sync.md#adr-002-取得に失敗したら止め、子を起動しない) | 取得に失敗したら止め、子を起動しない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-003](origin-sync.md#adr-003-合わせられないときは止め、作業ツリーを動かさない) | 合わせられないときは止め、作業ツリーを動かさない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-004](origin-sync.md#adr-004-未追跡の-pistack-だけは-dirty-判定から外す) | 未追跡の .pistack/ だけは dirty 判定から外す | accepted | origin-sync.md |
-| 起動時の origin 同期 | [ADR-005](origin-sync.md#adr-005-先端と一致するときは-dirty-でも止めない) | 先端と一致するときは dirty でも止めない | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-005](origin-sync.md#adr-005-先端が-head-の祖先であるときは-dirty-でも止めない) | 先端が HEAD の祖先であるときは dirty でも止めない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-006](origin-sync.md#adr-006-無視ファイルを上書きしうるときは成功扱いにしない) | 無視ファイルを上書きしうるときは成功扱いにしない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-007](origin-sync.md#adr-007-ref-は-switch-が成功してから進め、失敗したら戻す) | ref は switch が成功してから進め、失敗したら戻す | accepted | origin-sync.md |
-| 起動時の origin 同期 | [ADR-008](origin-sync.md#adr-008-detached-で先端と違うときは止める) | detached で先端と違うときは止める | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-008](origin-sync.md#adr-008-detached-で先端が祖先でないときは止める) | detached で先端が祖先でないときは止める | accepted | origin-sync.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は-adr-に切り出せる4項目で書く) | 残す内容は5分類。決定は ADR に切り出せる4項目で書く | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-1セッション1ファイル。名前は開始日と-slug-だけで決める) | 1セッション1ファイル。名前は開始日と slug だけで決める | accepted | retrospective.md |

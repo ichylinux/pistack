@@ -2,7 +2,7 @@
 # Delete resolved ichy-review / ichy-execute sessions.
 #
 #   cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
-#                      [--keep-latest] [--allow-tracked]
+#                      [--keep-latest]
 #
 # dir 省略時、および .pistack / .pistack/ / ./.pistack は <cwd>/.pistack/sessions。
 # ディレクトリは作らない。
@@ -30,8 +30,13 @@
 # （NNN は 3 桁ゼロ詰めだが 1000 以上は 4 桁。日付は共有連番より優先しない）。
 # セッションに未解決の REVIEW が1件でも残れば、そのセッションの 001 以降はすべて残す。
 # superseded はセッションが解決済みなら既定で削除（--keep-superseded で SPEC / REVIEW とも残す）。
-# git 管理下は --allow-tracked のときだけ対象になる（SPEC / ASK も同じ）。
+# git 管理下かどうかは削除条件にしない（SPEC / ASK も同じ）。削除は rm のみ。
 # 明示パスに ASK を渡すと従来どおり `not a report name` で exit 1。
+# 上記を満たして削除してよいセッションでも、隣の retrospecives/ に
+# フロントマターの slug と session_date が一致する *-RETRO.md が無いときは残す。
+# session_date は、その slug の SPEC / REVIEW のファイル名日付の最古である。
+# ASK の日付は使わない。slug は日付で分割しない。session_id は見ない。
+# RETRO ファイル自体は削除しない。このゲートを外すフラグは無い。
 set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
@@ -40,16 +45,18 @@ source "${BASH_SOURCE[0]%/*}/session-classify.sh"
 usage() {
   cat >&2 <<'EOF'
 usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
-                          [--keep-latest] [--allow-tracked]
+                          [--keep-latest]
   (no dir)              <cwd>/.pistack/sessions (also: .pistack, .pistack/, ./.pistack)
   --apply               actually delete (default: dry run)
   --keep-superseded     keep superseded SPEC/REVIEW files (default: delete them)
   --keep-latest         keep the newest file of each session (SPEC or REVIEW,
                         even when the session has no REVIEW)
-  --allow-tracked       allow deleting files tracked by git
 
 ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
 --keep-latest / --keep-superseded do not keep ASK files.
+A session is deleted only when ../retrospecives has a *-RETRO.md whose
+frontmatter slug and session_date match that session. session_date is the
+earliest SPEC/REVIEW filename date of the slug. There is no flag to skip this.
 EOF
 }
 
@@ -57,14 +64,12 @@ target=""
 apply=0
 keep_superseded=0
 keep_latest=0
-allow_tracked=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply) apply=1 ;;
     --keep-superseded) keep_superseded=1 ;;
     --keep-latest) keep_latest=1 ;;
-    --allow-tracked) allow_tracked=1 ;;
     -h | --help) usage; exit 0 ;;
     --*)
       echo "unknown option: $1" >&2
@@ -156,16 +161,6 @@ if ((${#files[@]} == 0)); then
 fi
 
 
-# git 管理下のファイルは既定で削除しない（誤コミットしたレポート対策）
-is_tracked() {
-  command -v git >/dev/null 2>&1 || return 1
-  local d
-  d="$(dirname "$1")"
-  git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
-  git -C "$d" ls-files --error-unmatch -- "$(basename "$1")" >/dev/null 2>&1
-}
-
-
 # --- 前計算: セッション（slug）・種別・REVIEW 単体の解決済みフラグ・同セッションの最新ファイル ---
 count=${#files[@]}
 slugs=()
@@ -232,6 +227,73 @@ for a in "$dir"/*-ASK.md; do
 done
 shopt -u nullglob
 file_total=$((count + ${#asks[@]}))
+
+
+# RETRO のフロントマターから slug / session_date を読む。session_id は読まない。
+retro_fm_field() { # <file> <key>
+  awk -v key="$2" '
+    NR == 1 && /^---\r?$/ { fm = 1; next }
+    fm && /^---\r?$/ { exit }
+    fm {
+      line = $0
+      sub(/\r$/, "", line)
+      prefix = key ":"
+      if (index(line, prefix) != 1) next
+      sub(/^[^:]*:[ \t]*/, "", line)
+      sub(/^[ \t]+/, "", line)
+      sub(/[ \t]+$/, "", line)
+      print line
+      exit
+    }
+  ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+}
+
+# その slug の session_date。SPEC / REVIEW のファイル名日付の最古。ASK は含めない。
+session_start_date() { # <slug>
+  local target="$1" j best="" d
+  j=0
+  while ((j < count)); do
+    if [[ "${slugs[j]}" == "$target" ]]; then
+      parse_session "${files[j]}"
+      d="$SESSION_DATE"
+      if [[ -z "$best" || "$d" < "$best" ]]; then
+        best="$d"
+      fi
+    fi
+    j=$((j + 1))
+  done
+  printf '%s\n' "$best"
+}
+
+# 隣の retrospecives/ を非再帰で読む。ディレクトリが無い・空なら索引は空。
+retro_dir="$(dirname "$dir")/retrospecives"
+retro_index=""
+if [[ -d "$retro_dir" ]]; then
+  shopt -s nullglob
+  for r in "$retro_dir"/*-RETRO.md; do
+    [[ -f "$r" ]] || continue
+    rs="$(retro_fm_field "$r" slug)"
+    rd="$(retro_fm_field "$r" session_date)"
+    [[ -n "$rs" && "$rd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+    retro_index="${retro_index}${rs}"$'\t'"${rd}"$'\n'
+  done
+  shopt -u nullglob
+fi
+
+# 振り返り済み: 索引に slug と最古 session_date の組がある。
+session_retro_matches() { # <slug>
+  local slug="$1" start
+  start="$(session_start_date "$slug")"
+  if [[ -z "$start" || -z "$retro_index" ]]; then
+    return 1
+  fi
+  if printf '%s' "$retro_index" | grep -qxF -- "${slug}"$'\t'"${start}"; then
+    return 0
+  fi
+  return 1
+}
+
+retro_keep_reason="no RETRO for this session; run ichy-retrospective first"
 
 
 # セッション（slug）単位のブロック理由を配列から求める。
@@ -322,8 +384,8 @@ while ((i < count)); do
     reason="superseded; kept by --keep-superseded"
   elif ((keep_latest)) && ((newest[i] == i)); then
     reason="newest file for this session (--keep-latest)"
-  elif ((allow_tracked == 0)) && is_tracked "$f"; then
-    reason="tracked by git; pass --allow-tracked to delete"
+  elif ! session_retro_matches "${slugs[i]}"; then
+    reason="$retro_keep_reason"
   fi
 
   if [[ -z "$reason" ]]; then
@@ -357,8 +419,8 @@ while ((i < ${#asks[@]})); do
     reason="spec only; no REVIEW in session"
   elif [[ -n "$SESSION_PENDING" ]]; then
     reason="session has newer SPEC pending review (see ${SESSION_PENDING##*/})"
-  elif ((allow_tracked == 0)) && is_tracked "$a"; then
-    reason="tracked by git; pass --allow-tracked to delete"
+  elif ! session_retro_matches "${ask_slugs[i]}"; then
+    reason="$retro_keep_reason"
   fi
   if [[ -z "$reason" ]]; then
     deletable+=("$a")

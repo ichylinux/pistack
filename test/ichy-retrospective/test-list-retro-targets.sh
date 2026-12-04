@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # list-retro-targets.sh の回帰テスト。
-# cleanup が DELETE と判定するセッションと、解決済みだが git 追跡のため
-# KEEP になるセッションを TARGET 行に出し、同じ slug の ASK を添える。
+# cleanup が DELETE と判定するセッションと、RETRO が無いため KEEP になる
+# 解決済みセッションを TARGET 行に出し、同じ slug の ASK を添える。
+# git 追跡は削除条件ではない。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 LST="$ROOT/skills/ichy-retrospective/scripts/list-retro-targets.sh"
+CR="$ROOT/skills/ichy-cleanup/scripts/cleanup-reviews.sh"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
 
@@ -34,6 +36,18 @@ mk_simple() { # <file> <status>
   printf '%s\n' '---' "status: $2" '---' >"$1"
 }
 
+write_matching_retro() { # <sessions_dir> <date> <slug>
+  local sessions="$1" date="$2" slug="$3" retro_dir
+  retro_dir="$(dirname "$sessions")/retrospecives"
+  mkdir -p "$retro_dir"
+  cat >"$retro_dir/$date-$slug-RETRO.md" <<EOF
+---
+slug: "$slug"
+session_date: $date
+---
+EOF
+}
+
 d="$tmpd/proj"
 s="$d/.pistack/sessions"
 mkdir -p "$s"
@@ -53,6 +67,9 @@ mk_review "$s/2025-01-04-multi-003-REVIEW.md" ok
 mk_simple "$s/2025-01-04-multi-004-ASK.md" done
 # 新形式でない ASK は無視する
 mk_simple "$s/notes-ASK.md" done
+# done と multi は slug と最古日付が一致する RETRO がある。TARGET は DELETE 行から出る。
+write_matching_retro "$s" 2025-01-01 done
+write_matching_retro "$s" 2025-01-04 multi
 
 out="$("$LST" "$s")"
 targets="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "TARGET" { print $2 }' | sort)"
@@ -148,6 +165,14 @@ retro_body="$(cat "$retro_expected")"
   fail "the RETRO must not reference session files"
 [[ "$retro_body" != *'title: "From Ask"'* ]] ||
   fail "ASK title must not name the RETRO"
+ask_listed="$("$LST" "$s")"
+printf '%s\n' "$ask_listed" | awk -F'\t' -v p="$s/2025-02-02-askfirst-002-SPEC.md" '
+  $1 == "TARGET" && $3 == p { found = 1 }
+  END { exit(found ? 0 : 1) }
+' || fail "askfirst stays a TARGET after its RETRO exists"
+ask_clean="$("$CR" "$s/2025-02-02-askfirst-002-SPEC.md")"
+printf '%s\n' "$ask_clean" | grep -q 'DELETE \[SPEC\]' ||
+  fail "cleanup should DELETE the askfirst SPEC once the RETRO exists"
 
 # low / info だけの open は解決済みなので TARGET になる。
 cat >"$s/2025-03-03-nits-001-REVIEW.md" <<'EOF'
@@ -236,9 +261,16 @@ pair_expected="$(printf '%s\n' \
   "$(printf 'ASK\tpair\t%s' "$as/2025-02-02-pair-006-ASK.md")")"
 [[ "$pair_out" == "$pair_expected" ]] ||
   fail "each of two TARGETs should be followed by only its own ASK (got [$pair_out])"
+pair_clean="$("$CR" "$as")"
+printf '%s\n' "$pair_clean" | grep -qF 'no RETRO for this session; run ichy-retrospective first' ||
+  fail "a session without a RETRO must be kept with the no RETRO reason"
+printf '%s\n' "$pair_clean" | grep -q 'DELETE \[' &&
+  fail "a session without a RETRO must not be a DELETE line"
 
-# 解決済みだが git 追跡中のセッションは DELETE にならない。蒸留の対象には残す。
+# 解決済みで git 追跡中、RETRO が無いセッションは no RETRO で KEEP され、蒸留対象に残る。
 # must-fix が open の追跡セッションは対象にしない。
+grep -qF 'tracked by git' "$LST" && fail "list-retro-targets must not match a tracked KEEP reason"
+grep -qF 'no RETRO for this session' "$LST" || fail "list-retro-targets must keep the no RETRO branch"
 td="$tmpd/tracked"
 ts="$td/.pistack/sessions"
 mkdir -p "$ts"
@@ -256,10 +288,35 @@ status: open
 EOF
 git -C "$td" add -- .pistack
 git -C "$td" -c commit.gpgsign=false commit -q -m "sessions"
+tracked_clean="$("$CR" "$ts")"
+printf '%s\n' "$tracked_clean" | grep -qF 'no RETRO for this session; run ichy-retrospective first' ||
+  fail "a tracked session without a RETRO must be kept for no RETRO"
+printf '%s\n' "$tracked_clean" | grep -qF 'tracked by git' &&
+  fail "a tracked session must not be kept for git tracking"
 tracked_out="$("$LST" "$ts")"
 printf '%s\n' "$tracked_out" | awk -F'\t' '$1 == "TARGET" && $2 == "committed" { found = 1 } END { exit(found ? 0 : 1) }' ||
-  fail "a resolved tracked session should still be a TARGET"
+  fail "a resolved tracked session without a RETRO should still be a TARGET"
 printf '%s\n' "$tracked_out" | awk -F'\t' '$1 == "TARGET" && $2 == "openmed" { found = 1 } END { exit(found ? 0 : 1) }' &&
   fail "a tracked session with an open must-fix must not be a TARGET"
+
+# 追跡中でも一致する RETRO があれば DELETE になり、TARGET に残る。
+sd="$tmpd/tracked-retro"
+ss="$sd/.pistack/sessions"
+mkdir -p "$ss"
+git -C "$sd" init -q
+git -C "$sd" config user.email "retro@example.com"
+git -C "$sd" config user.name "retro"
+mk_review "$ss/2025-05-05-shipped-001-REVIEW.md" fixed fixed
+git -C "$sd" add -- .pistack
+git -C "$sd" -c commit.gpgsign=false commit -q -m "shipped"
+write_matching_retro "$ss" 2025-05-05 shipped
+shipped_clean="$("$CR" "$ss")"
+printf '%s\n' "$shipped_clean" | grep -q 'DELETE \[' ||
+  fail "a tracked session with a matching RETRO must be a DELETE line"
+printf '%s\n' "$shipped_clean" | grep -qF 'tracked by git' &&
+  fail "a tracked session with a RETRO must not be kept for git tracking"
+shipped_out="$("$LST" "$ss")"
+printf '%s\n' "$shipped_out" | awk -F'\t' '$1 == "TARGET" && $2 == "shipped" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "a tracked session with a matching RETRO should be a TARGET"
 
 echo "test-list-retro-targets: OK"

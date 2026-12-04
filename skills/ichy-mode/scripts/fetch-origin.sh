@@ -8,7 +8,7 @@
 #   fetch-origin: already-aligned
 #   fetch-origin: fast-forward
 #   fetch-origin: checkout
-# 先端と一致しているときは、未コミットがあっても作業ツリーも index も動かさない。
+# 先端が HEAD の祖先であるときは、未コミットがあっても作業ツリーも index もローカルブランチの ref も動かさない。
 # 中止の stderr は1行。中止のときは作業ツリーもローカルブランチの ref も動かさない。
 # Exit: 0 成功 / 1 中止 / 2 引数誤り
 set -euo pipefail
@@ -170,8 +170,8 @@ def="${sym#refs/remotes/origin/}"
 tip="$(git rev-parse --verify --quiet "${sym}^{commit}" 2>/dev/null || true)"
 [[ -n "$tip" ]] || die "origin/HEAD is missing"
 
-# rebase / merge / cherry-pick の途中は、先端と一致していても止める。
-# 一致していれば作業ツリーに触らないので、未コミットより先に成功とする。
+# 先端が HEAD の祖先でも、sequencer の途中なら先に止める。
+# 祖先なら作業ツリーに触らないので、未コミットより先に成功とする。
 head=""
 if git rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
   head="$(git rev-parse --verify HEAD)"
@@ -179,7 +179,7 @@ fi
 if operation_in_progress; then
   die "checkout blocked"
 fi
-if [[ -n "$head" && "$head" == "$tip" ]]; then
+if [[ -n "$head" ]] && git merge-base --is-ancestor "$tip" "$head" >/dev/null 2>&1; then
   printf '%s\n' "fetch-origin: already-aligned"
   exit 0
 fi

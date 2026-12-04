@@ -31,7 +31,7 @@ description: Interview the user to collect answers — ask questions only, save 
    ```
    - 最初の質問をする前に実行する。失敗したら理由を伝えて止まり、質問を始めない（記録できないインタビューをしない）。
    - 対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。出力された絶対パスを控える。
-   - 保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。追跡したファイルは cleanup が既定で消さない（`--allow-tracked` で削除できる）。優先順位は `--dir`、空でない `$ASK_DIR`、`<cwd>/.pistack/sessions`。
+   - 保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。優先順位は `--dir`、空でない `$ASK_DIR`、`<cwd>/.pistack/sessions`。
    - 命名は `YYYY-MM-DD-<slug>-<NNN>-ASK.md`。`slug` は最大60文字（超過分は切り捨て）。`NNN` は同 slug の **SPEC / REVIEW / ASK 共有連番**（最大 + 1、001 始まり、日付をまたいでも継続）。
    - 自分でファイル名を組み立てない。スクリプトを使う。
    - 作った時点で「目的」「前提」を埋める。長いインタビューでもコンテキスト断絶で失わないようにする。
