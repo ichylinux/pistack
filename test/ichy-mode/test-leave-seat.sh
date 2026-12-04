@@ -14,7 +14,8 @@ fail() {
 section() {
   awk -v start="$2" '
     $0 == start { f=1; next }
-    f && /^## / { exit }
+    f && /^```/ { fence = !fence }
+    f && !fence && /^## / { exit }
     f { print }
   ' "$1"
 }
@@ -29,39 +30,194 @@ lacks_text() {
   fi
 }
 
+require_count() {
+  local text="$1" needle="$2" want="$3" where="$4" n
+  n="$(printf '%s\n' "$text" | grep -cF -- "$needle" || true)"
+  n="${n//[[:space:]]/}"
+  [[ "$n" == "$want" ]] || fail "$where should have [$needle] x${want}, got ${n}"
+}
+
+expect_drop_fails() {
+  local label="$1" text="$2" needle="$3" rc bad
+  bad="${text/"$needle"/}"
+  [[ "$bad" != "$text" ]] || fail "fixture needle absent: $needle"
+  set +e
+  (
+    has_text "$bad" "$needle" "$label"
+  ) >/dev/null 2>&1
+  rc=$?
+  set -e
+  [[ "$rc" -eq 1 ]] || fail "$label fixture without [$needle] should exit 1 (got ${rc})"
+}
+
+expect_count_drop_fails() {
+  local text="$1" needle="$2" want="$3" where="$4" rc bad
+  bad="${text/"$needle"/}"
+  [[ "$bad" != "$text" ]] || fail "fixture needle absent: $needle"
+  set +e
+  (
+    require_count "$bad" "$needle" "$want" "$where"
+  ) >/dev/null 2>&1
+  rc=$?
+  set -e
+  [[ "$rc" -eq 1 ]] || fail "$where fixture drop [$needle] should exit 1 (got ${rc})"
+}
+
+labeled_items() {
+  printf '%s\n' "$1" | sed -n 's/^- \([^:]*\):.*/\1/p'
+}
+
+expect_report_items() {
+  local got want
+  got="$(labeled_items "$1")"
+  want="$(printf '%s\n' 依頼 結果 実行 モデル レポート 残 他 範囲外 次)"
+  [[ "$got" == "$want" ]] || fail "報告フォーマット items differ
+got:
+${got}
+want:
+${want}"
+}
+
+text_fence() {
+  awk '
+    $0 == "```text" { f=1; next }
+    f && $0 == "```" { exit }
+    f { print }
+  '
+}
+
+expect_report_template() {
+  local block bullets n prefixes want_prefixes next_line want_next
+  block="$(printf '%s\n' "$1" | text_fence)"
+  [[ -n "$block" ]] || fail "報告フォーマット has no text fence"
+  bullets="$(printf '%s\n' "$block" | grep '^- ' || true)"
+  n="$(printf '%s\n' "$bullets" | grep -c . || true)"
+  n="${n//[[:space:]]/}"
+  [[ "$n" == "9" ]] || fail "報告テンプレートの行数が9ではない (got ${n})
+${bullets}"
+  prefixes="$(printf '%s\n' "$bullets" | sed -n 's/^\(- [^:]*:\).*/\1/p')"
+  want_prefixes="$(printf '%s\n' '- 依頼:' '- 結果:' '- 実行:' '- モデル:' '- レポート:' '- 残:' '- 他:' '- 範囲外:' '- 次:')"
+  [[ "$prefixes" == "$want_prefixes" ]] || fail "報告テンプレートの接頭辞が違う
+got:
+${prefixes}
+want:
+${want_prefixes}"
+  next_line="$(printf '%s\n' "$bullets" | grep '^- 次:' || true)"
+  want_next='- 次: <実装して、仕様だけ先に、レビューして直して、指摘に対応して、はなし。序盤ゲートを打ち切ったとき、または同じ子が2回止まったときだけ、その内容。他の依頼はユーザに求める判断。無ければなし>'
+  [[ "$next_line" == "$want_next" ]] || fail "報告テンプレートの - 次: 行が全文一致しない
+got:
+${next_line}"
+}
+
+insert_before_fence_close() {
+  local line="$1"
+  awk -v extra="$line" '
+    $0 == "```text" { seen=1 }
+    seen && $0 == "```" { print extra; seen=0 }
+    { print }
+  '
+}
+
 skill="skills/ichy-mode/SKILL.md"
 seat="$(section "$skill" '## 席を外せる一言')"
 steps="$(section "$skill" '## 手順')"
 report="$(section "$skill" '## 報告フォーマット')"
+gate="$(section "$skill" '## 序盤ゲート')"
+sessions="$(section "$skill" '## 未完了セッション')"
 [[ -n "$seat" ]] || fail "missing ## 席を外せる一言"
 [[ -n "$steps" ]] || fail "missing ## 手順"
 [[ -n "$report" ]] || fail "missing ## 報告フォーマット"
+[[ -n "$gate" ]] || fail "missing ## 序盤ゲート"
+[[ -n "$sessions" ]] || fail "missing ## 未完了セッション"
 
-has_text "$seat" '最初の子を起動する直前に、PdM はユーザへ一文を出す。' '席を外せる一言'
+has_text "$seat" '判定は、そのセッションで最初に子を起動する直前の1回かどうかである。' '席を外せる一言'
+has_text "$seat" '`レビューして` 単独、`解決済みを掃除して`、序盤ゲートの打ち切り（`abandoned`）、`choose` の停止そのもの、子の再起動、`review` / `fix` / `retro` / `cleanup` の各子の直前は、この判定より優先する明示の例外である。' '席を外せる一言'
+has_text "$seat" 'そのセッションで最初に子を起動する直前に、PdM はユーザへ一文を出す。' '席を外せる一言'
 has_text "$seat" '出すのはその1回だけである。' '席を外せる一言'
+has_text "$seat" '自分でやるステップそのものでは出さない。' '席を外せる一言'
+has_text "$seat" '自分でやったステップのあとでも、そのセッションで最初に起動する子の直前には出す。' '席を外せる一言'
+has_text "$seat" 'ASK が無い resume、題名の無い `続き`、`choose` の選択後の resume でも、そのセッションで最初に子を起動する直前なら出す。' '席を外せる一言'
+lacks_text "$seat" 'ASK が無い resume、題名の無い `続き`、`choose` の選択後の resume でも出す。' '席を外せる一言'
 has_text "$seat" '意味は、これから先は対話が無く、席を外してよい、である。' '席を外せる一言'
 has_text "$seat" '文言は固定しない。PdM がその場で1文にする。' '席を外せる一言'
 has_text "$seat" '最終の12行報告とは別である。' '席を外せる一言'
 has_text "$seat" '12行の報告にこの一文を足さない。' '席を外せる一言'
 
-has_text "$seat" '出す依頼は、ゲートのあと子を起動する全部である。' '席を外せる一言'
+has_text "$seat" '出す依頼の例は、ゲートのあと子を起動する依頼である。' '席を外せる一言'
 has_text "$seat" '`実装して`、`レビューして直して`、`指摘に対応して`、`仕様だけ先に`、セッション完了まで進めて SPEC / REVIEW / ASK を消す依頼である。' '席を外せる一言'
+lacks_text "$seat" '出す依頼は、ゲートのあと子を起動する全部である。' '席を外せる一言'
+lacks_text "$seat" '序盤ゲートが終わり、最初の子を起動する直前に、PdM はユーザへ一文を出す。' '席を外せる一言'
 
 has_text "$seat" '質問一覧が空で ASK ファイルを作らないときも出す。' '席を外せる一言'
 has_text "$seat" 'そのときの `判断:` は `なし` である。' '席を外せる一言'
-has_text "$seat" '同じタイトルの ASK が既に `status: done` で、序盤ゲートをやり直さない再開でも出す。' '席を外せる一言'
+has_text "$seat" '同じタイトルの ASK が既に `status: done` で、序盤ゲートをやり直さない再開でも、そのセッションで最初に子を起動する直前なら出す。' '席を外せる一言'
+lacks_text "$seat" '同じタイトルの ASK が既に `status: done` で、序盤ゲートをやり直さない再開でも出す。' '席を外せる一言'
 
 has_text "$seat" '`レビューして` 単独では出さない。' '席を外せる一言'
+lacks_text "$seat" '`レビューして` 単独では出す。' '席を外せる一言'
+lacks_text "$seat" '`レビューして` 単独でも出す。' '席を外せる一言'
 has_text "$seat" '`解決済みを掃除して` では出さない。' '席を外せる一言'
 has_text "$seat" '序盤ゲートの打ち切り（`abandoned`）では出さない。' '席を外せる一言'
-has_text "$seat" '`choose` で子を起動しないときも出さない。' '席を外せる一言'
+has_text "$seat" '`choose` の停止そのものでは出さない。' '席を外せる一言'
+lacks_text "$seat" '`choose` で子を起動しないときも出さない。' '席を外せる一言'
+has_text "$seat" '子を起動せずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。' '席を外せる一言'
 has_text "$seat" '子の再起動では出さない。' '席を外せる一言'
 has_text "$seat" '`review` / `fix` / `retro` / `cleanup` の各子の直前には重ねて出さない。' '席を外せる一言'
 
-has_text "$steps" '最初の子を起動する直前に、下の「席を外せる一言」を1回だけユーザへ出す。' '手順'
+has_text "$steps" 'そのセッションで最初に子を起動する直前に、下の「席を外せる一言」を1回だけユーザへ出す。' '手順'
+has_text "$steps" '自分でやったステップのあとでも、そのセッションで最初に子を起動する直前なら出す。' '手順'
+lacks_text "$steps" '自分でやったステップのあとでも出す。' '手順'
 has_text "$steps" '出す条件と出さない経路はその節に従う。' '手順'
+has_text "$steps" '席を外せる一言は「席を外せる一言」の節に従う。' '手順'
+lacks_text "$steps" '自分でやるときは出さない。' '手順'
 
-lacks_text "$report" '席を外して' '報告フォーマット'
+has_text "$sessions" 'ASK が無い resume と、題名の無い `続き` でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。' '未完了セッション'
+has_text "$sessions" 'この停止そのものでは席を外せる一言も出さない。' '未完了セッション'
+has_text "$sessions" 'その続きで最初に子を起動する直前の一文は「席を外せる一言」に従う。' '未完了セッション'
+has_text "$sessions" 'この再開でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。' '未完了セッション'
+
+require_count "$gate" 'この段では出さない' 2 '序盤ゲート'
+has_text "$gate" '席を外せる一言も出さない。未回答の項目を報告する。' '序盤ゲート'
+has_text "$gate" 'この再起動では「席を外せる一言」を出さない。' '序盤ゲート'
+
+expect_drop_fails '席を外せる一言' "$seat" 'ASK が無い resume、題名の無い `続き`、`choose` の選択後の resume でも、そのセッションで最初に子を起動する直前なら出す。'
+expect_drop_fails '席を外せる一言' "$seat" 'この判定より優先する明示の例外である。'
+expect_drop_fails '席を外せる一言' "$seat" '子を起動せずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。'
+expect_drop_fails '席を外せる一言' "$seat" '自分でやったステップのあとでも、そのセッションで最初に起動する子の直前には出す。'
+expect_count_drop_fails "$gate" 'この段では出さない' 2 '序盤ゲート'
+expect_drop_fails '序盤ゲート' "$gate" '席を外せる一言も出さない。未回答の項目を報告する。'
+expect_drop_fails '序盤ゲート' "$gate" 'この再起動では「席を外せる一言」を出さない。'
+expect_drop_fails '未完了セッション' "$sessions" 'この停止そのものでは席を外せる一言も出さない。'
+expect_drop_fails '未完了セッション' "$sessions" 'この再開でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。'
+
+expect_report_items "$report"
+noted="${report}"$'\n''席を外せる一言は報告に含めない。'
+expect_report_items "$noted"
+expect_report_template "$report"
+expect_report_template "$noted"
+set +e
+(
+  expect_report_items "${report}"$'\n''- 席を外して: よい'
+) >/dev/null 2>&1
+extra_rc=$?
+set -e
+[[ "$extra_rc" -eq 1 ]] || fail "報告フォーマット fixture with an extra item should exit 1 (got ${extra_rc})"
+
+expect_template_mutation_fails() {
+  local label="$1" mutated="$2" rc
+  set +e
+  (
+    expect_report_template "$mutated"
+  ) >/dev/null 2>&1
+  rc=$?
+  set -e
+  [[ "$rc" -eq 1 ]] || fail "$label should exit 1 (got ${rc})"
+}
+
+expect_template_mutation_fails 'コロン付きの10個目' "$(printf '%s\n' "$report" | insert_before_fence_close '- 席を外して: よい')"
+expect_template_mutation_fails 'コロン無しの10個目' "$(printf '%s\n' "$report" | insert_before_fence_close '- 席を外して')"
+expect_template_mutation_fails '- 次: の値に一文' "$(printf '%s\n' "$report" | sed 's/^\(- 次: .*\)>$/\1席を外してよい。>/')"
+
 lacks_text "$(cat "$skill")" 'ここから先は対話がありません。席を外して大丈夫です。' 'SKILL.md'
 lacks_text "$(cat "$skill")" 'ASK は終わりました。このあとはこちらの判断で進めます。席を外して大丈夫です。' 'SKILL.md'
 

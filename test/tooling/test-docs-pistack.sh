@@ -57,6 +57,36 @@ lacks docs/adr/retrospective.md '`KEEP`（git 追跡）'
 lacks skills/ichy-retrospective/SKILL.md 'git 追跡のため KEEP'
 has skills/ichy-retrospective/SKILL.md '解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない'
 
+retro_adr004_decision="$(awk '
+  /^## ADR-004 / { on = 1; next }
+  /^## / && on { exit }
+  on && /^- 決定:/ { print; exit }
+' docs/adr/retrospective.md)"
+[[ -n "$retro_adr004_decision" ]] || fail "retrospective ADR-004 decision line missing"
+case "$retro_adr004_decision" in
+  *'no RETRO` で `KEEP` になるセッション'*) ;;
+  *) fail "retrospective ADR-004 decision should include no RETRO KEEP sessions" ;;
+esac
+case "$retro_adr004_decision" in
+  *'`DELETE` 行と `no RETRO` の `KEEP` 行を読む'*) ;;
+  *) fail "retrospective ADR-004 decision should enumerate DELETE and no RETRO KEEP lines" ;;
+esac
+lacks docs/adr/retrospective.md 'DELETE 行を読むだけにする'
+
+spec_cleanup_002='.pistack/sessions/2026-12-04-cleanupはgit管理下を気にしない-002-SPEC.md'
+[[ -f "$spec_cleanup_002" ]] || fail "$spec_cleanup_002 missing"
+spec_out_scope="$(awk '
+  /^### やらないこと/ { on = 1; next }
+  /^### / && on { exit }
+  on { print }
+' "$spec_cleanup_002")"
+case "$spec_out_scope" in
+  *'ADR-004'*) ;;
+  *) fail "$spec_cleanup_002 out-of-scope should mention ADR-004 exclusions" ;;
+esac
+echo "$spec_out_scope" | grep -qF 'ADR-002 の当該語以外。' &&
+  fail "$spec_cleanup_002 still says ADR-002 only in out-of-scope"
+
 for doc in README.md skills/*/SKILL.md; do
   lacks "$doc" 'NEW_REVIEW_TMP_DIR'
   lacks "$doc" 'LIST_FINDINGS_TMP_DIR'

@@ -29,13 +29,14 @@ supersedes: []
 
 - 削除判定から git 追跡を外す。`--allow-tracked` はオプションごと削除する。
 - 共有の保存先の一文、ichy-cleanup の手順と判定、ichy-mode の `--allow-tracked` 指示、`list-retro-targets.sh` の KEEP 分岐、`docs/adr/cleanup.md` ADR-002 の当該語を、この挙動に合わせる。
+- `skills/ichy-retrospective/SKILL.md` の対象条件と `docs/adr/retrospective.md` ADR-004 の決定・影響文を、追跡を削除条件にしない形に合わせる。
 - 対応する自動テストを更新する。
 
 ### やらないこと
 
 - 未解決、spec only、未レビューの新しい SPEC、RETRO 未保存、`--keep-latest`、`--keep-superseded`、閉じていないフェンスの扱い。
 - `git add` / `git commit` / `git checkout`。削除方法を `rm` 以外に変えること。
-- RETRO 本文。ADR-002 の当該語以外。
+- RETRO 本文。ADR-002 の当該語と ADR-004 の決定・影響文以外。
 - 範囲外のスキルと無関係なリファクタ。
 
 ## 4. 要件
@@ -49,6 +50,7 @@ supersedes: []
 - [x] FR-005: 6つの SKILL.md（ichy-cleanup / ichy-review / ichy-execute / ichy-ask / ichy-fix / ichy-mode）の保存先の一文は同じで、git 管理下かどうかを削除条件にしない、と書く。`--allow-tracked` は書かない。
 - [x] FR-006: `list-retro-targets.sh` は `no RETRO for this session; run ichy-retrospective first` の KEEP を蒸留対象のまま読む。`tracked by git` の KEEP は読まない。
 - [x] FR-007: `docs/adr/cleanup.md` ADR-002 から `--allow-tracked` を外す。`--force` は書かない、は残す。ADR-002 の他の文は変えない。
+- [x] FR-008: `docs/adr/retrospective.md` ADR-004 の決定は、`DELETE` 行と `no RETRO` の `KEEP` 行の両方を列挙対象と書く。影響文も同じ。`test/tooling/test-docs-pistack.sh` が決定行と SPEC のスコープを固定する。
 
 ### 非機能要件
 
@@ -67,10 +69,11 @@ supersedes: []
 - [x] AC-006: 6つの SKILL.md が同じ保存先の一文を持ち、その文は git 管理下かどうかを削除条件にしない、と書き、どのファイルにも `--allow-tracked` は無い。ichy-mode の手順とタスク文にも `--allow-tracked` は無い。
 - [x] AC-007: `list-retro-targets.sh` は `tracked by git` を分岐に持たず、`no RETRO for this session` の分岐は残る。git 管理下で RETRO が無い解決済みセッションは TARGET になり、cleanup の理由は no RETRO である。must-fix が open の追跡セッションは TARGET にならない。git 管理下で一致する RETRO がある解決済みセッションは DELETE であり TARGET である。
 - [x] AC-008: `docs/adr/cleanup.md` の ADR-002 に `--allow-tracked` は無く、`--force` は書かない、は残る。
+- [x] AC-009: `test/tooling/test-docs-pistack.sh` が ADR-004 の決定行（`no RETRO` の `KEEP` も読む、決定に `DELETE` 行だけ、が無い）と、SPEC 002 の「やらないこと」に ADR-004 の決定・影響文の除外があることを固定する。
 
 ## 6. 設計方針
 
-- 変更するファイル / モジュール: `skills/ichy-cleanup/scripts/cleanup-reviews.sh`、`skills/ichy-cleanup/SKILL.md`、`skills/ichy-review/SKILL.md`、`skills/ichy-execute/SKILL.md`、`skills/ichy-ask/SKILL.md`、`skills/ichy-fix/SKILL.md`、`skills/ichy-mode/SKILL.md`、`skills/ichy-retrospective/scripts/list-retro-targets.sh`、`docs/adr/cleanup.md`、`test/ichy-cleanup/test-cleanup-reviews.sh`、`test/ichy-mode/test-session-cleanup.sh`、`test/ichy-retrospective/test-list-retro-targets.sh`、`test/tooling/test-docs-pistack.sh`。
+- 変更するファイル / モジュール: `skills/ichy-cleanup/scripts/cleanup-reviews.sh`、`skills/ichy-cleanup/SKILL.md`、`skills/ichy-review/SKILL.md`、`skills/ichy-execute/SKILL.md`、`skills/ichy-ask/SKILL.md`、`skills/ichy-fix/SKILL.md`、`skills/ichy-mode/SKILL.md`、`skills/ichy-retrospective/SKILL.md`、`skills/ichy-retrospective/scripts/list-retro-targets.sh`、`docs/adr/cleanup.md`、`docs/adr/retrospective.md`、`test/ichy-cleanup/test-cleanup-reviews.sh`、`test/ichy-mode/test-session-cleanup.sh`、`test/ichy-retrospective/test-list-retro-targets.sh`、`test/tooling/test-docs-pistack.sh`。
 - 既存パターンとの整合: 未知オプションは既存の `--*` 分岐（exit 1 と usage）。KEEP 理由の優先順は追跡の分岐を抜くだけ。共有の一文は `test-docs-pistack.sh` の `canonical` で揃える。
 - データ・API・権限: 削除は作業ツリーの `rm`。git の索引は触らない。
 - 代替案と却下理由: `--allow-tracked` を残して無視する案は、Q-001 の回答がオプションごと削除であるため却下した。ADR 全体の書き換えは、Q-002 が当該語だけであるため却下した。
@@ -88,6 +91,7 @@ supersedes: []
 | AC-006 | unit | 6 SKILL と ichy-mode の手順 | 同じ一文、フラグ無し |
 | AC-007 | integration | list-retro-targets | no RETRO 分岐だけ、追跡は TARGET 判定を変えない |
 | AC-008 | unit | ADR-002 | 当該語だけ消える |
+| AC-009 | unit | test-docs-pistack | ADR-004 決定行と SPEC スコープ |
 
 - 自動化できない残余と理由: なし。
 - 手動で確認する場合の操作と合格条件: なし。
@@ -109,3 +113,4 @@ supersedes: []
 | 2026-12-04 | 002 | 初版 |
 | 2026-12-04 | 002 | 初回実装。status を implemented にした |
 | 2026-12-04 | 002 | ADR-004 の影響文を、`DELETE` に加え `no RETRO` の `KEEP` も蒸留対象として読む、に直した。`skills/ichy-retrospective/SKILL.md` の対象条件も同じにした |
+| 2026-12-05 | 002 | ichy-fix R-001 / R-002。ADR-004 決定行の追随、スコープ（やること・やらないこと・FR-008 / AC-009・設計方針）を実装と整合 |

@@ -41,7 +41,7 @@ slug: "retrospective"
 - status: accepted
 - source: ichy-retrospective D-004
 - 背景: 削除可能かどうかの判定を retro 側で二重実装すると、cleanup とずれる。
-- 決定: 単独起動の既定対象は cleanup のドライランが `DELETE` と判定したセッション。PdM からは引数のセッションを対象にする。列挙はドライラン出力の `DELETE` 行を読むだけにする。
+- 決定: 単独起動の既定対象は、cleanup のドライランが `DELETE` と判定したセッション、および解決済みだが `no RETRO` で `KEEP` になるセッション。PdM からは引数のセッションを対象にする。列挙はドライラン出力の `DELETE` 行と `no RETRO` の `KEEP` 行を読む。
 - 理由: 判定の正が1か所になり、cleanup の条件変更に自動で追随する。
 - 影響: 対象列挙は cleanup の出力形式に依存する。`DELETE` に加え、`no RETRO` の `KEEP` も蒸留対象として読む。git 追跡は削除条件ではない。
 

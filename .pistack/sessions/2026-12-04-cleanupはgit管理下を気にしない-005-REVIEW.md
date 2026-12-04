@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "未コミット差分: skills/ichy-cleanup/scripts/cleanup-reviews.sh, skills/ichy-cleanup/SKILL.md, skills/ichy-review/SKILL.md, skills/ichy-execute/SKILL.md, skills/ichy-ask/SKILL.md, skills/ichy-fix/SKILL.md, skills/ichy-mode/SKILL.md, skills/ichy-retrospective/SKILL.md, skills/ichy-retrospective/scripts/list-retro-targets.sh, docs/adr/cleanup.md, docs/adr/retrospective.md, test/ichy-cleanup/test-cleanup-reviews.sh, test/ichy-mode/test-session-cleanup.sh, test/ichy-mode/test-fetch-origin.sh, test/ichy-retrospective/test-list-retro-targets.sh, test/tooling/test-docs-pistack.sh"
 scope: "前回 004-REVIEW の R-001〜R-004 の解消確認と、本セッションの変更（git 追跡判定の撤去、`--allow-tracked` の削除、ADR-004 / ichy-retrospective の対象条件）の再確認"
 severity: { critical: 0, high: 0, medium: 2, low: 0, info: 0 }
-status: open
+status: fixed
 supersedes: ["2026-12-04-cleanupはgit管理下を気にしない-004-REVIEW.md"]
 ---
 
@@ -57,7 +57,7 @@ R-001 / R-003 / R-004 は解消。R-002 は名指しの2ファイルを「やら
 - 根拠: `docs/adr/retrospective.md:45`「列挙はドライラン出力の `DELETE` 行を読むだけにする」、`:46`「`DELETE` に加え、`no RETRO` の `KEEP` も蒸留対象として読む」。`skills/ichy-retrospective/scripts/list-retro-targets.sh:57` が `*'<- no RETRO for this session; run ichy-retrospective first')` で slug を拾う。`test/ichy-retrospective/test-list-retro-targets.sh:272-273` が両分岐（旧語なし・`no RETRO` あり）を固定する。`skills/ichy-retrospective/SKILL.md:26,76` も `no RETRO` の KEEP を対象と書く。
 - 修正案: `docs/adr/retrospective.md:45` の決定を「単独起動の既定対象は、cleanup のドライランが `DELETE` と判定したセッション、および解決済みだが `no RETRO` で `KEEP` になるセッション。…列挙はドライラン出力の `DELETE` 行と `no RETRO` の `KEEP` 行を読む。」に直す。振る舞いは変えない（実装は既にその形）。
 - 確認方法: unit（docs 文面の固定）: `test/tooling/test-docs-pistack.sh` の ADR-004 検査に、`決定:` 行を同じ `awk` で抽出して `no RETRO` の `KEEP` を読む旨を `has` し、`DELETE` 行だけ、を `lacks` する assert を足す。`test/ichy-retrospective/test-list-retro-targets.sh` の既存ケースで TARGET が変わらないことを確認する。自動化できない残余とその理由: なし。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [medium] SPEC 002 が ADR-004 と ichy-retrospective の変更を範囲に取り込んでおらず、「ADR-002 の当該語以外」が変更履歴と矛盾する
 
@@ -67,7 +67,7 @@ R-001 / R-003 / R-004 は解消。R-002 は名指しの2ファイルを「やら
 - 根拠: `...-002-SPEC.md:38`「RETRO 本文。ADR-002 の当該語以外。」、`:31`（やること: `docs/adr/cleanup.md` ADR-002 の当該語まで）、`:83`（設計方針の変更ファイル一覧に retrospective の2ファイルが無い）、`:101`（実装メモの変更ファイルには2ファイルがある）、`:103`（残課題: ADR-004 の影響文を直した）、`:111`（変更履歴: ADR-004 と SKILL の対象条件を直した）。
 - 修正案: 「やらないこと」を「RETRO 本文。ADR-002 の当該語と ADR-004 の影響文以外。」に直し（または当該行から `ADR-002 の当該語以外` を削る）、「やること」に「`skills/ichy-retrospective/SKILL.md` の対象条件と `docs/adr/retrospective.md` ADR-004 の影響文を、追跡を削除条件にしない形に合わせる」を1行足し、`検証` の FR / AC に docs 文面の固定（`test/tooling/test-docs-pistack.sh`）を1項目足す。設計方針の変更ファイル一覧にも2ファイルを加える。振る舞いは変えない。
 - 確認方法: unit（docs 文面の固定）: `test/tooling/test-docs-pistack.sh` に、SPEC 002 の「やらないこと」節を抽出して `ADR-002 の当該語以外` が単独で残っていないこと（または ADR-004 の影響文が除外に含まれること）を assert する検査を足す。層は unit（`test/tooling/`）。自動化できない残余とその理由: なし。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -102,3 +102,6 @@ R-001 / R-003 / R-004 は解消。R-002 は名指しの2ファイルを「やら
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+- 2026-12-05 / R-001 / ADR-004 の決定行を、`DELETE` 行と `no RETRO` の `KEEP` 行の両方を列挙対象と書く形に直した。`test/tooling/test-docs-pistack.sh` で決定行を固定し、`DELETE 行を読むだけ` を lacks した。 / `env -u ICHY_MODE_SUBAGENT bash test/tooling/test-docs-pistack.sh` → OK。`env -u ICHY_MODE_SUBAGENT bash test/ichy-retrospective/test-list-retro-targets.sh` → OK。`env -u ICHY_MODE_SUBAGENT bash scripts/verify.sh` → verify: all checks passed。 / `docs/adr/retrospective.md`、`test/tooling/test-docs-pistack.sh`
+- 2026-12-05 / R-002 / SPEC 002 のやること・やらないこと・設計方針・FR-008 / AC-009・変更履歴を ADR-004 と ichy-retrospective の範囲に合わせた。`test-docs-pistack.sh` で「やらないこと」の ADR-004 除外を固定した。 / 同じ verify.sh → pass。 / `.pistack/sessions/2026-12-04-cleanupはgit管理下を気にしない-002-SPEC.md`、`test/tooling/test-docs-pistack.sh`
