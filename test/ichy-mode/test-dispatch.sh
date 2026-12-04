@@ -922,15 +922,19 @@ assert_status 9 "$ec" "an invalid fallback keeps the child status"
 assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
   "an invalid fallback is not a usage limit"
 
-printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/unread.conf"
-chmod 000 "$tmpd/unread.conf"
+# mode 000 is still readable by root. read_value uses [[ -r ]], so this
+# fixture has to be unreadable to the current process. A symlink loop fails
+# that check for every uid.
+ln -s unread.conf "$tmpd/unread.conf"
+if [[ -r "$tmpd/unread.conf" ]]; then
+  fail "unreadable fallback fixture is readable"
+fi
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/unread.conf" \
   bash "$D" review --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
 ec=$?
 set -e
-chmod 644 "$tmpd/unread.conf" || true
 assert_status 9 "$ec" "an unreadable fallback keeps the child status"
 assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
   "an unreadable fallback is not a usage limit"
