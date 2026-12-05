@@ -237,11 +237,10 @@ do
   assert_contains "$effort_section" "$needle" "hosts effort section mentions: $needle"
 done
 
-line64="$(sed -n '64p' "$hosts_doc")"
-line104="$(sed -n '104p' "$hosts_doc")"
-[[ "$line64" == *'.pistack/'* ]] || fail "hosts.md line 64 should still name .pistack/"
-[[ "$line104" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] ||
-  fail "hosts.md line 104 should keep the historical citation"
+# 行番号は文書の追記で動くので、内容で確かめる。
+grep -qF '.pistack/sessions/' "$hosts_doc" || fail "hosts.md should still name .pistack/sessions/"
+grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' "$hosts_doc" ||
+  fail "hosts.md should keep the historical citation"
 
 setup_doc="$ROOT/skills/ichy-setup/SKILL.md"
 assert_not_contains "$(cat "$setup_doc")" "effort-slug.sh" "setup skill does not gain the launch override"

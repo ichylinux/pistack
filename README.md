@@ -138,7 +138,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典�
 
 ### ichy-mode
 
-依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
+依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
 
 [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md)
 

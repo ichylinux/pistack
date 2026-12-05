@@ -109,16 +109,16 @@ readme_tmp="$(grep -o -- 'tmp/pistack' README.md | wc -l | tr -d ' ' || true)"
 lacks README.md 'カレントの `tmp/pistack/`'
 lacks README.md '実行ディレクトリに `tmp/` があれば'
 
-line64="$(sed -n '64p' shared/hosts.md)"
-line104="$(sed -n '104p' shared/hosts.md)"
-[[ "$line64" == *'.pistack/'* ]] || fail "shared/hosts.md line 64 should name .pistack/"
-[[ "$line64" != *'tmp/pistack'* ]] || fail "shared/hosts.md line 64 must not name tmp/pistack"
-[[ "$line104" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] ||
-  fail "shared/hosts.md line 104 should keep the historical citation"
+# 行番号は文書の追記で動くので、内容で確かめる（セッション採番の行は .pistack/ を名指し、tmp/pistack を名指さない）。
+sessions_line="$(grep -F '`.pistack/sessions/` の採番' shared/hosts.md || true)"
+[[ "$sessions_line" == *'.pistack/'* ]] || fail "shared/hosts.md session numbering line should name .pistack/"
+[[ "$sessions_line" != *'tmp/pistack'* ]] || fail "shared/hosts.md session numbering line must not name tmp/pistack"
+grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' shared/hosts.md ||
+  fail "shared/hosts.md should keep the historical citation"
 host_hits="$(grep -nF 'tmp/pistack' shared/hosts.md)"
 host_n="$(printf '%s\n' "$host_hits" | grep -c . || true)"
 [[ "$host_n" -eq 1 ]] || fail "shared/hosts.md should mention tmp/pistack once (got $host_n)"
-[[ "$host_hits" == 104:* ]] || fail "the only tmp/pistack mention in shared/hosts.md should be line 104 (got $host_hits)"
+[[ "$host_hits" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] || fail "the only tmp/pistack mention in shared/hosts.md should be the historical Q-003 citation (got $host_hits)"
 
 has skills/ichy-execute/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'
 lacks skills/ichy-execute/SKILL.md 'docs/specs/YYYY-MM-DD-<slug>.md'

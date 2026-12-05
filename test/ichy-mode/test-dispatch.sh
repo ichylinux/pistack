@@ -767,11 +767,10 @@ assert_contains "$(cat "$hosts_doc")" "model slug" "hosts names the non-pi slug"
 assert_contains "$(cat "$hosts_doc")" "exposeSessionEnvironment" "hosts names the bash session injection prerequisite"
 assert_contains "$(cat "$readme")" "子が終わると ichy-mode に戻す" "README restores ichy-mode"
 assert_not_contains "$(cat "$readme")" "親はずっと" "README no longer says the parent title stays"
-line64="$(sed -n '64p' "$hosts_doc")"
-line104="$(sed -n '104p' "$hosts_doc")"
-[[ "$line64" == *'.pistack/'* ]] || fail "hosts.md line 64 should still name .pistack/"
-[[ "$line104" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] ||
-  fail "hosts.md line 104 should keep the historical citation"
+# 行番号は文書の追記で動くので、内容で確かめる。
+grep -qF '.pistack/sessions/' "$hosts_doc" || fail "hosts.md should still name .pistack/sessions/"
+grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' "$hosts_doc" ||
+  fail "hosts.md should keep the historical citation"
 
 # --- usage limit: exit 5 only when that role's fallback is set -------------
 printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/quota.conf"

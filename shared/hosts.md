@@ -23,6 +23,10 @@ PdM が子の起動先を決めるときは、検出したホストで分岐す�
 - `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。エフォートだけは、その起動の判断で替える。渡し方は「子起動時のエフォート」。
 - `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、子の作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
 
+### セッション ID
+
+origin 取得の初回判定に使うエージェントセッション ID は、`CURSOR_SESSION_ID`、次に `PI_SESSION_ID` の順に読む。どちらも無いときは ID なしとして扱い、毎回取得する。
+
 ## 一覧
 
 | 項目 | pi | Cursor | Claude Code |
@@ -144,6 +148,13 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 ### Cursor / Claude Code
 
 `dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。保存した slug ではない。
+
+### 委譲の一言
+
+子を起動する直前に PdM が出す一文（ichy-mode の SKILL.md「委譲の一言」）の値も、報告と同じ書式・同じ取り方に従う。その起動に実際に渡す値であり、保存値ではない。子が自分で書いたモデルは使わない。
+
+- pi: 子を起動する前に、起動と同じ引数（`--title` / `--task` など）と、同じ前置の環境変数（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）で `dispatch.sh --dry-run` を1回実行し、出力の `provider=` / `model=` / `thinking=` を読む。`--dry-run` は子を起動せず、stderr の行も状態ファイルも作らない。値は報告の pi の書式で組む（model が空なら `inherit`、provider が空で model があれば `inherit/<model>`、thinking が空なら付けない）。その後、同じ前置で実際に起動する。
+- Cursor / Claude Code: Task / `Agent` に渡す model slug（エフォートを替えたあとの値）をそのまま使う。省略したときは `inherit`。effort は付けない。
 
 ## 子起動時のエフォート
 
