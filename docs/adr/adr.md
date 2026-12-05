@@ -123,11 +123,11 @@ slug: "adr"
 
 - id: ADR-012
 - status: accepted
-- source: adr後にretroを消す D-002
+- source: adr後にretroを消す D-002 ichy-adr後に残るretro D-001
 - 背景: 「決定がすべて正典へ書けた」を機械判定しないと、書けなかったファイルまで消える。
-- 決定: `parse-retro.sh` が exit 0 で決定 id を1件以上返し、フロントマターの `slug` が空でなく、各 id について正典のジャンルファイル（フラットな `<genre>.md` と分割後の `<genre>/<part>.md`）に `- source:` の値が `<slug> <id>` を含む行があるファイルだけを消す。索引 `README.md` の行は根拠にしない。
-- 理由: 索引は決定の本文を持たない。分割 part は `apply-adr.sh` が source を書く場所なので根拠にする。決定節が無い、フィールドが複数行、id が重複、symlink、決定が0件、`slug` が無い、いずれかの source が欠けるときは消さない。
-- 影響: `common.sh` にフロントマターの `slug` を読む関数を足す。索引だけに source があるファイル、source の slug が違うファイル、今回の apply が失敗して source が揃わないファイルは残る。
+- 決定: parse-retro.sh が exit 0 で決定 id を1件以上返し、フロントマターの slug が空でなく、各 id について正典のジャンルファイル（フラットな <genre>.md と分割後の <genre>/<part>.md）に - source: の値が <slug> <id> を含むファイルだけを消す。照合は行全体の完全一致ではなく、- source: 行の残りを <slug> <id> のペアに分けて行う。1行に複数のペアを並べてよい。索引 README.md の行は根拠にしない。
+- 理由: 索引は決定の本文を持たない。分割 part は apply-adr.sh が source を書く場所なので根拠にする。決定節が無い、フィールドが複数行、id が重複、symlink、決定が0件、slug が無い、いずれかの source が欠けるときは消さない。行単位の完全一致にすると、複数の RETRO を1つの ADR にまとめた節でペアが1行に並び、写し終えていても欠けと判定される（実測では17件が kept、単独ペアを持つ7件だけが削除された）。
+- 影響: common.sh にフロントマターの slug を読む関数を足す。索引だけに source があるファイル、source の slug が違うファイル、今回の apply が失敗して source が揃わないファイルは残る。照合をペア単位にしたことで、複数ペアを1行に書いた既存の ADR を書き直さずに削除できる。照合ロジックにはテストを足す。SKILL.md の --source の書式（1行に複数ペアを並べるのを禁じていない）は変えない。
 
 ## ADR-013 削除は apply の成功ごとではなく、写し終えたあとの delete-retro.sh で行う
 

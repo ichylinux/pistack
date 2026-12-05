@@ -115,3 +115,23 @@ slug: "verify"
 - 理由: quota-fallback のテストが python3 を要求し、nodejs には含まれない。
 - 影響: `./scripts/verify-bash32.sh` は `verify: all checks passed`（`test-dispatch: OK`、`test-quota-fallback: OK`）。
 
+## ADR-012 ホスト固有の語は shared/hosts.md にだけ置き、SKILL.md には書かない
+
+- id: ADR-012
+- status: accepted
+- source: cleanup用staffロール追加 D-004
+- 背景: verify.sh が落ちた。原因は ichy-mode/SKILL.md に CURSOR_SESSION_ID があり、drift テストの禁止語と test-fetch-origin.sh の必須文字列が食い違っていたこと。該当文は以前から HEAD にあり、直近の変更の差分ではなかった。
+- 決定: ホスト固有トークンを SKILL.md から外し、shared/hosts.md に節として移す。test-fetch-origin.sh の検査先も shared/hosts.md に向ける。
+- 理由: リポジトリ方針が「ホスト差分は HOSTS.md にだけ書く」であり、drift テストはその方針を機械的に検査している。検査の食い違いは方針側に寄せれば解ける。
+- 影響: ドキュメントの正本が1箇所に戻り、drift テストと fetch-origin テストが同時に通る。HOSTS.md にスクリプト名を書くと別の検査が落ちるため、スクリプト名は書かない。
+
+## ADR-013 ドキュメントの行番号を固定したテストは、内容の検査に直す
+
+- id: ADR-013
+- status: accepted
+- source: 委譲時にモデルを伝える D-005
+- 背景: 既存のテストが shared/hosts.md などの行番号を固定して検査しており、追記のたびに失敗していた。
+- 決定: ichy-mode の dispatch / effort-slug のテストと tooling の docs 検査で、行番号固定を内容検査に置き換える。
+- 理由: ドキュメントへの追記のたびにテストが壊れるのを防ぐ。
+- 影響: 以後の hosts.md や SKILL.md への追記で、これらのテストは行番号起因では落ちない。
+

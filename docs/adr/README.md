@@ -70,8 +70,14 @@
 | セッション進行と retro / cleanup | [ADR-014](ichy-mode.md#adr-014-自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す) | 自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-015](ichy-mode.md#adr-015-スキル説明の「各ステップは子」は現状のまま残す) | スキル説明の「各ステップは子」は現状のまま残す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-016](ichy-mode.md#adr-016-cleanup-の削除コミットは-commit-modesh-が-none-でも行い、子への制約に例外として明記する) | cleanup の削除コミットは commit-mode.sh が none でも行い、子への制約に例外として明記する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-017](ichy-mode.md#adr-017-別セッションの未コミット差分は範囲外とし、変更も評価もしない) | 別セッションの未コミット差分は範囲外とし、変更も評価もしない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-018](ichy-mode.md#adr-018-1周で解消するのは-must-fix-だけにし、low-と-info-は持ち越す) | 1周で解消するのは must-fix だけにし、low と info は持ち越す | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
+| モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
+| モデル表示 | [ADR-004](model-display.md#adr-004-委譲の一言は「席を外せる一言」と別の規則にし、席を外せる一言は変えない) | 委譲の一言は「席を外せる一言」と別の規則にし、席を外せる一言は変えない | accepted | model-display.md |
+| モデル表示 | [ADR-005](model-display.md#adr-005-委譲の一言の値は、その起動に実際に渡す値。書式は報告のモデル行と同じ) | 委譲の一言の値は、その起動に実際に渡す値。書式は報告のモデル行と同じ | accepted | model-display.md |
+| モデル表示 | [ADR-006](model-display.md#adr-006-値の取り方はホスト正本にだけ書き、pi-は既存の-dispatchsh---dry-run-を使う) | 値の取り方はホスト正本にだけ書き、pi は既存の dispatch.sh --dry-run を使う | accepted | model-display.md |
 | 起動時の origin 同期 | [ADR-001](origin-sync.md#adr-001-起動時に-fetch-し、originhead-の既定ブランチへ作業ツリーを合わせる) | 起動時に fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-002](origin-sync.md#adr-002-取得に失敗したら止め、子を起動しない) | 取得に失敗したら止め、子を起動しない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-003](origin-sync.md#adr-003-合わせられないときは止め、作業ツリーを動かさない) | 合わせられないときは止め、作業ツリーを動かさない | accepted | origin-sync.md |
@@ -93,10 +99,16 @@
 | レビューレポートの探索と旧形式 | [ADR-001](review-reports.md#adr-001-旧形式を新形式へ移す手順を消す) | 旧形式を新形式へ移す手順を消す | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-002](review-reports.md#adr-002-件数通知（legacy-reports-ignored）は残す) | 件数通知（legacy report(s) ignored）は残す | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-003](review-reports.md#adr-003-移行テストを「手順を実行しない」テストに変える) | 移行テストを「手順を実行しない」テストに変える | accepted | review-reports.md |
+| セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
+| セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
+| セッション slug の上限 | [ADR-003](session-slug.md#adr-003-上限を超える共有連番フィクスチャは、新しい上限内へ縮める) | 上限を超える共有連番フィクスチャは、新しい上限内へ縮める | accepted | session-slug.md |
 | ichy-setup のホスト別設定 | [ADR-001](setup.md#adr-001-他ホストの-slug-フラグは-exit-2-で拒否する) | 他ホストの slug フラグは exit 2 で拒否する | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-002](setup.md#adr-002-既存の他ホストの-slug-設定は残す) | 既存の他ホストの slug 設定は残す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-003](setup.md#adr-003-テストは-exit-2-の拒否だけを足し、--host-明示の通過ケースは足さない) | テストは exit 2 の拒否だけを足し、--host 明示の通過ケースは足さない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-004](setup.md#adr-004-受理条件は-slug-フラグのセクションと選択したホストの一致) | 受理条件は slug フラグのセクションと選択したホストの一致 | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-005](setup.md#adr-005-汎用ロール-staff-を新設し、cleanup-を-staff-に移す) | 汎用ロール staff を新設し、cleanup を staff に移す | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-006](setup.md#adr-006-staff-の入居条件は判断の所在であり、作業の軽重ではない) | staff の入居条件は判断の所在であり、作業の軽重ではない | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-007](setup.md#adr-007-ロールを足すときはモデル値も同時に決め、実投入は-pdm-に任せる) | ロールを足すときはモデル値も同時に決め、実投入は PdM に任せる | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-001](title.md#adr-001-io-は-nodefs-の-default-export-のプロパティ経由で呼ぶ) | IO は node:fs の default export のプロパティ経由で呼ぶ | accepted | title.md |
 | pistack タイトル拡張 | [ADR-002](title.md#adr-002-size-だけの変化は新規断言せず、mtime-と-size-をキャッシュキーにし続ける) | size だけの変化は新規断言せず、mtime と size をキャッシュキーにし続ける | accepted | title.md |
@@ -116,3 +128,5 @@
 | 検証と文書契約 | [ADR-009](verify.md#adr-009-完了の確認は契約テストだけにし、チャット発話の手動確認は残さない) | 完了の確認は契約テストだけにし、チャット発話の手動確認は残さない | accepted | verify.md |
 | 検証と文書契約 | [ADR-010](verify.md#adr-010-検証コマンドは-cursor_agent-と-ichy_mode_subagent-を外して実行する) | 検証コマンドは CURSOR_AGENT と ICHY_MODE_SUBAGENT を外して実行する | accepted | verify.md |
 | 検証と文書契約 | [ADR-011](verify.md#adr-011-verify-bash32-のコンテナに-python3-を入れる) | verify-bash32 のコンテナに python3 を入れる | accepted | verify.md |
+| 検証と文書契約 | [ADR-012](verify.md#adr-012-ホスト固有の語は-sharedhostsmd-にだけ置き、skillmd-には書かない) | ホスト固有の語は shared/hosts.md にだけ置き、SKILL.md には書かない | accepted | verify.md |
+| 検証と文書契約 | [ADR-013](verify.md#adr-013-ドキュメントの行番号を固定したテストは、内容の検査に直す) | ドキュメントの行番号を固定したテストは、内容の検査に直す | accepted | verify.md |
