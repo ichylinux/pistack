@@ -1063,6 +1063,105 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   eq(titles.at(-1).includes("\u001b"), false, "the waiting title has no ESC");
 }
 
+// 31. aborted の agent_settled でも末尾は待ちの親タイトルになる
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.agent_settled({ aborted: true }, ctx);
+  eq(titles.at(-1), waitingTitle(`${BASE} · ichy-review`), "an aborted settle writes the waiting parent title");
+}
+
+// 32. settle のあと状態ファイルが現れると子の実行中タイトルになり、消えると待ちの親に戻る
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.agent_settled({}, ctx);
+  eq(titles.at(-1), waitingTitle(`${BASE} · ichy-mode`), "the parent is waiting before a late state file");
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-after-settle`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    eq(await waitUntil(() => titles.at(-1) === childTitle), true, "a state file after settle shows the running child title");
+    unlinkSync(state);
+    eq(
+      await waitUntil(() => titles.at(-1) === waitingTitle(`${BASE} · ichy-mode`)),
+      true,
+      "removing the state file after settle restores the waiting parent title",
+    );
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// 33. active が無いまま overlay が出て消えると、記号なしの base に戻る
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await h.session_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-no-active`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    eq(await waitUntil(() => titles.at(-1) === childTitle), true, "an overlay appears with no active skill");
+    unlinkSync(state);
+    eq(await waitUntil(() => titles.at(-1) === BASE), true, "removing that overlay restores the unmarked base title");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// 34. settle 後の session_info_changed は待ちの記号のまま書き直す
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.agent_settled({}, ctx);
+  const before = titles.length;
+  await h.session_info_changed({}, ctx);
+  eq(titles.length, before + 1, "session_info_changed after settle rewrites the title");
+  eq(titles.at(-1), waitingTitle(`${BASE} · ichy-review`), "session_info_changed after settle keeps the waiting mark");
+}
+
+// 35. overlay 中の thinking_level_select は子の実行中タイトルを置き換えない
+{
+  const { ctx, titles } = makeCtx({
+    model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+    thinkingLevel: "high",
+  });
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-think-overlay`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    eq(await waitUntil(() => titles.at(-1) === childTitle), true, "overlay is showing before thinking_level_select");
+    ctx.thinkingLevel = "low";
+    await h.thinking_level_select({ level: "low" }, ctx);
+    eq(titles.at(-1), childTitle, "thinking_level_select does not replace the child running title");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
 if (failures > 0) {
   console.error(`pistack-title: ${failures} failed, ${passed} passed`);
   process.exit(1);
