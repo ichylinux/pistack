@@ -87,7 +87,7 @@ bash "$S" set techlead --provider tl --model deepseek/tl --thinking low >/dev/nu
 assert_eq "tl" "$(get_value techlead provider)" "techlead provider roundtrip"
 assert_eq "deepseek/tl" "$(get_value techlead model)" "techlead model roundtrip"
 assert_eq "low" "$(get_value techlead thinking)" "techlead thinking roundtrip"
-bash "$S" set techlead --inherit >/dev/null
+ICHY_SETUP_HOST=pi bash "$S" set techlead --inherit >/dev/null
 assert_contains "$(cat "$tmpd/models.conf")" "techlead_model=inherit" "techlead records inherit"
 expect_status 1 "inherited techlead is unset for get" get techlead model
 
