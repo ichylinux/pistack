@@ -534,7 +534,7 @@ today="$(date +%Y-%m-%d)"
   printf -- '- セッション開始日: %s\n' "$session_date"
   printf '\n'
   printf '## 決定と理由\n\n'
-  printf '<!-- 決定ごとに1ブロック。「背景・決定・理由・影響」は ADR に切り出せる形で書く。 -->\n\n'
+  printf '<!-- 決定ごとに1ブロック。「背景・決定・理由・影響」は ADR に切り出せる形で書く。理由が書けない決定は D-### にしない。 -->\n\n'
   printf '### D-001 <決定の一行>\n\n'
   printf -- '- 背景:\n'
   printf -- '- 決定:\n'

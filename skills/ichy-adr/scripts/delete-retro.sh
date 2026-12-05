@@ -1,15 +1,19 @@
 #!/usr/bin/env bash
-# Delete a RETRO only after every decision is in the canonical ADR.
+# Delete a RETRO after it has been evaluated.
 #
-#   delete-retro.sh --docs <dir> [--dir <retros>] [retro.md]
+#   delete-retro.sh --docs <dir> [--skipped "D-002 D-005"] <retro.md>
+#   delete-retro.sh --docs <dir> [--dir <retros>]
 #
 # A path argument deletes that file only. Without one, each file listed by
 # list-retros.sh is judged on its own. A file is deleted when parse-retro.sh
 # returns one or more decision ids, the frontmatter slug is non-empty, and
-# every id appears as "- source: <slug> <id>" in a genre file. The index is
-# not evidence. Split parts are. The retrospecives directory is left in place.
-# Removal is rm of the working-tree file.
-# --docs is required. A path argument ignores --dir for selection.
+# every id is accounted for: it appears as "- source: <slug> <id>" in a genre
+# file, or it is listed in --skipped as a decision the caller judged unclear
+# and therefore did not write. The index is not evidence. Split parts are.
+# --skipped ids must exist in the file. The retrospecives directory is left in
+# place. Removal is rm of the working-tree file.
+# --docs is required. A path argument ignores --dir for selection. --skipped
+# needs a path argument, because the unclear ids differ per file.
 # Exit 0 when the requested file was deleted, or when a pathless run listed
 # nothing or deleted every listed file. Exit 1 when a file is kept or listing
 # or the canonical directory cannot be checked. Exit 2 on usage errors.
@@ -21,24 +25,36 @@ script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 usage() {
   cat >&2 <<'EOF'
-Delete a RETRO only after every decision is in the canonical ADR.
+Delete a RETRO after it has been evaluated.
 
-  delete-retro.sh --docs <dir> [--dir <retros>] [retro.md]
+  delete-retro.sh --docs <dir> [--skipped "D-002 D-005"] <retro.md>
+  delete-retro.sh --docs <dir> [--dir <retros>]
 
-A path deletes that file only. Without one, each listed RETRO is judged
-on its own. Prints "deleted: <path>" or "kept: <path>".
+A path deletes that file only. Every decision id must be covered by a
+"- source: <slug> <id>" line in a genre file, or listed in --skipped as
+judged unclear and left out of the canonical ADR. --skipped needs a path.
+Prints "deleted: <path>" or "kept: <path>".
 EOF
 }
 
 docs=""
 dir=""
 target=""
+skipped=" "
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --docs)
       [[ $# -ge 2 ]] || { echo "delete-retro: --docs needs a value" >&2; exit 2; }
       docs="$2"
+      shift 2
+      ;;
+    --skipped)
+      [[ $# -ge 2 ]] || { echo "delete-retro: --skipped needs a value" >&2; exit 2; }
+      for sk in $2; do
+        [[ "$sk" =~ ^D-[0-9]+$ ]] || { echo "delete-retro: bad skipped id: $sk" >&2; exit 2; }
+        skipped="${skipped}${sk} "
+      done
       shift 2
       ;;
     --dir)
@@ -80,6 +96,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$docs" ]] || { usage; exit 2; }
+if [[ "$skipped" != " " && -z "$target" ]]; then
+  echo "delete-retro: --skipped needs a retro path" >&2
+  usage
+  exit 2
+fi
 
 to_abs() {
   local p="$1"
@@ -136,7 +157,7 @@ collect_sources() {
 }
 
 process_one() {
-  local raw="$1" shown resolved parsed rc ids id slug missing
+  local raw="$1" shown resolved parsed rc ids id slug missing sk
   shown="$(to_abs "$raw")"
   if ! resolved="$(adr_require_path delete-retro "$shown")"; then
     echo "kept: $shown"
@@ -172,13 +193,24 @@ process_one() {
     echo "kept: $resolved"
     return 1
   fi
+  for sk in $skipped; do
+    if ! printf '%s\n' "$ids" | grep -qxF -- "$sk"; then
+      echo "delete-retro: unknown skipped id: $sk" >&2
+      echo "kept: $resolved"
+      return 1
+    fi
+  done
   missing=0
   while IFS= read -r id; do
     [[ -z "$id" ]] && continue
-    if ! grep -qxF -- "${slug} ${id}" "$sources_file"; then
-      echo "delete-retro: source missing: ${slug} ${id}" >&2
-      missing=1
+    if grep -qxF -- "${slug} ${id}" "$sources_file"; then
+      continue
     fi
+    case "$skipped" in
+      *" $id "*) continue ;;
+    esac
+    echo "delete-retro: source missing: ${slug} ${id}" >&2
+    missing=1
   done <<<"$ids"
   if [[ "$missing" -ne 0 ]]; then
     echo "kept: $resolved"

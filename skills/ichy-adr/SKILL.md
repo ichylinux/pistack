@@ -1,6 +1,6 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). A RETRO file is deleted only after every decision in it is in the canonical ADR. It is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). Only decisions whose background and reason explain why are written; a RETRO is deleted once it has been evaluated, including when every decision is judged unclear. It is not a role of ichy-mode.
 ---
 
 # ichy-adr
@@ -16,9 +16,10 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 - **同じ規範はインプレースで書き換える。** 同じ ADR id を再度渡すと、その節だけを置き換える。superseded 連鎖は既定にしない。
 - **経緯は、二転三転が判断材料になるときだけ残す。** 残すときは `--history`。`--history` は `### 経緯` の全文置換である。過去の経緯も残すときは、既存の経緯を含めて渡す。後の書き換えで経緯フラグを省くと、既存の `### 経緯` は残る。消すときだけ `--clear-history`。
 - **分割に閾値は設けない。** 1ファイルでは決定の単位が追えなくなったと実行時に判断したときだけ `split-genre.sh` を呼ぶ。スクリプトは件数や行数では分割しない。
-- **根拠の無い決定を足さない。** RETRO の背景、決定、理由、影響を超えて補完しない。書けない項目は空のまま渡す。
+- **根拠の無い決定を足さない。** RETRO の背景、決定、理由、影響を超えて補完しない。`明確` な決定でも、書けない項目は空のまま渡す。
 - **消えるファイルを参照しない。** `--source` はパスにしない。RETRO の slug と `D-###` を空白区切りで書く。`source must not be a path` はスラッシュを拒否する。
-- **写し終えた RETRO だけを消す。** そのファイルの決定がすべて正典へ書けたときだけ消す。成功していない RETRO は消さない。
+- **明確な決定だけを書く。** 背景と理由が「なぜその対応をしたか」を説明している決定だけを ADR にする。背景か理由が空の決定、理由が決定の言い換えだけの決定は書かない。
+- **評価の終わった RETRO は消す。** 明確が0件で丸ごと見送った RETRO も消す。評価が終わっていない RETRO は消さない。
 - コミット・プッシュはしない（依頼があったときだけ）。
 
 ## 入力
@@ -47,6 +48,11 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    ```
    - `## 決定と理由` の `### D-###` だけを読む。各ブロックの背景、決定、理由、影響を使う。
    - 節が無い、id が重複、symlink は失敗。その RETRO を成功として報告しない。
+   - 各 `D-###` を `明確` か `不明確` かに分ける。判断は背景と理由の2項目だけを見る。
+     - `明確`: 理由が、制約、代替案、観測（テスト・レビュー・仕様・実測）のいずれかに触れて、なぜその対応をしたかを説明している。
+     - `不明確`: 背景か理由が空。理由が決定の言い換えだけ。理由が「〜のため」だけで、なぜそうしたかが読めない。学びや影響だけが書かれていて、なぜその決定にしたかが読めない。
+   - `不明確` の決定は手順4で書かない。原則のとおり補完もしない。
+   - その RETRO の決定がすべて `不明確` なら、`apply-adr.sh` を呼ばずに手順7へ進む。丸ごと見送りである。
 3. **ジャンルを決める**
    - 手順1で列挙した `list-genres.sh` の slug を最優先で再利用する。パスを渡されたときも、その列挙を省かない。意味が既存のどれにも乗らないときだけ新しい slug を作り、`--new-genre` を付ける。
    - 既存が無いのに `--new-genre` を省くと `refusing new genre` で失敗する。既存への `--new-genre` は `genre already exists` で失敗する。
@@ -58,6 +64,7 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
      [--title "<ジャンルの表示名>"] [--status accepted] [--source "<slug> D-00N"] \
      [--history "<経緯>"] [--new-genre] [--part <part>]
    ```
+   - 渡すのは手順2で `明確` と判定した決定だけである。`不明確` の決定は渡さない。
    - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。同じ規範は既存の id を再利用する。再利用がインプレース書き換えである。
    - `--status` を省いた更新は、今の状態を保つ。新規の既定は `accepted`。
    - `--source` を省いた更新は、今の source を保つ。値に `/` を入れない。
@@ -76,22 +83,18 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    ```bash
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr
    ```
-7. **写し終えた RETRO を消す**
-   - その RETRO の決定がすべて正典へ書けたときだけ、そのファイルを消す。成功していない RETRO は消さない。
-   - 各決定の `--source` は、RETRO の slug と `D-###` を空白区切りで渡す。`delete-retro.sh` は、ジャンルファイル（フラットファイルと分割後の part）の `- source:` が `<slug> <id>` をすべて含むときだけ消す。索引の行は根拠にしない。
-   - parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、source が欠けるときは消さない。
+7. **評価の終わった RETRO を消す**
+   - 手順2で全決定を評価し終え、`明確` の決定がすべて正典へ書けたとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
+   - 各決定の `--source` は、RETRO の slug と `D-###` を空白区切りで渡す。`delete-retro.sh` は、ジャンルファイル（フラットファイルと分割後の part）の `- source:` が `<slug> <id>` を含むか、`--skipped` に渡した id であるときだけ消す。索引の行は根拠にしない。
+   - `--skipped` には、手順2で `不明確` と判定した `D-###` を空白区切りで渡す。不明確が無いときは渡さない。不明確な決定は正典に書かず、RETRO ごと片付ける。
+   - parse 失敗、symlink、id 重複、slug が無い、決定が0件、今回の `apply-adr.sh` の失敗、`--skipped` に RETRO へ無い id があるときは消さない。
    - 今回の `apply-adr.sh` が1つでも失敗したファイルは成功ではない。そのファイルは `delete-retro.sh` に渡さない。失敗で source が欠けたファイルは、渡しても消えない。
-   - `0 retros` のときは消さない。ディレクトリは作らない。
    - 入力に入っていない RETRO は消さない。
    - パスを渡された実行は、そのファイルが成功したときだけそのファイルを消す。
    ```bash
-   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/docs/adr <RETRO>
+   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/docs/adr [--skipped "D-002 D-005"] <RETRO>
    ```
-   - パスが無い実行は、成功した各ファイルだけを消す。成功したファイルごとに、そのパスを渡して上のコマンドを実行する。今回の apply 失敗が列挙に含まれるときは、引数なしを使わない。
-   - 列挙が成功し、今回の apply 失敗が列挙に無いときは、引数なしで source が揃ったファイルだけを消してよい。列挙が失敗したときは何も消さない。
-   ```bash
-   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/docs/adr
-   ```
+   - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。不明確な id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。列挙が失敗したときは何も消さない。
    - `retrospecives` ディレクトリ自体は消さない。`git rm` はしない。
 8. **報告する**（12行以内）
 
@@ -104,10 +107,13 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 | 同じ規範の新しい RETRO | 同じ ADR id でインプレース。旧 id の節は残さない |
 | 決定が二転三転し、経緯が判断材料になる | `--history` で `### 経緯` を全文置換する。過去の経緯も残すときは既存の文を含めて渡す |
 | 経緯が判断材料にならない | 経緯節を足さない。既にある経緯は、消す指示が無い限り残す |
+| 背景と理由が、なぜその対応をしたかを説明している | `明確`。その決定だけ ADR に書く |
+| 背景か理由が空、または決定の言い換えで、なぜかが読めない | `不明確`。書かない。補完しない |
+| `明確` が0件 | 丸ごと見送る。`apply-adr.sh` を呼ばない。RETRO は消す |
 | 1ファイルでは単位が追えない | `split-genre.sh`。件数と行数では決めない |
 | RETRO が0件 | 正典を作らない。何も消さない |
-| その RETRO の決定がすべて正典へ書けた | そのファイルだけを消す |
-| parse 失敗、symlink、id 重複、apply 失敗、決定が0件、source が欠ける | そのファイルは消さない |
+| 評価の終わった RETRO（`明確` が0件の丸ごと見送りを含む） | そのファイルだけを消す |
+| parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、`--skipped` に RETRO へ無い id | そのファイルは消さない |
 
 - ジャンルの並びは slug のバイト順、同じジャンル内は ADR 番号順。
 - 新規ディレクトリは `0755`、書いたファイルは `0644`。既存ディレクトリのモードは変えない。
@@ -127,7 +133,7 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 ```text
 正典: /abs/path/to/docs/adr/README.md
 状態: updated | unchanged | 0 retros
-入力: RETRO n / 決定 n
+入力: RETRO n / 決定 n（明確 n / 不明確 n）
 ジャンル: n（新規 n / 再利用 n）
 ADR: 追加 n / 書き換え n
 分割: なし / <genre>
@@ -142,4 +148,4 @@ ADR: 追加 n / 書き換え n
 
 - 正典を読むのは、依頼の判断に要るときだけにする。報告のためだけに読み直さない。
 - セッション終了時の RETRO が、PdM の既に見ている正典と矛盾または乖離するとき、ichy-mode の PdM は、そのセッションの `cleanup --apply` が成功したあと、その RETRO の絶対パスだけを対象にこのスキルをインラインで実行する。ユーザへの乖離の報告はしない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。このスキルは正典を更新する側である。
-- 決定の材料は `ichy-retrospective` の RETRO である。写し終えた RETRO を消すのはこのスキルである。`ichy-cleanup` は `.pistack/retrospecives/` を探索も削除もしない。セッションファイル（SPEC / REVIEW / ASK）を消すのは `ichy-cleanup` のままである。
+- 決定の材料は `ichy-retrospective` の RETRO である。評価の終わった RETRO を消すのはこのスキルである。`ichy-cleanup` は `.pistack/retrospecives/` を探索も削除もしない。セッションファイル（SPEC / REVIEW / ASK）を消すのは `ichy-cleanup` のままである。

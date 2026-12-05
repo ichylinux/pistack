@@ -14,9 +14,9 @@
 | ADR 正典の運用 | [ADR-008](adr.md#adr-008-adr-列のフラグメントは-github-slugger-互換の規則で作る) | ADR 列のフラグメントは GitHub slugger 互換の規則で作る | accepted | adr.md |
 | ADR 正典の運用 | [ADR-009](adr.md#adr-009-リンク宛先はパス部分だけ最小限にパーセントエンコードし、フラグメントはエンコードしない) | リンク宛先はパス部分だけ最小限にパーセントエンコードし、フラグメントはエンコードしない | accepted | adr.md |
 | ADR 正典の運用 | [ADR-010](adr.md#adr-010-見出し走査の正規化を-adr-判定と-slug-消費で揃える) | 見出し走査の正規化を ADR 判定と slug 消費で揃える | accepted | adr.md |
-| ADR 正典の運用 | [ADR-011](adr.md#adr-011-正典へ写し終えた-retro-は-ichy-adr-が消す) | 正典へ写し終えた RETRO は ichy-adr が消す | accepted | adr.md |
-| ADR 正典の運用 | [ADR-012](adr.md#adr-012-消してよいのは、全決定の-source-がジャンルファイルに揃ったときだけ) | 消してよいのは、全決定の source がジャンルファイルに揃ったときだけ | accepted | adr.md |
-| ADR 正典の運用 | [ADR-013](adr.md#adr-013-削除は-apply-の成功ごとではなく、写し終えたあとの-delete-retrosh-で行う) | 削除は apply の成功ごとではなく、写し終えたあとの delete-retro.sh で行う | accepted | adr.md |
+| ADR 正典の運用 | [ADR-011](adr.md#adr-011-評価の終わった-retro-は-ichy-adr-が消す) | 評価の終わった RETRO は ichy-adr が消す | accepted | adr.md |
+| ADR 正典の運用 | [ADR-012](adr.md#adr-012-明確な決定だけを正典に書き、評価の終わった-retro-は消す) | 明確な決定だけを正典に書き、評価の終わった RETRO は消す | accepted | adr.md |
+| ADR 正典の運用 | [ADR-013](adr.md#adr-013-削除は-apply-の成功ごとではなく、評価の終わったあとの-delete-retrosh-で行う) | 削除は apply の成功ごとではなく、評価の終わったあとの delete-retro.sh で行う | accepted | adr.md |
 | ADR 正典の運用 | [ADR-014](adr.md#adr-014-入力に入っていないファイルと、列挙に失敗したときは消さない) | 入力に入っていないファイルと、列挙に失敗したときは消さない | accepted | adr.md |
 | ADR 正典の運用 | [ADR-015](adr.md#adr-015-今回の-apply-失敗が列挙に残るときは、引数なしの削除を使わない) | 今回の apply 失敗が列挙に残るときは、引数なしの削除を使わない | accepted | adr.md |
 | ADR 正典の運用 | [ADR-016](adr.md#adr-016-retro-の削除は作業ツリーの-rm-であり、振り返りディレクトリは残す) | RETRO の削除は作業ツリーの rm であり、振り返りディレクトリは残す | accepted | adr.md |
@@ -88,7 +88,7 @@
 | 起動時の origin 同期 | [ADR-008](origin-sync.md#adr-008-detached-で先端が祖先でないときは止める) | detached で先端が祖先でないときは止める | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-009](origin-sync.md#adr-009-エージェントセッションごとの-fetch-は初回だけ) | エージェントセッションごとの fetch は初回だけ | accepted | origin-sync.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
-| RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は-adr-に切り出せる4項目で書く) | 残す内容は5分類。決定は ADR に切り出せる4項目で書く | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は背景と理由が書けるものだけを-d-にする) | 残す内容は5分類。決定は背景と理由が書けるものだけを D にする | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-1セッション1ファイル。名前は開始日と-slug-だけで決める) | 1セッション1ファイル。名前は開始日と slug だけで決める | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-004](retrospective.md#adr-004-単独起動の対象は-cleanup-の-delete-判定を再利用する) | 単独起動の対象は cleanup の DELETE 判定を再利用する | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-005](retrospective.md#adr-005-ask-は-retro-の材料に含める) | ASK は RETRO の材料に含める | accepted | retrospective.md |

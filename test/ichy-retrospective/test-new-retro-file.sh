@@ -80,6 +80,7 @@ assert_contains "$body" '- 背景:' "decision block has background"
 assert_contains "$body" '- 決定:' "decision block has the decision"
 assert_contains "$body" '- 理由:' "decision block has reasons"
 assert_contains "$body" '- 影響:' "decision block has impact"
+assert_contains "$body" '理由が書けない決定は D-### にしない' "the template tells the writer to drop reasonless decisions"
 
 # --- 既存 RETRO はスキップし、--force で上書きする ---
 printf '%s\n' 'MANUAL-EDIT' >>"$expected"

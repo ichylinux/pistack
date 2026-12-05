@@ -109,35 +109,39 @@ slug: "adr"
 - 理由: slug の出現回数と索引行の判定が同じ行集合を見ていないとアンカーがずれるため。
 - 影響: 5列の出力と並びは変えない。front matter のコメントとインデント見出しの回帰テストを持つ。
 
-## ADR-011 正典へ写し終えた RETRO は ichy-adr が消す
+## ADR-011 評価の終わった RETRO は ichy-adr が消す
 
 - id: ADR-011
 - status: accepted
 - source: adr後にretroを消す D-001
-- 背景: `ichy-adr` は RETRO の決定を `docs/adr` の正典へ写したあとも、写し終えた RETRO を残していた。技能文書は RETRO を消すのは ichy-cleanup と書いていた。
-- 決定: 正典へ入れ終えた振り返りファイルは、写し終えた時点で `ichy-adr` が消す。`ichy-cleanup` は `.pistack/retrospecives/` を探索も削除もしない。セッションファイル（SPEC / REVIEW / ASK）の削除主体は cleanup のままとする。`ichy-retrospective` に削除は足さない。
-- 理由: 写し終えた振り返りを、写し終えた時点で消す。`ichy-mode` の削除範囲と、cleanup が要求する「RETRO は残す」は変えない。
-- 影響: `skills/ichy-adr/SKILL.md` は手順 7 として、写し終えた RETRO だけを `delete-retro.sh` で消すと書く。README の `### ichy-adr` に1文を足す。旧文（RETRO は消さない、RETRO を消すのは ichy-cleanup）は残さない。`dispatch.sh`、`agents`、`shared/hosts.md`、`link.sh`、`skills/ichy-mode`、`skills/ichy-cleanup`、`skills/ichy-retrospective` は変えない。
+- 背景: ichy-adr は RETRO の決定を docs/adr の正典へ写したあとも、評価を終えた RETRO を残していた。技能文書は RETRO を消すのは ichy-cleanup と書いていた。
+- 決定: 評価を終えた振り返りファイルは、その時点で ichy-adr が消す。明確な決定だけを正典へ書き、不明確と判定した決定は書かない。ichy-cleanup は .pistack/retrospecives/ を探索も削除もしない。セッションファイル（SPEC / REVIEW / ASK）の削除主体は cleanup のままとする。ichy-retrospective に削除は足さない。
+- 理由: 評価を終えた振り返りを、その時点で消す。ichy-mode の削除範囲と、cleanup が要求する「RETRO は残す」は変えない。
+- 影響: skills/ichy-adr/SKILL.md は手順 7 として、評価の終わった RETRO を delete-retro.sh で消すと書く。README の ### ichy-adr に1文を足す。旧文（RETRO は消さない、RETRO を消すのは ichy-cleanup）は残さない。dispatch.sh、agents、shared/hosts.md、link.sh、skills/ichy-mode、skills/ichy-cleanup、skills/ichy-retrospective は変えない。
 
-## ADR-012 消してよいのは、全決定の source がジャンルファイルに揃ったときだけ
+## ADR-012 明確な決定だけを正典に書き、評価の終わった RETRO は消す
 
 - id: ADR-012
 - status: accepted
 - source: adr後にretroを消す D-002 ichy-adr後に残るretro D-001
-- 背景: 「決定がすべて正典へ書けた」を機械判定しないと、書けなかったファイルまで消える。
-- 決定: parse-retro.sh が exit 0 で決定 id を1件以上返し、フロントマターの slug が空でなく、各 id について正典のジャンルファイル（フラットな <genre>.md と分割後の <genre>/<part>.md）に - source: の値が <slug> <id> を含むファイルだけを消す。照合は行全体の完全一致ではなく、- source: 行の残りを <slug> <id> のペアに分けて行う。1行に複数のペアを並べてよい。索引 README.md の行は根拠にしない。
-- 理由: 索引は決定の本文を持たない。分割 part は apply-adr.sh が source を書く場所なので根拠にする。決定節が無い、フィールドが複数行、id が重複、symlink、決定が0件、slug が無い、いずれかの source が欠けるときは消さない。行単位の完全一致にすると、複数の RETRO を1つの ADR にまとめた節でペアが1行に並び、写し終えていても欠けと判定される（実測では17件が kept、単独ペアを持つ7件だけが削除された）。
-- 影響: common.sh にフロントマターの slug を読む関数を足す。索引だけに source があるファイル、source の slug が違うファイル、今回の apply が失敗して source が揃わないファイルは残る。照合をペア単位にしたことで、複数ペアを1行に書いた既存の ADR を書き直さずに削除できる。照合ロジックにはテストを足す。SKILL.md の --source の書式（1行に複数ペアを並べるのを禁じていない）は変えない。
+- 背景: 旧規範は、全決定の `source` がジャンルファイルに揃ったときだけ RETRO を消すとしていた。そのため背景や理由が空の決定、理由が決定の言い換えだけの決定も正典に入り、根拠の薄い規範が残った。`source` が揃わない RETRO は評価を終えても消えず、同じ判定を繰り返すことになった。
+- 決定: 各 `D-###` を、背景と理由が「なぜその対応をしたか」を説明しているかで `明確` と `不明確` に分ける。`明確` だけを正典に書く。`不明確` は書かず、補完もしない。RETRO は評価が終わった時点で消す。`不明確` が混じっても消し、全決定が `不明確` で `apply-adr.sh` を呼ばない丸ごと見送りでも消す。`delete-retro.sh` は、全 id が `- source: <slug> <id>` にあるか `--skipped` に渡されたときだけ消す。`--skipped` はパス指定を要し、RETRO に無い id は失敗する。
+- 理由: 根拠の無い決定を正典へ入れると、正典の根拠が痩せる。一方で評価を終えた RETRO を残すと、同じ判定を繰り返すだけで情報は増えない。情報価値が無いと判定した決定は、正典ではなく RETRO ごと片付ける。
+- 影響: 呼び出しは `delete-retro.sh --docs <dir> --skipped "D-002 D-005" <retro.md>`。stdout と exit code は変えない。`--skipped` を引数なしの一括削除と併用すると exit 2。SKILL.md は手順2で明確さを評価し、手順7で評価の終わった RETRO を消す。判定表に `明確`・`不明確`・丸ごと見送りの行を足す。README の `### ichy-adr` を1文だけ書き換える。テストは削除の契約に、`--skipped` の成功・未知 id・パス無し・正典に無い id を足す。
 
-## ADR-013 削除は apply の成功ごとではなく、写し終えたあとの delete-retro.sh で行う
+### 経緯
+
+旧 ADR-012 は、正典へ写し終えたかどうかを `source` の有無だけで機械判定していた。判定できるのは「書いたか」だけで、「書く価値があるか」は見ていなかった。依頼で、明確な分だけ書き、結果すべて不明確なら丸ごと見送り、評価の終わった RETRO は残さないと決めた。旧文（全決定の source がジャンルファイルに揃ったときだけ消す）は残さない。
+
+## ADR-013 削除は apply の成功ごとではなく、評価の終わったあとの delete-retro.sh で行う
 
 - id: ADR-013
 - status: accepted
 - source: adr後にretroを消す D-003
 - 背景: 削除の置き場所として、エージェントが `rm` する案と、`apply-adr.sh` の成功のたびに消す案があった。
-- 決定: 削除は `skills/ichy-adr/scripts/delete-retro.sh` が行う。手順 7 で、写し終えた RETRO だけを渡す。今回の apply が失敗したファイルは成功ではないので渡さない。パスを渡された実行と、パスが無い実行の呼び方を技能文書に書く。
+- 決定: 削除は `skills/ichy-adr/scripts/delete-retro.sh` が行う。手順 7 で、評価の終わった RETRO を渡す。今回の apply が失敗したファイルは成功ではないので渡さない。パスを渡された実行と、パスが無い実行の呼び方を技能文書に書く。`不明確` と判定した決定は `--skipped` で渡す。
 - 理由: エージェントが `rm` するだけでは、失敗時に消さないことを契約テストで見られない。1つの RETRO の決定は複数ジャンルに分かれるため、apply の1回の成功では全部が書けたことを判定できない。
-- 影響: 呼び出しは `delete-retro.sh --docs <dir> [--dir <retros>] [retro.md]`。`--docs` は必須。stdout は `deleted: <絶対パス>` と `kept: <絶対パス>`。パス指定で消したときは exit 0、残したときは exit 1。引数なしで列挙が0件、または列挙したファイルをすべて消したときは exit 0。1件でも残したとき、列挙か正典の検査が失敗したときは exit 1。引数誤りは exit 2。
+- 影響: 呼び出しは `delete-retro.sh --docs <dir> [--skipped "D-002 D-005"] [--dir <retros>] [retro.md]`。`--docs` は必須。stdout は `deleted: <絶対パス>` と `kept: <絶対パス>`。パス指定で消したときは exit 0、残したときは exit 1。引数なしで列挙が0件、または列挙したファイルをすべて消したときは exit 0。1件でも残したとき、列挙か正典の検査が失敗したときは exit 1。引数誤りは exit 2。
 
 ## ADR-014 入力に入っていないファイルと、列挙に失敗したときは消さない
 

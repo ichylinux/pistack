@@ -317,6 +317,62 @@ run_delete --docs "$docs" "$odd"
 [[ ! -e "$odd" ]] || fail "explicit path did not delete a covered file"
 [[ -d "$odd_dir" ]] || fail "parent of an explicit path was removed"
 
+# --- 評価済み: 不明確と判定した決定は --skipped で渡し、そのファイルを消す ---
+sk_docs="$tmp/skipped-docs"
+sk_partial="$retro_dir/2026-12-04-skpartial-RETRO.md"
+write_retro "$sk_partial" skpartial "$(dec D-001 one; printf '\n'; dec D-002 two)"
+apply_new "$sk_docs" alpha ADR-001 'skpartial D-001'
+run_delete --docs "$sk_docs" --skipped "D-002" "$sk_partial"
+[[ "$rc" -eq 0 ]] || fail "skipped unclear id should delete, got $rc: $(cat "$tmp/last.err")"
+printf '%s\n' "$out" | grep -qF "deleted: $sk_partial" || fail "skipped delete line missing: [$out]"
+[[ ! -e "$sk_partial" ]] || fail "evaluated RETRO with a skipped id was kept"
+grep -qF -- '- source: skpartial D-001' "$sk_docs/alpha.md" || fail "clear decision was not written"
+
+# 全決定が不明確なら、正典に1つも書かずにその RETRO を消す
+sk_all="$retro_dir/2026-12-04-skall-RETRO.md"
+write_retro "$sk_all" skall "$(dec D-001 one; printf '\n'; dec D-002 two)"
+run_delete --docs "$sk_docs" --skipped "D-001 D-002" "$sk_all"
+[[ "$rc" -eq 0 ]] || fail "all-skipped RETRO should delete, got $rc: $(cat "$tmp/last.err")"
+[[ ! -e "$sk_all" ]] || fail "fully skipped RETRO was kept"
+
+# 正典ディレクトリが無くても、全決定が --skipped なら評価済みとして消す
+sk_nodocs="$retro_dir/2026-12-04-sknodocs-RETRO.md"
+write_retro "$sk_nodocs" sknodocs "$(dec D-001 one)"
+run_delete --docs "$tmp/no-such-canon" --skipped "D-001" "$sk_nodocs"
+[[ "$rc" -eq 0 ]] || fail "all-skipped RETRO without canonical should delete, got $rc: $(cat "$tmp/last.err")"
+[[ ! -e "$sk_nodocs" ]] || fail "all-skipped RETRO without canonical was kept"
+
+# RETRO に無い id を --skipped で渡すと消さない
+sk_unknown="$retro_dir/2026-12-04-skunknown-RETRO.md"
+write_retro "$sk_unknown" skunknown "$(dec D-001 one)"
+run_delete --docs "$sk_docs" --skipped "D-001 D-009" "$sk_unknown"
+[[ "$rc" -eq 1 ]] || fail "unknown skipped id should exit 1, got $rc"
+[[ -f "$sk_unknown" ]] || fail "unknown skipped id deleted the RETRO"
+grep -q 'unknown skipped id: D-009' "$tmp/last.err" || fail "unknown skipped message"
+
+# source にも --skipped にも無い決定が残るファイルは消さない
+sk_plain="$retro_dir/2026-12-04-skplain-RETRO.md"
+write_retro "$sk_plain" skplain "$(dec D-001 one; printf '\n'; dec D-002 two)"
+apply_new "$sk_docs" beta ADR-001 'skplain D-001'
+run_delete --docs "$sk_docs" --skipped "D-001" "$sk_plain"
+[[ "$rc" -eq 1 ]] || fail "id neither sourced nor skipped should keep, got $rc"
+[[ -f "$sk_plain" ]] || fail "unsourced id deleted the RETRO"
+grep -q 'source missing: skplain D-002' "$tmp/last.err" || fail "unsourced message"
+
+# --skipped はパス指定が要る。引数なしの一括削除では使わない
+run_delete --docs "$sk_docs" --skipped "D-001"
+[[ "$rc" -eq 2 ]] || fail "--skipped without a path should exit 2, got $rc"
+run_delete --docs "$sk_docs" --skipped "R-001" "$sk_plain"
+[[ "$rc" -eq 2 ]] || fail "bad skipped id should exit 2, got $rc"
+grep -q 'bad skipped id: R-001' "$tmp/last.err" || fail "bad skipped id message"
+
+# --skipped でも、parse 失敗と slug 無しは消さない
+sk_noslug="$retro_dir/2026-12-04-sknoslug-RETRO.md"
+write_retro "$sk_noslug" "" "(none)"
+run_delete --docs "$sk_docs" --skipped "D-001" "$sk_noslug"
+[[ "$rc" -eq 1 ]] || fail "skipped run without slug should exit 1, got $rc"
+[[ -f "$sk_noslug" ]] || fail "skipped run deleted a RETRO without slug"
+
 real_after="$(git -C "$ROOT" status --short -- docs/adr .pistack/retrospecives)"
 [[ "$real_before" == "$real_after" ]] || fail "real canonical or RETRO changed"
 
