@@ -25,15 +25,15 @@ slug: "title"
 - 理由: 変わった観測面はハーネスのカウンタが tick の IO を数えることだけで、キャッシュ条件は変えていない。断言を増やすと依頼の範囲を超えてテストの意味が広がる。
 - 影響: テストファイルは未変更。実装は mtime と size の両方を見たまま。
 
-## ADR-003 タイトル用の値は状態ファイル経由にし、子の実行中だけ表示する
+## ADR-003 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する
 
 - id: ADR-003
 - status: accepted
 - source: subagent-model-display D-002
 - 背景: 拡張は bash の出力を解析できない。dispatch の stderr を読む案は成立しない。
-- 決定: `dispatch.sh` が状態ファイル（skill / label / 期限）を書き、拡張が読む。子の終了時に削除し、タイトルを `ichy-mode` に戻す。`--dry-run` では書かない。子の失敗・タイムアウト・シグナルでも消す。
+- 決定: `dispatch.sh` が状態ファイル（skill / label / 期限）を書き、拡張が読む。これは ichy-mode の子の値を出すときだけである。子の終了時に削除し、タイトルを親の直近のスキルとモデルに戻す。`--dry-run` では書かない。子の失敗・タイムアウト・シグナルでも消す。
 - 理由: ファイルなら拡張から読める。寿命を子の実行中に限れば、終了後に古い表示が残らない。
-- 影響: 状態ファイルは `/tmp/pistack-subagent-title-<key>`。書き込みは一時ファイル + rename にする。
+- 影響: 状態ファイルは `/tmp/pistack-subagent-title-<key>`。書き込みは一時ファイル + rename にする。親のタイトルの値は状態ファイルを使わず ctx から組む（ADR-008）。
 
 ## ADR-004 key はリポジトリ実パスと親セッション id。拡張は ctx から id を取る
 
@@ -78,4 +78,74 @@ slug: "title"
 - 決定: その3件はこの変更では直さない。`verify.sh` を exit 0 にする作業は別に扱う。`test-session-cleanup.sh` は exit 0 を保ち、`verify.sh` は exit 1 のままとする。
 - 理由: この差分が入れた失敗ではない。無関係な既存失敗を同じ変更に混ぜない。
 - 影響: `verify.sh` はそのテストで止まる。個別に実行した他のテストは exit 0 である。
+
+## ADR-008 タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む
+
+- id: ADR-008
+- status: accepted
+- source: タイトルにモデルを表示 D-001
+- 背景: モデルが出るのは ichy-mode が子を起動している間の overlay だけで、PdM がインラインで走らせる ichy-adr などは `<base> · <skill>` のままだった。対象を ichy-adr に絞ると、同じ仕組みの他のスキルに同じ不満が残る。
+- 決定: タイトル組み立てを `skillTitle(ctx, skill)` に集約し、`apply()` と `endOverlay()` の両方から通す。対象スキルを列挙して分けない。
+- 理由: ASK の回答（確定）が「今タイトルに出ているスキル全部」。子を持つ／持たないで分けると経路が2本になる。
+- 影響: 拡張の変更は1関数の追加と2呼び出しに収まる。テストは `makeCtx` に `model` / `thinkingLevel` を足すだけで既存ケースを書き換えずに済む。
+
+## ADR-009 タイトルのモデルは、子の overlay と同じ provider/model effort で書く
+
+- id: ADR-009
+- status: accepted
+- source: タイトルにモデルを表示 D-002
+- 背景: 子と親で書式が揃うと、タイトルを見ただけで同じ規則で読める。
+- 決定: `ctx.model.provider` / `ctx.model.id` と `ctx.thinkingLevel` から組む。`thinkingLevel` が空なら `<provider>/<model>` だけにし、末尾に空白を残さない。
+- 理由: ASK の回答（確定）が子の overlay と同一書式。effort を別トークンに分けない。
+- 影響: 期待文字列が README とテストに固定される。effort の有無で文字列が変わるので、末尾空白の検査が要る。
+
+## ADR-010 モデルは実行が落ち着いた後も直近の値を残す
+
+- id: ADR-010
+- status: accepted
+- source: タイトルにモデルを表示 D-003
+- 背景: 既存方針が「直近のスキル名を settle 後も残す」であり、複数ターミナルでどの段階かをタイトルで見分ける目的がある。
+- 決定: `agent_settled` ではタイトルを戻さない。run を開始するたびにスキル名とモデルを書き直す。
+- 理由: ASK の回答（確定）が「スキル名と同じく settle 後も残す」。モデルだけ run 中に限定すると、同じタイトルの意味が段階で変わる。
+- 影響: 既存断言（settle 後も同じ文字列）の意味を変えない。モデルが変わったときは `model_select` 側で追随する。
+
+## ADR-011 /model と思考レベルの変更は、その場でタイトルへ反映する
+
+- id: ADR-011
+- status: accepted
+- source: タイトルにモデルを表示 D-004
+- 背景: モデル切替はセッションのモデルをその場で変え、`ctx.model` と `ctx.thinkingLevel` は即時に新しい値になる。次のターンまで待つ理由がない。
+- 決定: `model_select` と `thinking_level_select` のハンドラで `remember(ctx)` のあと `apply(ctx)` を呼ぶ。overlay が出ている間は既存の overlay 優先をそのまま通す。
+- 理由: ASK の回答（確定）が「即時更新」。`apply()` を共有すれば overlay の分岐を二重に持たない。
+- 影響: ハンドラが2つ増える。pi はモデル切替時に思考レベル更新と `model_select` を続けて emit するため、/model 1回で同じ文字列を2回 `setTitle` しうる（未対応の low 指摘として残る）。
+
+## ADR-012 親タイトルでは、モデルが欠けたら inherit を出さずスキル名だけにする
+
+- id: ADR-012
+- status: accepted
+- source: タイトルにモデルを表示 D-005
+- 背景: 子の overlay のラベルは model 欠落を `inherit` と表すが、親タイトルで `inherit` と出すと「どのモデルか不明」が「親を継承」に見える。
+- 決定: `ctx.model` が無い、または provider / id が空（sanitize 後を含む）のときは `<base> · <skill>` にフォールバックする。親用の `parentModelLabel` を子用の `model_display_label()` と別に持つ。
+- 理由: SPEC のスコープで、子の書式・仕組みは変えないと決めている。親と子で欠落時の表現を共有すると、子側の変更が親に波及する。
+- 影響: モデルを渡さない既存ケースの期待がそのまま通る。`dispatch.sh` は触らない。
+
+## ADR-013 モデルは保存せず、描画のたびに ctx から読む
+
+- id: ADR-013
+- status: accepted
+- source: タイトルにモデルを表示 D-006
+- 背景: `model_select` の `event.model` だけを保存する案は、settle 後も `ctx` が正であるという受け入れ基準とずれる。
+- 決定: `parentModelLabel(ctx)` が呼び出し時に `ctx.model` / `ctx.thinkingLevel` を読み、状態を持たない。
+- 理由: pi の `ctx.model` / `ctx.thinkingLevel` は呼び出し時解決の getter なので、イベントをまたいだ複製は不要。SPEC でこの代替案を却下済み。
+- 影響: `agent_settled` や overlay 解除の時点で最新のモデルが出る。モデル変更を自前で追跡する状態が増えない。
+
+## ADR-014 タイトルの sanitize は C0 と DEL を落とし、C1 と双方向制御は落とさない
+
+- id: ADR-014
+- status: accepted
+- source: タイトルにモデルを表示 D-007
+- 背景: タイトルに入る文字列の出所が、状態ファイル（他ユーザーが先に作れる）に加えて `ctx.model` / `ctx.thinkingLevel`（pi のモデルレジストリ由来）にも増えた。
+- 決定: provider / id / effort に既存の `sanitize`（C0 と DEL を落とし、前後空白を除く）を通す。C1（`\u009b` を含む）や U+202E は落とさない。
+- 理由: SPEC の要件が「既存の `sanitize` と同じ扱い」と明記している。値の出所はローカル設定で、子のラベルと同じ露出であり、レビューでも攻撃面は実質増えていないと判断された。
+- 影響: 実装は仕様どおりで、レビューでは info（現状維持）として残った。将来 C1 まで落とすなら、子ラベルと共通の1か所で変える。
 

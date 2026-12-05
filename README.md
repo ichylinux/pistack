@@ -85,21 +85,23 @@ Claude Code 向けの補足:
 
 ## pistack スキルの表示
 
-`extensions/pistack-title.ts` は、直近に実行した pistack スキルをターミナルのウィンドウタイトルに出す。実行が終わっても戻さない。例外は ichy-mode が子を動かしている間だけで、その間は子のスキル名とモデルに差し替え、子が終わると ichy-mode に戻す。
+`extensions/pistack-title.ts` は、直近に実行した pistack スキルと、そのセッションのモデルをターミナルのウィンドウタイトルに出す。先頭に状態記号を付ける。実行中は `●`、入力待ち（完了も同じ）は `✓`。スキル名とモデルは実行が終わっても戻さない。例外は ichy-mode が子を動かしている間だけで、その間は子のスキル名とモデルに差し替え、子が終わると親の直近スキルとモデルに戻す。子の実行中も先頭は `●` で、戻したあとの記号は親がそのとき run 中なら `●`、落ち着いたあとなら `✓` である。
 
 ```text
 π - pistack                    # スキル未実行（pi の既定タイトル。拡張は触らない）
-π - pistack · ichy-review      # ichy-review の実行中 / 実行後
-π - pistack · ichy-execute cursor/grok-4.7@500k high  # ichy-mode の子の実行中だけ
+● π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # セッションの run 中（pistack 以外の run でも ●。表示は直近のスキル）
+✓ π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # 入力待ち（完了も同じ。スキル名とモデルは残す）
+● π - pistack · ichy-execute cursor/grok-4.7@500k high  # ichy-mode の子の実行中（overlay が優先）
 ```
 
 - 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ（`gsd-*` など他のスキルは出さない）。スキルがリンクされていないセッションでは出ない
+- モデルは `ctx.model` の provider / id と `ctx.thinkingLevel` から `<provider>/<model> <effort>` に組む。thinking level が空なら `<provider>/<model>` だけで、末尾に空白は残さない。model が無い、または provider / id が空のときは `<base> · <skill>` のままにする。制御文字は落としてから入れる。`/model` と Ctrl+P（`model_select`）、思考レベルの変更（`thinking_level_select`）はその場で書き直す
 - pi が展開する `/skill:<name>` を送ったとき（run が始まってから出すので、認証エラーなどで実行されなかった入力では出ない）と、モデルがその `SKILL.md` の read に成功したとき（暗黙起動）に出す。失敗した read では出ない
-- エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名を出したままにする。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名を書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。pi を終了すると pi の既定タイトルに戻る
+- エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名とモデルを出したままにする。先頭の記号だけ `●` から `✓` に変わる。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名とモデルを `●` で書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。pi を終了すると pi の既定タイトルに戻る
 - `/name` はその場で（`session_info_changed`）付け直す。セッション切替・`/reload` は新しい拡張インスタンスになるので付け直し不要
 - 「実行中」は `/skill:` 起動と `SKILL.md` の read による近似なので、モデルが説明のために `SKILL.md` を読んだだけでも出て、そのまま残る
 - スキル名を付けるときの接頭辞は pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では接頭辞が pi と異なり、スキル実行中のタイトルだけ `π - ...` になる
-- `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親は、子の実行中だけタイトルを子のスキル名とモデルに差し替え、子が終わると `ichy-mode` に戻す。値は状態ファイル経由で、子の終了時にそのファイルは消える。強制終了で残ったファイルは、dispatch が書いた期限（`--timeout` + 60秒）を過ぎると無視する（期限の無いファイルは更新から6時間）。直近のスキル名を残す方針は、この差し替えには使わない
+- `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親は、子の実行中だけタイトルを子のスキル名とモデルに差し替え、先頭は `●` にする。子が終わると ichy-mode に戻す。戻るタイトルには、その時点の親のモデルも付く。戻ったときの記号は、親がまだ run 中なら `●`、`agent_settled` のあとなら `✓` である。overlay の途中で別の pistack スキルが active になっていれば、戻る先はそのスキルである。子の値は状態ファイル経由で、子の終了時にそのファイルは消える。書式と仕組みは変えない。子の overlay が出ている間は、親のモデル付きタイトルより overlay が優先される。強制終了で残ったファイルは、dispatch が書いた期限（`--timeout` + 60秒）を過ぎると無視する（期限の無いファイルは更新から6時間）。直近のスキル名とモデルを残す方針は、この差し替えには使わない
 - 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
 
 ## スキル一覧
@@ -138,7 +140,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典�
 
 ### ichy-mode
 
-依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
+依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。テストと検証の実行はそのステップの子（実装役）が行い、PdM はその結果を確かめる。子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
 
 [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md)
 

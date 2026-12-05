@@ -112,11 +112,18 @@
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-001](title.md#adr-001-io-は-nodefs-の-default-export-のプロパティ経由で呼ぶ) | IO は node:fs の default export のプロパティ経由で呼ぶ | accepted | title.md |
 | pistack タイトル拡張 | [ADR-002](title.md#adr-002-size-だけの変化は新規断言せず、mtime-と-size-をキャッシュキーにし続ける) | size だけの変化は新規断言せず、mtime と size をキャッシュキーにし続ける | accepted | title.md |
-| pistack タイトル拡張 | [ADR-003](title.md#adr-003-タイトル用の値は状態ファイル経由にし、子の実行中だけ表示する) | タイトル用の値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
+| pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-004](title.md#adr-004-key-はリポジトリ実パスと親セッション-id。拡張は-ctx-から-id-を取る) | key はリポジトリ実パスと親セッション id。拡張は ctx から id を取る | accepted | title.md |
 | pistack タイトル拡張 | [ADR-005](title.md#adr-005-期限は固定値ではなく、起動ごとの-timeout--余裕にする) | 期限は固定値ではなく、起動ごとの timeout + 余裕にする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-007](title.md#adr-007-無関係な既存のテスト失敗は-wontfix-とし、この変更に混ぜない) | 無関係な既存のテスト失敗は wontfix とし、この変更に混ぜない | accepted | title.md |
+| pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |
+| pistack タイトル拡張 | [ADR-009](title.md#adr-009-タイトルのモデルは、子の-overlay-と同じ-providermodel-effort-で書く) | タイトルのモデルは、子の overlay と同じ provider/model effort で書く | accepted | title.md |
+| pistack タイトル拡張 | [ADR-010](title.md#adr-010-モデルは実行が落ち着いた後も直近の値を残す) | モデルは実行が落ち着いた後も直近の値を残す | accepted | title.md |
+| pistack タイトル拡張 | [ADR-011](title.md#adr-011-model-と思考レベルの変更は、その場でタイトルへ反映する) | /model と思考レベルの変更は、その場でタイトルへ反映する | accepted | title.md |
+| pistack タイトル拡張 | [ADR-012](title.md#adr-012-親タイトルでは、モデルが欠けたら-inherit-を出さずスキル名だけにする) | 親タイトルでは、モデルが欠けたら inherit を出さずスキル名だけにする | accepted | title.md |
+| pistack タイトル拡張 | [ADR-013](title.md#adr-013-モデルは保存せず、描画のたびに-ctx-から読む) | モデルは保存せず、描画のたびに ctx から読む | accepted | title.md |
+| pistack タイトル拡張 | [ADR-014](title.md#adr-014-タイトルの-sanitize-は-c0-と-del-を落とし、c1-と双方向制御は落とさない) | タイトルの sanitize は C0 と DEL を落とし、C1 と双方向制御は落とさない | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | accepted | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |

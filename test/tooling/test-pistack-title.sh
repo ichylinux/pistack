@@ -12,6 +12,17 @@ fail() {
 }
 
 [[ -f "$EXT" ]] || fail "missing $EXT"
+
+readme_section="$(awk '
+  /^## pistack スキルの表示$/ { f = 1; next }
+  /^## / && f { exit }
+  f { print }
+' "$ROOT/README.md")"
+[[ "$readme_section" == *"● π - pistack"* ]] || fail "README running mark example missing"
+[[ "$readme_section" == *"✓ π - pistack"* ]] || fail "README waiting mark example missing"
+idle_line="$(printf '%s\n' "$readme_section" | grep -F 'スキル未実行' || true)"
+[[ -n "$idle_line" ]] || fail "README idle title line missing"
+[[ "$idle_line" != *"●"* && "$idle_line" != *"✓"* ]] || fail "README idle title must not carry a status mark"
 command -v node >/dev/null 2>&1 || fail "node is required (node 22.6+ with TypeScript stripping)"
 
 tmp="$(mktemp -d)"
@@ -121,6 +132,7 @@ try {
   process.exit(2);
 }
 const REVIEW = { name: "ichy-review", filePath: path.join(repo, "skills/ichy-review/SKILL.md") };
+const ADR = { name: "ichy-adr", filePath: path.join(repo, "skills/ichy-adr/SKILL.md") };
 const FIX = { name: "ichy-fix", filePath: path.join(repo, "skills/ichy-fix/SKILL.md") };
 const MODE = { name: "ichy-mode", filePath: path.join(repo, "skills/ichy-mode/SKILL.md") };
 
@@ -145,11 +157,13 @@ function eq(actual, expected, label) {
   passed++;
 }
 
-function makeCtx({ hasUI = true, cwd = repo, session = undefined, idle = true, sessionId = undefined } = {}) {
+function makeCtx({ hasUI = true, cwd = repo, session = undefined, idle = true, sessionId = undefined, model = undefined, thinkingLevel = undefined } = {}) {
   const titles = [];
   const ctx = {
     hasUI,
     cwd,
+    model,
+    thinkingLevel,
     isIdle: () => idle,
     sessionManager: {
       getCwd: () => cwd,
@@ -173,8 +187,16 @@ async function loaded(handlers, ctx, skills) {
 }
 
 const BASE = `π - ${path.basename(repo)}`;
+const MARK_RUNNING = "\u25cf";
+const MARK_WAITING = "\u2713";
+function runningTitle(body) {
+  return `${MARK_RUNNING} ${body}`;
+}
+function waitingTitle(body) {
+  return `${MARK_WAITING} ${body}`;
+}
 
-// 19. dispatch.sh が既定パスへ書いたファイルを、拡張が同じパスで読む（R-001 / R-002）
+// 19. dispatch.sh が既定パスへ書いたファイルを、拡張が同じパスで読む
 // 実ホスト同様、拡張側のプロセスには PI_SESSION_ID を渡さない。
 if (process.env.PISTACK_TITLE_E2E === "1") {
   delete process.env.ICHY_MODE_TITLE_STATE;
@@ -183,7 +205,7 @@ if (process.env.PISTACK_TITLE_E2E === "1") {
   await loaded(h, ctx, [MODE]);
   await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
-  const expected = `${BASE} · ${process.env.PISTACK_TITLE_E2E_TITLE}`;
+  const expected = runningTitle(`${BASE} · ${process.env.PISTACK_TITLE_E2E_TITLE}`);
   const visible = await waitUntil(() => titles.at(-1) === expected, 5000);
   eq(visible, true, `dispatch default state path drives the title (${expected})`);
   if (failures > 0) {
@@ -219,7 +241,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     writeFileSync(state, "ichy-execute\ncursor/once high\n");
     const firstReads = readCalls;
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/once high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/once high`)),
       true,
       "overlay appears after the state file is written",
     );
@@ -232,7 +254,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     writeFileSync(state, "ichy-execute\ncursor/twice high\n");
     const secondReads = readCalls;
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/twice high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/twice high`)),
       true,
       "a later mtime change updates the title",
     );
@@ -260,9 +282,17 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   // 実際の順序は input → before_agent_start → agent_start（最初のプロンプトも同じ）
   await loaded(h, ctx, [REVIEW, FIX]);
   await h.agent_start({}, ctx);
-  eq(titles, [`${BASE} · ichy-review`], "agent_start promotes the pending skill");
+  eq(titles, [runningTitle(`${BASE} · ichy-review`)], "agent_start promotes the pending skill");
   await h.agent_settled({}, ctx);
-  eq(titles, [`${BASE} · ichy-review`], "agent_settled keeps the last skill in the title");
+  eq(
+    titles,
+    [runningTitle(`${BASE} · ichy-review`), waitingTitle(`${BASE} · ichy-review`)],
+    "agent_settled keeps the last skill in the title",
+  );
+  eq(titles[0].codePointAt(0), 0x25cf, "the running mark is U+25CF");
+  eq(titles[0].codePointAt(1), 0x20, "the running mark is followed by one space");
+  eq(titles.at(-1).codePointAt(0), 0x2713, "the waiting mark is U+2713");
+  eq(titles.at(-1).codePointAt(1), 0x20, "the waiting mark is followed by one space");
   eq(h.turn_start, undefined, "turn_start is not needed (pi does not rewrite the title there)");
 }
 
@@ -274,16 +304,18 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
   await h.agent_settled({}, ctx);
+  const afterFirst = titles.length;
   await h.input({ text: "続きを実装して", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
+  eq(titles.length - afterFirst, 1, "a plain run re-applies the active skill once");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), "a plain run shows the running mark");
   await h.agent_settled({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-review`, "a plain run does not clear the last skill");
-  eq(titles.length, 2, "a plain run re-applies the active skill once");
+  eq(titles.at(-1), waitingTitle(`${BASE} · ichy-review`), "a plain run does not clear the last skill");
   await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-fix`, "another pistack skill replaces the last one");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-fix`), "another pistack skill replaces the last one");
   await h.agent_settled({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-fix`, "the replacement also survives agent_settled");
+  eq(titles.at(-1), waitingTitle(`${BASE} · ichy-fix`), "the replacement also survives agent_settled");
 }
 
 // 2. 起動しなかった入力では出ない（認証エラー・後続拡張の handled など）
@@ -330,7 +362,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   const h = makeExt();
   await loaded(h, ctx, [REVIEW]);
   await h.input({ text: "/skill:ichy-review", source: "interactive", streamingBehavior: "steer" }, ctx);
-  eq(titles, [`${BASE} · ichy-review`], "steered skill commands apply immediately");
+  eq(titles, [runningTitle(`${BASE} · ichy-review`)], "steered skill commands apply immediately");
 }
 
 // 4b. 同じスキルの steer でも 1 回付け直す（run 中の外部巻き戻しを復帰する）
@@ -343,7 +375,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   const before = titles.length;
   await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
   eq(titles.length - before, 1, "steering the same skill redraws once");
-  eq(titles.at(-1), `${BASE} · ichy-review`, "steering the same skill restores the title");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), "steering the same skill restores the title");
 }
 
 // 5. 暗黙起動: read が成功したときだけ、ロード済みの SKILL.md に一致したら出す
@@ -352,9 +384,9 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   const h = makeExt();
   await loaded(h, ctx, [REVIEW, FIX, MODE]);
   await h.tool_result({ toolName: "read", isError: false, input: { path: "skills/ichy-review/SKILL.md" } }, ctx);
-  eq(titles, [`${BASE} · ichy-review`], "a successful read of a loaded SKILL.md starts the title");
+  eq(titles, [runningTitle(`${BASE} · ichy-review`)], "a successful read of a loaded SKILL.md starts the title");
   await h.tool_result({ toolName: "read", isError: false, input: { path: "skills/ichy-fix/SKILL.md" } }, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-fix`, "reading another loaded SKILL.md switches the title");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-fix`), "reading another loaded SKILL.md switches the title");
   await h.tool_result({ toolName: "read", isError: false, input: { path: "skills/ichy-fix/SKILL.md" } }, ctx);
   eq(titles.length, 2, "reading the same SKILL.md again does not redraw");
 }
@@ -374,7 +406,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   const h = makeExt();
   await loaded(h, ctx, [REVIEW]);
   await h.tool_result({ toolName: "read", isError: false, input: { path: "skills\\ichy-review\\SKILL.md" } }, ctx);
-  eq(titles, [`${BASE} · ichy-review`], "windows-style separators resolve to the same file");
+  eq(titles, [runningTitle(`${BASE} · ichy-review`)], "windows-style separators resolve to the same file");
 }
 
 // 6. UI が無いモード（--mode text の子）では何もしない
@@ -396,12 +428,12 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await loaded(h, ctx, [REVIEW]);
   await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-review`, "unnamed session keeps the plain base");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), "unnamed session keeps the plain base");
   setSession("s1");
   await h.session_info_changed({}, ctx);
-  eq(titles.at(-1), `π - s1 - ${path.basename(repo)} · ichy-review`, "session_info_changed re-applies with the new name");
+  eq(titles.at(-1), runningTitle(`π - s1 - ${path.basename(repo)} · ichy-review`), "session_info_changed re-applies with the new name");
   await h.agent_settled({}, ctx);
-  eq(titles.at(-1), `π - s1 - ${path.basename(repo)} · ichy-review`, "settling keeps the renamed title with the last skill");
+  eq(titles.at(-1), waitingTitle(`π - s1 - ${path.basename(repo)} · ichy-review`), "settling keeps the renamed title with the last skill");
 }
 
 // 8. session_shutdown は状態を捨てて既定タイトルへ戻す
@@ -426,7 +458,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await h.agent_start({}, ctx);
   ctx.ui.setTitle(BASE);
   await h.agent_start({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-review`, "agent_start restores the active skill after an external rewind");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), "agent_start restores the active skill after an external rewind");
 }
 
 // 10. session_shutdown の後に別スキルを再び出せる
@@ -439,7 +471,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await h.session_shutdown({}, ctx);
   await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-fix`, "a skill after session_shutdown is shown again");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-fix`), "a skill after session_shutdown is shown again");
 }
 
 // 11. 同じ /skill: を連続で投げると、run ごとに 1 回ずつ付け直す
@@ -453,7 +485,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
   eq(titles.length - before, 2, "repeating the same skill command redraws once per run");
-  eq(titles.at(-1), `${BASE} · ichy-fix`, "the repeated skill command keeps the same skill");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-fix`), "the repeated skill command keeps the same skill");
 }
 
 // 12. 予約はあるが対象スキルが未ロードなら、直前のスキル名を消さない
@@ -467,7 +499,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await h.input({ text: "/skill:gsd-plan", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
   eq(titles.length - before, 1, "an unloaded pending skill redraws the previous title once");
-  eq(titles.at(-1), `${BASE} · ichy-review`, "an unloaded skill command keeps the previous skill");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), "an unloaded skill command keeps the previous skill");
 }
 
 // 13. スキル未実行の session_info_changed はタイトルを書かない
@@ -511,7 +543,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await loaded(h, ctx, undefined);
   await h.agent_start({}, ctx);
   eq(titles.length - before, 1, "non-array skills keep redrawing the sticky active skill");
-  eq(titles.at(-1), `${BASE} · ichy-review`, "active survives when loaded is cleared");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), "active survives when loaded is cleared");
   await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
   eq(titles.length, before + 1, "start() ignores names no longer in loaded");
 }
@@ -522,7 +554,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await loaded(h, ctx, [REVIEW, FIX]);
   await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
   await h.input({ text: "/skill:ichy-fix", source: "interactive" }, ctx);
-  eq(titles, [`${BASE} · ichy-review`, `${BASE} · ichy-fix`], "non-idle steer switches from one skill to another");
+  eq(titles, [runningTitle(`${BASE} · ichy-review`), runningTitle(`${BASE} · ichy-fix`)], "non-idle steer switches from one skill to another");
 }
 
 // 15. 状態ファイルがある間だけ子のスキル名とモデルを出し、消えたら ichy-mode に戻す
@@ -532,27 +564,52 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await loaded(h, ctx, [MODE]);
   await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-mode`, "ichy-mode is the sticky title before a child");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "ichy-mode is the sticky title before a child");
   const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-overlay`);
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
-    const childTitle = `${BASE} · ichy-execute cursor/grok-4.7@500k high`;
+    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`);
     eq(await waitUntil(() => titles.at(-1) === childTitle), true, "state file switches the title to the child skill and model");
     const mid = titles.length;
     await h.agent_settled({}, ctx);
     eq(titles.length, mid, "agent_settled does not drop the dispatch overlay");
     eq(titles.at(-1), childTitle, "the overlay is still the child after settle");
     unlinkSync(state);
-    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`), true, "removing the state file restores ichy-mode");
+    eq(await waitUntil(() => titles.at(-1) === waitingTitle(`${BASE} · ichy-mode`)), true, "removing the state file restores ichy-mode");
     writeFileSync(state, "ichy-fix\n\n");
-    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-fix inherit`), true, "an empty model line is inherit");
+    eq(await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-fix inherit`)), true, "an empty model line is inherit");
     unlinkSync(state);
-    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`), true, "clearing the empty model line restores ichy-mode");
+    eq(await waitUntil(() => titles.at(-1) === waitingTitle(`${BASE} · ichy-mode`)), true, "clearing the empty model line restores ichy-mode");
     const before = titles.length;
     writeFileSync(state, "bad skill\ncursor/x high\n");
     await sleep(200);
     eq(titles.length, before, "a skill line with a space does not change the title");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
+  }
+}
+
+// 15b. 状態ファイルが tick より先に現れたとき、agent_settled は子タイトルを1回だけ書く
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "parent title is showing before the early state file");
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-settle-before-tick`);
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    const before = titles.length;
+    await h.agent_settled({}, ctx);
+    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    eq(titles.length, before + 1, "agent_settled writes the child title once when the state file appears before the tick");
+    eq(titles.at(-1), childTitle, "the title written before the tick is the running child title");
+    await sleep(200);
+    eq(titles.length, before + 1, "the following tick does not write the child title again");
   } finally {
     try { unlinkSync(state); } catch {}
     process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
@@ -587,7 +644,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
-    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/grok-4.7@500k high`), true, "overlay is visible before shutdown");
+    eq(await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`)), true, "overlay is visible before shutdown");
     await h.session_shutdown({}, ctx);
     eq(titles.at(-1), BASE, "shutdown restores the base title while a dispatch file exists");
     const n = titles.length;
@@ -603,7 +660,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
 }
 
 // 18. 環境変数が無いときは拡張と同じ既定パスを読む（TMPDIR で隔離する）
-// key は process.env.PI_SESSION_ID ではなく ctx のセッション id である（R-001）。
+// key は process.env.PI_SESSION_ID ではなく ctx のセッション id である。
 {
   const sessionId = `pistack-title-default-${process.pid}`;
   const { ctx, titles } = makeCtx({ sessionId });
@@ -611,7 +668,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   await loaded(h, ctx, [MODE]);
   await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
-  eq(titles.at(-1), `${BASE} · ichy-mode`, "default-path case starts from ichy-mode");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "default-path case starts from ichy-mode");
   const dir = mkdtempSync(path.join(os.tmpdir(), "pistack-title-default-"));
   const savedTmp = process.env.TMPDIR;
   const savedSession = process.env.PI_SESSION_ID;
@@ -623,13 +680,13 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   try {
     writeFileSync(state, "ichy-retrospective\ninherit\n");
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-retrospective inherit`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-retrospective inherit`)),
       true,
       "the default state path is read without ICHY_MODE_TITLE_STATE",
     );
     // 環境変数の key に書いても、ctx のセッション id を使うので読まない
     unlinkSync(state);
-    eq(await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`), true, "removing the ctx-key file restores ichy-mode");
+    eq(await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)), true, "removing the ctx-key file restores ichy-mode");
     const before = titles.length;
     writeFileSync(defaultStatePath(`env-session-${process.pid}`), "ichy-fix\ncursor/env high\n");
     await sleep(250);
@@ -644,11 +701,11 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     else process.env.PI_SESSION_ID = savedSession;
     process.env.ICHY_MODE_TITLE_STATE = path.join(os.tmpdir(), `pistack-title-harness-${process.pid}-absent`);
     try { rmSync(dir, { recursive: true, force: true }); } catch {}
-    await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`);
+    await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`));
   }
 }
 
-// 18b. 別のセッション id の ctx は別の状態ファイルを見る（R-002）
+// 18b. 別のセッション id の ctx は別の状態ファイルを見る
 {
   const dir = mkdtempSync(path.join(os.tmpdir(), "pistack-title-sessions-"));
   const savedTmp = process.env.TMPDIR;
@@ -669,12 +726,12 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     eq(defaultStatePath(`session-a-${process.pid}`) !== defaultStatePath(`session-b-${process.pid}`), true, "different ctx session ids give different state paths");
     writeFileSync(defaultStatePath(`session-a-${process.pid}`), "ichy-execute\ncursor/a high\n");
     eq(
-      await waitUntil(() => a.titles.at(-1) === `${BASE} · ichy-execute cursor/a high`),
+      await waitUntil(() => a.titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/a high`)),
       true,
       "session a sees its own state file",
     );
     await sleep(250);
-    eq(b.titles.at(-1), `${BASE} · ichy-mode`, "session b does not see session a's state file");
+    eq(b.titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "session b does not see session a's state file");
   } finally {
     for (const f of [defaultStatePath(`session-a-${process.pid}`), defaultStatePath(`session-b-${process.pid}`)]) {
       try { unlinkSync(f); } catch {}
@@ -687,7 +744,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   }
 }
 
-// 19. 古い状態ファイルは無視し、既存の overlay も解除する（R-004）
+// 19. 古い状態ファイルは無視し、既存の overlay も解除する
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -702,16 +759,16 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     writeFileSync(state, "ichy-execute\ncursor/stale high\n");
     utimesSync(state, old, old);
     await sleep(250);
-    eq(titles.at(-1), `${BASE} · ichy-mode`, "a stale state file does not change the title");
+    eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "a stale state file does not change the title");
     writeFileSync(state, "ichy-execute\ncursor/fresh high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/fresh high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/fresh high`)),
       true,
       "a fresh state file still overlays",
     );
     utimesSync(state, old, old);
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)),
       true,
       "an overlay ends when its state file becomes stale",
     );
@@ -721,7 +778,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   }
 }
 
-// 20. overlay 中に active が変わったら、解除先は新しい active（R-006）
+// 20. overlay 中に active が変わったら、解除先は新しい active
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -734,15 +791,15 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   try {
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/x high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/x high`)),
       true,
       "overlay starts on the child title",
     );
     await h.tool_result({ toolName: "read", isError: false, input: { path: "skills/ichy-fix/SKILL.md" } }, ctx);
-    eq(titles.at(-1), `${BASE} · ichy-execute cursor/x high`, "the overlay stays while the state file exists");
+    eq(titles.at(-1), runningTitle(`${BASE} · ichy-execute cursor/x high`), "the overlay stays while the state file exists");
     unlinkSync(state);
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-fix`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-fix`)),
       true,
       "ending the overlay falls back to the current active skill",
     );
@@ -752,7 +809,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   }
 }
 
-// 21. タイトルに端末制御文字を入れない（R-004）
+// 21. タイトルに端末制御文字を入れない
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -765,14 +822,14 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   try {
     writeFileSync(state, "ichy-execute\ncursor/x \u001b]0;pwned\u0007 high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/x ]0;pwned high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/x ]0;pwned high`)),
       true,
       "control bytes are stripped from the label",
     );
     eq(titles.at(-1).includes("\u001b"), false, "no ESC reaches setTitle");
     writeFileSync(state, "\u001bichy-fix\ncursor/y high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-fix cursor/y high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-fix cursor/y high`)),
       true,
       "control bytes are stripped from the skill line",
     );
@@ -782,7 +839,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   }
 }
 
-// 22. 3行目の期限を mtime より優先する（R-001）
+// 22. 3行目の期限を mtime より優先する
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -800,14 +857,14 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     writeFileSync(state, `ichy-execute\ncursor/future high\n${future}\n`);
     utimesSync(state, old, old);
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/future high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/future high`)),
       true,
       "a future expiry overrides a stale mtime",
     );
     // (b) 期限が過去なら、mtime が直近でも解除する
     writeFileSync(state, `ichy-execute\ncursor/past high\n${past}\n`);
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)),
       true,
       "a past expiry ends the overlay even with a fresh mtime",
     );
@@ -815,10 +872,10 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     writeFileSync(state, "ichy-execute\ncursor/nonnum high\nnot-a-number\n");
     utimesSync(state, old, old);
     await sleep(250);
-    eq(titles.at(-1), `${BASE} · ichy-mode`, "a non-numeric expiry falls back to the stale mtime rule");
+    eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "a non-numeric expiry falls back to the stale mtime rule");
     writeFileSync(state, "ichy-execute\ncursor/nonnum high\nnot-a-number\n");
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/nonnum high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/nonnum high`)),
       true,
       "a non-numeric expiry with a fresh mtime still overlays",
     );
@@ -828,7 +885,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   }
 }
 
-// 23. 所有者が自分でない状態ファイルは読まない（R-002）
+// 23. 所有者が自分でない状態ファイルは読まない
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -842,20 +899,20 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   try {
     writeFileSync(state, "ichy-execute\ncursor/uid high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/uid high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/uid high`)),
       true,
       "the owner's state file is read",
     );
     // 所有者だけを変える（chown には root が要るので uid 比較の入力を差し替える）
     process.getuid = () => realGetuid() + 1;
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-mode`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)),
       true,
       "a state file owned by another uid is ignored",
     );
     process.getuid = realGetuid;
     eq(
-      await waitUntil(() => titles.at(-1) === `${BASE} · ichy-execute cursor/uid high`),
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/uid high`)),
       true,
       "the overlay returns when the uid matches again",
     );
@@ -864,6 +921,146 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     try { unlinkSync(state); } catch {}
     process.env.ICHY_MODE_TITLE_STATE = saved;
   }
+}
+
+// 24. 親タイトルは ctx.model と thinkingLevel から組み、settle 後も残す
+{
+  const model = { provider: "anthropic", id: "claude-sonnet-4-5" };
+  const { ctx, titles } = makeCtx({ model, thinkingLevel: "high" });
+  const h = makeExt();
+  await loaded(h, ctx, [ADR]);
+  await h.input({ text: "/skill:ichy-adr", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const body = `${BASE} · ichy-adr anthropic/claude-sonnet-4-5 high`;
+  eq(titles.at(-1), runningTitle(body), "a skill run shows provider/model and effort");
+  await h.agent_settled({}, ctx);
+  eq(titles.at(-1), waitingTitle(body), "agent_settled keeps the model in the title");
+}
+
+// 25. model が無い、または provider / id が空ならスキル名だけ
+{
+  const cases = [
+    undefined,
+    { provider: "", id: "claude" },
+    { provider: "anthropic", id: "" },
+    { provider: "  ", id: "claude" },
+    { provider: "\u001b", id: "claude" },
+    { provider: "anthropic", id: "\u0007" },
+  ];
+  for (const model of cases) {
+    const { ctx, titles } = makeCtx({ model, thinkingLevel: "high" });
+    const h = makeExt();
+    await loaded(h, ctx, [REVIEW]);
+    await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), `missing model parts fall back to the skill (${JSON.stringify(model)})`);
+  }
+}
+
+// 26. thinkingLevel が空なら provider/model だけで、末尾に空白を残さない
+{
+  for (const thinkingLevel of ["", undefined]) {
+    const { ctx, titles } = makeCtx({
+      model: { provider: "cursor", id: "grok-4.7@500k" },
+      thinkingLevel,
+    });
+    const h = makeExt();
+    await loaded(h, ctx, [REVIEW]);
+    await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+    await h.agent_start({}, ctx);
+    const expected = runningTitle(`${BASE} · ichy-review cursor/grok-4.7@500k`);
+    eq(titles.at(-1), expected, `empty thinking level omits the effort (${JSON.stringify(thinkingLevel)})`);
+    eq(expected.endsWith(" "), false, "the model label has no trailing space");
+  }
+}
+
+// 27. model_select と thinking_level_select は即時に書き直す
+{
+  const { ctx, titles } = makeCtx({
+    model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+    thinkingLevel: "high",
+  });
+  const h = makeExt();
+  await loaded(h, ctx, [ADR]);
+  await h.input({ text: "/skill:ichy-adr", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const before = titles.length;
+  ctx.model = { provider: "cursor", id: "grok-4.7@500k" };
+  await h.model_select({ model: ctx.model, source: "set" }, ctx);
+  eq(titles.length, before + 1, "model_select redraws once without agent_start");
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-adr cursor/grok-4.7@500k high`), "model_select shows the new model immediately");
+  ctx.thinkingLevel = "low";
+  await h.thinking_level_select({ level: "low" }, ctx);
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-adr cursor/grok-4.7@500k low`), "thinking_level_select shows the new effort immediately");
+}
+
+// 28. 子の overlay が優先され、消えたら親のモデル付きタイトルに戻る
+{
+  const { ctx, titles } = makeCtx({
+    model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+    thinkingLevel: "high",
+  });
+  const h = makeExt();
+  await loaded(h, ctx, [MODE]);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode anthropic/claude-sonnet-4-5 high`), "the parent title includes the model before a child");
+  const state = path.join(os.tmpdir(), `pistack-title-test-${process.pid}-parent-model`);
+  const saved = process.env.ICHY_MODE_TITLE_STATE;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
+    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`);
+    eq(await waitUntil(() => titles.at(-1) === childTitle), true, "the overlay wins over the parent model");
+    ctx.model = { provider: "cursor", id: "other" };
+    await h.model_select({ model: ctx.model, source: "set" }, ctx);
+    eq(titles.at(-1), childTitle, "model_select does not replace an active overlay");
+    unlinkSync(state);
+    eq(
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode cursor/other high`)),
+      true,
+      "ending the overlay restores the parent model title",
+    );
+  } finally {
+    try { unlinkSync(state); } catch {}
+    process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// 29. 親タイトルのモデル文字列から制御文字を落とす
+{
+  const { ctx, titles } = makeCtx({
+    model: { provider: "cur\u001bsor", id: "grok\u0007" },
+    thinkingLevel: "hi\u001bgh",
+  });
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), runningTitle(`${BASE} · ichy-review cursor/grok high`), "control bytes are stripped from the parent model");
+  eq(titles.at(-1).includes("\u001b"), false, "no ESC from the parent model reaches setTitle");
+  eq(titles.at(-1).includes("\u0007"), false, "no BEL from the parent model reaches setTitle");
+}
+
+// 30. settled 後の model_select は ✓ のままモデルだけ替える
+{
+  const { ctx, titles } = makeCtx({
+    model: { provider: "anthropic", id: "claude-sonnet-4-5" },
+    thinkingLevel: "high",
+  });
+  const h = makeExt();
+  await loaded(h, ctx, [ADR]);
+  await h.input({ text: "/skill:ichy-adr", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.agent_settled({}, ctx);
+  ctx.model = { provider: "cursor", id: "grok-4.7@500k" };
+  await h.model_select({ model: ctx.model, source: "set" }, ctx);
+  eq(titles.at(-1), waitingTitle(`${BASE} · ichy-adr cursor/grok-4.7@500k high`), "model_select after settle keeps the waiting mark");
+  ctx.thinkingLevel = "low";
+  await h.thinking_level_select({ level: "low" }, ctx);
+  eq(titles.at(-1), waitingTitle(`${BASE} · ichy-adr cursor/grok-4.7@500k low`), "thinking_level_select after settle keeps the waiting mark");
+  eq(titles.at(-1).includes("\u0007"), false, "the waiting title has no BEL");
+  eq(titles.at(-1).includes("\u001b"), false, "the waiting title has no ESC");
 }
 
 if (failures > 0) {
@@ -942,7 +1139,7 @@ else
   run_harness
 fi
 
-# --- R-001 / R-002: dispatch と拡張が同じ既定パスを読む（縦通し）---------------
+# --- dispatch と拡張が同じ既定パスを読む（縦通し）---------------
 e2e_session="pistack-title-e2e-$$"
 e2e_bin="$tmp/e2e-bin"
 mkdir -p "$e2e_bin"
@@ -979,7 +1176,7 @@ run_e2e_case() { # <name> <parent has PI_SESSION_ID: 1|0> <node-args...>
   local dir="$tmp/e2e-$name" ctx_session=""
   mkdir -p "$dir/tmp"
   if [[ "$with_session" -eq 1 ]]; then
-    # dispatch には bash ツールが PI_SESSION_ID を渡す。拡張の環境には無い（R-001）。
+    # dispatch には bash ツールが PI_SESSION_ID を渡す。拡張の環境には無い。
     env -u ICHY_MODE_TITLE_STATE -u ICHY_MODE_SUBAGENT \
       TMPDIR="$dir/tmp" PI_SESSION_ID="$e2e_session" FAKE_PI_SLEEP=30 \
       ICHY_MODE_PROVIDER=cursor ICHY_MODE_MODEL='grok-4.7@500k' ICHY_MODE_THINKING=high \

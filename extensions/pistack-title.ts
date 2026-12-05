@@ -6,7 +6,10 @@
  * どのターミナルがどの段階だったかを見分けるため）。
  *
  *   π - pistack                       （スキル未実行。pi の既定タイトル。拡張は触らない）
- *   π - pistack · ichy-review          （ichy-review を実行中 / 実行後）
+ *   ● π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
+ *                                     （実行中。モデルは ctx から組む）
+ *   ✓ π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
+ *                                     （入力待ち。完了も同じ記号。スキル名とモデルは残す）
  *
  * 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。次のどちらかで
  * 「実行中」とみなす。
@@ -14,9 +17,15 @@
  *     始まってから出すので、認証エラーなどで実行されなかった入力では出ない）
  *   - モデルがそのスキルの `SKILL.md` を読み終えたとき（`tool_result`。read が
  *     失敗した場合は出さない）
- * エージェントが落ち着いても（`agent_settled`）タイトルは戻さない。別の
+ * エージェントが落ち着いても（`agent_settled`）スキル名とモデルは戻さない。
+ * 先頭の記号だけ `●` から `✓` に変える。通知もベルも出さない。別の
  * pistack スキルが始まったときだけ名前を差し替え、それ以外は run 開始ごとに
- * 同じ名前を書き直す。
+ * 同じ名前を `●` で書き直す。モデルは `ctx.model`（provider / id）と
+ * `ctx.thinkingLevel` から `<provider>/<model> <effort>` に組む。model が
+ * 無い、または provider / id が空のときはスキル名だけにする。thinkingLevel が
+ * 空なら effort を付けず、末尾の空白も残さない。`/model` と Ctrl+P は
+ * `model_select`、思考レベルの変更は `thinking_level_select` で、その場で
+ * 書き直す。
  *
  * 既知の制約:
  *   - 「実行中」はスキルの利用意図ではなく、`/skill:` 起動と `SKILL.md` の read で
@@ -29,8 +38,9 @@
  *     `session_info_changed`、セッション切替・`/reload` は新しい拡張インスタンスで戻る。
  *   - pi を終了すると（`session_shutdown`）pi の既定タイトルへ戻す。
  *   - ichy-mode が起動する子 pi は `--mode text`（UI なし）なのでタイトルを触らない。
- *     親は、状態ファイルがある間だけ子のスキル名とモデルを出し、ファイルが消えたら
- *     直近のスキル名（ichy-mode の実行中なら ichy-mode）に戻す。子の名前は残さない。
+ *     親は、状態ファイルがある間だけ子のスキル名とモデルを `●` 付きで出し、ファイルが消えたら
+ *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
+ *     親がまだ run 中なら `●`、落ち着いたあとなら `✓`。子の名前は残さない。
  */
 // default のプロパティで呼ぶ。名前付き import も `import * as` も、
 // node:test の mock.method が差し替えた関数を見ない。
@@ -40,6 +50,14 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const APP_TITLE = "π";
+/** 実行中。タブの先頭で分かるように、制御文字ではない記号だけを使う。 */
+const STATUS_RUNNING = "●";
+/** 入力待ち。完了も同じ記号にする。 */
+const STATUS_WAITING = "✓";
+
+function statusTitle(body: string, runningNow: boolean): string {
+  return `${runningNow ? STATUS_RUNNING : STATUS_WAITING} ${body}`;
+}
 
 /** 拡張自身の位置からリポジトリの `skills/` を求める（`extensions/` の隣）。 */
 function repoSkillsDir(): string | null {
@@ -188,6 +206,8 @@ export default function (pi: ExtensionAPI) {
   // タイトルに出している pistack スキル。agent_settled でも消さず、次に別の
   // pistack スキルが始まるまで残す。
   let active: string | null = null;
+  // agent_start から agent_settled まで真。overlay の記号はこれとは別に常に実行中。
+  let agentRunning = false;
   // /skill: 入力の予約。run が始まってから active に昇格する
   let pending: string | null = null;
   // 状態ファイルの監視に使う直近の ctx
@@ -217,12 +237,30 @@ export default function (pi: ExtensionAPI) {
     return session ? `${APP_TITLE} - ${session} - ${cwd}` : `${APP_TITLE} - ${cwd}`;
   }
 
+  /** 親タイトル用。子の状態ファイルのラベルとは別で、model が無いときは inherit にしない。 */
+  function parentModelLabel(ctx: ExtensionContext): string {
+    const model = ctx.model;
+    if (!model) return "";
+    const provider = typeof model.provider === "string" ? sanitize(model.provider) : "";
+    const id = typeof model.id === "string" ? sanitize(model.id) : "";
+    if (!provider || !id) return "";
+    const effort = typeof ctx.thinkingLevel === "string" ? sanitize(ctx.thinkingLevel) : "";
+    return effort ? `${provider}/${id} ${effort}` : `${provider}/${id}`;
+  }
+
+  function skillTitle(ctx: ExtensionContext, skill: string): string {
+    const label = parentModelLabel(ctx);
+    const base = baseTitle(ctx);
+    const body = label ? `${base} · ${skill} ${label}` : `${base} · ${skill}`;
+    return statusTitle(body, agentRunning);
+  }
+
   function beginOverlay(ctx: ExtensionContext, skill: string, model: string, force: boolean) {
     if (!overlaying) {
       overlaying = true;
       returnActive = active;
     }
-    const title = `${baseTitle(ctx)} · ${skill} ${model}`;
+    const title = statusTitle(`${baseTitle(ctx)} · ${skill} ${model}`, true);
     if (!force && title === overlayShown) return;
     overlayShown = title;
     if (ctx.hasUI) ctx.ui.setTitle(title);
@@ -237,8 +275,7 @@ export default function (pi: ExtensionAPI) {
     const back = active !== null ? active : returnActive;
     returnActive = null;
     if (!ctx.hasUI) return;
-    const base = baseTitle(ctx);
-    ctx.ui.setTitle(back ? `${base} · ${back}` : base);
+    ctx.ui.setTitle(back ? skillTitle(ctx, back) : baseTitle(ctx));
   }
 
   function apply(ctx: ExtensionContext) {
@@ -252,8 +289,7 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (!ctx.hasUI || !active) return;
-    const base = baseTitle(ctx);
-    ctx.ui.setTitle(`${base} · ${active}`);
+    ctx.ui.setTitle(skillTitle(ctx, active));
   }
 
   function refreshOverlay(ctx: ExtensionContext) {
@@ -275,6 +311,7 @@ export default function (pi: ExtensionAPI) {
   function start(ctx: ExtensionContext, name: string): void {
     if (!loaded.has(name)) return;
     if (active === name) return;
+    agentRunning = true;
     active = name;
     apply(ctx);
   }
@@ -316,6 +353,7 @@ export default function (pi: ExtensionAPI) {
     } else {
       // steer / followUp は今の run に届くので即時反映する。
       // 同じスキルでも 1 回書き直す（run 中に外部が base へ戻しても復帰する）。
+      if (loaded.has(name)) agentRunning = true;
       const before = active;
       start(ctx, name);
       if (before === name && active === name) apply(ctx);
@@ -345,6 +383,7 @@ export default function (pi: ExtensionAPI) {
   // pi がタイトルを base に戻したあとも、次の run 開始で復帰する。
   pi.on("agent_start", async (_event, ctx) => {
     remember(ctx);
+    agentRunning = true;
     const name = pending;
     pending = null;
     if (name !== null) {
@@ -355,23 +394,39 @@ export default function (pi: ExtensionAPI) {
     if (active) apply(ctx);
   });
 
+  // /model と Ctrl+P、思考レベルの変更は、その場の ctx で書き直す。
+  // overlay があるときは apply が子の文字列を優先する。
+  pi.on("model_select", async (_event, ctx) => {
+    remember(ctx);
+    apply(ctx);
+  });
+
+  pi.on("thinking_level_select", async (_event, ctx) => {
+    remember(ctx);
+    apply(ctx);
+  });
+
   // /name のあと（本体がタイトルを更新したあと）も直近のスキル名を付け直す
   pi.on("session_info_changed", async (_event, ctx) => {
     remember(ctx);
     if (active) apply(ctx);
   });
 
-  // 実行が終わってもタイトルは戻さない（直近の段階を残す）。予約だけ捨てる。
-  // 子のモデル表示は状態ファイルが消えるまで残し、agent_settled では戻さない。
+  // 実行が終わってもスキル名とモデルは戻さない。記号だけ ✓ にする。
+  // 子のモデル表示は状態ファイルが消えるまで残し、agent_settled では書き直さない。
   pi.on("agent_settled", async (_event, ctx) => {
     remember(ctx);
     pending = null;
+    agentRunning = false;
+    if (overlaying) return;
+    if (active) apply(ctx);
   });
 
   pi.on("session_shutdown", async (_event, ctx) => {
     clearInterval(timer);
     active = null;
     pending = null;
+    agentRunning = false;
     overlaying = false;
     overlayShown = null;
     returnActive = null;
