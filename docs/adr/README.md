@@ -99,6 +99,7 @@
 | レビューレポートの探索と旧形式 | [ADR-001](review-reports.md#adr-001-旧形式を新形式へ移す手順を消す) | 旧形式を新形式へ移す手順を消す | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-002](review-reports.md#adr-002-件数通知（legacy-reports-ignored）は残す) | 件数通知（legacy report(s) ignored）は残す | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-003](review-reports.md#adr-003-移行テストを「手順を実行しない」テストに変える) | 移行テストを「手順を実行しない」テストに変える | accepted | review-reports.md |
+| レビューレポートの探索と旧形式 | [ADR-004](review-reports.md#adr-004-ソースのコメントにレビュー-id-を残さない) | ソースのコメントにレビュー ID を残さない | accepted | review-reports.md |
 | セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
 | セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
 | セッション slug の上限 | [ADR-003](session-slug.md#adr-003-上限を超える共有連番フィクスチャは、新しい上限内へ縮める) | 上限を超える共有連番フィクスチャは、新しい上限内へ縮める | accepted | session-slug.md |
@@ -124,6 +125,11 @@
 | pistack タイトル拡張 | [ADR-012](title.md#adr-012-親タイトルでは、モデルが欠けたら-inherit-を出さずスキル名だけにする) | 親タイトルでは、モデルが欠けたら inherit を出さずスキル名だけにする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-013](title.md#adr-013-モデルは保存せず、描画のたびに-ctx-から読む) | モデルは保存せず、描画のたびに ctx から読む | accepted | title.md |
 | pistack タイトル拡張 | [ADR-014](title.md#adr-014-タイトルの-sanitize-は-c0-と-del-を落とし、c1-と双方向制御は落とさない) | タイトルの sanitize は C0 と DEL を落とし、C1 と双方向制御は落とさない | accepted | title.md |
+| pistack タイトル拡張 | [ADR-015](title.md#adr-015-スキル付きタイトルの先頭に-●（実行中）-✓（入力待ち）を置く) | スキル付きタイトルの先頭に ●（実行中）/ ✓（入力待ち）を置く | accepted | title.md |
+| pistack タイトル拡張 | [ADR-016](title.md#adr-016-完了と入力待ちは分けず、settled-は一律-✓-にする) | 完了と入力待ちは分けず、settled は一律 ✓ にする | accepted | title.md |
+| pistack タイトル拡張 | [ADR-017](title.md#adr-017-通知・ベル・osc-を足さず、タイトルだけで知らせる) | 通知・ベル・OSC を足さず、タイトルだけで知らせる | accepted | title.md |
+| pistack タイトル拡張 | [ADR-018](title.md#adr-018-対象スキルの範囲は変えず、子の-overlay-にも-●-を付ける) | 対象スキルの範囲は変えず、子の overlay にも ● を付ける | accepted | title.md |
+| pistack タイトル拡張 | [ADR-019](title.md#adr-019-tick-より先の-settle-は-●-子タイトルを1回書く方を正とし、要件と基準を実装に合わせる) | tick より先の settle は ● 子タイトルを1回書く方を正とし、要件と基準を実装に合わせる | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | accepted | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
