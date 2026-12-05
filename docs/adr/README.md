@@ -25,7 +25,7 @@
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
 | セッション削除 | [ADR-004](cleanup.md#adr-004-retro-の無いセッションを消す逃げ道フラグは作らない) | RETRO の無いセッションを消す逃げ道フラグは作らない | accepted | cleanup.md |
 | セッション削除 | [ADR-005](cleanup.md#adr-005-retro-の新しさは見ない) | RETRO の新しさは見ない | accepted | cleanup.md |
-| セッション削除 | [ADR-006](cleanup.md#adr-006-session_date-は残っている-spec--review-の最古日付とし、ask-の日付は使わない) | session_date は残っている SPEC / REVIEW の最古日付とし、ASK の日付は使わない | accepted | cleanup.md |
+| セッション削除 | [ADR-006](cleanup.md#adr-006-session_date-は-spec--review-の最古日付。ask-だけのセッションは最古の-ask-日付) | session_date は SPEC / REVIEW の最古日付。ASK だけのセッションは最古の ASK 日付 | accepted | cleanup.md |
 | セッション削除 | [ADR-007](cleanup.md#adr-007-retro-ゲートは削除理由が決まる最後の分岐に置き、既存の-keep-理由を優先する) | RETRO ゲートは削除理由が決まる最後の分岐に置き、既存の KEEP 理由を優先する | accepted | cleanup.md |
 | セッション削除 | [ADR-008](cleanup.md#adr-008-retro-frontmatter-の-unescape-を書き込み側に合わせる) | RETRO frontmatter の unescape を書き込み側に合わせる | accepted | cleanup.md |
 | セッション削除 | [ADR-009](cleanup.md#adr-009-削除判定に-git-追跡を使わない) | 削除判定に git 追跡を使わない | accepted | cleanup.md |

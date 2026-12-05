@@ -54,6 +54,14 @@ do
   need "$phrase" "the start-date rule"
 done
 need '残っている SPEC / REVIEW のうち最小 NNN の日付と NNN' 'the legacy recovery value'
+for phrase in \
+  'すべての ASK が `status: done` のときだけセッションとして対象になる' \
+  '最古の ASK の日付を開始日とし' \
+  'SPEC / REVIEW が無いセッションでは ASK）'
+do
+  need "$phrase" "the ASK-only start rule"
+done
+need 'その ASK の `title` が RETRO のタイトルになる' 'the ASK-only title rule'
 need 'frontmatter に `session_id` を手で足してから `--force` する' 'legacy start-file recovery'
 need '対象の日付に限らず、同じ slug の SPEC / REVIEW から探す' 'legacy recorded-date lookup'
 need '各 TARGET の直後の ASK 行だけを読む' 'per-session ASK rows'

@@ -55,15 +55,15 @@ slug: "cleanup"
 - 理由: 厳密な新しさ比較は同日の続きを消せなくし、得るものが小さい。
 - 影響: 既知の限界として受け入れる。同 slug に開始日が複数あるときは、最古日の RETRO 1本で slug 全体を削除する（開始日ごとではない）。この差は cleanup の SKILL に明記する。
 
-## ADR-006 session_date は残っている SPEC / REVIEW の最古日付とし、ASK の日付は使わない
+## ADR-006 session_date は SPEC / REVIEW の最古日付。ASK だけのセッションは最古の ASK 日付
 
 - id: ADR-006
 - status: accepted
 - source: cleanup-は-retro-の無いセッションを消さない D-004
-- 背景: `session_date` をその回の削除候補だけから求めると、`--keep-latest` が残したファイルの日付とずれる。
-- 決定: その slug に現存する SPEC / REVIEW のファイル名日付のうち最も古い日付1つを使う。ASK のファイル名日付は使わない。最古以外の日付だけが一致する RETRO では slug 全体を残す。
-- 理由: 候補だけから求めると、既に一致している RETRO とずれて、消せるファイルまで残る。
-- 影響: `--keep-latest` で最古のファイルを消すと `session_date` が動き、既存 RETRO と一致しなくなる。残りは `no RETRO` として残り、新しい開始日の RETRO を作ると削除できる。この旨を cleanup の SKILL に書く。
+- 背景: `session_date` をその回の削除候補だけから求めると、`--keep-latest` が残したファイルの日付とずれる。SPEC / REVIEW が1件も無い ASK だけのセッションは、この規則だけでは `session_date` を決められず削除できなかった。
+- 決定: その slug に現存する SPEC / REVIEW のファイル名日付のうち最も古い日付1つを使う。SPEC / REVIEW が1件も無い ASK だけのセッションでは、現存する ASK のファイル名日付のうち最も古い日付を使う。SPEC / REVIEW があるセッションでは、ASK のファイル名日付を使わない。最古以外の日付だけが一致する RETRO では slug 全体を残す。
+- 理由: 候補だけから求めると、既に一致している RETRO とずれて、消せるファイルまで残る。ASK だけのセッションに限って ASK の日付を使えば、そのセッションも同じ RETRO ゲートで削除できる。
+- 影響: `--keep-latest` で最古のファイルを消すと `session_date` が動き、既存 RETRO と一致しなくなる。残りは `no RETRO` として残り、新しい開始日の RETRO を作ると削除できる。ASK だけのセッションは、すべての ASK が `done` のときだけ対象になり、`done` でない ASK が残る間は `ASK not done (status=...)` で残る。この旨を cleanup と ichy-retrospective の SKILL に書く。
 
 ## ADR-007 RETRO ゲートは削除理由が決まる最後の分岐に置き、既存の KEEP 理由を優先する
 

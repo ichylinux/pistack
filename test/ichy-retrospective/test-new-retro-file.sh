@@ -128,7 +128,7 @@ set +e
 ec=$?
 set -e
 assert_status 1 "$ec" "an ASK path should exit 1"
-grep -qF "not a session name" "$tmpd/ask.err" || fail "ASK path message"
+grep -qF "an ASK does not start a session when SPEC or REVIEW exists" "$tmpd/ask.err" || fail "ASK path message"
 
 # --- retrospecives が symlink なら書かない ---
 mkdir -p "$tmpd/elsewhere"
@@ -759,5 +759,32 @@ assert_contains "$body_legspan" 'session_id: "leg/2025-01-01/1"' "session id use
 assert_contains "$body_legspan" 'title: "Kept Title"' "title comes from the SPEC on the recorded date"
 assert_not_contains "$body_legspan" 'title: "leg"' "title must not fall through to the slug"
 assert_not_contains "$body_legspan" 'sources:' "rewriting a legacy RETRO must drop sources"
+
+# --- ASK だけのセッション: 最古の ASK 日付と最小 NNN で RETRO を作る ---
+d_ask="$tmpd/proj-ask-only"
+s_ask="$d_ask/.pistack/sessions"
+mkdir -p "$s_ask"
+printf '%s\n' '---' 'title: "Ask Only"' 'status: done' '---' >"$s_ask/2025-09-09-askonly-002-ASK.md"
+printf '%s\n' '---' 'title: "Ask First"' 'status: done' '---' >"$s_ask/2025-09-09-askonly-001-ASK.md"
+printf '%s\n' '---' 'title: "Ask Later"' 'status: done' '---' >"$s_ask/2025-09-10-askonly-003-ASK.md"
+out_ask="$("$NR" "$s_ask/2025-09-10-askonly-003-ASK.md" 2>"$tmpd/askonly.err")"
+retro_ask="$d_ask/.pistack/retrospecives/2025-09-09-askonly-RETRO.md"
+[[ "$out_ask" == "$retro_ask" ]] || fail "ASK-only RETRO should use the earliest ASK date (got $out_ask)"
+body_ask="$(cat "$retro_ask")"
+assert_contains "$body_ask" 'session_date: 2025-09-09' "ASK-only session date"
+assert_contains "$body_ask" 'session_id: "askonly/2025-09-09/1"' "ASK-only session id uses the lowest ASK NNN"
+assert_contains "$body_ask" 'title: "Ask First"' "ASK-only title comes from the start ASK"
+assert_not_contains "$body_ask" '2025-09-10-askonly-003-ASK.md' "ASK-only RETRO must not reference session files"
+out_ask2="$("$NR" "$s_ask/2025-09-09-askonly-001-ASK.md" 2>"$tmpd/askonly2.err")"
+[[ "$out_ask2" == "$retro_ask" ]] || fail "the start ASK should resolve to the same RETRO"
+grep -qF "skip (exists): $retro_ask" "$tmpd/askonly2.err" || fail "the start ASK is the same ASK-only session"
+# SPEC が同居する slug の ASK は開始ファイルにしない
+printf '%s\n' '---' 'status: implemented' '---' >"$s_ask/2025-09-11-askonly-004-SPEC.md"
+set +e
+"$NR" "$s_ask/2025-09-10-askonly-003-ASK.md" >/dev/null 2>"$tmpd/askonly3.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "an ASK must not start a session when a SPEC exists"
+grep -qF "does not start a session" "$tmpd/askonly3.err" || fail "ASK with SPEC message"
 
 echo "test-new-retro-file: OK"

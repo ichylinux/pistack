@@ -1206,13 +1206,70 @@ assert_contains "$out" "deleted 2 file(s); 1 left in $d/.pistack/sessions" "--ke
 [[ -f "$d/.pistack/sessions/2025-01-01-title-002-SPEC.md" ]] || fail "--keep-superseded should keep the superseded SPEC"
 [[ ! -e "$d/.pistack/sessions/2025-01-01-title-003-ASK.md" ]] || fail "--keep-superseded must not keep the ASK"
 
-# --- ASK だけの slug（SPEC / REVIEW が無い）は探索しない ---
+# --- ASK だけの slug も、すべて done ならセッションとして扱う ---
 d="$tmpd/ask-only"
 mkdir -p "$d/.pistack/sessions"
-printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-only-001-ASK.md"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-02-only-002-ASK.md"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-02-only-001-ASK.md"
 out="$(cd "$d" && "$CR" .pistack --apply)"
-assert_contains "$out" "no *-SPEC.md / *-REVIEW.md in $d/.pistack/sessions" "an ASK-only session is out of scope"
-[[ -f "$d/.pistack/sessions/2025-01-01-only-001-ASK.md" ]] || fail "an ASK-only session must survive cleanup"
+assert_contains "$out" 'KEEP   [ASK][done' "an ASK-only done session is checked"
+assert_contains "$out" 'no RETRO for this session; run ichy-retrospective first' "an ASK-only session without a RETRO is kept"
+assert_contains "$out" 'nothing to delete' "an ASK-only session without a RETRO is not deleted"
+[[ -f "$d/.pistack/sessions/2025-01-02-only-001-ASK.md" ]] || fail "an ASK-only ASK must survive without a RETRO"
+
+# RETRO の session_date は最古の ASK 日付。一致すれば削除する。
+mkdir -p "$d/.pistack/retrospecives"
+cat >"$d/.pistack/retrospecives/2025-01-02-only-RETRO.md" <<'EOF'
+---
+slug: "only"
+session_date: 2025-01-02
+---
+EOF
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'DELETE [ASK][done' "a matching RETRO deletes the ASK-only session"
+assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "both ASKs are deleted"
+[[ ! -e "$d/.pistack/sessions/2025-01-02-only-001-ASK.md" ]] || fail "the first ASK should be deleted"
+[[ ! -e "$d/.pistack/sessions/2025-01-02-only-002-ASK.md" ]] || fail "the second ASK should be deleted"
+
+# done でない ASK が1件でもあれば、RETRO があっても残す。
+d="$tmpd/ask-only-open"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/retrospecives"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-02-02-part-001-ASK.md"
+printf '%s\n' '---' 'status: in-progress' '---' >"$d/.pistack/sessions/2025-02-02-part-002-ASK.md"
+cat >"$d/.pistack/retrospecives/2025-02-02-part-RETRO.md" <<'EOF'
+---
+slug: "part"
+session_date: 2025-02-02
+---
+EOF
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'KEEP   [ASK][in-progress' "an unfinished ASK-only session is kept"
+assert_contains "$out" 'ASK not done (status=in-progress)' "the keep reason names the status"
+[[ -f "$d/.pistack/sessions/2025-02-02-part-002-ASK.md" ]] || fail "an unfinished ASK must survive"
+
+# 最古の ASK 日付だけが session_date になる（より後の ASK 日付では一致しない）。
+d="$tmpd/ask-only-date"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/retrospecives"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-03-01-multiask-001-ASK.md"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-03-05-multiask-002-ASK.md"
+cat >"$d/.pistack/retrospecives/2025-03-05-multiask-RETRO.md" <<'EOF'
+---
+slug: "multiask"
+session_date: 2025-03-05
+---
+EOF
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'no RETRO for this session; run ichy-retrospective first' "a RETRO at a later ASK date does not match"
+[[ -f "$d/.pistack/sessions/2025-03-01-multiask-001-ASK.md" ]] || fail "the earlier ASK must survive"
+rm -f "$d/.pistack/retrospecives/2025-03-05-multiask-RETRO.md"
+cat >"$d/.pistack/retrospecives/2025-03-01-multiask-RETRO.md" <<'EOF'
+---
+slug: "multiask"
+session_date: 2025-03-01
+---
+EOF
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" "deleted 2 file(s)" "the earliest ASK date matches the RETRO"
 
 # --- 新形式でない ASK は数えない・消さない ---
 d="$tmpd/ask-noise"

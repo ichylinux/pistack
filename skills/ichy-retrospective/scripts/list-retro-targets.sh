@@ -57,7 +57,7 @@ while IFS= read -r line; do
     *'<- no RETRO for this session; run ichy-retrospective first')
       base="${line##*/}"
       base="${base%%  <-*}"
-      [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]] || continue
+      [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC|ASK)\.md$ ]] || continue
       slugs="$slugs${BASH_REMATCH[1]}"$'\n'
       ;;
   esac
@@ -109,6 +109,18 @@ while IFS= read -r slug; do
     done <<<"$review_dates"
   fi
   start_dates="$(printf '%s' "$start_dates" | sed '/^$/d' | sort -u)"
+  ask_only=0
+  if [[ -z "$spec_dates" && -z "$review_dates" ]]; then
+    # SPEC / REVIEW が1件も無いセッションは、最古の ASK 日付を開始日にする。
+    ask_only=1
+    ask_dates=""
+    while IFS=$'\t' read -r d n kind path; do
+      [[ "$d" ]] || continue
+      [[ "$kind" == "ASK" ]] || continue
+      ask_dates="$ask_dates$d"$'\n'
+    done <<<"$catalog"
+    start_dates="$(printf '%s' "$ask_dates" | sed '/^$/d' | sort -u | head -n 1)"
+  fi
   [[ -n "$start_dates" ]] || continue
   first_start="$(printf '%s\n' "$start_dates" | head -n 1)"
   while IFS= read -r session_start; do
@@ -122,6 +134,9 @@ while IFS= read -r slug; do
       fi
     done <<<"$start_dates"
     has_review=0
+    if [[ "$ask_only" -eq 1 ]]; then
+      has_review=1
+    fi
     target_file=""
     target_seq=""
     asks=""
@@ -140,6 +155,12 @@ while IFS= read -r slug; do
         fi
         if [[ "$in_session" -eq 1 ]]; then
           asks="$asks$path"$'\n'
+          if [[ "$ask_only" -eq 1 && "$d" == "$session_start" ]]; then
+            if [[ -z "$target_file" ]] || ((n < target_seq)); then
+              target_file="$path"
+              target_seq="$n"
+            fi
+          fi
         fi
         continue
       fi

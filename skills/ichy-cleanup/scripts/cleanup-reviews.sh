@@ -13,10 +13,13 @@
 # ASK（YYYY-MM-DD-<slug>-<NNN>-ASK.md）は、削除対象セッションと同じ slug のときだけ
 # `DELETE [ASK]` / `KEEP [ASK]` として一緒に扱う。ASK の内容は RETRO に移っている前提で、
 # --keep-latest / --keep-superseded では ASK を残さない（履歴のフラグは SPEC / REVIEW 用）。
-# 解決済みでないセッションの ASK は残す。ASK だけの slug（SPEC / REVIEW が無い）は探索しない。
-# 見つけたら stderr に無視した件数を出す。
-# セッション = 同じ slug の SPEC / REVIEW の集合。削除条件は「REVIEW が1件以上あり、
-# その REVIEW がすべて解決済み」。解決済みならセッションの SPEC / REVIEW / ASK をすべて削除する。
+# 解決済みでないセッションの ASK は残す。
+# SPEC / REVIEW が1件も無い slug（ASK だけ）も、すべての ASK が done ならセッションとして
+# 扱う。開始日は最古の ASK ファイル名日付になる。done でない ASK が1件でもあれば残す。
+# セッション = 同じ slug の SPEC / REVIEW / ASK の集合。SPEC / REVIEW が無いときは、
+# すべての ASK が done なら ASK だけで 1 セッションになる。
+# 削除条件は「REVIEW が1件以上あり、その REVIEW がすべて解決済み」。
+# 削除条件を満たすセッションは SPEC / REVIEW / ASK をすべて削除する。
 # SPEC のみ（REVIEW なし）のセッションは、--keep-latest 指定時を除いて削除しない
 # （未レビューの仕様を消さない）。ただし同一セッションの SPEC がすべて superseded
 # （置換済み）なら、REVIEW が無くても削除対象にする（残すと次の cleanup でも
@@ -40,7 +43,9 @@
 # 上記を満たして削除してよいセッションでも、隣の retrospecives/ に
 # フロントマターの slug と session_date が一致する *-RETRO.md が無いときは残す。
 # session_date は、その slug の SPEC / REVIEW のファイル名日付の最古である。
-# ASK の日付は使わない。slug は日付で分割しない。session_id は見ない。
+# SPEC / REVIEW が無い ASK だけのセッションでは、最古の ASK ファイル名日付を使う。
+# ASK の日付は、SPEC / REVIEW があるセッションの session_date を動かさない。
+# slug は日付で分割しない。session_id は見ない。
 # RETRO ファイル自体は削除しない。このゲートを外すフラグは無い。
 set -euo pipefail
 
@@ -173,7 +178,42 @@ if ((dir_mode == 1)); then
   warn_legacy "$dir"
 fi
 
-if ((${#files[@]} == 0)); then
+# --- ASK: 同じ slug の SPEC / REVIEW があればセッションの一部 ---
+# SPEC / REVIEW が1件も無い slug は、ASK だけのセッション候補として別に集める。
+# 新形式でない *-ASK.md は無視する。
+session_slugs=""
+i=0
+while ((i < ${#files[@]})); do
+  session_slugs="$session_slugs$(slug_of "${files[i]}")"$'\n'
+  i=$((i + 1))
+done
+asks=()
+ask_slugs=()
+ask_only_files=()
+ask_only_file_slugs=()
+ask_only_slugs=""
+shopt -s nullglob
+for a in "$dir"/*-ASK.md; do
+  base="${a##*/}"
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-ASK\.md$ ]] || continue
+  ask_slug="${BASH_REMATCH[1]}"
+  if ((dir_mode == 0)) && [[ "$ask_slug" != "$explicit_slug" ]]; then
+    continue
+  fi
+  if printf '%s' "$session_slugs" | grep -qxF -- "$ask_slug"; then
+    asks+=("$a")
+    ask_slugs+=("$ask_slug")
+    continue
+  fi
+  ask_only_files+=("$a")
+  ask_only_file_slugs+=("$ask_slug")
+  if ! printf '%s' "$ask_only_slugs" | grep -qxF -- "$ask_slug"; then
+    ask_only_slugs="$ask_only_slugs$ask_slug"$'\n'
+  fi
+done
+shopt -u nullglob
+
+if ((${#files[@]} == 0 && ${#ask_only_files[@]} == 0)); then
   echo "no *-SPEC.md / *-REVIEW.md in $dir"
   exit 0
 fi
@@ -219,32 +259,7 @@ while ((i < count)); do
   i=$((i + 1))
 done
 
-# --- ASK: 削除対象セッションと同じ slug の *-ASK.md を一緒に扱う ---
-# ASK だけの slug（SPEC / REVIEW が無い）は探索しない。
-# 名前が YYYY-MM-DD-<slug>-<NNN>-ASK.md の形を満たさない *-ASK.md は無視する。
-session_slugs=""
-i=0
-while ((i < count)); do
-  session_slugs="$session_slugs${slugs[i]}"$'\n'
-  i=$((i + 1))
-done
-
-asks=()
-ask_slugs=()
-shopt -s nullglob
-for a in "$dir"/*-ASK.md; do
-  base="${a##*/}"
-  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-ASK\.md$ ]] || continue
-  ask_slug="${BASH_REMATCH[1]}"
-  if ((dir_mode == 0)) && [[ "$ask_slug" != "$explicit_slug" ]]; then
-    continue
-  fi
-  printf '%s' "$session_slugs" | grep -qxF -- "$ask_slug" || continue
-  asks+=("$a")
-  ask_slugs+=("$ask_slug")
-done
-shopt -u nullglob
-file_total=$((count + ${#asks[@]}))
+file_total=$((count + ${#asks[@]} + ${#ask_only_files[@]}))
 
 
 # RETRO のフロントマターから slug / session_date を読む。session_id は読まない。
@@ -266,7 +281,8 @@ retro_fm_field() { # <file> <key>
   ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
 }
 
-# その slug の session_date。SPEC / REVIEW のファイル名日付の最古。ASK は含めない。
+# その slug の session_date。SPEC / REVIEW のファイル名日付の最古。
+# SPEC / REVIEW が無い ASK だけのセッションは、最古の ASK ファイル名日付を使う。
 session_start_date() { # <slug>
   local target="$1" j best="" d
   j=0
@@ -280,6 +296,20 @@ session_start_date() { # <slug>
     fi
     j=$((j + 1))
   done
+  if [[ -z "$best" ]]; then
+    j=0
+    while ((j < ${#ask_only_files[@]})); do
+      if [[ "${ask_only_file_slugs[j]}" == "$target" ]]; then
+        if [[ "${ask_only_files[j]##*/}" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})- ]]; then
+          d="${BASH_REMATCH[1]}"
+          if [[ -z "$best" || "$d" < "$best" ]]; then
+            best="$d"
+          fi
+        fi
+      fi
+      j=$((j + 1))
+    done
+  fi
   printf '%s\n' "$best"
 }
 
@@ -448,6 +478,45 @@ while ((i < ${#asks[@]})); do
   fi
   i=$((i + 1))
 done
+
+# SPEC / REVIEW が1件も無い slug は、すべての ASK が done のときだけセッションとして扱う。
+# 開始日は最古の ASK ファイル名日付。RETRO の有無は通常セッションと同じゲートで見る。
+if [[ -n "$ask_only_slugs" ]]; then
+  while IFS= read -r ask_only_slug; do
+    [[ -n "$ask_only_slug" ]] || continue
+    reason=""
+    i=0
+    while ((i < ${#ask_only_files[@]})); do
+      if [[ "${ask_only_file_slugs[i]}" == "$ask_only_slug" ]]; then
+        st="$(report_status "${ask_only_files[i]}")"
+        if [[ "$st" != "done" ]]; then
+          reason="ASK not done (status=${st:-unknown})"
+          break
+        fi
+      fi
+      i=$((i + 1))
+    done
+    if [[ -z "$reason" ]] && ! session_retro_matches "$ask_only_slug"; then
+      reason="$retro_keep_reason"
+    fi
+    i=0
+    while ((i < ${#ask_only_files[@]})); do
+      a="${ask_only_files[i]}"
+      if [[ "${ask_only_file_slugs[i]}" != "$ask_only_slug" ]]; then
+        i=$((i + 1))
+        continue
+      fi
+      st="$(report_status "$a")"
+      if [[ -z "$reason" ]]; then
+        deletable+=("$a")
+        printf 'DELETE [ASK][%-10s] %s\n' "$st" "$a"
+      else
+        printf 'KEEP   [ASK][%-10s] %s  <- %s\n' "${st:-unknown}" "$a" "$reason"
+      fi
+      i=$((i + 1))
+    done
+  done <<<"$ask_only_slugs"
+fi
 
 if ((${#deletable[@]} == 0)); then
   echo "nothing to delete ($file_total file(s) checked)"

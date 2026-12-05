@@ -7,7 +7,9 @@
 # date of the target's session: the date of the SPEC that starts it, and the
 # date of the lowest NNN SPEC or REVIEW on that date. An ASK is material and
 # does not set the date, the title, or the NNN. A later REVIEW on a date with
-# no SPEC continues that session and stays in the same file. A SPEC on another
+# no SPEC continues that session and stays in the same file. A slug with no
+# SPEC and no REVIEW (an ASK-only session) starts on its earliest ASK date,
+# and the lowest NNN ASK on that date is its start file. A SPEC on another
 # date starts another session and gets its own file. Adding a lower NNN on the
 # same date keeps this RETRO while the recorded start SPEC or REVIEW is still
 # present. One session = one RETRO.
@@ -48,6 +50,7 @@ Create the RETRO record for one session and print its absolute path.
   new-retro-file.sh <session file> [--force]
 
   <session file>  YYYY-MM-DD-<slug>-<NNN>-SPEC.md or -REVIEW.md
+                  (or -ASK.md when the slug has no SPEC and no REVIEW)
   --force         overwrite the existing RETRO of the same session
                   (another session's RETRO is skipped, and rejected even with --force)
 
@@ -103,12 +106,13 @@ done
 }
 
 base="${target##*/}"
-[[ "$base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-([0-9]+)-(SPEC|REVIEW)\.md$ ]] || {
-  echo "new-retro-file: not a session name: $target (expected YYYY-MM-DD-<slug>-<NNN>-SPEC.md or -REVIEW.md)" >&2
+[[ "$base" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-(.+)-([0-9]+)-(SPEC|REVIEW|ASK)\.md$ ]] || {
+  echo "new-retro-file: not a session name: $target (expected YYYY-MM-DD-<slug>-<NNN>-SPEC.md, -REVIEW.md, or -ASK.md)" >&2
   exit 1
 }
 target_date="${BASH_REMATCH[1]}"
 slug="${BASH_REMATCH[2]}"
+target_kind="${BASH_REMATCH[4]}"
 
 session_dir="$(cd "$(dirname "$target")" && pwd)"
 # symlink と .pistack/ 外を弾く。cd は論理パスなので、リンクは -L で先に見る。
@@ -168,6 +172,26 @@ if [[ -n "$review_dates" ]]; then
     fi
   done <<<"$review_dates"
 fi
+# SPEC / REVIEW が1件も無いセッションだけ、最古の ASK 日付を開始日にする。
+ask_only=0
+if [[ -z "$spec_dates" && -z "$review_dates" ]]; then
+  ask_only=1
+  ask_dates=""
+  while IFS=$'\t' read -r d n kind path; do
+    [[ "$d" ]] || continue
+    [[ "$kind" == "ASK" ]] || continue
+    ask_dates="$ask_dates$d"$'\n'
+  done <<<"$catalog"
+  start_dates="$(printf '%s' "$ask_dates" | sed '/^$/d' | sort -u | head -n 1)"
+  if [[ "$target_kind" != "ASK" ]]; then
+    echo "new-retro-file: no session file found for slug: $slug in $session_dir" >&2
+    exit 1
+  fi
+fi
+if [[ "$target_kind" == "ASK" && "$ask_only" -eq 0 ]]; then
+  echo "new-retro-file: an ASK does not start a session when SPEC or REVIEW exists: $target" >&2
+  exit 1
+fi
 start_dates="$(printf '%s' "$start_dates" | sed '/^$/d' | sort -u)"
 
 session_start=""
@@ -216,7 +240,10 @@ while IFS=$'\t' read -r d n kind path; do
   fi
   [[ "$in_session" -eq 1 ]] || continue
   sources="$sources$path"$'\n'
-  [[ "$kind" == "ASK" ]] && continue
+  if [[ "$kind" == "ASK" ]]; then
+    # ASK が開始ファイルになるのは、SPEC / REVIEW が1件も無いセッションだけ。
+    [[ "$ask_only" -eq 1 ]] || continue
+  fi
   [[ "$d" == "$session_start" ]] || continue
   if [[ -z "$first" ]] || ((n < first_seq)); then
     first="$path"
@@ -307,7 +334,9 @@ session_id_parts() { # <session_id> ; sets id_date / id_nnn
 start_file_present() { # <date> <nnn>
   local rd rn rk rp
   while IFS=$'\t' read -r rd rn rk rp; do
-    [[ "$rk" == "SPEC" || "$rk" == "REVIEW" ]] || continue
+    [[ "$rk" == "SPEC" || "$rk" == "REVIEW" ]] || {
+      [[ "$ask_only" -eq 1 && "$rk" == "ASK" ]] || continue
+    }
     [[ "$rd" == "$1" ]] || continue
     if [[ "$rn" -eq "$2" ]]; then
       return 0
@@ -365,7 +394,9 @@ if [[ -n "$existing_retro" ]]; then
     dated_seq=""
     while IFS=$'\t' read -r d n kind path; do
       [[ -n "$d" ]] || continue
-      [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || continue
+      [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || {
+        [[ "$ask_only" -eq 1 && "$kind" == "ASK" ]] || continue
+      }
       [[ "$d" == "$recorded_date" ]] || continue
       if [[ -z "$dated_seq" ]] || ((n < dated_seq)); then
         dated_seq="$n"
@@ -448,7 +479,9 @@ if [[ "$sid_nnn" =~ ^[0-9]+$ && "$sid_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; 
   sid_nnn=$((10#$sid_nnn))
   while IFS=$'\t' read -r d n kind path; do
     [[ -n "$d" ]] || continue
-    [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || continue
+    [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || {
+      [[ "$ask_only" -eq 1 && "$kind" == "ASK" ]] || continue
+    }
     t="$(frontmatter_title "$path")"
     if [[ "$d" == "$sid_date" && "$n" -eq "$sid_nnn" && -n "$t" ]]; then
       exact_title="$t"

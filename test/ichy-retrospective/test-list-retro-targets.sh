@@ -319,4 +319,37 @@ shipped_out="$("$LST" "$ss")"
 printf '%s\n' "$shipped_out" | awk -F'\t' '$1 == "TARGET" && $2 == "shipped" { found = 1 } END { exit(found ? 0 : 1) }' ||
   fail "a tracked session with a matching RETRO should be a TARGET"
 
+# --- ASK だけの done セッションは TARGET。開始日は最古の ASK 日付、TARGET は最小 NNN ---
+ao="$tmpd/ask-only"
+aos="$ao/.pistack/sessions"
+mkdir -p "$aos"
+printf '%s\n' '---' 'title: "Ask Only"' 'status: done' '---' >"$aos/2025-06-06-askonly-001-ASK.md"
+printf '%s\n' '---' 'title: "Later Ask"' 'status: done' '---' >"$aos/2025-06-07-askonly-002-ASK.md"
+printf '%s\n' '---' 'status: in-progress' '---' >"$aos/2025-06-08-askopen-001-ASK.md"
+ao_out="$("$LST" "$aos")"
+ao_rows="$(printf '%s\n' "$ao_out" | awk -F'\t' '$1 == "TARGET" { print $2" "$3 }')"
+[[ "$ao_rows" == "askonly $aos/2025-06-06-askonly-001-ASK.md" ]] ||
+  fail "an ASK-only done session should be one TARGET on its earliest ASK date (got [$ao_rows])"
+printf '%s\n' "$ao_out" | grep -qF '2025-06-08-askopen-001-ASK.md' &&
+  fail "an ASK-only in-progress session must not be listed"
+ao_asks="$(printf '%s\n' "$ao_out" | awk -F'\t' '$1 == "ASK" { print $3 }' | sort)"
+ao_expected="$(printf '%s\n' "$aos/2025-06-06-askonly-001-ASK.md" "$aos/2025-06-07-askonly-002-ASK.md" | sort)"
+[[ "$ao_asks" == "$ao_expected" ]] || fail "both ASKs should be ASK rows (got [$ao_asks])"
+
+# new-retro-file は ASK の最古日付と最小 NNN で RETRO を作る。
+NR="$ROOT/skills/ichy-retrospective/scripts/new-retro-file.sh"
+ao_retro="$("$NR" "$aos/2025-06-06-askonly-001-ASK.md" 2>"$tmpd/askonly.err")"
+[[ "$ao_retro" == "$ao/.pistack/retrospecives/2025-06-06-askonly-RETRO.md" ]] ||
+  fail "ASK-only RETRO date should be the earliest ASK date (got $ao_retro)"
+ao_body="$(cat "$ao_retro")"
+[[ "$ao_body" == *'session_date: 2025-06-06'* ]] || fail "ASK-only session_date"
+[[ "$ao_body" == *'session_id: "askonly/2025-06-06/1"'* ]] || fail "ASK-only session_id"
+[[ "$ao_body" == *'title: "Ask Only"'* ]] || fail "ASK-only title should come from the start ASK"
+# RETRO ができたので cleanup は DELETE、TARGET からは外れる（DELETE [ASK] は拾わない）
+ao_clean="$("$CR" "$aos")"
+printf '%s\n' "$ao_clean" | grep -q 'DELETE \[ASK\]' ||
+  fail "cleanup should DELETE the ASK-only session once the RETRO exists"
+ao_after="$("$LST" "$aos")"
+printf '%s\n' "$ao_after" | grep -qF 'askonly' && fail "an ASK-only session with a RETRO must not be listed"
+
 echo "test-list-retro-targets: OK"
