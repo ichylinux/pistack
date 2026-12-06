@@ -25,15 +25,15 @@ slug: "cleanup"
 - 理由: 前提は他タイトルを消さないこと。`cleanup-reviews.sh` は引数が空なら `$PWD/.pistack/sessions` を対象にし、ディレクトリモードでは slug で絞らない。明示の SPEC か REVIEW だけが同じ slug のセッション全体になる。
 - 影響: `skills/ichy-mode/SKILL.md` の手順・タスク文・テンプレートの対象。`test-session-cleanup.sh` が絶対パス、引数なしでは実行しない、を固定する。
 
-## ADR-003 振り返り済みは RETRO の slug と session_date の一致で判定し、RETRO の無いセッションは消さない
+## ADR-003 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない
 
 - id: ADR-003
 - status: accepted
-- source: cleanup-は-retro-の無いセッションを消さない D-001
-- 背景: cleanup は REVIEW の `status` と指摘の `状態` だけで削除を決め、RETRO を見ていなかった。RETRO を判定に使うキーが要る。
-- 決定: `.pistack/retrospecives/` を非再帰で見て、frontmatter の `slug` と `session_date` がセッションの両方に一致する `*-RETRO.md` が1つ以上あれば振り返り済みとする。`session_id` の値は一致を左右しない。ファイル名の日付や slug だけでは一致しない。振り返り済みでないセッションは `no RETRO for this session; run ichy-retrospective first` で KEEP する。
-- 理由: `session_id` は開始ファイル（最小 NNN）が消えると値が動く。`--keep-latest` などで開始ファイルが消えると、動くキーでは一致しなくなる。
-- 影響: `session_id` を持たない旧 RETRO も2項目が一致すれば振り返り済みになる。frontmatter にどちらかが無ければ振り返り済みではない。
+- source: cleanup-は-retro-の無いセッションを消さない D-001 同タイトルのretro統合 D-006
+- 背景: cleanup は REVIEW の `status` と指摘の `状態` だけで削除を決め、RETRO を見ていなかった。RETRO を判定に使うキーが要る。同じタイトルの RETRO を1本にまとめると、前のセッションを cleanup した後に後続セッションを追記した RETRO では、`session_date` が古い日付のままなので後続セッションがいつまでも削除されない。
+- 決定: `.pistack/retrospecives/` を非再帰で見て、frontmatter の `slug` が一致し、`session_date` または `sessions` の各値の日付部分が、その slug の最古日付と一致する `*-RETRO.md` が1つ以上あれば振り返り済みとする。ファイル名の日付や slug だけでは一致しない。振り返り済みでないセッションは `no RETRO for this session; run ichy-retrospective first` で KEEP する。
+- 理由: `session_id` は開始ファイル（最小 NNN）が消えると値が動くので、そのまま一致キーにしない。`sessions` の日付を足すだけなら、変更前に日付ごとの RETRO が持っていた `session_date` と同じ集合になり、削除範囲は広がらない。代替案の「`session_date` 以前の RETRO があれば削除」は、後続セッションを蒸留前に消すので却下した。
+- 影響: `session_id` を持たない旧 RETRO も2項目が一致すれば振り返り済みになる。cleanup の削除単位（slug 全体）は変えていない。
 
 ## ADR-004 RETRO の無いセッションを消す逃げ道フラグは作らない
 

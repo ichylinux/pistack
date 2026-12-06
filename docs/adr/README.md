@@ -22,7 +22,7 @@
 | ADR 正典の運用 | [ADR-016](adr.md#adr-016-retro-の削除は作業ツリーの-rm-であり、振り返りディレクトリは残す) | RETRO の削除は作業ツリーの rm であり、振り返りディレクトリは残す | accepted | adr.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
-| セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
+| セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
 | セッション削除 | [ADR-004](cleanup.md#adr-004-retro-の無いセッションを消す逃げ道フラグは作らない) | RETRO の無いセッションを消す逃げ道フラグは作らない | accepted | cleanup.md |
 | セッション削除 | [ADR-005](cleanup.md#adr-005-retro-の新しさは見ない) | RETRO の新しさは見ない | accepted | cleanup.md |
 | セッション削除 | [ADR-006](cleanup.md#adr-006-session_date-は-spec--review-の最古日付。ask-だけのセッションは最古の-ask-日付) | session_date は SPEC / REVIEW の最古日付。ASK だけのセッションは最古の ASK 日付 | accepted | cleanup.md |
@@ -90,13 +90,17 @@
 | 起動時の origin 同期 | [ADR-009](origin-sync.md#adr-009-エージェントセッションごとの-fetch-は初回だけ) | エージェントセッションごとの fetch は初回だけ | accepted | origin-sync.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は背景と理由が書けるものだけを-d-にする) | 残す内容は5分類。決定は背景と理由が書けるものだけを D にする | accepted | retrospective.md |
-| RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-1セッション1ファイル。名前は開始日と-slug-だけで決める) | 1セッション1ファイル。名前は開始日と slug だけで決める | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-同じタイトル（同じ-slug）の-retro-は1本。後続セッションは既存-retro-に追記する) | 同じタイトル（同じ slug）の RETRO は1本。後続セッションは既存 RETRO に追記する | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-004](retrospective.md#adr-004-単独起動の対象は-cleanup-の-delete-判定を再利用する) | 単独起動の対象は cleanup の DELETE 判定を再利用する | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-005](retrospective.md#adr-005-ask-は-retro-の材料に含める) | ASK は RETRO の材料に含める | accepted | retrospective.md |
-| RETRO の保存と同一性 | [ADR-006](retrospective.md#adr-006-既存-retro-はスキップ。--force-は同一セッションにだけ効く) | 既存 RETRO はスキップ。--force は同一セッションにだけ効く | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-006](retrospective.md#adr-006-既存-retro-の同一セッションはスキップ。--force-は1セッションだけを記録した-retro-にだけ効く) | 既存 RETRO の同一セッションはスキップ。--force は1セッションだけを記録した RETRO にだけ効く | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-007](retrospective.md#adr-007-retro-にセッションファイルのパスもファイル名も書かない) | RETRO にセッションファイルのパスもファイル名も書かない | accepted | retrospective.md |
-| RETRO の保存と同一性 | [ADR-008](retrospective.md#adr-008-セッション開始日は-spec-がある日付。複数日にまたがる1セッションは1本) | セッション開始日は SPEC がある日付。複数日にまたがる1セッションは1本 | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-008](retrospective.md#adr-008-セッション開始日は-spec-がある日付。別の日付の-spec-は別セッションとして同じ-slug-の-retro-に追記する) | セッション開始日は SPEC がある日付。別の日付の SPEC は別セッションとして同じ slug の RETRO に追記する | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-009](retrospective.md#adr-009-旧-retro-の復旧値はスクリプトが今回作る-session_id-を書く) | 旧 RETRO の復旧値はスクリプトが今回作る session_id を書く | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-010](retrospective.md#adr-010-日付違いで分かれた同-slug-の-retro-は、次にそのタイトルで-retro-を作るとき最古の1本へ統合する) | 日付違いで分かれた同 slug の RETRO は、次にそのタイトルで RETRO を作るとき最古の1本へ統合する | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-011](retrospective.md#adr-011-統合では本文を1行も黙って落とさない) | 統合では本文を1行も黙って落とさない | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-012](retrospective.md#adr-012-追記・統合は既存の節の末尾に足し、別節を作らない) | 追記・統合は既存の節の末尾に足し、別節を作らない | accepted | retrospective.md |
+| RETRO の保存と同一性 | [ADR-013](retrospective.md#adr-013-旧-sources-形式の-retro-で記録済みだったセッションは、追記・統合の後も記録済み（skip）のままにする) | 旧 sources 形式の RETRO で記録済みだったセッションは、追記・統合の後も記録済み（skip）のままにする | accepted | retrospective.md |
 | レビューレポートの探索と旧形式 | [ADR-001](review-reports.md#adr-001-旧形式を新形式へ移す手順を消す) | 旧形式を新形式へ移す手順を消す | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-002](review-reports.md#adr-002-件数通知（legacy-reports-ignored）は残す) | 件数通知（legacy report(s) ignored）は残す | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-003](review-reports.md#adr-003-移行テストを「手順を実行しない」テストに変える) | 移行テストを「手順を実行しない」テストに変える | accepted | review-reports.md |
