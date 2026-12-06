@@ -124,6 +124,20 @@ has_text "$clean_row" '2. `仕様だけ先に`' 'clean row'
 has_text "$clean_row" '3. `解決済みを掃除して`' 'clean row'
 lacks_item "$clean_row" '[0-9]\. `レビューして' 'clean row'
 
+# 振り返りは対象が1件以上のときだけ、各一覧の末尾の次の番号
+has_text "$choices" '振り返り対象は、`ichy-retrospective` の `list-retro-targets.sh` を引数なしで実行した `TARGET` 行である。' '振り返り対象'
+has_text "$choices" '1件以上あるときだけ、上の各一覧の末尾に `振り返り` を足す。' '振り返り対象'
+has_text "$choices" '0件のときは足さない。' '振り返り対象'
+has_text "$choices" '既存の番号は繰り上げない。' '振り返り対象'
+has_text "$resume_row" '振り返り対象が1件以上あるとき 4. `振り返り`' 'resume row'
+has_text "$busy_row" '振り返り対象が1件以上あるとき 3. `振り返り`' 'busy row'
+has_text "$dirty_row" '振り返り対象が1件以上あるとき 6. `振り返り`' 'dirty row'
+has_text "$clean_row" '振り返り対象が1件以上あるとき 4. `振り返り`' 'clean row'
+has_text "$choose_row" '振り返り対象が1件以上あるとき、セッション行の次の番号に `振り返り`' 'choose row'
+has_text "$choices" '末尾の `振り返り` の番号はパスではなく、その依頼である。' 'choose 振り返り'
+has_text "$choices" '自由記述が `振り返り` と完全一致するときは依頼を優先する。' 'choose 振り返り'
+has_text "$choices" '自由記述が `振り返り` のときは、行の再選択にせずその依頼として受ける。' 'choose 振り返り'
+
 has_text "$choices" '`.pistack/` を除いた `git status --short`' '未コミット判定'
 
 # 出し分けの判定に使う状態は pick-resume-session.sh の出力だけ
@@ -131,6 +145,70 @@ has_text "$choices" '状態は `no open session` / `resume` / `choose` / `busy` 
 
 # 例（番号付き箇条書きの形）
 has_text "$choices" '1. `続き`（依頼未指定時の番号付き選択肢）' '例'
+has_text "$choices" '振り返り対象が1件以上あるとき、同じ例の末尾は次である。' '例'
+has_text "$choices" '0件のときは足さない。' '0件のときは足さない'
+
+fence_n() { # <text> <1-based fence index>
+  awk -v n="$2" '
+    /^```/ {
+      if (infence) { infence=0; next }
+      infence=1; c++; next
+    }
+    infence && c==n { print }
+  ' <<<"$1"
+}
+
+base_example="$(fence_n "$choices" 1)"
+if printf '%s\n' "$base_example" | grep -qF '振り返り'; then
+  fail "0件のときは足さない: 無条件の例に振り返りがある"
+fi
+example_tail="$(fence_n "$choices" 2)"
+example_tail="$(printf '%s\n' "$example_tail" | sed -e '/^$/d')"
+[[ "$example_tail" == '4. `振り返り`' ]] || fail "例のコードブロック: ${example_tail}"
+
+# 一覧の振り返りと、子を起動しない規則の例外は両方必要。片方だけなら fail。
+exception='`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）'
+list_has_retro=1
+for row_text in "$resume_row" "$choose_row" "$busy_row" "$dirty_row" "$clean_row"; do
+  if ! printf '%s\n' "$row_text" | grep -qF '`振り返り`'; then
+    list_has_retro=0
+  fi
+done
+rules_have_exception=1
+if ! printf '%s\n' "$steps" | grep -qF -- "$exception"; then
+  rules_have_exception=0
+fi
+if ! printf '%s\n' "$pick_sec" | grep -qF -- "$exception"; then
+  rules_have_exception=0
+fi
+if [[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 0 ]]; then
+  fail "手順の規則 busy でも子を起動せず: 一覧に振り返りがあるのに例外が無い"
+fi
+if [[ "$list_has_retro" -eq 0 && "$rules_have_exception" -eq 1 ]]; then
+  fail "手順の規則 busy でも子を起動せず: 例外だけがあり各一覧の振り返りが欠けている"
+fi
+[[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 1 ]] || fail "手順の規則 busy でも子を起動せず: 一覧と例外が揃っていない"
+
+require_same_line() { # <text> <rule fragment> <fail label>
+  local line
+  line="$(printf '%s\n' "$1" | grep -F -- "$2" || true)"
+  [[ -n "$line" ]] || fail "$3: 規則の行が無い"
+  printf '%s\n' "$line" | grep -qF -- "$exception" || fail "$3: 振り返りを選んだときの例外が同じ行に無い"
+}
+require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 busy でも子を起動せず'
+require_same_line "$steps" 'choose` では起動しない' '手順の規則 choose では起動しない'
+require_same_line "$steps" 'busy` と `choose` では子を起動しない' '手順の規則 busy と choose では子を起動しない'
+require_same_line "$pick_sec" 'choose` は止まる' '未完了セッションの規則 choose は止まる'
+require_same_line "$pick_sec" '子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。' '未完了セッションの規則 busy では子を起動しない'
+
+# 手順1は振り返りを受け、序盤ゲートを走らせない
+has_text "$steps" '`振り返り` は、一覧にあるときはその番号で受け、自由記述が `振り返り` のときもその依頼として受ける。' '手順1'
+has_text "$steps" '`レビューして` 単独と `cleanup` と `振り返り` では序盤ゲートを走らせず、タスクに `判断:` の行を書かない。' '手順1'
+
+# 期待するスクリプトが存在する。新規追加の検出はここではない。
+for script_name in dispatch.sh effort-slug.sh fetch-origin.sh quota-fallback.sh session-claim.sh; do
+  [[ -f "skills/ichy-mode/scripts/$script_name" ]] || fail "missing ichy-mode script: $script_name"
+done
 
 # --- choose：番号で選ぶ ---
 has_text "$pick_sec" 'PdM はその行を「選択肢の提示」の番号付き箇条書きで出す。' '未完了セッション choose'

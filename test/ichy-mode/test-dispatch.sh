@@ -258,6 +258,15 @@ assert_contains "$retro_out" "cfg_role=techlead" "retro cfg role"
 assert_contains "$retro_out" "skill_dir=$ROOT/skills/ichy-retrospective" "retro skill dir"
 assert_contains "$retro_out" "title=Retro" "retro title"
 
+# 振り返りの固定タイトルでも retro の dry-run は起動できる
+set +e
+bash "$D" retro --title "振り返り" --task "distill open sessions" --dry-run >"$tmpd/retro-name.txt" 2>"$tmpd/retro-name.err"
+ec=$?
+set -e
+assert_status 0 "$ec" "retro --title 振り返り dry-run"
+assert_contains "$(cat "$tmpd/retro-name.txt")" "title=振り返り" "retro 振り返り title"
+assert_contains "$(cat "$tmpd/retro-name.txt")" "role=retro" "retro 振り返り role"
+
 # --- retro without a techlead config inherits the parent, not the reviewer ---
 printf 'reviewer_provider=cfg-rev-provider\nreviewer_model=cfg-rev-model\nreviewer_thinking=xhigh\n' \
   >"$tmpd/no-techlead.conf"

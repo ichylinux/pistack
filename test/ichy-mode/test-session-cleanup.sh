@@ -115,6 +115,16 @@ kept='| 解決済みを掃除して | `cleanup`（ドライラン）→ ユー�
 got="$(one_row "$patterns" '| 解決済みを掃除して |')"
 [[ "$got" == "$kept" ]] || fail "解決済みを掃除しての行が変わった: $got"
 
+retro_kept='| 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 序盤ゲートは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認してから、削除件数をユーザに確認して apply する。削除対象は引数なしの cleanup と同じで、完了済みの全タイトル。RETRO は残す。PdM が直接削除しない |'
+got_retro="$(one_row "$patterns" '| 振り返り |')"
+[[ "$got_retro" == "$retro_kept" ]] || fail "振り返りの行が変わった: $got_retro"
+lacks_text "$got_retro" 'ドライランでユーザに戻らない' '振り返りの行'
+has_text "$got_retro" '序盤ゲートは走らない' '振り返りの行'
+has_text "$got_retro" '`0 sessions`' '振り返りの行'
+has_text "$got_retro" 'タイトルは `振り返り`' '振り返りの行'
+has_text "$got_retro" 'slug は取得しない' '振り返りの行'
+has_text "$got_retro" '削除対象は引数なしの cleanup と同じで、完了済みの全タイトル。RETRO は残す。' '振り返りの行'
+
 review_only='| レビューして | `review` | 終了する。残件と重要度を返す。序盤ゲートは走らない |'
 got_review="$(one_row "$patterns" '| レビューして |')"
 [[ "$got_review" == "$review_only" ]] || fail "レビューしての行が変わった: $got_review"
@@ -191,6 +201,9 @@ has_text "$task" '他タイトルと未解決セッションは消さない' '�
 has_text "$task" '`入力レポート` は n/a のままである' 'タスク文'
 has_text "$task" '子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない' 'タスク文'
 has_text "$task" 'この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない' 'タスク文'
+has_text "$task" '`振り返り` の `retro` では、`レビュータイトル` は `振り返り`、`対象` は `名指しなし（list-retro-targets.sh の TARGET 行）`、`入力レポート` は n/a とする。' 'タスク文'
+has_text "$task" '`振り返り` の `cleanup --apply` では、`対象` は `名指しなし（引数なしの cleanup、完了済みの全タイトル）` とし、タスク文に「ユーザは削除を承認済み」と明記する。' 'タスク文'
+has_text "$task" '子は引数なしの `cleanup-reviews.sh --apply` を実行する。' 'タスク文'
 has_text "$task" 'scripts/commit-mode.sh` が `none` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う' 'タスク文'
 has_text "$task" 'この削除コミットは PdM のコミットではない。PdM 自身はコミットしない。' 'タスク文'
 has_text "$task" '`scripts/commit-mode.sh` が `none` ならコミット・プッシュしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。' 'タスク文'
