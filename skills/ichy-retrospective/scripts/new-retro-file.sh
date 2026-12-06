@@ -1,72 +1,82 @@
 #!/usr/bin/env bash
-# Create the RETRO record for one session and print its absolute path.
+# Create or extend the RETRO record of one title (slug) and print its absolute path.
 #
 #   new-retro-file.sh <YYYY-MM-DD-<slug>-<NNN>-SPEC.md|...-REVIEW.md> [--force]
 #
-# Naming: <session-date>-<slug>-RETRO.md, where <session-date> is the start
-# date of the target's session: the date of the SPEC that starts it, and the
-# date of the lowest NNN SPEC or REVIEW on that date. An ASK is material and
-# does not set the date, the title, or the NNN. A later REVIEW on a date with
-# no SPEC continues that session and stays in the same file. A slug with no
-# SPEC and no REVIEW (an ASK-only session) starts on its earliest ASK date,
-# and the lowest NNN ASK on that date is its start file. A SPEC on another
-# date starts another session and gets its own file. Adding a lower NNN on the
-# same date keeps this RETRO while the recorded start SPEC or REVIEW is still
-# present. One session = one RETRO.
+# One title = one RETRO. Sessions of the same slug share one file:
+# <first-session-date>-<slug>-RETRO.md. A session starts on the date of the SPEC
+# that starts it, at the lowest NNN SPEC or REVIEW on that date. An ASK is
+# material and does not set the date, the title, or the NNN. A later REVIEW on a
+# date with no SPEC continues that session. A slug with no SPEC and no REVIEW
+# (an ASK-only session) starts on its earliest ASK date, and the lowest NNN ASK
+# on that date is its start file. A SPEC on another date starts another session
+# of the same title; its distillation is appended to the same RETRO.
 # Location: the `retrospecives` directory next to the session directory
 # (<cwd>/.pistack/sessions -> <cwd>/.pistack/retrospecives). The session
 # directory must be a real `<...>/.pistack/sessions`, so the record can never be
 # written outside a `.pistack/` namespace.
 # The RETRO does not record session file paths or names. Cleanup deletes those
 # files, and the record has to stay readable without them.
-# An existing RETRO is kept as is and reported on stderr as
-# `skip (exists): <path>`; --force overwrites it when it belongs to the same
-# session. The RETRO records `session_id` `<slug>/<session date>/<lowest NNN
-# SPEC or REVIEW>`, fixed by the first run. A different session that reuses the
-# same slug on the same day is `skip (other session): <path>` and is never
-# overwritten, not even by --force.
-# The same session is an exact `session_id`, or a lower NNN on the same date
-# while the recorded start SPEC or REVIEW is still present. A coexisting
-# session with its own start date is not that case: its RETRO is a different
-# file and is never overwritten. A RETRO without `session_id` (the old form)
-# is matched by the intersection of its `sources`. New RETROs do not write
+# Each session is identified by `session_id` `<slug>/<session date>/<lowest NNN
+# SPEC or REVIEW>`. The RETRO keeps `session_id` (its first session) and
+# `sessions` (every session it records). `session_date` and the file name are
+# the earliest start date among them.
+# - No RETRO of the slug: a new one is created (also after ichy-adr deleted the
+#   evaluated RETRO).
+# - The session is recorded: kept as is, `skip (exists): <path>` on stderr.
+#   --force rewrites it only when the RETRO records that session alone; a RETRO
+#   that records two or more sessions is `refusing to overwrite a merged RETRO`.
+# - The session is not recorded: appended (`append: <path>` on stderr). The
+#   earlier content stays; `sessions` gains the id, and the session section
+#   gains `- 追記したセッションの開始日: <date>`. An earlier start date renames
+#   the RETRO to that date and moves `session_date` and `session_id` to it.
+# - Two or more RETROs of the slug (split by date by an older version): merged
+#   into the oldest first (`merge: <from> -> <into>` on stderr). Bodies are
+#   joined section by section, oldest first, later decisions are renumbered
+#   after the highest D-###, and the other files are removed.
+# A session is recorded when an id matches exactly, or when a lower NNN was
+# added on the same date while the recorded start SPEC or REVIEW is still
+# present. A RETRO without `sessions` and `session_id` (the old form) is matched
+# by the intersection of its `sources`; when merged or appended it is recorded
+# as `<slug>/<session_date>/0` (start file unknown). New RETROs do not write
 # `sources`. Once the recorded start file is gone, the remainder is another
-# session: a stored file list would be the only way to tell it from a new
-# session, and that list would point at files cleanup deletes.
+# session and is appended.
 # The next --force on an old RETRO writes `session_id` from the recorded
 # session date and the lowest NNN SPEC or REVIEW on that date. That file is
 # sought across the slug, not only on the target's date. When that date has no
 # such file left, the identifier and the session date move together to the
 # current lowest NNN. It does not write the file list back.
-# The script never deletes session files.
+# The script never deletes session files. It removes only RETROs it merged.
 # The script creates the retrospecives directory (mode 700 only when this
 # process creates it) and the file (mode 600). It refuses symlinks.
 set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-Create the RETRO record for one session and print its absolute path.
+Create or extend the RETRO record of one title and print its absolute path.
 
   new-retro-file.sh <session file> [--force]
 
   <session file>  YYYY-MM-DD-<slug>-<NNN>-SPEC.md or -REVIEW.md
                   (or -ASK.md when the slug has no SPEC and no REVIEW)
-  --force         overwrite the existing RETRO of the same session
-                  (another session's RETRO is skipped, and rejected even with --force)
+  --force         overwrite the existing RETRO of the same session, only when
+                  it records that session alone (a merged RETRO is rejected)
 
-Naming: <session-date>-<slug>-RETRO.md under the `retrospecives` directory next
-to the session directory. <session-date> is the date of the SPEC that starts the
-session, and the date of the lowest NNN SPEC or REVIEW on that date (an ASK
+One title (slug) = one RETRO: <first-session-date>-<slug>-RETRO.md under the
+`retrospecives` directory next to the session directory. A session starts on
+the date of its SPEC, at the lowest NNN SPEC or REVIEW on that date (an ASK
 does not set the date, the title, or the NNN). A later REVIEW on a date with no
-SPEC continues that session. A SPEC on another date is another session and gets
-its own file. Adding a lower NNN on the same date keeps the same RETRO while the
-recorded start SPEC or REVIEW is still present. The session file must live in
-<...>/.pistack/sessions.
+SPEC continues that session. A SPEC on another date is another session of the
+same title and is appended to the same RETRO (`append: <path>`); an earlier
+start date renames the RETRO to that date. Split RETROs of the slug are merged
+into the oldest first (`merge: <from> -> <into>`). The session file must live
+in <...>/.pistack/sessions.
 
 The RETRO does not record session file paths. A session is identified by
-`session_id` (`<slug>/<session date>/<lowest NNN>`), recorded in the RETRO and
-fixed by the first run. The same session is that id, or a lower NNN on the same
-date while the recorded start SPEC or REVIEW is still present.
+`session_id` (`<slug>/<session date>/<lowest NNN>`); the RETRO lists the ids it
+records in `sessions`, and the first id is fixed by the first run. The same
+session is a listed id, or a lower NNN on the same date while
+the recorded start SPEC or REVIEW is still present.
 A RETRO without `session_id` (the old form) is matched by the intersection of its `sources`.
 EOF
 }
@@ -261,21 +271,21 @@ yaml_escape() {
   printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
-# 既存 RETRO の frontmatter から sources（1行1パス）か単一フィールドを読む。
+# 既存 RETRO の frontmatter から一覧（sources / sessions。1行1値）か単一フィールドを読む。
 retro_frontmatter_field() { # <retro> <sources|field name>
   awk -v key="$2" '
     NR == 1 && /^---\r?$/ { fm = 1; next }
     fm && /^---\r?$/ { exit }
     !fm { next }
-    key == "sources" && /^sources:[[:space:]]*$/ { in_sources = 1; next }
-    key == "sources" && in_sources && /^[[:space:]]+-[[:space:]]*/ {
+    (key == "sources" || key == "sessions") && index($0, key ":") == 1 && $0 ~ /^[a-z_]+:[[:space:]]*\r?$/ { in_sources = 1; next }
+    in_sources && /^[[:space:]]+-[[:space:]]*/ {
       line = $0
       sub(/\r$/, "", line)
       sub(/^[[:space:]]+-[[:space:]]*/, "", line)
       print line
       next
     }
-    key == "sources" && in_sources { in_sources = 0 }
+    in_sources { exit }
     index($0, key ":") == 1 {
       line = $0
       sub(/\r$/, "", line)
@@ -345,39 +355,318 @@ start_file_present() { # <date> <nnn>
   return 1
 }
 
-existing_retro=""
+# RETRO の記録済みセッション開始日。frontmatter の session_date、無ければファイル名の日付。
+retro_date_of() { # <retro>
+  local sd b
+  sd="$(retro_frontmatter_field "$1" session_date | sed -n '1p')"
+  if [[ ! "$sd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
+    b="${1##*/}"
+    sd="${b:0:10}"
+  fi
+  printf '%s\n' "$sd"
+}
+
+# RETRO に記録済みのセッション（1行1つの session_id）。sessions、無ければ session_id。
+# どちらも無い旧 RETRO は <slug>/<session_date>/0（開始ファイル不明の印）とする。
+retro_recorded_ids() { # <retro>
+  local ids
+  ids="$(retro_frontmatter_field "$1" sessions | sed '/^$/d')"
+  if [[ -z "$ids" ]]; then
+    ids="$(retro_frontmatter_field "$1" session_id | sed -n '1p')"
+  fi
+  if [[ -z "$ids" ]]; then
+    ids="$slug/$(retro_date_of "$1")/0"
+  fi
+  printf '%s\n' "$ids"
+}
+
+# 既存 RETRO に、このセッションが記録済みか。
+# sessions / session_id の完全一致か、同じ開始日でより小さい NNN が後から足され、
+# 記録済みの開始ファイルがまだ残っているとき。
+# sessions も session_id も無い旧 RETRO だけ、記録済み sources の交差で判定する。
+retro_has_session() { # <retro>
+  local ids cand_id
+  ids="$(retro_frontmatter_field "$1" sessions | sed '/^$/d')"
+  if [[ -z "$ids" ]]; then
+    ids="$(retro_frontmatter_field "$1" session_id | sed -n '1p')"
+  fi
+  if [[ -z "$ids" ]]; then
+    retro_sources_intersect "$1"
+    return
+  fi
+  while IFS= read -r cand_id; do
+    [[ -n "$cand_id" ]] || continue
+    [[ "$cand_id" == "$session_id" ]] && return 0
+  done <<<"$ids"
+  while IFS= read -r cand_id; do
+    [[ -n "$cand_id" ]] || continue
+    session_id_parts "$cand_id" || continue
+    [[ "$id_date" == "$first_date" ]] || continue
+    ((id_nnn > first_seq)) || continue
+    start_file_present "$id_date" "$id_nnn" || continue
+    return 0
+  done <<<"$ids"
+  return 1
+}
+
+# frontmatter を写し、slug / session_date / session_id / sessions だけを差し替える。
+# 値は環境変数で渡す（awk -v はバックスラッシュを解釈するため）。
+rewrite_frontmatter() { # <retro> <session_date> <session_id> <ids (1行1つ)>
+  local ids_yaml="" one
+  while IFS= read -r one; do
+    [[ -n "$one" ]] || continue
+    ids_yaml="$ids_yaml  - \"$(yaml_escape "$one")\""$'\n'
+  done <<<"$4"
+  FM_SLUG="$(yaml_escape "$slug")" FM_DATE="$2" FM_ID="$(yaml_escape "$3")" FM_IDS="$ids_yaml" awk '
+    function emit() {
+      if (done) return
+      done = 1
+      printf "slug: \"%s\"\n", ENVIRON["FM_SLUG"]
+      printf "session_date: %s\n", ENVIRON["FM_DATE"]
+      printf "session_id: \"%s\"\n", ENVIRON["FM_ID"]
+      printf "sessions:\n%s", ENVIRON["FM_IDS"]
+    }
+    NR == 1 && /^---\r?$/ { fm = 1; print "---"; next }
+    NR == 1 { print "---"; emit(); print "---"; exit }
+    fm && /^---\r?$/ { emit(); print "---"; exit }
+    fm {
+      line = $0
+      sub(/\r$/, "", line)
+      if (in_list) {
+        if (line ~ /^[[:space:]]+-/) next
+        in_list = 0
+      }
+      if (line ~ /^(slug|session_date|session_id):/) next
+      if (line ~ /^sessions:[[:space:]]*$/) { in_list = 1; next }
+      print line
+      if (line ~ /^title:/) emit()
+    }
+  ' "$1"
+}
+
+# frontmatter より後の本文。
+retro_body() { # <retro>
+  awk '
+    NR == 1 && /^---\r?$/ { fm = 1; next }
+    fm && /^---\r?$/ { fm = 0; next }
+    fm { next }
+    { sub(/\r$/, ""); print }
+  ' "$1"
+}
+
+# 古い順の RETRO を、節（## 見出し）ごとに本文を連結して1本にする。
+# 先頭のファイルはそのまま。後ろのファイルは、テンプレートのコメント行と空の
+# 箇条書きを落とし、決定の番号を先頭の最大番号の次から振り直す。
+# 後ろの「対象セッション」は、そのセッションの開始日を追記の行として残す。
+merge_bodies() { # <retro>...
+  awk '
+    function trim(s) {
+      sub(/^\n+/, "", s)
+      sub(/\n+$/, "", s)
+      return s
+    }
+    FNR == 1 { f++; cur = ""; infm = ($0 ~ /^---\r?$/); if (infm) next }
+    infm { if ($0 ~ /^---\r?$/) infm = 0; next }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (line ~ /^## /) {
+        cur = substr(line, 4)
+        if (!(cur in seen)) { seen[cur] = 1; order[++no] = cur }
+        next
+      }
+      if (cur == "") {
+        if (f == 1) pre = pre line "\n"
+        next
+      }
+      if (f > 1) {
+        if (line ~ /^[[:space:]]*<!--.*-->[[:space:]]*$/) next
+        if (line ~ /^-[[:space:]]*$/) next
+        if (cur == "対象セッション") {
+          if (line ~ /^- slug:/) next
+          if (line ~ /^- セッション開始日:/) {
+            sub(/^- セッション開始日:[[:space:]]*/, "", line)
+            line = "- 追記したセッションの開始日: " line
+          }
+        }
+      } else if (cur == "決定と理由" && line ~ /^### D-[0-9]+/) {
+        num = line
+        sub(/^### D-/, "", num)
+        sub(/[^0-9].*$/, "", num)
+        if (num + 0 > maxd) maxd = num + 0
+      }
+      body[f, cur] = body[f, cur] line "\n"
+    }
+    END {
+      out = trim(pre)
+      if (out != "") printf "%s\n\n", out
+      for (i = 1; i <= no; i++) {
+        key = order[i]
+        printf "## %s\n", key
+        printed = 0
+        for (j = 1; j <= f; j++) {
+          chunk = trim(body[j, key])
+          if (chunk == "") continue
+          if (j > 1 && key == "決定と理由") {
+            m = split(chunk, ls, "\n")
+            chunk = ""
+            for (k = 1; k <= m; k++) {
+              l = ls[k]
+              if (l ~ /^### D-[0-9]+/) {
+                maxd++
+                sub(/^### D-[0-9]+/, sprintf("### D-%03d", maxd), l)
+              }
+              chunk = chunk (k > 1 ? "\n" : "") l
+            }
+          }
+          if (j > 1 && key == "対象セッション" && printed) printf "%s\n", chunk
+          else printf "\n%s\n", chunk
+          printed = 1
+        }
+        if (i < no) printf "\n"
+      }
+    }
+  ' "$@"
+}
+
+# 「対象セッション」の末尾に、追記したセッションの開始日を足す。
+append_session_line() { # <retro> <start date>
+  APPEND_LINE="- 追記したセッションの開始日: $2" awk '
+    function flush() {
+      sub(/\n+$/, "", buf)
+      printf "%s\n%s\n\n", buf, ENVIRON["APPEND_LINE"]
+      buf = ""
+      added = 1
+    }
+    NR == 1 && /^---\r?$/ { fm = 1; next }
+    fm && /^---\r?$/ { fm = 0; next }
+    fm { next }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (in_target && line ~ /^## /) { flush(); in_target = 0 }
+      if (in_target) { buf = buf line "\n"; next }
+      if (line == "## 対象セッション" && !added) { in_target = 1; buf = line "\n"; next }
+      print line
+    }
+    END {
+      if (in_target) flush()
+      if (!added) printf "\n## 対象セッション\n\n%s\n", ENVIRON["APPEND_LINE"]
+    }
+  ' "$1"
+}
+
+# 一時ファイルに書いてから置き換える（mode 600）。
+install_retro() { # <tmp> <dest>
+  chmod 600 "$1"
+  mv -f -- "$1" "$2"
+}
+
+# 同じ slug の RETRO（ファイル名の slug が完全一致）。ファイル名順 = 日付の古い順。
+slug_retros=""
 if [[ -d "$retro_dir" ]]; then
   shopt -s nullglob
-  # 1) session_id の完全一致（開始点が同じセッション）を優先する。
-  for cand in "$retro_dir"/*-"$slug"-RETRO.md; do
-    [[ -f "$cand" ]] || continue
-    cand_id="$(retro_frontmatter_field "$cand" session_id | sed -n '1p')"
-    if [[ -n "$cand_id" && "$cand_id" == "$session_id" ]]; then
-      existing_retro="$cand"
-      break
+  for cand in "$retro_dir"/*-RETRO.md; do
+    b="${cand##*/}"
+    [[ "$b" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-RETRO\.md$ ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
+    if [[ -L "$cand" ]]; then
+      echo "new-retro-file: refusing symlink: $cand" >&2
+      exit 1
     fi
+    [[ -f "$cand" ]] || continue
+    slug_retros="$slug_retros$cand"$'\n'
   done
-  # 2) 同じ開始日でより小さい NNN が後から足されたときは、記録済みの開始ファイルが
-  #    残っている限り同じ RETRO。別開始日の同居セッションはこれに当たらない。
-  #    旧 RETRO（session_id なし）だけ sources の交差で寄せる。
-  if [[ -z "$existing_retro" ]]; then
-    for cand in "$retro_dir"/*-"$slug"-RETRO.md; do
-      [[ -f "$cand" ]] || continue
-      cand_id="$(retro_frontmatter_field "$cand" session_id | sed -n '1p')"
-      if [[ -n "$cand_id" ]]; then
-        session_id_parts "$cand_id" || continue
-        [[ "$id_date" == "$first_date" ]] || continue
-        ((id_nnn > first_seq)) || continue
-        start_file_present "$id_date" "$id_nnn" || continue
-        existing_retro="$cand"
-        break
-      elif retro_sources_intersect "$cand"; then
-        existing_retro="$cand"
-        break
-      fi
-    done
-  fi
   shopt -u nullglob
+fi
+slug_retros="$(printf '%s' "$slug_retros" | sed '/^$/d' | LC_ALL=C sort)"
+
+# 日付違いで分かれた同 slug の RETRO は、最古の1本へ統合して他を消す。
+if [[ -n "$slug_retros" && "$(printf '%s\n' "$slug_retros" | wc -l | tr -d ' ')" -gt 1 ]]; then
+  into="$(printf '%s\n' "$slug_retros" | sed -n '1p')"
+  merged_ids=""
+  merged_date=""
+  merged_id=""
+  while IFS= read -r part; do
+    [[ -n "$part" ]] || continue
+    part_date="$(retro_date_of "$part")"
+    part_ids="$(retro_recorded_ids "$part")"
+    while IFS= read -r one; do
+      [[ -n "$one" ]] || continue
+      if ! printf '%s' "$merged_ids" | grep -qxF -- "$one"; then
+        merged_ids="$merged_ids$one"$'\n'
+      fi
+    done <<<"$part_ids"
+    if [[ -z "$merged_date" || "$part_date" < "$merged_date" ]]; then
+      merged_date="$part_date"
+      merged_id="$(retro_frontmatter_field "$part" session_id | sed -n '1p')"
+      [[ -n "$merged_id" ]] || merged_id="$(printf '%s\n' "$part_ids" | sed -n '1p')"
+    fi
+  done <<<"$slug_retros"
+  parts=()
+  while IFS= read -r part; do
+    [[ -n "$part" ]] && parts+=("$part")
+  done <<<"$slug_retros"
+  tmp="$(mktemp "$retro_dir/.merge.XXXXXX")"
+  {
+    rewrite_frontmatter "$into" "$merged_date" "$merged_id" "$merged_ids"
+    printf '\n'
+    merge_bodies "${parts[@]}"
+  } >"$tmp"
+  install_retro "$tmp" "$into"
+  for part in "${parts[@]}"; do
+    [[ "$part" != "$into" ]] || continue
+    rm -f -- "$part"
+    printf 'merge: %s -> %s\n' "$part" "$into" >&2
+  done
+  slug_retros="$into"
+fi
+
+existing_retro=""
+if [[ -n "$slug_retros" ]]; then
+  if retro_has_session "$slug_retros"; then
+    existing_retro="$slug_retros"
+  else
+    # 同じタイトルの後続セッション: 既存 RETRO に追記する（上書きしない）。
+    # 名前と session_date は記録したセッションの最古の開始日にする。
+    base_retro="$slug_retros"
+    base_date="$(retro_date_of "$base_retro")"
+    new_ids="$(retro_recorded_ids "$base_retro")"$'\n'"$session_id"
+    new_id="$(retro_frontmatter_field "$base_retro" session_id | sed -n '1p')"
+    [[ -n "$new_id" ]] || new_id="$(printf '%s\n' "$new_ids" | sed -n '1p')"
+    new_date="$base_date"
+    dest="$base_retro"
+    if [[ "$first_date" < "$base_date" ]]; then
+      new_date="$first_date"
+      new_id="$session_id"
+      dest="$retro_dir/$first_date-$slug-RETRO.md"
+      if [[ "$dest" != "$base_retro" && ( -e "$dest" || -L "$dest" ) ]]; then
+        echo "new-retro-file: refusing to overwrite: $dest" >&2
+        exit 1
+      fi
+    fi
+    tmp="$(mktemp "$retro_dir/.append.XXXXXX")"
+    {
+      rewrite_frontmatter "$base_retro" "$new_date" "$new_id" "$new_ids"
+      printf '\n'
+      append_session_line "$base_retro" "$first_date" | sed -e '1{/^$/d;}'
+    } >"$tmp"
+    install_retro "$tmp" "$dest"
+    if [[ "$dest" != "$base_retro" ]]; then
+      rm -f -- "$base_retro"
+    fi
+    printf 'append: %s\n' "$dest" >&2
+    printf '%s\n' "$dest"
+    exit 0
+  fi
+fi
+
+# 2セッション以上を記録した RETRO は、--force でも作り直さない（前のセッションの蒸留を失う）。
+if [[ -n "$existing_retro" ]] && ((force == 1)); then
+  if [[ "$(retro_frontmatter_field "$existing_retro" sessions | sed '/^$/d' | wc -l | tr -d ' ')" -gt 1 ]]; then
+    printf 'refusing to overwrite a merged RETRO: %s\n' "$existing_retro" >&2
+    exit 1
+  fi
 fi
 
 if [[ -n "$existing_retro" ]]; then
@@ -418,13 +707,8 @@ fi
 
 if [[ -e "$retro" ]]; then
   if [[ -z "$existing_retro" ]]; then
-    if ((force == 1)); then
-      printf 'refusing to overwrite another session: %s\n' "$retro" >&2
-      exit 1
-    fi
-    printf 'skip (other session): %s\n' "$retro" >&2
-    printf '%s\n' "$retro"
-    exit 0
+    echo "new-retro-file: refusing to overwrite: $retro" >&2
+    exit 1
   fi
   if ((force == 0)); then
     printf 'skip (exists): %s\n' "$retro" >&2
@@ -526,6 +810,7 @@ today="$(date +%Y-%m-%d)"
   printf 'session_date: %s\n' "$session_date"
   printf 'date: %s\n' "$today"
   printf 'session_id: "%s"\n' "$(yaml_escape "$session_id")"
+  printf 'sessions:\n  - "%s"\n' "$(yaml_escape "$session_id")"
   printf 'status: draft\n'
   printf -- '---\n\n'
   printf '# RETRO: %s\n\n' "$(printf '%s' "$title" | tr '\n\r\t' '   ')"

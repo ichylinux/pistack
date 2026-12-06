@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # new-retro-file.sh の回帰テスト。
-# RETRO の命名・保存先・テンプレート・スキップ / --force・ASK の列挙を検証する。
+# RETRO の命名・保存先・テンプレート・スキップ / --force・同タイトルの追記と統合を検証する。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -64,6 +64,7 @@ assert_contains "$body" 'title: "Demo Feature"' "frontmatter title comes from th
 assert_contains "$body" 'slug: "demo"' "frontmatter slug"
 assert_contains "$body" 'session_date: 2025-01-01' "frontmatter session date is the lowest NNN file's date"
 assert_contains "$body" 'session_id: "demo/2025-01-01/1"' "frontmatter session id is slug/date/lowest NNN"
+assert_contains "$body" $'sessions:\n  - "demo/2025-01-01/1"' "frontmatter sessions records the session"
 assert_contains "$body" '# RETRO: Demo Feature' "heading uses the session title"
 assert_contains "$body" '## 対象セッション' "session section"
 assert_not_contains "$body" '.pistack/sessions' "a RETRO must not reference session files"
@@ -93,7 +94,8 @@ out3="$("$NR" "$s/2025-01-01-demo-002-REVIEW.md" --force 2>"$tmpd/force.err")"
 [[ "$out3" == "$expected" ]] || fail "--force should print the path"
 assert_not_contains "$(cat "$expected")" 'MANUAL-EDIT' "--force must overwrite the existing RETRO"
 
-# --- 開始ファイルを消したあとの同 slug は、別の RETRO になる ---
+# --- 開始ファイルを消したあとの同 slug は、同じ RETRO に追記する ---
+printf '%s\n' '### D-001 earlier decision' '- 理由: kept' 'MANUAL-FIRST' >>"$expected"
 rm -f "$s/2025-01-01-demo-"*
 cat >"$s/2025-02-02-demo-001-SPEC.md" <<'EOF'
 ---
@@ -102,10 +104,37 @@ status: draft
 ---
 EOF
 new_out="$("$NR" "$s/2025-02-02-demo-001-SPEC.md" 2>"$tmpd/second.err")"
+[[ "$new_out" == "$expected" ]] || fail "a later session with the same slug should append to the existing RETRO (got $new_out)"
+grep -qF "append: $expected" "$tmpd/second.err" || fail "appending should say append"
+[[ ! -e "$d/.pistack/retrospecives/2025-02-02-demo-RETRO.md" ]] || fail "a later session must not get its own RETRO"
+body_append="$(cat "$expected")"
+assert_contains "$body_append" 'MANUAL-FIRST' "appending must keep the earlier content"
+assert_contains "$body_append" 'earlier decision' "appending must keep the earlier decisions"
+assert_contains "$body_append" 'session_date: 2025-01-01' "the RETRO keeps the first start date"
+assert_contains "$body_append" 'session_id: "demo/2025-01-01/1"' "the RETRO keeps the first session id"
+assert_contains "$body_append" $'sessions:\n  - "demo/2025-01-01/1"\n  - "demo/2025-02-02/1"' "sessions records both sessions"
+assert_contains "$body_append" '- 追記したセッションの開始日: 2025-02-02' "the session section notes the appended start date"
+assert_contains "$body_append" '# RETRO: Demo Feature' "the heading stays"
+[[ "$(stat -c '%a' "$expected")" == "600" ]] || fail "an appended RETRO should stay mode 600"
+[[ "$(find "$d/.pistack/retrospecives" -type f | wc -l)" -eq 1 ]] || fail "appending must not leave temporary files"
+out_again="$("$NR" "$s/2025-02-02-demo-001-SPEC.md" 2>"$tmpd/second-again.err")"
+[[ "$out_again" == "$expected" ]] || fail "the appended session resolves to the same RETRO"
+grep -qF "skip (exists): $expected" "$tmpd/second-again.err" || fail "the appended session is recorded"
+set +e
+"$NR" "$s/2025-02-02-demo-001-SPEC.md" --force >/dev/null 2>"$tmpd/second-force.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "--force must refuse a RETRO that records two sessions"
+grep -qF "refusing to overwrite a merged RETRO: $expected" "$tmpd/second-force.err" || fail "merged RETRO refusal message"
+assert_contains "$(cat "$expected")" 'MANUAL-FIRST' "--force must not drop a merged RETRO"
+
+# --- RETRO が評価で消えた後（ichy-adr）の同タイトルは、その開始日で新しく作る ---
+rm -f "$expected"
+new_out="$("$NR" "$s/2025-02-02-demo-001-SPEC.md" 2>"$tmpd/after-adr.err")"
 new_expected="$d/.pistack/retrospecives/2025-02-02-demo-RETRO.md"
-[[ "$new_out" == "$new_expected" ]] || fail "a later session with the same slug should get its own RETRO (got $new_out)"
-[[ -f "$expected" ]] || fail "the older RETRO must survive a later session with the same slug"
+[[ "$new_out" == "$new_expected" ]] || fail "after the RETRO is gone the session starts a new RETRO (got $new_out)"
 assert_contains "$(cat "$new_expected")" '# RETRO: Demo Feature v2' "new RETRO uses the new session title"
+assert_contains "$(cat "$new_expected")" 'session_date: 2025-02-02' "new RETRO uses its own start date"
 
 # --- 引数エラー ---
 printf '%s\n' '---' 'status: fixed' '---' >"$s/notes-REVIEW.md"
@@ -187,7 +216,7 @@ assert_status 1 "$ec" "a session outside .pistack/sessions should exit 1"
 grep -qF "not under .pistack/sessions" "$tmpd/outside.err" || fail "outside path message"
 [[ ! -e "$d_outside/retrospecives" ]] || fail "outside path must not create retrospecives"
 
-# --- 同じ slug・同じ開始日の別セッションは上書きしない ---
+# --- 同じ slug・同じ開始日の別セッションは上書きせず追記する ---
 d_reuse="$tmpd/proj-reuse"
 s_reuse="$d_reuse/.pistack/sessions"
 mkdir -p "$s_reuse"
@@ -199,16 +228,17 @@ printf '%s\n' 'MANUAL-A' >>"$retro_reuse"
 rm -f "$s_reuse/2025-04-04-reuse-"*
 printf '%s\n' '---' 'title: "Reuse"' '---' 'SESSION-B' >"$s_reuse/2025-04-04-reuse-002-SPEC.md"
 out_reuse="$("$NR" "$s_reuse/2025-04-04-reuse-002-SPEC.md" 2>"$tmpd/reuse.err")"
-[[ "$out_reuse" == "$retro_reuse" ]] || fail "other session skip should still print the path"
-grep -qF "skip (other session): $retro_reuse" "$tmpd/reuse.err" || fail "other session should say skip (other session)"
-assert_contains "$(cat "$retro_reuse")" 'MANUAL-A' "default skip must not overwrite another session's RETRO"
+[[ "$out_reuse" == "$retro_reuse" ]] || fail "another session on the same day appends to the RETRO"
+grep -qF "append: $retro_reuse" "$tmpd/reuse.err" || fail "another session should say append"
+assert_contains "$(cat "$retro_reuse")" 'MANUAL-A' "appending must not overwrite the earlier session"
+assert_contains "$(cat "$retro_reuse")" '  - "reuse/2025-04-04/2"' "the later session is recorded"
 set +e
 "$NR" "$s_reuse/2025-04-04-reuse-002-SPEC.md" --force >/dev/null 2>"$tmpd/reuse-force.err"
 ec=$?
 set -e
-assert_status 1 "$ec" "--force must refuse another session's RETRO"
-grep -qF 'refusing to overwrite another session' "$tmpd/reuse-force.err" || fail "other session force refusal message"
-assert_contains "$(cat "$retro_reuse")" 'MANUAL-A' "--force must not overwrite another session's RETRO"
+assert_status 1 "$ec" "--force must refuse a RETRO with two sessions"
+grep -qF 'refusing to overwrite a merged RETRO' "$tmpd/reuse-force.err" || fail "merged RETRO refusal message"
+assert_contains "$(cat "$retro_reuse")" 'MANUAL-A' "--force must not overwrite the earlier session"
 
 # --- 最小 NNN の内容が同じでも、開始点が違えば別セッション ---
 d_dup="$tmpd/proj-dup"
@@ -225,8 +255,8 @@ printf '%s\n' '---' 'status: done' '---' '' 'ASK BODY' >"$s_dup/2025-06-06-dup-0
 printf '%s\n' '---' 'title: "Dup"' '---' 'SPEC B' >"$s_dup/2025-06-06-dup-004-SPEC.md"
 out_dup="$("$NR" "$s_dup/2025-06-06-dup-004-SPEC.md" 2>"$tmpd/dup.err")"
 [[ "$out_dup" == "$retro_dup" ]] || fail "same content must still print the RETRO path"
-grep -qF "skip (other session): $retro_dup" "$tmpd/dup.err" ||
-  fail "an identical lowest NNN file with a different start number is another session"
+grep -qF "append: $retro_dup" "$tmpd/dup.err" ||
+  fail "an identical lowest NNN file with a different start number is another session (appended)"
 set +e
 "$NR" "$s_dup/2025-06-06-dup-004-SPEC.md" --force >/dev/null 2>"$tmpd/dup-force.err"
 ec=$?
@@ -271,9 +301,9 @@ assert_not_contains "$(cat "$retro_lower")" 'MANUAL-L' "an added earlier file mu
 assert_contains "$(cat "$retro_lower")" 'session_id: "lower/2025-08-08/2"' "the session id must not follow the lowest NNN downwards"
 assert_not_contains "$(cat "$retro_lower")" '.pistack/sessions' "an added earlier ASK must not be recorded as a path"
 
-# --- 別の日付の SPEC は、その日付を開始日とする別セッションになる ---
+# --- 別の日付の SPEC は別セッションだが、RETRO は同じ1本に追記する ---
 # 根拠は「日付が違う」ことではなく、後から足したファイル自身が SPEC であること。
-# その日付に SPEC が無い REVIEW は続きであり、ここでは別セッションにしない。
+# 追記したセッションの方が古ければ、RETRO の名前と session_date はその日付になる。
 d_early="$tmpd/proj-early"
 s_early="$d_early/.pistack/sessions"
 mkdir -p "$s_early"
@@ -285,21 +315,26 @@ printf '%s\n' 'MANUAL-Y' >>"$retro_early"
 printf '%s\n' '---' 'title: "Earlier"' '---' >"$s_early/2025-08-01-early-001-SPEC.md"
 out_early="$("$NR" "$s_early/2025-08-01-early-001-SPEC.md" 2>"$tmpd/early.err")"
 retro_early_new="$d_early/.pistack/retrospecives/2025-08-01-early-RETRO.md"
-[[ "$out_early" == "$retro_early_new" ]] || fail "an earlier start date is its own record (got $out_early)"
-[[ -f "$retro_early_new" ]] || fail "the earlier date should get its own RETRO"
-if grep -qF 'skip (' "$tmpd/early.err"; then
-  fail "an earlier start date must not be skipped as the same session"
-fi
-assert_contains "$(cat "$retro_early")" 'MANUAL-Y' "an earlier start date must not touch the later RETRO"
-[[ "$(find "$d_early/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 2 ]] ||
-  fail "an earlier start date is another record and gets its own file"
+[[ "$out_early" == "$retro_early_new" ]] || fail "an earlier start date renames the RETRO to that date (got $out_early)"
+[[ -f "$retro_early_new" ]] || fail "the renamed RETRO must exist"
+[[ ! -e "$retro_early" ]] || fail "the later-dated name must not remain"
+grep -qF "append: $retro_early_new" "$tmpd/early.err" || fail "an earlier session should say append"
+[[ "$(find "$d_early/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "an earlier start date must not create a second RETRO"
 body_early_new="$(cat "$retro_early_new")"
-assert_contains "$body_early_new" 'title: "Earlier"' "the earlier record uses its own title"
-assert_contains "$body_early_new" 'session_date: 2025-08-01' "the earlier record uses its own start date"
-assert_contains "$body_early_new" 'session_id: "early/2025-08-01/1"' "the earlier record id uses its own start"
-"$NR" "$s_early/2025-08-01-early-001-SPEC.md" --force >/dev/null
-assert_contains "$(cat "$retro_early")" 'MANUAL-Y' "--force on the earlier record must not rewrite the later RETRO"
-assert_not_contains "$(cat "$retro_early")" 'Earlier' "the later RETRO must not pick up the earlier title"
+assert_contains "$body_early_new" 'MANUAL-Y' "the later session's content must survive"
+assert_contains "$body_early_new" 'session_date: 2025-08-01' "session_date moves to the first start date"
+assert_contains "$body_early_new" 'session_id: "early/2025-08-01/1"' "session id names the first session"
+assert_contains "$body_early_new" '  - "early/2025-09-09/2"' "the later session stays recorded"
+assert_contains "$body_early_new" '  - "early/2025-08-01/1"' "the earlier session is recorded"
+assert_contains "$body_early_new" '- 追記したセッションの開始日: 2025-08-01' "the appended start date is noted"
+[[ "$(stat -c '%a' "$retro_early_new")" == "600" ]] || fail "a renamed RETRO should be mode 600"
+set +e
+"$NR" "$s_early/2025-08-01-early-001-SPEC.md" --force >/dev/null 2>"$tmpd/early-force.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "--force must refuse the merged RETRO"
+assert_contains "$(cat "$retro_early_new")" 'MANUAL-Y' "--force must not rewrite the merged RETRO"
 
 # --- 旧 RETRO（session_id なし）は sources の交差で同一セッションと判定する ---
 d_legacy="$tmpd/proj-legacy"
@@ -457,19 +492,22 @@ set +e
 out_legacy2="$("$NR" "$s_legacy2/2025-11-11-legacy2-001-SPEC.md" 2>"$tmpd/legacy2.err")"
 ec=$?
 set -e
-assert_status 0 "$ec" "an unrelated legacy RETRO must be skipped, not failed"
+assert_status 0 "$ec" "an unrelated legacy RETRO must be appended to, not failed"
 [[ "$out_legacy2" == "$retro_legacy2" ]] || fail "an unrelated legacy RETRO should still be reported (got $out_legacy2)"
-grep -qF "skip (other session): $retro_legacy2" "$tmpd/legacy2.err" ||
-  fail "a legacy RETRO without intersecting sources is another session"
+grep -qF "append: $retro_legacy2" "$tmpd/legacy2.err" ||
+  fail "a legacy RETRO without intersecting sources is another session (appended)"
+assert_contains "$(cat "$retro_legacy2")" 'MANUAL-O' "appending must keep the legacy content"
+assert_contains "$(cat "$retro_legacy2")" '  - "legacy2/2025-11-11/0"' "the legacy session is recorded with an unknown start"
+assert_contains "$(cat "$retro_legacy2")" '  - "legacy2/2025-11-11/1"' "the new session is recorded"
 set +e
 "$NR" "$s_legacy2/2025-11-11-legacy2-001-SPEC.md" --force >/dev/null 2>"$tmpd/legacy2-force.err"
 ec=$?
 set -e
 assert_status 1 "$ec" "--force must not overwrite a legacy RETRO of another session"
-grep -qF 'refusing to overwrite another session' "$tmpd/legacy2-force.err" || fail "legacy other-session refusal message"
-assert_contains "$(cat "$retro_legacy2")" 'MANUAL-O' "--force must leave an unrelated legacy RETRO unchanged"
+grep -qF 'refusing to overwrite a merged RETRO' "$tmpd/legacy2-force.err" || fail "legacy merged refusal message"
+assert_contains "$(cat "$retro_legacy2")" 'MANUAL-O' "--force must leave the legacy content"
 
-# --- session_id も sources も無い旧 RETRO は別セッション扱い（安全側） ---
+# --- session_id も sources も無い旧 RETRO は別セッション扱い（上書きせず追記） ---
 d_legacy3="$tmpd/proj-legacy-bare"
 s_legacy3="$d_legacy3/.pistack/sessions"
 mkdir -p "$s_legacy3" "$d_legacy3/.pistack/retrospecives"
@@ -481,10 +519,11 @@ set +e
 out_legacy3="$("$NR" "$s_legacy3/2025-12-12-legacy3-001-SPEC.md" 2>"$tmpd/legacy3.err")"
 ec=$?
 set -e
-assert_status 0 "$ec" "a bare legacy RETRO must be skipped, not failed"
+assert_status 0 "$ec" "a bare legacy RETRO must be appended to, not failed"
 [[ "$out_legacy3" == "$retro_legacy3" ]] || fail "a bare legacy RETRO should still be reported (got $out_legacy3)"
-grep -qF "skip (other session): $retro_legacy3" "$tmpd/legacy3.err" ||
-  fail "a RETRO without session_id and sources is another session"
+grep -qF "append: $retro_legacy3" "$tmpd/legacy3.err" ||
+  fail "a RETRO without session_id and sources is another session (appended)"
+assert_contains "$(cat "$retro_legacy3")" 'slug: "legacy3"' "appending writes the slug"
 set +e
 "$NR" "$s_legacy3/2025-12-12-legacy3-001-SPEC.md" --force >/dev/null 2>"$tmpd/legacy3-force.err"
 ec=$?
@@ -515,7 +554,7 @@ assert_not_contains "$body_lspec" '.pistack/sessions' "a lower SPEC must not be 
 [[ "$(find "$d_lspec/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
   fail "a lower SPEC must not create a second RETRO"
 
-# --- 開始 SPEC を消した残りは、ファイル一覧を残さないので別セッション ---
+# --- 開始 SPEC を消した残りは、ファイル一覧を残さないので別セッション（追記） ---
 d_sg="$tmpd/proj-start-gone"
 s_sg="$d_sg/.pistack/sessions"
 mkdir -p "$s_sg"
@@ -527,17 +566,17 @@ printf '%s\n' 'MANUAL-SG' >>"$retro_sg"
 rm -f "$s_sg/2025-08-08-sg-001-SPEC.md"
 out_sg="$("$NR" "$s_sg/2025-08-08-sg-003-REVIEW.md" 2>"$tmpd/sg.err")"
 [[ "$out_sg" == "$retro_sg" ]] || fail "a removed start file should still report the RETRO path (got $out_sg)"
-grep -qF "skip (other session): $retro_sg" "$tmpd/sg.err" ||
-  fail "removing the start file makes the remainder another session"
+grep -qF "append: $retro_sg" "$tmpd/sg.err" ||
+  fail "removing the start file makes the remainder another session (appended)"
 set +e
 "$NR" "$s_sg/2025-08-08-sg-003-REVIEW.md" --force >/dev/null 2>"$tmpd/sg-force.err"
 ec=$?
 set -e
 assert_status 1 "$ec" "--force must not overwrite a RETRO whose start file is gone"
-grep -qF 'refusing to overwrite another session' "$tmpd/sg-force.err" || fail "removed start file refusal message"
+grep -qF 'refusing to overwrite a merged RETRO' "$tmpd/sg-force.err" || fail "removed start file refusal message"
 assert_contains "$(cat "$retro_sg")" 'MANUAL-SG' "the RETRO stays when the start file is gone"
 
-# --- ファイルを残したまま、同じ NNN・別開始日のセッションは別の RETRO ---
+# --- ファイルを残したまま、別開始日の同 slug セッションは同じ RETRO に追記する ---
 d_co="$tmpd/proj-coexist"
 s_co="$d_co/.pistack/sessions"
 mkdir -p "$s_co"
@@ -547,24 +586,30 @@ retro_co_a="$d_co/.pistack/retrospecives/2025-08-01-two-RETRO.md"
 printf '%s\n' 'MANUAL-A' >>"$retro_co_a"
 printf '%s\n' '---' 'title: "Sess B"' '---' >"$s_co/2025-09-09-two-001-SPEC.md"
 out_co="$("$NR" "$s_co/2025-09-09-two-001-SPEC.md" 2>"$tmpd/coexist.err")"
-retro_co_b="$d_co/.pistack/retrospecives/2025-09-09-two-RETRO.md"
-[[ "$out_co" == "$retro_co_b" ]] || fail "a coexisting later start date should get its own RETRO (got $out_co)"
-[[ -f "$retro_co_b" ]] || fail "the later session's RETRO was not created"
-assert_contains "$(cat "$retro_co_a")" 'MANUAL-A' "creating the later RETRO must not touch the earlier one"
-if grep -qF "skip (exists)" "$tmpd/coexist.err"; then
-  fail "a different start date must not skip as the existing RETRO"
-fi
-[[ "$(find "$d_co/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 2 ]] ||
-  fail "coexisting start dates must produce two RETRO files"
-"$NR" "$s_co/2025-09-09-two-001-SPEC.md" --force >/dev/null
-assert_contains "$(cat "$retro_co_a")" 'MANUAL-A' "--force on the later session must not rewrite the earlier RETRO"
-body_co_b="$(cat "$retro_co_b")"
-assert_contains "$body_co_b" 'title: "Sess B"' "the later RETRO uses its own title"
-assert_contains "$body_co_b" 'session_date: 2025-09-09' "the later RETRO uses its own start date"
-assert_contains "$body_co_b" 'session_id: "two/2025-09-09/1"' "the later session id uses its own start"
-assert_not_contains "$(cat "$retro_co_a")" 'Sess B' "the earlier RETRO must not pick up the later title"
+[[ "$out_co" == "$retro_co_a" ]] || fail "a coexisting later start date appends to the first RETRO (got $out_co)"
+grep -qF "append: $retro_co_a" "$tmpd/coexist.err" || fail "a later start date should say append"
+[[ ! -e "$d_co/.pistack/retrospecives/2025-09-09-two-RETRO.md" ]] || fail "the later session must not get its own RETRO"
+[[ "$(find "$d_co/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "coexisting start dates must stay one RETRO"
+body_co="$(cat "$retro_co_a")"
+assert_contains "$body_co" 'MANUAL-A' "appending must keep the earlier session's content"
+assert_contains "$body_co" 'title: "Sess A"' "the title stays with the first session"
+assert_contains "$body_co" 'session_date: 2025-08-01' "session_date stays the first start date"
+assert_contains "$body_co" $'  - "two/2025-08-01/1"\n  - "two/2025-09-09/1"' "both sessions are recorded in order"
+assert_contains "$body_co" '- 追記したセッションの開始日: 2025-09-09' "the later start date is noted"
+out_co_again="$("$NR" "$s_co/2025-09-09-two-001-SPEC.md" 2>"$tmpd/coexist-again.err")"
+[[ "$out_co_again" == "$retro_co_a" ]] || fail "rerunning the later session resolves to the same RETRO"
+grep -qF "skip (exists): $retro_co_a" "$tmpd/coexist-again.err" || fail "rerunning the later session skips"
+[[ "$(grep -c '追記したセッションの開始日' "$retro_co_a")" -eq 1 ]] || fail "a rerun must not append twice"
+set +e
+"$NR" "$s_co/2025-09-09-two-001-SPEC.md" --force >/dev/null 2>"$tmpd/coexist-force.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "--force on a merged RETRO must fail"
+grep -qF "refusing to overwrite a merged RETRO: $retro_co_a" "$tmpd/coexist-force.err" || fail "merged refusal message"
+[[ "$(cat "$retro_co_a")" == "$body_co" ]] || fail "--force refusal must leave the RETRO unchanged"
 
-# --- より小さい NNN がより後の日付にある同居セッションも別の RETRO ---
+# --- より小さい NNN がより後の日付にある同居セッションも、同じ RETRO に追記する ---
 d_co2="$tmpd/proj-coexist-low"
 s_co2="$d_co2/.pistack/sessions"
 mkdir -p "$s_co2"
@@ -574,19 +619,15 @@ retro_co2_a="$d_co2/.pistack/retrospecives/2025-08-01-two-RETRO.md"
 printf '%s\n' 'MANUAL-A2' >>"$retro_co2_a"
 printf '%s\n' '---' 'title: "Sess B2"' '---' >"$s_co2/2025-09-09-two-001-SPEC.md"
 out_co2="$("$NR" "$s_co2/2025-09-09-two-001-SPEC.md" --force 2>"$tmpd/coexist-low.err")"
-retro_co2_b="$d_co2/.pistack/retrospecives/2025-09-09-two-RETRO.md"
-[[ "$out_co2" == "$retro_co2_b" ]] || fail "a later session with a lower NNN should get its own RETRO (got $out_co2)"
-assert_contains "$(cat "$retro_co2_a")" 'MANUAL-A2' "--force must not rewrite the earlier session"
+[[ "$out_co2" == "$retro_co2_a" ]] || fail "a later session with a lower NNN appends (got $out_co2)"
+assert_contains "$(cat "$retro_co2_a")" 'MANUAL-A2' "--force on an unrecorded session must not rewrite the earlier one"
 assert_contains "$(cat "$retro_co2_a")" 'session_id: "two/2025-08-01/2"' "the earlier session id stays put"
-assert_contains "$(cat "$retro_co2_a")" 'title: "Sess A2"' "the earlier title stays with its session id"
-body_co2_b="$(cat "$retro_co2_b")"
-assert_contains "$body_co2_b" 'title: "Sess B2"' "the later RETRO title matches its own session"
-assert_contains "$body_co2_b" 'session_date: 2025-09-09' "the later session date matches its start"
-assert_contains "$body_co2_b" 'session_id: "two/2025-09-09/1"' "the later session id matches its start"
-[[ "$(find "$d_co2/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 2 ]] ||
-  fail "a lower NNN on a later date must not be folded into the earlier RETRO"
+assert_contains "$(cat "$retro_co2_a")" 'title: "Sess A2"' "the earlier title stays"
+assert_contains "$(cat "$retro_co2_a")" '  - "two/2025-09-09/1"' "the later session is recorded"
+[[ "$(find "$d_co2/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "a lower NNN on a later date stays in one RETRO"
 
-# --- 同じ NNN の別開始日に、後のセッション側の続き番号が付いても混ぜない ---
+# --- 後のセッション側の続き番号（REVIEW）を対象にしても、その開始日で追記する ---
 d_co3="$tmpd/proj-coexist-cont"
 s_co3="$d_co3/.pistack/sessions"
 mkdir -p "$s_co3"
@@ -597,13 +638,11 @@ printf '%s\n' 'MANUAL-MIX' >>"$retro_co3_a"
 printf '%s\n' '---' 'title: "Keep B"' '---' >"$s_co3/2025-09-09-mix-001-SPEC.md"
 printf '%s\n' '---' 'status: fixed' '---' >"$s_co3/2025-09-09-mix-002-REVIEW.md"
 out_co3="$("$NR" "$s_co3/2025-09-09-mix-002-REVIEW.md" 2>"$tmpd/coexist-cont.err")"
-retro_co3_b="$d_co3/.pistack/retrospecives/2025-09-09-mix-RETRO.md"
-[[ "$out_co3" == "$retro_co3_b" ]] || fail "a later session's higher NNN still belongs to the later start (got $out_co3)"
-assert_contains "$(cat "$retro_co3_a")" 'MANUAL-MIX' "the earlier RETRO stays when the later session has a higher NNN"
-assert_contains "$(cat "$retro_co3_b")" 'title: "Keep B"' "the later session title comes from its own SPEC"
-assert_contains "$(cat "$retro_co3_b")" 'session_id: "mix/2025-09-09/1"' "the later session id is its own start, not the earlier one"
+[[ "$out_co3" == "$retro_co3_a" ]] || fail "a later session's REVIEW appends to the RETRO (got $out_co3)"
+assert_contains "$(cat "$retro_co3_a")" 'MANUAL-MIX' "the earlier content stays"
+assert_contains "$(cat "$retro_co3_a")" '  - "mix/2025-09-09/1"' "the later session id is its own start"
 
-# --- 実運用の採番（後発ほど NNN が大きい）で同居する同 slug は別の RETRO ---
+# --- 実運用の採番（後発ほど NNN が大きい）で同居する同 slug も1本 ---
 d_mono="$tmpd/proj-mono"
 s_mono="$d_mono/.pistack/sessions"
 mkdir -p "$s_mono"
@@ -611,30 +650,19 @@ printf '%s\n' '---' 'title: "Sess A"' '---' >"$s_mono/2025-08-01-mono-001-SPEC.m
 "$NR" "$s_mono/2025-08-01-mono-001-SPEC.md" >/dev/null
 retro_mono_a="$d_mono/.pistack/retrospecives/2025-08-01-mono-RETRO.md"
 printf '%s\n' 'MANUAL-A' >>"$retro_mono_a"
-# 後発セッションの最初のファイルは max + 1 の NNN になる
 printf '%s\n' '---' 'title: "Sess B"' '---' >"$s_mono/2025-09-09-mono-002-SPEC.md"
 out_mono="$("$NR" "$s_mono/2025-09-09-mono-002-SPEC.md" 2>"$tmpd/mono.err")"
-retro_mono_b="$d_mono/.pistack/retrospecives/2025-09-09-mono-RETRO.md"
-[[ "$out_mono" == "$retro_mono_b" ]] || fail "a later session with a higher NNN should get its own RETRO (got $out_mono)"
-[[ -f "$retro_mono_b" ]] || fail "the later session's RETRO was not created"
+[[ "$out_mono" == "$retro_mono_a" ]] || fail "a later session with a higher NNN appends (got $out_mono)"
 if grep -qF 'skip (' "$tmpd/mono.err"; then
   fail "a later session with a higher NNN must not be skipped as the earlier one"
 fi
-assert_contains "$(cat "$retro_mono_a")" 'MANUAL-A' "creating the later RETRO must not touch the earlier one"
-[[ "$(find "$d_mono/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 2 ]] ||
-  fail "coexisting sessions with monotonic NNN must produce two RETRO files"
-body_mono_b="$(cat "$retro_mono_b")"
-assert_contains "$body_mono_b" 'title: "Sess B"' "the later RETRO uses its own title"
-assert_contains "$body_mono_b" 'session_date: 2025-09-09' "the later RETRO uses its own start date"
-assert_contains "$body_mono_b" 'session_id: "mono/2025-09-09/2"' "the later session id uses its own start"
-assert_not_contains "$body_mono_b" 'MANUAL-A' "the later RETRO must not reuse the earlier body"
-"$NR" "$s_mono/2025-09-09-mono-002-SPEC.md" --force >/dev/null
-assert_contains "$(cat "$retro_mono_a")" 'MANUAL-A' "--force on the later session must not rewrite the earlier RETRO"
-assert_contains "$(cat "$retro_mono_a")" 'title: "Sess A"' "the earlier title stays with its own session"
-assert_contains "$(cat "$retro_mono_a")" 'session_id: "mono/2025-08-01/1"' "the earlier session id stays put"
-assert_not_contains "$(cat "$retro_mono_a")" 'Sess B' "--force must not fold the later title into the earlier RETRO"
+assert_contains "$(cat "$retro_mono_a")" 'MANUAL-A' "appending must keep the earlier content"
+assert_contains "$(cat "$retro_mono_a")" '  - "mono/2025-09-09/2"' "the later session id uses its own start"
+assert_contains "$(cat "$retro_mono_a")" 'session_id: "mono/2025-08-01/1"' "the first session id stays put"
+[[ "$(find "$d_mono/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "coexisting sessions with monotonic NNN must stay one RETRO"
 
-# --- 3 ファイル構成（A=001@08-01、B=002/003@09-09）でも吸収されない ---
+# --- 3 ファイル構成（A=001@08-01、B=002/003@09-09）でも1本 ---
 d_mono3="$tmpd/proj-mono3"
 s_mono3="$d_mono3/.pistack/sessions"
 mkdir -p "$s_mono3"
@@ -645,14 +673,11 @@ printf '%s\n' 'MANUAL-KEEP' >>"$retro_mono3_a"
 printf '%s\n' '---' 'title: "Keep B"' '---' >"$s_mono3/2025-09-09-mono3-002-SPEC.md"
 printf '%s\n' '---' 'status: fixed' '---' >"$s_mono3/2025-09-09-mono3-003-REVIEW.md"
 out_mono3="$("$NR" "$s_mono3/2025-09-09-mono3-003-REVIEW.md" --force 2>"$tmpd/mono3.err")"
-retro_mono3_b="$d_mono3/.pistack/retrospecives/2025-09-09-mono3-RETRO.md"
-[[ "$out_mono3" == "$retro_mono3_b" ]] || fail "a later session's continuation is its own record (got $out_mono3)"
-assert_contains "$(cat "$retro_mono3_a")" 'MANUAL-KEEP' "the earlier RETRO stays when the later session has two files"
-body_mono3_b="$(cat "$retro_mono3_b")"
-assert_contains "$body_mono3_b" 'title: "Keep B"' "the later record title comes from its own start date"
-assert_contains "$body_mono3_b" 'session_id: "mono3/2025-09-09/2"' "the later session id is its own lowest NNN on that date"
+[[ "$out_mono3" == "$retro_mono3_a" ]] || fail "a later session's continuation appends (got $out_mono3)"
+assert_contains "$(cat "$retro_mono3_a")" 'MANUAL-KEEP' "the earlier content stays"
+assert_contains "$(cat "$retro_mono3_a")" '  - "mono3/2025-09-09/2"' "the later session id is its own lowest NNN on that date"
 
-# --- 逆順: A の RETRO が無く B の RETRO だけがあっても、A は B を上書きしない ---
+# --- 逆順: B の RETRO だけがあり A を蒸留すると、A の開始日へ改名して追記する ---
 d_rev="$tmpd/proj-rev"
 s_rev="$d_rev/.pistack/sessions"
 mkdir -p "$s_rev"
@@ -660,16 +685,151 @@ printf '%s\n' '---' 'title: "Rev A"' '---' >"$s_rev/2025-08-01-rev-001-SPEC.md"
 printf '%s\n' '---' 'title: "Rev B"' '---' >"$s_rev/2025-09-09-rev-002-SPEC.md"
 "$NR" "$s_rev/2025-09-09-rev-002-SPEC.md" >/dev/null
 retro_rev_b="$d_rev/.pistack/retrospecives/2025-09-09-rev-RETRO.md"
+assert_contains "$(cat "$retro_rev_b")" 'session_date: 2025-09-09' "a lone later session starts at its own date"
 printf '%s\n' 'MANUAL-REV-B' >>"$retro_rev_b"
 out_rev="$("$NR" "$s_rev/2025-08-01-rev-001-SPEC.md" --force 2>"$tmpd/rev.err")"
 retro_rev_a="$d_rev/.pistack/retrospecives/2025-08-01-rev-RETRO.md"
-[[ "$out_rev" == "$retro_rev_a" ]] || fail "an earlier session must get its own RETRO (got $out_rev)"
-[[ -f "$retro_rev_a" ]] || fail "the earlier session's RETRO was not created"
-assert_contains "$(cat "$retro_rev_b")" 'MANUAL-REV-B' "--force on the earlier session must not rewrite the later RETRO"
-assert_contains "$(cat "$retro_rev_b")" 'session_id: "rev/2025-09-09/2"' "the later session id stays put"
+[[ "$out_rev" == "$retro_rev_a" ]] || fail "an earlier session renames the RETRO to its date (got $out_rev)"
+[[ ! -e "$retro_rev_b" ]] || fail "the later-dated RETRO name must not remain"
 body_rev_a="$(cat "$retro_rev_a")"
-assert_contains "$body_rev_a" 'title: "Rev A"' "the earlier RETRO uses its own title"
-assert_contains "$body_rev_a" 'session_id: "rev/2025-08-01/1"' "the earlier RETRO uses its own start"
+assert_contains "$body_rev_a" 'MANUAL-REV-B' "the later session's content survives"
+assert_contains "$body_rev_a" 'session_date: 2025-08-01' "session_date moves to the first start"
+assert_contains "$body_rev_a" 'session_id: "rev/2025-08-01/1"' "session id names the first session"
+assert_contains "$body_rev_a" '  - "rev/2025-09-09/2"' "the later session stays recorded"
+
+# --- 日付違いで分かれた既存の RETRO は、最古の1本へ統合して他を消す ---
+d_split="$tmpd/proj-split"
+s_split="$d_split/.pistack/sessions"
+r_split="$d_split/.pistack/retrospecives"
+mkdir -p "$s_split" "$r_split"
+printf '%s\n' '---' 'title: "Split B"' '---' >"$s_split/2025-09-09-split-002-SPEC.md"
+cat >"$r_split/2025-08-01-split-RETRO.md" <<'EOF'
+---
+title: "Split A"
+slug: "split"
+session_date: 2025-08-01
+date: 2025-08-02
+session_id: "split/2025-08-01/1"
+status: draft
+---
+
+# RETRO: Split A
+
+## 対象セッション
+
+- slug: split
+- セッション開始日: 2025-08-01
+
+## 決定と理由
+
+<!-- 決定ごとに1ブロック。 -->
+
+### D-001 first decision
+
+- 背景: A background
+- 決定: A decision
+- 理由: A reason
+- 影響: A impact
+
+## 学び・教訓
+
+- lesson A
+
+## 再利用できるパターン
+
+-
+
+## 想定外だったこと
+
+- surprise A
+
+## 次回への申し送り
+
+- handoff A
+EOF
+cat >"$r_split/2025-09-09-split-RETRO.md" <<'EOF'
+---
+title: "Split B"
+slug: "split"
+session_date: 2025-09-09
+date: 2025-09-10
+session_id: "split/2025-09-09/2"
+status: draft
+---
+
+# RETRO: Split B
+
+## 対象セッション
+
+- slug: split
+- セッション開始日: 2025-09-09
+
+## 決定と理由
+
+<!-- 決定ごとに1ブロック。 -->
+
+### D-001 second decision
+
+- 背景: B background
+- 決定: B decision
+- 理由: B reason
+- 影響: B impact
+
+## 学び・教訓
+
+- lesson B
+
+## 再利用できるパターン
+
+- pattern B
+
+## 想定外だったこと
+
+-
+
+## 次回への申し送り
+
+- handoff B
+EOF
+chmod 600 "$r_split"/*.md
+out_split="$("$NR" "$s_split/2025-09-09-split-002-SPEC.md" 2>"$tmpd/split.err")"
+retro_split="$r_split/2025-08-01-split-RETRO.md"
+[[ "$out_split" == "$retro_split" ]] || fail "split RETROs merge into the oldest (got $out_split)"
+grep -qF "merge: $r_split/2025-09-09-split-RETRO.md -> $retro_split" "$tmpd/split.err" || fail "merging should say merge"
+grep -qF "skip (exists): $retro_split" "$tmpd/split.err" || fail "the merged RETRO already records the target session"
+[[ ! -e "$r_split/2025-09-09-split-RETRO.md" ]] || fail "the merged-away RETRO must be removed"
+[[ "$(find "$r_split" -type f | wc -l)" -eq 1 ]] || fail "merging must leave one file and no temporary files"
+[[ "$(stat -c '%a' "$retro_split")" == "600" ]] || fail "a merged RETRO should be mode 600"
+body_split="$(cat "$retro_split")"
+assert_contains "$body_split" 'title: "Split A"' "the merged RETRO keeps the oldest title"
+assert_contains "$body_split" 'session_date: 2025-08-01' "the merged RETRO keeps the oldest date"
+assert_contains "$body_split" 'session_id: "split/2025-08-01/1"' "the merged RETRO keeps the oldest session id"
+assert_contains "$body_split" $'sessions:\n  - "split/2025-08-01/1"\n  - "split/2025-09-09/2"' "the merged RETRO records both sessions"
+assert_contains "$body_split" '### D-001 first decision' "the oldest decision keeps its number"
+assert_contains "$body_split" '### D-002 second decision' "the later decision is renumbered"
+assert_not_contains "$body_split" '### D-001 second decision' "decision ids must not repeat"
+assert_contains "$body_split" '- 追記したセッションの開始日: 2025-09-09' "the later start date is noted"
+[[ "$(grep -c '^- slug:' "$retro_split")" -eq 1 ]] || fail "the session section keeps one slug line"
+[[ "$(grep -c '^<!--' "$retro_split")" -eq 1 ]] || fail "template comments are not duplicated"
+[[ "$(grep -c '^## 学び・教訓' "$retro_split")" -eq 1 ]] || fail "sections are not duplicated"
+lessons="$(awk '/^## 学び・教訓/ { f = 1; next } /^## / { f = 0 } f' "$retro_split")"
+assert_contains "$lessons" '- lesson A' "the lesson section keeps the oldest lesson"
+assert_contains "$lessons" '- lesson B' "the lesson section gains the later lesson"
+patterns="$(awk '/^## 再利用できるパターン/ { f = 1; next } /^## / { f = 0 } f' "$retro_split")"
+assert_contains "$patterns" '- pattern B' "the pattern section gains the later pattern"
+handoff="$(awk '/^## 次回への申し送り/ { f = 1; next } /^## / { f = 0 } f' "$retro_split")"
+assert_contains "$handoff" $'- handoff A\n\n- handoff B' "sections join the old part first"
+parsed="$(bash "$ROOT/skills/ichy-adr/scripts/parse-retro.sh" "$retro_split")" || fail "parse-retro must read the merged RETRO"
+[[ "$(printf '%s\n' "$parsed" | grep -c '^id: D-')" -eq 2 ]] || fail "parse-retro should see both decisions"
+assert_contains "$parsed" '理由: B reason' "parse-retro reads the later reason"
+
+# 統合済みの RETRO に、さらに後のセッションを追記しても決定の番号は重ならない
+printf '%s\n' '---' 'title: "Split C"' '---' >"$s_split/2025-10-10-split-003-SPEC.md"
+out_split3="$("$NR" "$s_split/2025-10-10-split-003-SPEC.md" 2>"$tmpd/split3.err")"
+[[ "$out_split3" == "$retro_split" ]] || fail "a third session appends to the merged RETRO (got $out_split3)"
+grep -qF "append: $retro_split" "$tmpd/split3.err" || fail "the third session should say append"
+assert_contains "$(cat "$retro_split")" '  - "split/2025-10-10/3"' "the third session is recorded"
+bash "$ROOT/skills/ichy-adr/scripts/parse-retro.sh" "$retro_split" >/dev/null || fail "parse-retro must read the appended RETRO"
 
 # --- 同じ開始日で、より小さい NNN が後から足されたときだけ 1 本のまま ---
 d_same="$tmpd/proj-same-date"

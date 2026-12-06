@@ -17,7 +17,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 セッション内に未解決の REVIEW が1件でも残っている間は、そのセッションの SPEC / REVIEW / ASK を `001` からすべて残す（古いファイルだけ先に消さない）。
 
-**振り返りが保存されていないセッションは削除しない。** 削除単位は slug 全体であり、日付では分割しない。その slug の `session_date` は、いま残っている SPEC / REVIEW のファイル名日付のうち最も古い日付である（SPEC / REVIEW が無い ASK だけのセッションでは最古の ASK 日付。SPEC / REVIEW があるとき ASK の日付は使わない。その回に削除するファイルだけからは求めない）。セッションディレクトリの隣の `.pistack/retrospecives/` を非再帰で見て、`*-RETRO.md` のフロントマター `slug` と `session_date` がその slug と最古日付に一致するものが1つでもあれば振り返り済みとする。ファイル名だけでは一致しない。`session_id` は見ない。`session_id` の無い旧 RETRO も、この2項目が一致すれば振り返り済みである。RETRO の `date` やファイルの新しさは見ない。ディレクトリが無い、RETRO が1件も無い、別 slug、別 `session_date` のときは削除しない。より新しい日付だけが一致する RETRO では slug 全体を残す。最古日付が一致すれば、より新しい日付のファイルもまとめて削除する。同 slug に開始日が複数あるときは、最古日の RETRO 1本で slug 全体を削除する（開始日ごとではない。`ichy-retrospective` は開始日ごとに別 RETRO を作る）。逃げ道のフラグは無い。残す理由は `no RETRO for this session; run ichy-retrospective first`。未解決、spec only、未レビューの新しい SPEC、`--keep-latest` の最新1件、`--keep-superseded`、閉じていないフェンスは、これまでどおりそちらの理由を優先する。RETRO ファイル自体は削除しない。
+**振り返りが保存されていないセッションは削除しない。** 削除単位は slug 全体であり、日付では分割しない。その slug の `session_date` は、いま残っている SPEC / REVIEW のファイル名日付のうち最も古い日付である（SPEC / REVIEW が無い ASK だけのセッションでは最古の ASK 日付。SPEC / REVIEW があるとき ASK の日付は使わない。その回に削除するファイルだけからは求めない）。セッションディレクトリの隣の `.pistack/retrospecives/` を非再帰で見て、`*-RETRO.md` のフロントマター `slug` がその slug に一致し、`session_date` または `sessions` の各値（`<slug>/<開始日>/<NNN>`）の開始日が最古日付に一致するものが1つでもあれば振り返り済みとする。ファイル名だけでは一致しない。`session_id` は見ない。`session_id` の無い旧 RETRO も、`slug` と `session_date` が一致すれば振り返り済みである。RETRO の `date` やファイルの新しさは見ない。ディレクトリが無い、RETRO が1件も無い、別 slug、別 `session_date` のときは削除しない。より新しい日付だけが一致する RETRO では slug 全体を残す。最古日付が一致すれば、より新しい日付のファイルもまとめて削除する。同 slug に開始日が複数あるときは、最古日の RETRO 1本で slug 全体を削除する（開始日ごとではない）。`ichy-retrospective` は同じタイトルの RETRO を1本にまとめ、後続セッションを追記したとき、その開始日を `sessions` に足す。前のセッションを削除した後に残る後続セッション（最古日付が新しい）は、その開始日が同じ RETRO の `sessions` にあれば削除できる。まだ追記されていない後続セッションは、その開始日が無いので残る。逃げ道のフラグは無い。残す理由は `no RETRO for this session; run ichy-retrospective first`。未解決、spec only、未レビューの新しい SPEC、`--keep-latest` の最新1件、`--keep-superseded`、閉じていないフェンスは、これまでどおりそちらの理由を優先する。RETRO ファイル自体は削除しない。
 
 ## 手順
 
@@ -38,7 +38,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `spec only; no REVIEW in session` は「SPEC だけでレビューされていないセッション」。未レビューの仕様を守るため残す。
    - `ASK not done (status=<status>)` は「SPEC / REVIEW が無く、`done` でない ASK が残るセッション」。対話が未完了なので残す。
    - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
-   - `no RETRO for this session; run ichy-retrospective first` は「削除条件は満たしたが、slug と session_date が一致する RETRO が無い」。`ichy-retrospective` で保存してから再度掃除する。フラグでは消せない。
+   - `no RETRO for this session; run ichy-retrospective first` は「削除条件は満たしたが、slug が一致し、`session_date` か `sessions` の開始日が一致する RETRO が無い」。`ichy-retrospective` で保存してから再度掃除する。フラグでは消せない。
    - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
 4. **ユーザーに確認**
    - 削除は取り消せない。git 管理下かどうかは問わない。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。SPEC と ASK も消えることを伝える。
@@ -56,7 +56,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。`question` は重要度に関係なく未解決。
 
-下表の『削除』は、いずれも slug と最古 `session_date` が一致する RETRO があることが前提。
+下表の『削除』は、いずれも slug が一致し、`session_date` または `sessions` の開始日が最古日付と一致する RETRO があることが前提。
 
 | セッション / ファイルの状態 | 既定 | 意味 |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 | SPEC の `status` / 指摘 | 解決判定には使わない | `--keep-superseded` の `superseded` 判定と表示には使う。REVIEW が解決済みなら SPEC も一緒に削除する |
 
 - 既定は「完了したセッションはすべて削除」（`superseded` の SPEC / REVIEW も削除対象）。履歴を残したいときだけ `--keep-latest`（**セッション内で `NNN` の数値順 → 同一 `NNN` なら日付 → SPEC 優先の最新1件**を残す。SPEC / REVIEW を問わず、SPEC のみのセッションにも効く）、`superseded` のファイルだけ残したいときは `--keep-superseded`（SPEC / REVIEW の両方に効く）。
-- `--keep-latest` で最古日付のファイルを消すと、残っている SPEC / REVIEW の最古日付が新しい `session_date` になる。既存 RETRO の `session_date` は元の日付のままなので、残りは `no RETRO for this session; run ichy-retrospective first` で残る。`ichy-retrospective` は開始ファイルを消した残りを別セッションとして扱う。その新しい開始日の RETRO を作ると、次の cleanup で削除できる。`session_date` は残っている SPEC / REVIEW 全体の最古日付であり、その回の削除候補だけからは求めない。
+- `--keep-latest` で最古日付のファイルを消すと、残っている SPEC / REVIEW の最古日付が新しい `session_date` になる。既存 RETRO の `session_date` は元の日付のままなので、残りは `no RETRO for this session; run ichy-retrospective first` で残る。`ichy-retrospective` は開始ファイルを消した残りを別セッションとして扱い、同じ RETRO に追記して、その開始日を `sessions` に足す。すると次の cleanup で削除できる。`session_date` は残っている SPEC / REVIEW 全体の最古日付であり、その回の削除候補だけからは求めない。
 - `--keep-latest` / `--keep-superseded` で `superseded` の SPEC だけが残ったセッションは、残ったファイルの日付が `session_date` のままなら、次の cleanup（フラグなし）で削除できる（SPEC がすべて `superseded` のため）。
 - `superseded` を消すと新レポートの `supersedes` は履歴参照として宙に浮く。これは既定で許容する（旧ファイルの内容は新ファイルと git 履歴に残る）。
 - フロントマターが `fixed` / `ok` / `open` / `partial` でも、must-fix（low / info 以外。重要度が空・未知の値も含む）の未対応、または `question` が1件でもあれば、そのセッションは未解決として残す。low と info の open だけでは残さない。表示の `open <未対応>/<総数>` は重要度を分けず、low と info も含む。
@@ -90,7 +90,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 - 指摘の修正（`ichy-fix`）、レポート / SPEC の書き換え・採番・再レビュー（`ichy-review` / `ichy-execute`）。
 - SPEC / REVIEW が無いセッションで、`done` でない ASK が残るものの削除。
-- RETRO（`.pistack/retrospecives/`）の削除・作成・書き換え。読むのは、削除してよいかを slug と `session_date` で決めるときだけである。
+- RETRO（`.pistack/retrospecives/`）の削除・作成・書き換え。読むのは、削除してよいかを slug と `session_date` / `sessions` で決めるときだけである。
 - セッションに属さないファイル、空ディレクトリの削除。
 - `list-findings.sh` の変更（SPEC を指摘レポートとして扱わない）。
 - `git add -A`、`git commit -a`、`git checkout`、`git rm`。削除そのものは `rm`。`--apply` で削除に成功した追跡ファイルだけを `git commit -- <pathspec>` で1コミットにまとめることはする。ドライランでは git を動かさない。

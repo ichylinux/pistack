@@ -41,11 +41,15 @@
 # コミット失敗時は削除を戻さず、stderr に cleanup-reviews: commit failed: を出して exit 1。
 # 明示パスに ASK を渡すと従来どおり `not a report name` で exit 1。
 # 上記を満たして削除してよいセッションでも、隣の retrospecives/ に
-# フロントマターの slug と session_date が一致する *-RETRO.md が無いときは残す。
+# フロントマターの slug が一致し、session_date または sessions の各値の日付が
+# 一致する *-RETRO.md が無いときは残す。
 # session_date は、その slug の SPEC / REVIEW のファイル名日付の最古である。
+# 同じタイトルの RETRO は1本で、sessions に記録したセッションの開始日を持つ。
+# 前のセッションを削除した後の後続セッション（最古日付が新しい）は、
+# その開始日が sessions にあれば同じ RETRO で削除できる。
 # SPEC / REVIEW が無い ASK だけのセッションでは、最古の ASK ファイル名日付を使う。
 # ASK の日付は、SPEC / REVIEW があるセッションの session_date を動かさない。
-# slug は日付で分割しない。session_id は見ない。
+# slug は日付で分割しない。session_id は見ない（sessions の値の日付だけを見る）。
 # RETRO ファイル自体は削除しない。このゲートを外すフラグは無い。
 # 他の実行が保持するセッションは削除しない。ドライランと --apply の両方で
 # SKIP [busy] <path>  <- <host>:<owner> を出す。.pistack/claims は消さない。
@@ -78,8 +82,10 @@ usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
 ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
 --keep-latest / --keep-superseded do not keep ASK files.
 A session is deleted only when ../retrospecives has a *-RETRO.md whose
-frontmatter slug and session_date match that session. session_date is the
-earliest SPEC/REVIEW filename date of the slug. There is no flag to skip this.
+frontmatter slug matches and whose session_date, or the date of one of its
+`sessions` ids (<slug>/<date>/<NNN>), matches the session date. The session
+date is the earliest SPEC/REVIEW filename date of the slug. There is no flag
+to skip this.
 EOF
 }
 
@@ -294,6 +300,27 @@ retro_fm_field() { # <file> <key>
   ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
 }
 
+# RETRO のフロントマターの sessions 一覧（1行1値）。
+retro_fm_list() { # <file> <key>
+  awk -v key="$2" '
+    NR == 1 && /^---\r?$/ { fm = 1; next }
+    fm && /^---\r?$/ { exit }
+    !fm { next }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+    }
+    in_list && line ~ /^[ \t]+-/ {
+      sub(/^[ \t]+-[ \t]*/, "", line)
+      sub(/[ \t]+$/, "", line)
+      print line
+      next
+    }
+    in_list { exit }
+    line ~ ("^" key ":[ \t]*$") { in_list = 1 }
+  ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+}
+
 # その slug の session_date。SPEC / REVIEW のファイル名日付の最古。
 # SPEC / REVIEW が無い ASK だけのセッションは、最古の ASK ファイル名日付を使う。
 session_start_date() { # <slug>
@@ -337,11 +364,20 @@ if [[ -d "$retro_dir" ]]; then
     rd="$(retro_fm_field "$r" session_date)"
     [[ -n "$rs" && "$rd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
     retro_index="${retro_index}${rs}"$'\t'"${rd}"$'\n'
+    # sessions の各値 <slug>/<date>/<NNN> の日付も、その slug の振り返り済みの開始日。
+    while IFS= read -r rid; do
+      [[ -n "$rid" ]] || continue
+      rid_rest="${rid%/*}"
+      [[ "$rid_rest" != "$rid" ]] || continue
+      rid_date="${rid_rest##*/}"
+      [[ "$rid_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || continue
+      retro_index="${retro_index}${rs}"$'\t'"${rid_date}"$'\n'
+    done <<<"$(retro_fm_list "$r" sessions)"
   done
   shopt -u nullglob
 fi
 
-# 振り返り済み: 索引に slug と最古 session_date の組がある。
+# 振り返り済み: 索引に slug と最古 session_date の組がある（sessions の日付を含む）。
 session_retro_matches() { # <slug>
   local slug="$1" start
   start="$(session_start_date "$slug")"
