@@ -1,6 +1,6 @@
 ---
 name: ichy-setup
-description: Configure the provider, model, and effort (thinking level) for each pistack role, plus the per-host model slug. PdM is ichy-mode, implementer is ichy-execute / ichy-fix, reviewer is ichy-review, staff is ichy-cleanup, and techlead is ichy-retrospective. Use when asked to set or inspect role models (モデルを設定, モデルの設定, ロールごとのモデル, エフォートを変える, PdM のモデル, 実装者のモデル, レビューワのモデル, 使用モデルを確認, ホストのモデル slug).
+description: Configure the provider, model, and effort (thinking level) for each pistack role, plus the per-host model slug. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file. PdM is ichy-mode, implementer is ichy-execute / ichy-fix, reviewer is ichy-review, staff is ichy-cleanup, and techlead is ichy-retrospective. Use when asked to set or inspect role models (モデルを設定, モデルの設定, ロールごとのモデル, エフォートを変える, PdM のモデル, 実装者のモデル, レビューワのモデル, 使用モデルを確認, ホストのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版).
 ---
 
 # ichy-setup
@@ -124,6 +124,27 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 フィールドは `provider` / `model` / `thinking` / `fallback` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。どのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の確認対象不在。
 
+## ADR の翻訳設定
+
+モデル設定とは別である。プロジェクトの `<repo>/.pistack/config` に書き、`models.conf` には書かない。グローバルなモデル設定ファイルは変えない。
+
+キーは `adr_canonical_lang`、`adr_translation_lang`、`adr_translation_dir` の3つである。3つ揃ったときだけ翻訳設定がある。ファイルが無い、または3キーがすべて無いときは `absent` である。
+
+ロールの質問の途中では聞かない。翻訳設定を頼まれたときだけ、次を実行する。
+
+```bash
+bash <skill-dir>/scripts/adr-config.sh set --root <repo> \
+  --canonical-lang ja --translation-lang en --translation-dir docs/adr/en
+bash <skill-dir>/scripts/adr-config.sh show --root <repo>
+```
+
+- 言語コードは空でなく、英小文字の短いトークンである。正典と翻訳で同じ言語は拒否する。`ja` と `en` がいま使う値である。
+- 保存先は正典ディレクトリ `docs/adr` の直下にある別ディレクトリだけである。`docs/adr/en` は許す。絶対パス、`..`、空、`docs/adr` そのもの、その祖先、より深いパス、正典の外、`.git` と `.pistack` の配下は拒否する。
+- `set` は3つを同時に渡す。`unset` は3キーだけ消し、他の行は残す。
+- `path` は設定ファイルのパスを出す。ファイルが無くても作らない。
+- `get` のフィールドは `canonical_lang`、`translation_lang`、`translation_dir` である。未設定は exit 1。
+- ファイルは source しない。symlink の `.pistack` や設定ファイルには書かない。
+
 ## やらないこと
 
 - 子起動スクリプトや他の SKILL.md を直接編集してモデルを埋め込む（設定はこのスキルに集約する）。
@@ -136,3 +157,4 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 - ホスト間で model id を写す。ユーザが slug を言っていなければ作らず、1回だけ聞く。
 - `--check` でホスト固有のモデル slug を確認したことにする。slug の確認に CLI が無い場合は、確認していないと伝える。
 - 設定ファイルを `source` したり、シェル断片を値として書き込む（値はトークンとしてのみ扱う）。
+- 翻訳設定を `models.conf` に書くこと。ロールの質問の途中で翻訳設定を聞くこと。

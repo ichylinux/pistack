@@ -1,6 +1,6 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). Only decisions whose background and reason explain why are written; a RETRO is deleted once it has been evaluated, including when every decision is judged unclear. It is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). Only decisions whose background and reason explain why are written; a RETRO is deleted once it has been evaluated, including when every decision is judged unclear. It is not a role of ichy-mode.
 ---
 
 # ichy-adr
@@ -20,6 +20,8 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 - **消えるファイルを参照しない。** `--source` はパスにしない。RETRO の slug と `D-###` を空白区切りで書く。`source must not be a path` はスラッシュを拒否する。
 - **明確な決定だけを書く。** 背景と理由が「なぜその対応をしたか」を説明している決定だけを ADR にする。背景か理由が空の決定、理由が決定の言い換えだけの決定は書かない。
 - **評価の終わった RETRO は消す。** 明確が0件で丸ごと見送った RETRO も消す。評価が終わっていない RETRO は消さない。
+- **設定が無いときは正典だけを更新する。** 翻訳版は作らず、正典の索引に翻訳版へのリンクも足さない。
+- **設定があるときは、記録と違うジャンルファイルだけを訳す。** 正典の sha256 が `<repo>/.pistack/adr-translation.state` と一致し、翻訳版の同名ファイルがあるものは訳さない。全ファイルを毎回訳さない。翻訳版の冒頭にも末尾にも、正典の注記は付けない。
 - コミット・プッシュはしない（依頼があったときだけ）。
 
 ## 入力
@@ -96,7 +98,35 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    ```
    - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。不明確な id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。列挙が失敗したときは何も消さない。
    - `retrospecives` ディレクトリ自体は消さない。`git rm` はしない。
-8. **報告する**（12行以内）
+8. **翻訳版を同期する**
+   - 設定が無いときは、この手順を行わない。正典の更新と索引は従来どおりである。
+   - 正典ディレクトリが無いときも、この手順を行わない。
+   - 設定の読み取りは兄弟スキル `ichy-setup` の `adr-config.sh` に依存する。`<skill-dir>/../ichy-setup` が無い配布では翻訳設定は読めない。
+   - 設定の有無は次で読む。出力が `absent` なら設定が無い。3行は `canonical_lang`、`translation_lang`、`translation_dir` である。
+   ```bash
+   bash <skill-dir>/../ichy-setup/scripts/adr-config.sh show --root <cwd>
+   ```
+   - 対象一覧にあるファイルだけを訳す。各行は正典 `docs/adr` からの相対パスである。空ならジャンルファイルは訳さない。
+   ```bash
+   bash <skill-dir>/scripts/list-translation-targets.sh --docs <cwd>/docs/adr --root <cwd>
+   ```
+   - 訳すのはこのスキルの実行者である。スクリプトは本文を翻訳しない。
+   - 正典ファイルを読み、`translation_dir` の同じ相対パスへ書く。親ディレクトリが無ければ `0755` で作る。ファイルは `0644` にする。symlink には書かない。
+   - ADR id、`- id:`、`- status:` の値、`- source:`、`slug:`、見出しの段は変えない。ジャンルの表示名、`#` の題、見出しの文言、背景・決定・理由・影響・経緯の本文は `translation_lang` にする。フィールド名の「背景」「決定」「理由」「影響」「経緯」は訳してよい。
+   - 正典の注記は付けない。冒頭にも末尾にも書かない。
+   - 1ファイル書き終えるたびに、その相対パスを記録する。翻訳版ファイルが無いパスは記録しない。
+   ```bash
+   bash <skill-dir>/scripts/record-translation.sh --docs <cwd>/docs/adr --root <cwd> --file <相対パス>
+   ```
+   - 保存先ディレクトリがあるときは、翻訳版索引を英語の定型文で再生成する。対象が0件で保存先がまだ無いときは作らない。
+   ```bash
+   bash <skill-dir>/scripts/render-index.sh --docs <cwd>/<translation_dir> --root <cwd> --labels en
+   ```
+   - そのあと正典の索引を再生成し、翻訳版 README へのリンクを残す。
+   ```bash
+   bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr --root <cwd>
+   ```
+9. **報告する**（12行以内）
 
 ## 判定
 
@@ -114,6 +144,10 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 | RETRO が0件 | 正典を作らない。何も消さない |
 | 評価の終わった RETRO（`明確` が0件の丸ごと見送りを含む） | そのファイルだけを消す |
 | parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、`--skipped` に RETRO へ無い id | そのファイルは消さない |
+| 設定が無い | 翻訳しない。正典の索引に翻訳版リンクを足さない |
+| 設定があり、ハッシュが一致し翻訳版がある | そのファイルは訳さない |
+| 設定があり、翻訳版が無い、または正典のバイト列が記録と違う | そのファイルだけ訳す |
+| 翻訳版の本文 | 実行者が訳す。正典の注記は付けない |
 
 - ジャンルの並びは slug のバイト順、同じジャンル内は ADR 番号順。
 - 新規ディレクトリは `0755`、書いたファイルは `0644`。既存ディレクトリのモードは変えない。
@@ -127,6 +161,8 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 - ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
 - 根拠の無い決定の補完。依頼なしのコミット・プッシュ。
 - この作業の試し書きで、リポジトリの `docs/adr` に実データの ADR を置くこと。
+- 設定が無いときの翻訳。翻訳版への正典の注記。内容が変わっていないジャンルファイルの再翻訳。
+- 翻訳本文をスクリプトで作ること。正典から消えたジャンルの翻訳版ファイルを削除すること。
 
 ## 要約（12行以内）
 
@@ -137,9 +173,12 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 ジャンル: n（新規 n / 再利用 n）
 ADR: 追加 n / 書き換え n
 分割: なし / <genre>
+翻訳: なし | <n>
 未解決: なし
 次: 索引を読んで正典を確認
 ```
+
+- 設定が無いとき、または正典を作らないときは `翻訳: なし`。設定があるときは、この実行で訳して記録したファイル数を `<n>` にする。
 
 - 正典本文は貼らない。求められたときだけ該当節を出す。
 - 入力が0件のときは `正典:` を書かず、状態を `0 retros` にする。

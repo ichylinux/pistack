@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuild docs/adr/README.md from genre files.
 #
-#   render-index.sh --docs <dir> [--check]
+#   render-index.sh --docs <dir> [--check] [--labels ja|en] [--root <dir>]
 #
 # The directory must already exist. Flat genres are <dir>/<slug>.md.
 # Split genres are <dir>/<slug>/<part>.md. A slug that is both a file and
@@ -17,20 +17,29 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck disable=SC1090
 . "$script_dir/common.sh"
+# shellcheck disable=SC1090
+. "$script_dir/translation-lib.sh"
 
 usage() {
   cat >&2 <<'EOF'
 Rebuild the ADR index from genre files.
 
-  render-index.sh --docs <dir> [--check]
+  render-index.sh --docs <dir> [--check] [--labels ja|en] [--root <dir>]
 
 --check validates without writing. Otherwise prints the absolute path
-of <dir>/README.md.
+of <dir>/README.md. --labels chooses the index chrome. The default is ja.
+When <root>/.pistack/config names a translation directory and <dir> is
+<root>/docs/adr, that directory is not indexed and the index links to
+its README. Rendering the translation directory itself uses English
+chrome unless --labels is set.
 EOF
 }
 
 docs=""
 check_only=0
+labels="ja"
+labels_set=0
+root_arg=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --docs)
@@ -41,6 +50,17 @@ while [[ $# -gt 0 ]]; do
     --check)
       check_only=1
       shift
+      ;;
+    --labels)
+      [[ $# -ge 2 ]] || { echo "render-index: --labels needs a value" >&2; exit 2; }
+      labels="$2"
+      labels_set=1
+      shift 2
+      ;;
+    --root)
+      [[ $# -ge 2 ]] || { echo "render-index: --root needs a value" >&2; exit 2; }
+      root_arg="$2"
+      shift 2
       ;;
     -h | --help)
       usage
@@ -55,10 +75,27 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -n "$docs" ]] || { usage; exit 2; }
+case "$labels" in
+  ja | en) ;;
+  *)
+    echo "render-index: invalid labels: $labels" >&2
+    exit 2
+    ;;
+esac
 docs="$(adr_require_path render-index "$docs")" || exit 1
 if [[ ! -d "$docs" ]]; then
   echo "render-index: not a directory: $docs" >&2
   exit 1
+fi
+set +e
+translation_load render-index "$docs" "$root_arg"
+load_rc=$?
+set -e
+if [[ "$load_rc" -ne 0 ]]; then
+  exit "$load_rc"
+fi
+if [[ "$labels_set" -eq 0 && "$tr_auto_en" -eq 1 ]]; then
+  labels="en"
 fi
 
 cell() {
@@ -286,6 +323,12 @@ for f in "$docs"/*.md; do
 done
 for d in "$docs"/*/; do
   [[ -d "$d" ]] || continue
+  if [[ -n "$tr_skip" ]]; then
+    d_pwd="$(cd "${d%/}" && pwd)"
+    if [[ "$d_pwd" == "$tr_skip" ]]; then
+      continue
+    fi
+  fi
   slug="$(basename "$d")"
   if [[ -e "$docs/$slug.md" ]]; then
     echo "render-index: ambiguous genre path: $slug" >&2
@@ -348,12 +391,25 @@ adr_link_cell() {
 sorted="$tmp/sorted"
 LC_ALL=C sort -t "$(printf '\t')" -k1,1 -k2,2n "$rows" >"$sorted"
 
+if [[ "$labels" == "en" ]]; then
+  index_title='# ADR index'
+  index_intro='List of genres and ADRs. Status and location are generated from the files in this directory. Do not edit by hand.'
+  index_header='| Genre | ADR | Heading | Status | Location |'
+else
+  index_title='# ADR 索引'
+  index_intro='ジャンルと ADR の一覧。状態と所在はこのディレクトリのファイルから作る。手で編集しない。'
+  index_header='| ジャンル | ADR | 見出し | 状態 | 所在 |'
+fi
 {
-  printf '%s\n' '# ADR 索引'
+  printf '%s\n' "$index_title"
   printf '\n'
-  printf '%s\n' 'ジャンルと ADR の一覧。状態と所在はこのディレクトリのファイルから作る。手で編集しない。'
+  printf '%s\n' "$index_intro"
   printf '\n'
-  printf '%s\n' '| ジャンル | ADR | 見出し | 状態 | 所在 |'
+  if [[ -n "$tr_link" ]]; then
+    printf '%s\n' "$tr_link"
+    printf '\n'
+  fi
+  printf '%s\n' "$index_header"
   printf '%s\n' '| --- | --- | --- | --- | --- |'
   while IFS="$(printf '\t')" read -r slug num display id heading status path anchor; do
     [[ -n "$slug" ]] || continue

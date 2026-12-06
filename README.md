@@ -111,7 +111,7 @@ Claude Code 向けの補足:
 
 ### ichy-adr
 
-RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。評価の終わった RETRO は消す。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
+RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。評価の終わった RETRO は消す。設定があるときは、内容が変わった正典のジャンルファイルだけを翻訳版へ同期し、翻訳版の索引と正典索引からのリンクを更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 
@@ -159,7 +159,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典�
 
 ### ichy-setup
 
-PdM、実装者、レビューワが使うモデルと thinking level を設定する。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
+PdM、実装者、レビューワが使うモデルと thinking level を設定する。プロジェクトの `.pistack/config` に ADR の正典言語と翻訳版の言語・保存先を書く。モデル設定とは別である。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
 
 [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
 
