@@ -47,9 +47,22 @@
 # ASK の日付は、SPEC / REVIEW があるセッションの session_date を動かさない。
 # slug は日付で分割しない。session_id は見ない。
 # RETRO ファイル自体は削除しない。このゲートを外すフラグは無い。
+# 他の実行が保持するセッションは削除しない。ドライランと --apply の両方で
+# SKIP [busy] <path>  <- <host>:<owner> を出す。.pistack/claims は消さない。
 set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
+source "${BASH_SOURCE[0]%/*}/claim.sh"
+
+skip_if_held() { # <slug> <path> — held なら SKIP を出して 0
+  local slug="$1" f="$2"
+  claim_classify "$(claim_file_for_sessions "$dir" "$slug")"
+  if [[ "$CLAIM_STATE" == "held" ]]; then
+    printf 'SKIP [busy] %s  <- %s:%s\n' "$f" "$CLAIM_HOST" "$CLAIM_OWNER"
+    return 0
+  fi
+  return 1
+}
 
 
 usage() {
@@ -395,6 +408,10 @@ printf '# dir: %s (%s)\n' "$dir" "$([[ $apply -eq 1 ]] && echo apply || echo dry
 i=0
 while ((i < count)); do
   f="${files[i]}"
+  if skip_if_held "${slugs[i]}" "$f"; then
+    i=$((i + 1))
+    continue
+  fi
   kind="${kinds[i]}"
   st="${statuses[i]}"
   total=""
@@ -458,6 +475,10 @@ done
 i=0
 while ((i < ${#asks[@]})); do
   a="${asks[i]}"
+  if skip_if_held "${ask_slugs[i]}" "$a"; then
+    i=$((i + 1))
+    continue
+  fi
   st="$(report_status "$a")"
   session_block "${ask_slugs[i]}"
   reason=""
@@ -503,6 +524,10 @@ if [[ -n "$ask_only_slugs" ]]; then
     while ((i < ${#ask_only_files[@]})); do
       a="${ask_only_files[i]}"
       if [[ "${ask_only_file_slugs[i]}" != "$ask_only_slug" ]]; then
+        i=$((i + 1))
+        continue
+      fi
+      if skip_if_held "$ask_only_slug" "$a"; then
         i=$((i + 1))
         continue
       fi

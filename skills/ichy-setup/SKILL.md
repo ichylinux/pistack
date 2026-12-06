@@ -71,7 +71,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 4. **値を決める（質問の中で）**
    - ユーザが値を指定したらそれを使う。推測でモデル ID や slug を作らない。
    - 指定が無ければ、候補の確認コマンドを `HOSTS.md` から引いて実行し、候補を数件に絞って提示する。全件を貼らない。
-   - effort は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`。指定が無ければ現状維持（未設定なら親を継承）。
+   - effort は `off` / `minimal` / `low` / `medium` / `high`。`xhigh` と `max` は候補に出さず、選ばない。指定が無ければ現状維持（未設定なら親を継承）。
    - `--check` は provider / model の実在確認だけを行う。ホスト固有のモデル slug は対象外。
 5. **書き込む**（各ロールの回答直後でよい）
    `親継承` を選んだら（`*` が付いていても選び直しとして同じ扱い）、継承したことを設定ファイルに残す。

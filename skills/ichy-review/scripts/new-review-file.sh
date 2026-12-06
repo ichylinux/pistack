@@ -12,6 +12,8 @@
 # Location: <cwd>/.pistack/sessions. This script creates that directory, and
 # <cwd>/.pistack when it is missing (mode 700 only when this process creates
 # each one). Numbering counts only the files in the session directory.
+# The same slug is numbered under a lock at <cwd>/.pistack/claims/num-<slug>.lock.
+# A timeout exits non-zero and creates no file.
 # Legacy names in that directory do not affect the sequence.
 # Run it from the project root; do not cd elsewhere.
 set -euo pipefail
@@ -41,6 +43,7 @@ truncate_slug_chars() {
   while [[ "$i" -lt "$len" && "$n" -lt 40 ]]; do
     b="${s:i:1}"
     o=$(printf '%d' "'$b")
+    [[ "$o" -ge 0 ]] || o=$((o + 256))
     if [[ "$o" -le 127 ]]; then
       width=1
     elif [[ "$o" -ge 192 && "$o" -le 223 ]]; then
@@ -56,6 +59,7 @@ truncate_slug_chars() {
     k=1
     while [[ "$k" -lt "$width" ]]; do
       co=$(printf '%d' "'${s:i+k:1}")
+      [[ "$co" -ge 0 ]] || co=$((co + 256))
       [[ "$co" -ge 128 && "$co" -le 191 ]] || break
       k=$((k + 1))
     done
@@ -112,6 +116,8 @@ if [[ "$dir_created" -eq 1 ]]; then
   chmod 700 "$dir"
 fi
 
+source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/number-lock.sh"
+number_lock_hold "$dir" "$slug" "new-review-file" || exit 1
 max=0
 shopt -s nullglob
 # 採番は SPEC / REVIEW / ASK で共有する（SPEC 001 の後の REVIEW は 002）。
@@ -136,6 +142,11 @@ while [[ -e "$candidate" ]]; do
 done
 
 reviewer="$(fold_ws "${REVIEWER:-${PI_AGENT_NAME:-agent}}")"
+
+number_lock_confirm || {
+  echo "new-review-file: numbering lock lost" >&2
+  exit 1
+}
 
 cat >"$candidate" <<EOF
 ---

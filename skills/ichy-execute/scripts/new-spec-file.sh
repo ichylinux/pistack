@@ -18,6 +18,8 @@
 # This script creates the directory (mode 700 only when this process creates
 # it). The default path also creates <cwd>/.pistack the same way when it is
 # missing. Numbering counts only the files in that directory.
+# The same slug is numbered under a lock at <parent of that directory>/claims/
+# num-<slug>.lock. A timeout exits non-zero and creates no file.
 # Run it from the project root; do not cd into the skill directory.
 set -euo pipefail
 
@@ -165,6 +167,7 @@ truncate_slug_chars() {
   while [[ "$i" -lt "$len" && "$n" -lt 40 ]]; do
     b="${s:i:1}"
     o=$(printf '%d' "'$b")
+    [[ "$o" -ge 0 ]] || o=$((o + 256))
     if [[ "$o" -le 127 ]]; then
       width=1
     elif [[ "$o" -ge 192 && "$o" -le 223 ]]; then
@@ -180,6 +183,7 @@ truncate_slug_chars() {
     k=1
     while [[ "$k" -lt "$width" ]]; do
       co=$(printf '%d' "'${s:i+k:1}")
+      [[ "$co" -ge 0 ]] || co=$((co + 256))
       [[ "$co" -ge 128 && "$co" -le 191 ]] || break
       k=$((k + 1))
     done
@@ -203,6 +207,8 @@ display_title="$(printf '%s' "$title" | tr '\n\r\t' '   ')"
 
 # NNN is shared by SPEC, REVIEW and ASK: count all three forms with the same slug.
 # The previous SPEC (highest NNN among SPEC files) is the one to supersede.
+source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/number-lock.sh"
+number_lock_hold "$dir" "$slug" "new-spec-file" || exit 1
 max=0
 prev=""
 shopt -s nullglob
@@ -267,6 +273,11 @@ if [[ -n "$prev" && "$touch_old" -eq 1 ]]; then
 fi
 
 owner="${SPEC_OWNER:-${PI_AGENT_NAME:-agent}}"
+
+number_lock_confirm || {
+  echo "new-spec-file: numbering lock lost" >&2
+  exit 1
+}
 
 cat >"$candidate" <<EOF
 ---

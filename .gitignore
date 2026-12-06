@@ -1,3 +1,5 @@
 /.project
 # ルートの tmp のみ（tmpfoo は対象外）
 /tmp
+# 実行中セッションの所有者。リポジトリには入れない
+/.pistack/claims/

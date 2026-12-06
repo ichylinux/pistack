@@ -12,7 +12,12 @@
 # 差分が無いとき、または2セッション以上にあるときは choose のあと、
 # list-open-sessions.sh と同じ順で、各行の末尾に dirty か clean を付ける。
 # git が失敗したとき、または対象が作業ツリーの外のときは、どのセッションも clean。
+# 他の実行が保持するセッションは候補から外す。このスクリプトは claim を取得しない。
+# 候補が無く、未完了が1件以上あったときは busy と、
+# busy、状態、slug、パス、host:owner の行を出す。
 set -euo pipefail
+
+source "${BASH_SOURCE[0]%/*}/claim.sh"
 
 LIST="${BASH_SOURCE[0]%/*}/list-open-sessions.sh"
 
@@ -219,6 +224,55 @@ if ((n == 0)); then
   printf 'no open session\n'
   exit 0
 fi
+
+sess_dir="$(dirname "${paths[0]}")"
+k_states=()
+k_slugs=()
+k_paths=()
+b_states=()
+b_slugs=()
+b_paths=()
+b_who=()
+i=0
+while ((i < n)); do
+  claim_classify "$(claim_file_for_sessions "$sess_dir" "${slugs[i]}")"
+  if [[ "$CLAIM_STATE" == "held" ]]; then
+    b_states+=("${states[i]}")
+    b_slugs+=("${slugs[i]}")
+    b_paths+=("${paths[i]}")
+    b_who+=("${CLAIM_HOST}:${CLAIM_OWNER}")
+  else
+    k_states+=("${states[i]}")
+    k_slugs+=("${slugs[i]}")
+    k_paths+=("${paths[i]}")
+  fi
+  i=$((i + 1))
+done
+
+kn=${#k_states[@]}
+if ((kn == 0)); then
+  printf 'busy\n'
+  i=0
+  bn=${#b_states[@]}
+  while ((i < bn)); do
+    printf 'busy\t%s\t%s\t%s\t%s\n' "${b_states[i]}" "${b_slugs[i]}" "${b_paths[i]}" "${b_who[i]}"
+    i=$((i + 1))
+  done
+  exit 0
+fi
+
+states=()
+slugs=()
+paths=()
+i=0
+while ((i < kn)); do
+  states[i]="${k_states[i]}"
+  slugs[i]="${k_slugs[i]}"
+  paths[i]="${k_paths[i]}"
+  i=$((i + 1))
+done
+n=$kn
+
 if ((n == 1)); then
   printf 'resume\t%s\t%s\t%s\n' "${states[0]}" "${slugs[0]}" "${paths[0]}"
   exit 0

@@ -34,6 +34,7 @@ pistack/
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
 ├── .pistack/                   # 名前空間の根
 │   ├── sessions/               # REVIEW / SPEC / ASK
+│   ├── claims/                 # 実行中セッションの所有者（リポジトリに入れない）
 │   └── retrospecives/          # RETRO（ichy-retrospective）
 └── skills/
     └── <skill-name>/
@@ -42,7 +43,7 @@ pistack/
         └── scripts/            # 任意（テストは test/ へ）
 ```
 
-セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
+セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
 
 ## セットアップ
 
@@ -97,7 +98,7 @@ Claude Code 向けの補足:
 - 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ（`gsd-*` など他のスキルは出さない）。スキルがリンクされていないセッションでは出ない
 - モデルは `ctx.model` の provider / id と `ctx.thinkingLevel` から `<provider>/<model> <effort>` に組む。thinking level が空なら `<provider>/<model>` だけで、末尾に空白は残さない。model が無い、または provider / id が空のときは `<base> · <skill>` のままにする。制御文字は落としてから入れる。`/model` と Ctrl+P（`model_select`）、思考レベルの変更（`thinking_level_select`）はその場で書き直す
 - pi が展開する `/skill:<name>` を送ったとき（run が始まってから出すので、認証エラーなどで実行されなかった入力では出ない）と、モデルがその `SKILL.md` の read に成功したとき（暗黙起動）に出す。失敗した read では出ない
-- エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名とモデルを出したままにする。先頭の記号だけ `●` から `✓` に変わる。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名とモデルを `●` で書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。pi を終了すると pi の既定タイトルに戻る
+- エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名とモデルを出したままにする。先頭の記号だけ `●` から `✓` に変わる。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名とモデルを `●` で書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。UI があり stdout が TTY のとき、プロセスで最初の `session_start` でタイトルスタックへ `CSI 22 t` を1回だけ書き、終了時（`session_shutdown` の reason が `quit`）は pi の既定タイトルを書いたあと `CSI 23 t` を1回だけ書く。対応する端末では pi の起動前のタイトルに戻る。異常終了では戻らない。対応しない端末ではシーケンスは無視され、終了時に書いた既定タイトルが残る。`/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと UI が無いときはシーケンスを書かない
 - `/name` はその場で（`session_info_changed`）付け直す。セッション切替・`/reload` は新しい拡張インスタンスになるので付け直し不要
 - 「実行中」は `/skill:` 起動と `SKILL.md` の read による近似なので、モデルが説明のために `SKILL.md` を読んだだけでも出て、そのまま残る
 - スキル名を付けるときの接頭辞は pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では接頭辞が pi と異なり、スキル実行中のタイトルだけ `π - ...` になる

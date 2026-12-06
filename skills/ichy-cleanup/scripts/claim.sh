@@ -1,0 +1,550 @@
+# Claim files and mkdir locks for one worktree.
+# Sourced by pick-resume, cleanup, numbering, and session-claim.
+# A claim lives at <parent of sessions>/claims/<slug>.claim.
+# When sessions is <cwd>/.pistack/sessions, that is <cwd>/.pistack/claims/<slug>.claim.
+
+claim_self_host() {
+  if [[ "${CLAIM_HOST_DONE:-0}" -eq 1 ]]; then
+    printf '%s\n' "${CLAIM_HOST_CACHED:-}"
+    return 0
+  fi
+  local h=""
+  if command -v hostname >/dev/null 2>&1; then
+    h="$(hostname 2>/dev/null || true)"
+  fi
+  if [[ -z "$h" ]]; then
+    h="$(uname -n 2>/dev/null || true)"
+  fi
+  h="${h%%$'\r'*}"
+  h="${h%%$'\n'*}"
+  CLAIM_HOST_CACHED="$h"
+  CLAIM_HOST_DONE=1
+  printf '%s\n' "$h"
+}
+
+claim_self_owner() {
+  if [[ -n "${CURSOR_SESSION_ID:-}" ]]; then
+    printf '%s\n' "$CURSOR_SESSION_ID"
+  elif [[ -n "${PI_SESSION_ID:-}" ]]; then
+    printf '%s\n' "$PI_SESSION_ID"
+  else
+    printf '\n'
+  fi
+}
+
+claim_require_ttl() {
+  local raw="${ICHY_CLAIM_TTL_SECONDS:-1800}"
+  if [[ "$raw" =~ ^[0-9]{1,15}$ ]]; then
+    CLAIM_TTL=$((10#$raw))
+    return 0
+  fi
+  CLAIM_TTL=1800
+  if [[ "${CLAIM_TTL_WARNED:-0}" -eq 0 ]]; then
+    CLAIM_TTL_WARNED=1
+    printf 'claim: bad ICHY_CLAIM_TTL_SECONDS, using 1800\n' >&2
+  fi
+  return 0
+}
+
+claim_proc_comm() {
+  local pid="$1" c=""
+  if [[ -r "/proc/$pid/comm" ]]; then
+    IFS= read -r c <"/proc/$pid/comm" || true
+    printf '%s\n' "$c"
+    return 0
+  fi
+  if command -v ps >/dev/null 2>&1; then
+    c="$(ps -p "$pid" -o comm= 2>/dev/null || true)"
+    c="${c##*/}"
+    c="${c#-}"
+    set -- $c
+    c="${1:-}"
+    printf '%s\n' "$c"
+    return 0
+  fi
+  return 1
+}
+
+claim_proc_ppid() {
+  local pid="$1" stat rest ppid=""
+  if [[ -r "/proc/$pid/stat" ]]; then
+    stat="$(cat "/proc/$pid/stat" 2>/dev/null || true)"
+    rest="${stat##*) }"
+    set -- $rest
+    ppid="${2:-}"
+    [[ "$ppid" =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "$ppid"
+    return 0
+  fi
+  if command -v ps >/dev/null 2>&1; then
+    ppid="$(ps -p "$pid" -o ppid= 2>/dev/null | tr -d '[:space:]' || true)"
+    [[ "$ppid" =~ ^[0-9]+$ ]] || return 1
+    printf '%s\n' "$ppid"
+    return 0
+  fi
+  return 1
+}
+
+claim_agent_pid() {
+  if [[ "${CLAIM_AGENT_PID_DONE:-0}" -eq 1 ]]; then
+    printf '%s\n' "${CLAIM_AGENT_PID_CACHED:-}"
+    return 0
+  fi
+  local pid ppid comm
+  pid="$$"
+  CLAIM_AGENT_PID_CACHED=""
+  CLAIM_AGENT_PID_DONE=1
+  while [[ "$pid" =~ ^[0-9]+$ ]] && [[ "$pid" -gt 1 ]]; do
+    if ! comm="$(claim_proc_comm "$pid")"; then
+      break
+    fi
+    case "$comm" in
+      bash|sh|dash|ash|ksh|zsh|busybox)
+        if ! ppid="$(claim_proc_ppid "$pid")"; then
+          break
+        fi
+        if [[ "$ppid" == "$pid" ]]; then
+          break
+        fi
+        pid="$ppid"
+        ;;
+      "")
+        break
+        ;;
+      *)
+        if [[ "$pid" == "$$" ]]; then
+          break
+        fi
+        CLAIM_AGENT_PID_CACHED="$pid"
+        break
+        ;;
+    esac
+  done
+  printf '%s\n' "$CLAIM_AGENT_PID_CACHED"
+}
+
+claim_reset_fields() {
+  CLAIM_HOST=""
+  CLAIM_OWNER=""
+  CLAIM_PID=""
+  CLAIM_STARTED=""
+  CLAIM_HEARTBEAT=""
+  CLAIM_CHILD=""
+}
+
+claim_load() {
+  local file="$1" line
+  claim_reset_fields
+  while IFS= read -r line || [[ -n "${line:-}" ]]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      host=*) CLAIM_HOST="${line#host=}" ;;
+      owner=*) CLAIM_OWNER="${line#owner=}" ;;
+      pid=*) CLAIM_PID="${line#pid=}" ;;
+      started_at=*) CLAIM_STARTED="${line#started_at=}" ;;
+      heartbeat_at=*) CLAIM_HEARTBEAT="${line#heartbeat_at=}" ;;
+      child_running=*) CLAIM_CHILD="${line#child_running=}" ;;
+    esac
+  done <"$file"
+}
+
+claim_is_ours() {
+  local self agent host
+  self="$(claim_self_owner)"
+  if [[ -n "$self" && "$CLAIM_OWNER" == "$self" ]]; then
+    return 0
+  fi
+  agent="$(claim_agent_pid)"
+  host="$(claim_self_host)"
+  if [[ -n "$agent" && "$CLAIM_PID" == "$agent" && "$CLAIM_HOST" == "$host" ]]; then
+    return 0
+  fi
+  return 1
+}
+
+claim_apply_heartbeat() {
+  local now age
+  now="$(date +%s)"
+  if [[ ! "$CLAIM_HEARTBEAT" =~ ^[0-9]{1,15}$ ]]; then
+    CLAIM_STATE="stale"
+    return 0
+  fi
+  if (( now < 10#$CLAIM_HEARTBEAT )); then
+    CLAIM_STATE="held"
+    return 0
+  fi
+  age=$((now - 10#$CLAIM_HEARTBEAT))
+  if (( age > CLAIM_TTL )); then
+    if [[ "$CLAIM_CHILD" == "1" ]]; then
+      CLAIM_STATE="held"
+    else
+      CLAIM_STATE="stale"
+    fi
+  else
+    CLAIM_STATE="held"
+  fi
+  return 0
+}
+
+# Sets CLAIM_STATE to absent, own, held, or stale.
+claim_classify() {
+  local file="$1"
+  claim_require_ttl
+  claim_reset_fields
+  CLAIM_STATE="absent"
+  if [[ ! -e "$file" ]]; then
+    return 0
+  fi
+  if [[ -L "$file" || ! -f "$file" || ! -r "$file" ]]; then
+    CLAIM_HOST='?'
+    CLAIM_OWNER='?'
+    CLAIM_STATE="held"
+    return 0
+  fi
+  claim_load "$file"
+  if claim_is_ours; then
+    CLAIM_STATE="own"
+    return 0
+  fi
+  local self_host
+  self_host="$(claim_self_host)"
+  if [[ "$CLAIM_HOST" != "$self_host" || ! "$CLAIM_PID" =~ ^[1-9][0-9]*$ ]]; then
+    claim_apply_heartbeat
+    return 0
+  fi
+  if kill -0 "$CLAIM_PID" 2>/dev/null; then
+    CLAIM_STATE="held"
+  else
+    CLAIM_STATE="stale"
+  fi
+  return 0
+}
+
+claim_file_for_sessions() {
+  local sessions="$1" slug="$2" parent
+  parent="${sessions%/}"
+  parent="${parent%/*}"
+  printf '%s/claims/%s.claim\n' "$parent" "$slug"
+}
+
+claim_slug_ok() {
+  local s="$1"
+  [[ -n "$s" ]] || return 1
+  case "$s" in
+    .|..|*/|*\\*|*[[:space:]]*|*[[:cntrl:]]*) return 1 ;;
+  esac
+  return 0
+}
+
+claim_truncate_slug() {
+  local s="$1" out="" b o
+  local i=0 n=0 len=0 width=0 k=0 co=0
+  LC_ALL=C
+  len=${#s}
+  while [[ "$i" -lt "$len" && "$n" -lt 40 ]]; do
+    b="${s:i:1}"
+    o=$(printf '%d' "'$b")
+    [[ "$o" -ge 0 ]] || o=$((o + 256))
+    if [[ "$o" -le 127 ]]; then
+      width=1
+    elif [[ "$o" -ge 192 && "$o" -le 223 ]]; then
+      width=2
+    elif [[ "$o" -ge 224 && "$o" -le 239 ]]; then
+      width=3
+    elif [[ "$o" -ge 240 && "$o" -le 247 ]]; then
+      width=4
+    else
+      break
+    fi
+    [[ $((i + width)) -le "$len" ]] || break
+    k=1
+    while [[ "$k" -lt "$width" ]]; do
+      co=$(printf '%d' "'${s:i+k:1}")
+      [[ "$co" -ge 0 ]] || co=$((co + 256))
+      [[ "$co" -ge 128 && "$co" -le 191 ]] || break
+      k=$((k + 1))
+    done
+    [[ "$k" -eq "$width" ]] || break
+    out+="${s:i:width}"
+    i=$((i + width))
+    n=$((n + 1))
+  done
+  printf '%s' "$out"
+}
+
+claim_slug_from_title() {
+  local title="$1" slug
+  slug="$(
+    printf '%s' "$title" |
+      tr '[:upper:]' '[:lower:]' |
+      tr -s '[:space:]' '-' |
+      sed -e 's#[/\\:*?"<>|]#-#g' -e 's/-\{2,\}/-/g' -e 's/^-//' -e 's/-$//'
+  )"
+  slug="$(claim_truncate_slug "$slug")"
+  [[ -n "$slug" ]] || slug="untitled"
+  printf '%s\n' "$slug"
+}
+
+claim_write() {
+  local path="$1" host="$2" owner="$3" pid="$4" started="$5" hb="$6" child="$7"
+  local dir tmp
+  case "$host$owner$pid$started$hb$child" in
+    *$'\n'*|*$'\r'*) return 1 ;;
+  esac
+  dir="$(dirname "$path")"
+  tmp="$(mktemp "$dir/.claim.XXXXXX")" || return 1
+  {
+    printf 'host=%s\n' "$host"
+    printf 'owner=%s\n' "$owner"
+    printf 'pid=%s\n' "$pid"
+    printf 'started_at=%s\n' "$started"
+    printf 'heartbeat_at=%s\n' "$hb"
+    printf 'child_running=%s\n' "$child"
+  } >"$tmp" || { rm -f "$tmp"; return 1; }
+  chmod 600 "$tmp" || { rm -f "$tmp"; return 1; }
+  mv -f "$tmp" "$path" || { rm -f "$tmp"; return 1; }
+  return 0
+}
+
+claim_ensure_dir() {
+  local claims="$1" prefix="$2" parent created=0
+  parent="${claims%/*}"
+  if [[ -L "$parent" ]]; then
+    printf '%s: refusing symlink: %s\n' "$prefix" "$parent" >&2
+    return 1
+  fi
+  if [[ ! -d "$parent" ]]; then
+    if ! mkdir "$parent" 2>/dev/null; then
+      if [[ ! -d "$parent" || -L "$parent" ]]; then
+        printf '%s: cannot create %s\n' "$prefix" "$parent" >&2
+        return 1
+      fi
+    else
+      chmod 700 "$parent" || return 1
+    fi
+  fi
+  if [[ -L "$claims" ]]; then
+    printf '%s: refusing symlink: %s\n' "$prefix" "$claims" >&2
+    return 1
+  fi
+  if [[ ! -d "$claims" ]]; then
+    if ! mkdir "$claims" 2>/dev/null; then
+      if [[ ! -d "$claims" || -L "$claims" ]]; then
+        printf '%s: cannot create %s\n' "$prefix" "$claims" >&2
+        return 1
+      fi
+    else
+      created=1
+    fi
+  fi
+  if [[ -L "$claims" || ! -d "$claims" ]]; then
+    printf '%s: refusing symlink: %s\n' "$prefix" "$claims" >&2
+    return 1
+  fi
+  if [[ "$created" -eq 1 ]]; then
+    chmod 700 "$claims" || return 1
+  fi
+  return 0
+}
+
+claim_lock_timeout() {
+  local raw="$1" fallback="$2" n
+  if [[ -z "$raw" ]]; then
+    raw="$fallback"
+  fi
+  if [[ "$raw" =~ ^[0-9]{1,15}$ ]]; then
+    n=$((10#$raw))
+    if [[ "$n" -ge 1 ]]; then
+      printf '%s\n' "$n"
+      return 0
+    fi
+  fi
+  if [[ ! "$fallback" =~ ^[0-9]{1,15}$ ]]; then
+    return 1
+  fi
+  n=$((10#$fallback))
+  if [[ "$n" -lt 1 ]]; then
+    return 1
+  fi
+  printf 'claim: bad lock timeout, using %s\n' "$n" >&2
+  printf '%s\n' "$n"
+  return 0
+}
+
+claim_dir_age() {
+  local p="$1" m="" now
+  now="$(date +%s)"
+  if ! m="$(stat -c %Y "$p" 2>/dev/null)"; then
+    if ! m="$(stat -f %m "$p" 2>/dev/null)"; then
+      return 1
+    fi
+  fi
+  [[ "$m" =~ ^[0-9]+$ ]] || return 1
+  printf '%s\n' $((now - 10#$m))
+}
+
+claim_mutex_read() {
+  local lockdir="$1" line
+  MUTEX_PID=""
+  MUTEX_HOST=""
+  [[ -f "$lockdir/meta" && ! -L "$lockdir/meta" ]] || return 1
+  while IFS= read -r line || [[ -n "${line:-}" ]]; do
+    line="${line%$'\r'}"
+    case "$line" in
+      pid=*) MUTEX_PID="${line#pid=}" ;;
+      host=*) MUTEX_HOST="${line#host=}" ;;
+    esac
+  done <"$lockdir/meta"
+  return 0
+}
+
+claim_mutex_basename_ok() {
+  local base="${1##*/}"
+  case "$base" in
+    num-*.lock|.acquire-*.lock) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+claim_mutex_remove() {
+  local lockdir="$1" ng=0
+  claim_mutex_basename_ok "$lockdir" || return 1
+  [[ -d "$lockdir" && ! -L "$lockdir" ]] || return 1
+  shopt -q nullglob && ng=1
+  shopt -s nullglob
+  rm -f "$lockdir/meta" "$lockdir"/.meta.*
+  [[ "$ng" -eq 1 ]] || shopt -u nullglob
+  rmdir "$lockdir" 2>/dev/null || return 1
+  return 0
+}
+
+claim_mutex_stale() {
+  local lockdir="$1" age="" self_host
+  [[ -d "$lockdir" && ! -L "$lockdir" ]] || return 1
+  if ! claim_mutex_read "$lockdir"; then
+    age="$(claim_dir_age "$lockdir" 2>/dev/null || true)"
+    [[ "$age" =~ ^[0-9]+$ ]] || return 1
+    [[ "$age" -ge 2 ]] || return 1
+    return 0
+  fi
+  self_host="$(claim_self_host)"
+  [[ "$MUTEX_HOST" == "$self_host" ]] || return 1
+  [[ "$MUTEX_PID" =~ ^[1-9][0-9]*$ ]] || return 1
+  if kill -0 "$MUTEX_PID" 2>/dev/null; then
+    return 1
+  fi
+  return 0
+}
+
+claim_mutex_create_meta() {
+  local lockdir="$1" host="$2"
+  # Publish pid before any slower work. Exclusive create so a stealer cannot
+  # replace a meta this process just installed.
+  ( set -C; printf 'pid=%s\nhost=%s\n' "$$" "$host" >"$lockdir/meta" ) 2>/dev/null
+}
+
+# A lock directory is removed only by a process that holds its guard
+# (<lockdir>.steal, taken with mkdir). Meta is never moved aside, so a live
+# owner's pid is never absent while it holds the lock.
+claim_mutex_clear() {
+  local lockdir="$1" ng=0
+  shopt -q nullglob && ng=1
+  shopt -s nullglob
+  rm -f "$lockdir/meta" "$lockdir"/.meta.*
+  [[ "$ng" -eq 1 ]] || shopt -u nullglob
+  rmdir "$lockdir" 2>/dev/null || true
+}
+
+# One poll slice. Prefer 50ms. sleep 0.05 is not portable, so a failed probe
+# uses sleep 1 for the rest of this process. The deadline stays
+# now - start >= timeout, and a sleep is not started once that is true.
+# The 1s fallback is also skipped when now - start + 1 > timeout, so it is
+# not added after the deadline. A 50ms slice may still cross that second.
+claim_mutex_wait() {
+  local start="$1" timeout="$2" now
+  now="$(date +%s)"
+  if (( now - start >= timeout )); then
+    return 1
+  fi
+  if [[ "${CLAIM_MUTEX_POLL:-}" != "0.05" && "${CLAIM_MUTEX_POLL:-}" != "1" ]]; then
+    if sleep 0.05 >/dev/null 2>&1; then
+      CLAIM_MUTEX_POLL=0.05
+      return 0
+    fi
+    CLAIM_MUTEX_POLL=1
+  fi
+  if [[ "$CLAIM_MUTEX_POLL" == "0.05" ]]; then
+    now="$(date +%s)"
+    if (( now - start >= timeout )); then
+      return 1
+    fi
+    sleep 0.05
+    return 0
+  fi
+  now="$(date +%s)"
+  if (( now - start >= timeout || now - start + 1 > timeout )); then
+    return 1
+  fi
+  sleep 1
+  return 0
+}
+
+# Caller holds the guard. Re-checks staleness under the guard, then clears.
+claim_mutex_steal() {
+  local lockdir="$1" guard="$1.steal" age=""
+  if ! mkdir "$guard" 2>/dev/null; then
+    # A guard older than 10 seconds has no live holder; its holder died mid-steal.
+    age="$(claim_dir_age "$guard" 2>/dev/null || true)"
+    if [[ "$age" =~ ^[0-9]+$ && "$age" -ge 10 ]]; then
+      rmdir "$guard" 2>/dev/null || true
+    fi
+    return 1
+  fi
+  if claim_mutex_stale "$lockdir"; then
+    claim_mutex_clear "$lockdir"
+  fi
+  rmdir "$guard" 2>/dev/null || true
+  return 0
+}
+
+claim_mutex_acquire() {
+  local lockdir="$1" timeout="$2" message="$3"
+  local start host
+  # Resolve the host before mkdir. Only a directory without meta for two
+  # seconds counts as stale, so a slow step between mkdir and meta is avoided.
+  host="$(claim_self_host)"
+  start="$(date +%s)"
+  while true; do
+    if mkdir "$lockdir" 2>/dev/null; then
+      if claim_mutex_create_meta "$lockdir" "$host"; then
+        CLAIM_MUTEX="$lockdir"
+        return 0
+      fi
+      # The directory is ours and no pid was published; give it back.
+      claim_mutex_clear "$lockdir"
+    elif claim_mutex_stale "$lockdir"; then
+      if claim_mutex_steal "$lockdir"; then
+        continue
+      fi
+    fi
+    if ! claim_mutex_wait "$start" "$timeout"; then
+      printf '%s\n' "$message" >&2
+      return 1
+    fi
+  done
+}
+
+claim_mutex_release() {
+  local lockdir="${CLAIM_MUTEX:-}"
+  CLAIM_MUTEX=""
+  if [[ -z "$lockdir" || ! -d "$lockdir" || -L "$lockdir" ]]; then
+    return 0
+  fi
+  claim_mutex_basename_ok "$lockdir" || return 0
+  if ! claim_mutex_read "$lockdir"; then
+    return 0
+  fi
+  [[ "$MUTEX_PID" == "$$" ]] || return 0
+  claim_mutex_clear "$lockdir"
+  return 0
+}

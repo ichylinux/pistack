@@ -74,7 +74,7 @@ run_at() {
   shift
   : >"$tmpd/stdout.txt"
   : >"$tmpd/stderr.txt"
-  if (cd "$dir" && bash "$SCRIPT" "$@" >"$tmpd/stdout.txt" 2>"$tmpd/stderr.txt"); then
+  if (cd "$dir" && env -u PI_SESSION_ID -u CURSOR_SESSION_ID bash "$SCRIPT" "$@" >"$tmpd/stdout.txt" 2>"$tmpd/stderr.txt"); then
     run_status=0
   else
     run_status=$?
@@ -1144,6 +1144,20 @@ assert_eq "$(sha "$WORK" HEAD)" "$tip" "def at tip missed the tip"
 assert_eq "$(sha "$WORK" main)" "$tip" "def at tip moved main off the tip"
 assert_eq "$(sha "$WORK" feature)" "$feature" "def at tip moved feature"
 git -C "$WORK" cat-file -e "$feature" || fail "def at tip dropped the original commit"
+
+# 親にセッション ID があっても、run_at は外すので already-aligned のまま。
+# 同じ作業ツリーの 2 回目も session-cached にしない。
+pair aligned-env
+export CURSOR_SESSION_ID=agent-cursor
+export PI_SESSION_ID=agent-pi
+run_at "$WORK"
+assert_eq "$run_status" 0 "aligned with session ids in the parent"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "aligned with session ids stdout"
+run_at "$WORK"
+assert_eq "$run_status" 0 "second aligned with session ids in the parent"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "second aligned with session ids stdout"
+unset CURSOR_SESSION_ID || true
+unset PI_SESSION_ID || true
 
 # --- エージェントセッション: 2 回目は fetch しない -------------------------
 

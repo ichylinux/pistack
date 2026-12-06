@@ -31,7 +31,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    ```bash
    bash <skill-dir>/scripts/cleanup-reviews.sh
    ```
-   `DELETE` / `KEEP` が1ファイル1行で出る。先頭の `[REVIEW]` / `[SPEC]` / `[ASK]` で種別が分かる。REVIEW 行は `open <未対応>/<総数>`、SPEC / ASK 行は指摘数を出さない。`KEEP` の右側に残す理由が出る。
+   `DELETE` / `KEEP` が1ファイル1行で出る。先頭の `[REVIEW]` / `[SPEC]` / `[ASK]` で種別が分かる。REVIEW 行は `open <未対応>/<総数>`、SPEC / ASK 行は指摘数を出さない。`KEEP` の右側に残す理由が出る。他の実行が保持しているセッションは削除しない。ドライランも `--apply` も、そのファイルを `SKIP [busy] <path>  <- host:owner` と出す。`host` は claim のホスト名、`owner` はセッション ID である。保持の意味は ichy-mode の「未完了セッション」と同じで、TTL は既定 1800 秒、`ICHY_CLAIM_TTL_SECONDS` で上書きできる。`child_running` が `1` のあいだ、別ホストからは自動では奪わない。奪うのは ichy-mode の `--steal` または `ICHY_SESSION_STEAL=1` だけであり、cleanup は奪らない。`<cwd>/.pistack/claims/` と `*.claim` は削除しない。呼び出し元が同じ実行の claim を持っていると自分のセッションもスキップされる。呼び出し元は release してから渡す。
 3. **一覧を確認**
    - `DELETE` 行だけが削除対象。`KEEP` 行は理由を読み、消すべきものが残っていないか確認する。
    - `session unresolved (see <report>)` は「同じセッションの REVIEW が未解決」の意味。SPEC / ASK も一緒に残る。そのセッションは `ichy-fix` で片付けるまで一切触らない。

@@ -23,6 +23,10 @@ readme_section="$(awk '
 idle_line="$(printf '%s\n' "$readme_section" | grep -F 'スキル未実行' || true)"
 [[ -n "$idle_line" ]] || fail "README idle title line missing"
 [[ "$idle_line" != *"●"* && "$idle_line" != *"✓"* ]] || fail "README idle title must not carry a status mark"
+[[ "$readme_section" == *"起動前のタイトル"* ]] || fail "README pre-pi title restore missing"
+[[ "$readme_section" == *"CSI 22 t"* ]] || fail "README CSI 22 t missing"
+[[ "$readme_section" == *"CSI 23 t"* ]] || fail "README CSI 23 t missing"
+[[ "$readme_section" == *"対応しない端末"* ]] || fail "README unsupported-terminal behavior missing"
 command -v node >/dev/null 2>&1 || fail "node is required (node 22.6+ with TypeScript stripping)"
 
 tmp="$(mktemp -d)"
@@ -138,6 +142,20 @@ const MODE = { name: "ichy-mode", filePath: path.join(repo, "skills/ichy-mode/SK
 
 let failures = 0;
 let passed = 0;
+const titleOps = [];
+let titleOrder = null;
+const stdoutWrite = process.stdout.write.bind(process.stdout);
+process.stdout.write = function (chunk, encoding, cb) {
+  const text = typeof chunk === "string" ? chunk : Buffer.isBuffer(chunk) ? chunk.toString("utf8") : "";
+  if (text === "\x1b[22t" || text === "\x1b[23t") {
+    titleOps.push(text);
+    if (titleOrder) titleOrder.push(text);
+    const done = typeof encoding === "function" ? encoding : cb;
+    if (typeof done === "function") done();
+    return true;
+  }
+  return stdoutWrite(chunk, encoding, cb);
+};
 
 if (process.env.PISTACK_TITLE_FORCE_ASSERT === "1") {
   failures += 1;
@@ -270,6 +288,16 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     process.exit(1);
   }
   console.log(`pistack-title: ${passed} assertions passed (io count)`);
+  process.exit(0);
+}
+
+if (process.env.PISTACK_TITLE_STACK === "1") {
+  await runTitleStackCases();
+  if (failures > 0) {
+    console.error(`pistack-title: ${failures} failed, ${passed} passed`);
+    process.exit(1);
+  }
+  console.log(`pistack-title: ${passed} assertions passed (title stack)`);
   process.exit(0);
 }
 
@@ -1162,6 +1190,126 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   }
 }
 
+// 36. タイトルスタックはプロセスで1回 push し、quit の setTitle のあとに1回 pop する
+async function runTitleStackCases() {
+  const PUSH = "\x1b[22t";
+  const POP = "\x1b[23t";
+  const savedIsTTY = process.stdout.isTTY;
+  const defineTTY = (value) => {
+    Object.defineProperty(process.stdout, "isTTY", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return value;
+      },
+    });
+  };
+
+  defineTTY(false);
+  titleOps.length = 0;
+  {
+    const { ctx, titles } = makeCtx();
+    const h = makeExt();
+    await h.session_start({ type: "session_start", reason: "startup" }, ctx);
+    await h.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+    eq(titleOps, [], "a non-TTY session_start and quit write no title-stack sequence");
+    eq(titles.at(-1), BASE, "quit without a TTY still sets the pi base title");
+    eq(titles.every((title) => !title.includes("\u001b")), true, "setTitle text has no ESC when not a TTY");
+  }
+
+  defineTTY(true);
+  titleOps.length = 0;
+  {
+    const { ctx, titles } = makeCtx({ hasUI: false });
+    const h = makeExt();
+    await h.session_start({ type: "session_start", reason: "startup" }, ctx);
+    await h.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+    eq(titleOps, [], "without a UI, session_start and quit write no title-stack sequence");
+    eq(titles, [], "without a UI, quit does not call setTitle");
+  }
+
+  defineTTY(true);
+  titleOps.length = 0;
+  const order = [];
+  titleOrder = order;
+  const { ctx, titles } = makeCtx();
+  const origSet = ctx.ui.setTitle;
+  ctx.ui.setTitle = (title) => {
+    order.push(`set:${title}`);
+    origSet(title);
+  };
+  const h1 = makeExt();
+  await h1.session_start({ type: "session_start", reason: "startup" }, ctx);
+  eq(titleOps, [PUSH], "the first session_start pushes the title stack once");
+  eq(titles, [], "the push is not a setTitle");
+  eq(order, [PUSH], "the push is recorded before pi writes the default title");
+  // pi は session_start のあと updateTerminalTitle() で既定タイトルを書く。ハーネスはその1回を模擬する。
+  ctx.ui.setTitle(BASE);
+  eq(order, [PUSH, `set:${BASE}`], "the push precedes pi's first default title write");
+
+  const h2 = makeExt();
+  await h2.session_start({ type: "session_start", reason: "reload" }, ctx);
+  eq(titleOps, [PUSH], "a recreated extension does not push again");
+
+  for (const reason of ["reload", "new", "resume", "fork"]) {
+    const beforeOps = titleOps.length;
+    const beforeTitles = titles.length;
+    await h1.session_shutdown({ type: "session_shutdown", reason }, ctx);
+    eq(titleOps.length, beforeOps, `session_shutdown reason ${reason} does not pop`);
+    eq(titles.at(-1), BASE, `session_shutdown reason ${reason} sets the pi base title`);
+    eq(titles.length, beforeTitles + 1, `session_shutdown reason ${reason} calls setTitle once`);
+  }
+
+  const orderAtQuit = order.length;
+  await h2.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+  eq(titleOps, [PUSH, POP], "quit pops the title stack once");
+  eq(order.slice(orderAtQuit), [`set:${BASE}`, POP], "quit sets the base title and then pops");
+  eq(titles.at(-1), BASE, "quit sets the pi base title");
+  eq(titles.every((title) => !title.includes("\u001b")), true, "setTitle text has no ESC");
+
+  await h2.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+  eq(titleOps, [PUSH, POP], "a second quit does not pop again");
+
+  const h3 = makeExt();
+  await h3.session_start({ type: "session_start", reason: "startup" }, ctx);
+  eq(titleOps, [PUSH, POP], "a session_start after quit does not push again");
+
+  // 実順序は古い shutdown(reload) → 新しい session_start(reload) → quit。
+  // 前のケースがプロセス寿命の push / pop を使い切るので、このケースだけ印を消して別の寿命を見る。
+  delete globalThis[Symbol.for("pistack.terminalTitleStack")];
+  titleOps.length = 0;
+  const reloadOrder = [];
+  titleOrder = reloadOrder;
+  const reload = makeCtx();
+  const reloadSet = reload.ctx.ui.setTitle;
+  reload.ctx.ui.setTitle = (title) => {
+    reloadOrder.push(`set:${title}`);
+    reloadSet(title);
+  };
+  const hA = makeExt();
+  await hA.session_start({ type: "session_start", reason: "startup" }, reload.ctx);
+  eq(titleOps, [PUSH], "startup before reload shutdown pushes once");
+  const opsAfterStartup = titleOps.length;
+  await hA.session_shutdown({ type: "session_shutdown", reason: "reload" }, reload.ctx);
+  eq(titleOps.length, opsAfterStartup, "shutdown(reload) does not push");
+  eq(titleOps, [PUSH], "shutdown(reload) does not pop");
+  const hB = makeExt();
+  await hB.session_start({ type: "session_start", reason: "reload" }, reload.ctx);
+  eq(titleOps, [PUSH], "session_start(reload) after shutdown(reload) does not push");
+  const reloadOrderAtQuit = reloadOrder.length;
+  await hB.session_shutdown({ type: "session_shutdown", reason: "quit" }, reload.ctx);
+  eq(titleOps, [PUSH, POP], "quit after the real reload order pops once");
+  eq(reloadOrder.slice(reloadOrderAtQuit), [`set:${BASE}`, POP], "quit after reload sets the base title and then pops");
+
+  titleOrder = null;
+  Object.defineProperty(process.stdout, "isTTY", {
+    configurable: true,
+    enumerable: true,
+    writable: true,
+    value: savedIsTTY,
+  });
+}
+
 if (failures > 0) {
   console.error(`pistack-title: ${failures} failed, ${passed} passed`);
   process.exit(1);
@@ -1231,10 +1379,12 @@ run_harness_e2e() { # <state tmpdir> <ctx session id (empty ok)> <expected title
 if node --experimental-strip-types -e '0' >/dev/null 2>&1; then
   check_harness_wrapper strip
   PISTACK_TITLE_IO_COUNT=1 run_harness --experimental-strip-types
+  PISTACK_TITLE_STACK=1 run_harness --experimental-strip-types
   run_harness --experimental-strip-types
 else
   check_harness_wrapper plain
   PISTACK_TITLE_IO_COUNT=1 run_harness
+  PISTACK_TITLE_STACK=1 run_harness
   run_harness
 fi
 

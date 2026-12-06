@@ -36,7 +36,12 @@
  *     スキル実行中のタイトルだけ `π - ...` になる。
  *   - `turn_start` では pi はタイトルを書き換えないので付け直さない。`/name` は
  *     `session_info_changed`、セッション切替・`/reload` は新しい拡張インスタンスで戻る。
- *   - pi を終了すると（`session_shutdown`）pi の既定タイトルへ戻す。
+ *   - UI があり stdout が TTY のとき、プロセスで最初の `session_start` でタイトルスタックへ
+ *     CSI 22 t を1回だけ積む（pi の最初のタイトル書き込みより前）。終了（`session_shutdown` の
+ *     reason が `quit`）では既定タイトルを書いたあと CSI 23 t を1回だけ戻す。対応する端末では
+ *     pi 起動前のタイトルに戻る。対応しない端末はシーケンスを無視するので、既定タイトルが残る。
+ *     `/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと
+ *     UI が無いときはシーケンスを書かない。
  *   - ichy-mode が起動する子 pi は `--mode text`（UI なし）なのでタイトルを触らない。
  *     親は、状態ファイルがある間だけ子のスキル名とモデルを `●` 付きで出し、ファイルが消えたら
  *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
@@ -50,6 +55,45 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 const APP_TITLE = "π";
+/** タイトルスタックへ今のタイトルを積む（CSI 22 t）。 */
+const TITLE_STACK_PUSH = "\x1b[22t";
+/** タイトルスタックから戻す（CSI 23 t）。 */
+const TITLE_STACK_POP = "\x1b[23t";
+/**
+ * 積んだか、戻したか。拡張モジュールは `/reload` で再評価されるので、
+ * プロセスに置いて push と pop を1対1に保つ。
+ */
+const TITLE_STACK_KEY = Symbol.for("pistack.terminalTitleStack");
+
+type TitleStackState = { pushed: boolean; popped: boolean };
+
+function titleStackState(): TitleStackState {
+  const bag = globalThis as unknown as Record<symbol, TitleStackState | undefined>;
+  const existing = bag[TITLE_STACK_KEY];
+  if (existing) return existing;
+  const created: TitleStackState = { pushed: false, popped: false };
+  bag[TITLE_STACK_KEY] = created;
+  return created;
+}
+
+function terminalCanTakeTitleStack(ctx: ExtensionContext): boolean {
+  return ctx.hasUI && process.stdout.isTTY === true;
+}
+
+function pushTitleOnce(ctx: ExtensionContext): void {
+  const state = titleStackState();
+  if (state.pushed || !terminalCanTakeTitleStack(ctx)) return;
+  state.pushed = true;
+  process.stdout.write(TITLE_STACK_PUSH);
+}
+
+function popTitleOnce(ctx: ExtensionContext): void {
+  const state = titleStackState();
+  if (!state.pushed || state.popped || !terminalCanTakeTitleStack(ctx)) return;
+  state.popped = true;
+  process.stdout.write(TITLE_STACK_POP);
+}
+
 /** 実行中。タブの先頭で分かるように、制御文字ではない記号だけを使う。 */
 const STATUS_RUNNING = "●";
 /** 入力待ち。完了も同じ記号にする。 */
@@ -317,6 +361,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   pi.on("session_start", async (_event, ctx) => {
+    pushTitleOnce(ctx);
     sessionKeyCache = sessionKey(ctx);
     overlayCache.body = null;
     uiCtx = ctx;
@@ -422,7 +467,7 @@ export default function (pi: ExtensionAPI) {
     if (active) apply(ctx);
   });
 
-  pi.on("session_shutdown", async (_event, ctx) => {
+  pi.on("session_shutdown", async (event, ctx) => {
     clearInterval(timer);
     active = null;
     pending = null;
@@ -431,5 +476,6 @@ export default function (pi: ExtensionAPI) {
     overlayShown = null;
     returnActive = null;
     if (ctx.hasUI) ctx.ui.setTitle(baseTitle(ctx));
+    if (event.reason === "quit") popTitleOnce(ctx);
   });
 }

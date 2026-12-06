@@ -25,7 +25,7 @@ PdM が子の起動先を決めるときは、検出したホストで分岐す�
 
 ### セッション ID
 
-origin 取得の初回判定に使うエージェントセッション ID は、`CURSOR_SESSION_ID`、次に `PI_SESSION_ID` の順に読む。どちらも無いときは ID なしとして扱い、毎回取得する。
+origin 取得の初回判定に使うエージェントセッション ID は、`CURSOR_SESSION_ID`、次に `PI_SESSION_ID` の順に読む。どちらも無いときは ID なしとして扱い、毎回取得する。claim の `owner` も同じ順で読む。どちらも無いときは空である。
 
 ## 一覧
 
@@ -172,7 +172,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 末尾の `fast` はエフォートではない。エフォートは `fast` の直前のトークンであり、`fast` は残す。直前がエフォート語でなければ exit 2 とし、そのまま起動する。
 
-使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は、保存されていない限り親が選ばない。
+使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は、保存されていない限り親が選ばない。親が選ぶ段の上限は `high` である。`xhigh` と `max` は選ばない。保存値がその上でも、その起動では `high` を使う。
 
 `--show --slug <slug>` は、今のエフォートトークンだけを stdout に出す。無ければ exit 2。
 
