@@ -100,7 +100,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 - SPEC / REVIEW / ASK の削除（`ichy-cleanup` の責務）。統合元以外の RETRO の削除。
 - セッションファイル（SPEC / REVIEW / ASK）のパスとファイル名を RETRO に書くこと。cleanup がそれらを消す。
-- ADR ファイルの作成、RETRO の採番し直し、セッション本文のコピー。
+- ADR ファイルの作成、エージェントが既存の `D-###` を振り直すこと（統合時にスクリプトが行う振り直しを除く）、セッション本文のコピー。
 - レビュー・修正・実装（`ichy-review` / `ichy-fix` / `ichy-execute`）。
 - 追記のときに、既存 RETRO の行を消すこと・書き換えること。
 - 根拠の無い決定・理由・学びの補完。理由が書けない決定を `D-###` にすること。`none` のときの依頼なしのコミット・プッシュ。`pr` のときに、差分があるのにプルリクエストを作らないこと。
