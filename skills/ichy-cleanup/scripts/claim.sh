@@ -455,34 +455,33 @@ claim_mutex_clear() {
   rmdir "$lockdir" 2>/dev/null || true
 }
 
+# The poll slice is decided once per process, never taken from the environment.
+CLAIM_MUTEX_POLL=""
+
 # One poll slice. Prefer 50ms. sleep 0.05 is not portable, so a failed probe
-# uses sleep 1 for the rest of this process. The deadline stays
-# now - start >= timeout, and a sleep is not started once that is true.
-# The 1s fallback is also skipped when now - start + 1 > timeout, so it is
-# not added after the deadline. A 50ms slice may still cross that second.
+# uses sleep 1 for the rest of this process. Seconds from date +%s are whole,
+# so now - start >= timeout can be true up to 1s early. The 50ms slice waits
+# until now - start >= timeout + 1, so the real wait is at least timeout
+# seconds. The 1s slice keeps now - start >= timeout: each sleep 1 crosses a
+# second, and no sleep starts once the deadline is reached.
 claim_mutex_wait() {
   local start="$1" timeout="$2" now
-  now="$(date +%s)"
-  if (( now - start >= timeout )); then
-    return 1
-  fi
-  if [[ "${CLAIM_MUTEX_POLL:-}" != "0.05" && "${CLAIM_MUTEX_POLL:-}" != "1" ]]; then
+  if [[ "$CLAIM_MUTEX_POLL" != "0.05" && "$CLAIM_MUTEX_POLL" != "1" ]]; then
     if sleep 0.05 >/dev/null 2>&1; then
       CLAIM_MUTEX_POLL=0.05
       return 0
     fi
     CLAIM_MUTEX_POLL=1
   fi
+  now="$(date +%s)"
   if [[ "$CLAIM_MUTEX_POLL" == "0.05" ]]; then
-    now="$(date +%s)"
-    if (( now - start >= timeout )); then
+    if (( now - start >= timeout + 1 )); then
       return 1
     fi
     sleep 0.05
     return 0
   fi
-  now="$(date +%s)"
-  if (( now - start >= timeout || now - start + 1 > timeout )); then
+  if (( now - start >= timeout )); then
     return 1
   fi
   sleep 1

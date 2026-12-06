@@ -36,9 +36,32 @@ repo_session_read() {
   return 1
 }
 
-if grep -qF '.pistack/sessions' "$ROOT/scripts/verify.sh"; then
-  fail "verify.sh must not read .pistack/sessions"
-fi
+# verify が sessions を読まず、再帰ガードも無ければ 0。
+verify_session_free() {
+  local file="$1"
+  if grep -qF '.pistack/sessions' "$file"; then
+    return 1
+  fi
+  if grep -qF -- 'ICHY_VERIFY_'"SESSION_FREE" "$file"; then
+    return 1
+  fi
+  return 0
+}
+
+# README が cleanup の削除契約とセッションのファイル名を持てば 0。
+readme_has_contract() {
+  local file="$1"
+  grep -qF '解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。' "$file" || return 1
+  grep -qF 'REVIEW / SPEC / ASK' "$file" || return 1
+}
+
+# ichy-cleanup の SKILL.md が削除契約を持てば 0。
+skill_has_contract() {
+  local file="$1"
+  grep -qF 'セッションの SPEC / REVIEW / ASK をすべて削除する' "$file"
+}
+
+verify_session_free "$ROOT/scripts/verify.sh" || fail "verify.sh must not read .pistack/sessions"
 
 guard='ICHY_VERIFY_'"SESSION_FREE"
 if grep -qF -- "$guard" "$ROOT/scripts/verify.sh" "$ROOT/test/tooling/test-verify-session-free.sh"; then
@@ -51,12 +74,9 @@ if grep -qF -- "$rerun" "$ROOT/test/tooling/test-verify-session-free.sh"; then
   fail "this test must not re-run verify"
 fi
 
-grep -qF '解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。' "$ROOT/README.md" \
-  || fail "README should keep the cleanup contract"
-grep -qF 'セッションの SPEC / REVIEW / ASK をすべて削除する' "$ROOT/skills/ichy-cleanup/SKILL.md" \
+readme_has_contract "$ROOT/README.md" || fail "README should keep the cleanup contract"
+skill_has_contract "$ROOT/skills/ichy-cleanup/SKILL.md" \
   || fail "ichy-cleanup SKILL should keep the deletion contract"
-grep -qF 'REVIEW / SPEC / ASK' "$ROOT/README.md" \
-  || fail "README layout should name session files"
 
 while IFS= read -r shfile; do
   [[ -z "$shfile" ]] && continue
@@ -92,8 +112,28 @@ fi
 
 cp "$ROOT/scripts/verify.sh" "$tmpd/verify-bad.sh"
 printf '\n%s\n' 'cat .pistack/sessions/gone.md' >>"$tmpd/verify-bad.sh"
-if ! grep -qF '.pistack/sessions' "$tmpd/verify-bad.sh"; then
+if verify_session_free "$tmpd/verify-bad.sh"; then
   fail "a verify copy that reads sessions must be detected"
+fi
+cp "$ROOT/scripts/verify.sh" "$tmpd/verify-guard.sh"
+printf '\n%s\n' ': "${ICHY_VERIFY_'"SESSION_FREE"':-}"' >>"$tmpd/verify-guard.sh"
+if verify_session_free "$tmpd/verify-guard.sh"; then
+  fail "a verify copy with the recursion guard must be detected"
+fi
+
+grep -vF '解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。' "$ROOT/README.md" \
+  >"$tmpd/readme-no-cleanup.md" || true
+if readme_has_contract "$tmpd/readme-no-cleanup.md"; then
+  fail "a README copy without the cleanup contract must be detected"
+fi
+grep -vF 'REVIEW / SPEC / ASK' "$ROOT/README.md" >"$tmpd/readme-no-layout.md" || true
+if readme_has_contract "$tmpd/readme-no-layout.md"; then
+  fail "a README copy without the session file names must be detected"
+fi
+grep -vF 'セッションの SPEC / REVIEW / ASK をすべて削除する' "$ROOT/skills/ichy-cleanup/SKILL.md" \
+  >"$tmpd/skill-no-contract.md" || true
+if skill_has_contract "$tmpd/skill-no-contract.md"; then
+  fail "a SKILL copy without the deletion contract must be detected"
 fi
 
 echo "test-verify-session-free: OK"
