@@ -357,7 +357,7 @@ elapsed=$((end - begin))
 
 # 待ちは 50ms。sleep 0.05 が失敗したプロセスは 1 秒で、期限のあとに sleep しない。
 run_poll_case() {
-  local d="$1" timeout="$2" force="$3" lock rc begin end
+  local d="$1" timeout="$2" force="$3" inherit="${4:-}" lock rc begin end
   mkdir -p "$d/.pistack/claims/.acquire-poll.lock"
   chmod 700 "$d/.pistack" "$d/.pistack/claims"
   printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/.acquire-poll.lock/meta"
@@ -367,6 +367,9 @@ run_poll_case() {
   (
     set -euo pipefail
     unset CLAIM_MUTEX_POLL || true
+    if [[ -n "$inherit" ]]; then
+      export CLAIM_MUTEX_POLL="$inherit"
+    fi
     FORCE_LONG="$force"
     n05=0
     n1=0
@@ -432,5 +435,79 @@ n1="$(cat "$d/n1")"
 [[ "$n1" -ge 1 && "$n1" -le 2 ]] || fail "fallback sleep count $n1"
 wall="$(cat "$d/wall")"
 [[ "$wall" -ge 1 && "$wall" -le 4 ]] || fail "fallback poll wall ${wall}s"
+
+# 環境から渡された待ち方は使わない。sleep 0.05 が失敗するなら、0.05 が export されていても sleep 1 で待つ。
+run_poll_case "$tmpd/poll-env" 2 1 0.05
+d="$tmpd/poll-env"
+[[ "$(cat "$d/code")" != "0" ]] || fail "inherited poll should time out"
+[[ "$(cat "$d/n05")" == "0" ]] || fail "inherited poll counted a short sleep ($(cat "$d/n05"))"
+n1="$(cat "$d/n1")"
+[[ "$n1" -ge 1 && "$n1" -le 2 ]] || fail "inherited poll ignored the failed probe (sleep 1 count $n1)"
+
+# 期限は実時間で timeout 秒以上。秒の端数が 0.9 を過ぎてから待ち始めても早く切れない。
+now_ms() {
+  local v
+  v="$(date +%s%N 2>/dev/null || true)"
+  if [[ "$v" =~ ^[0-9]{13,}$ ]]; then
+    printf '%s\n' "${v:0:${#v}-6}"
+    return 0
+  fi
+  perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null
+}
+run_min_wait_case() {
+  local d="$1" timeout="$2"
+  mkdir -p "$d/.pistack/claims/.acquire-min.lock"
+  chmod 700 "$d/.pistack" "$d/.pistack/claims"
+  printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/.acquire-min.lock/meta"
+  set +e
+  (
+    set -euo pipefail
+    unset CLAIM_MUTEX_POLL || true
+    n05=0
+    sleep() {
+      if [[ "${1-}" == "0.05" ]]; then
+        n05=$((n05 + 1))
+      fi
+      command sleep "$@"
+    }
+    source "$CLAIM_SH"
+    claim_self_host >/dev/null
+    t0=""
+    if t0="$(now_ms)" && [[ "$t0" =~ ^[0-9]+$ ]]; then
+      while (( t0 % 1000 < 900 )); do
+        command sleep 0.01
+        t0="$(now_ms)"
+      done
+    else
+      t0=""
+    fi
+    if claim_mutex_acquire "$d/.pistack/claims/.acquire-min.lock" "$timeout" "claim: lock timed out"; then
+      printf '0\n' >"$d/code"
+    else
+      printf '%s\n' "$?" >"$d/code"
+    fi
+    t1=""
+    [[ -z "$t0" ]] || t1="$(now_ms)"
+    if [[ -n "$t0" ]]; then
+      printf '%s\n' "$((t1 - t0))" >"$d/ms"
+    fi
+    printf '%s\n' "$n05" >"$d/n05"
+  ) >"$d/out" 2>"$d/err"
+  set -e
+  [[ -f "$d/code" && -f "$d/n05" ]] || fail "min wait case wrote nothing ($(cat "$d/err"))"
+  [[ "$(cat "$d/code")" != "0" ]] || fail "min wait timeout $timeout should time out"
+  if [[ -f "$d/ms" ]]; then
+    [[ "$(cat "$d/ms")" -ge $((timeout * 1000)) ]] ||
+      fail "timeout $timeout gave up after $(cat "$d/ms")ms"
+  else
+    [[ "$(cat "$d/n05")" -ge $((timeout * 20)) ]] ||
+      fail "timeout $timeout gave up after $(cat "$d/n05") short sleeps"
+  fi
+}
+if [[ "$short_ok" -eq 1 ]]; then
+  run_min_wait_case "$tmpd/min-1a" 1
+  run_min_wait_case "$tmpd/min-1b" 1
+  run_min_wait_case "$tmpd/min-3" 3
+fi
 
 echo "test-session-claim: OK"
