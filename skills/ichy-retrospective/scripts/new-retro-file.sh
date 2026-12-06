@@ -481,6 +481,7 @@ retro_body() { # <retro>
 # 後ろのファイルの節の外の本文（# RETRO: の行を除く）は、先頭の節の外の本文の後ろに残す。
 # 節の無いファイルも、本文を落とさない。
 # コードフェンス（``` / ~~~）の中は見出しとして扱わず、行も落とさない。
+# フェンスは開きの記号と数を覚え、同じ記号で数が開き以上の、後ろが空白だけの行で閉じる。
 merge_bodies() { # <retro>...
   awk '
     function trim(s) {
@@ -569,10 +570,16 @@ merge_bodies() { # <retro>...
       fenced = 0
       if (fence != "") {
         fenced = 1
-        if (line ~ ("^[[:space:]]*" fence)) fence = ""
-      } else if (line ~ /^[[:space:]]*(```|~~~)/) {
+        # 閉じは開きと同じ記号で、数が開き以上、後ろは空白だけの行。
+        if (match(line, /^[[:space:]]*(`+|~+)[[:space:]]*$/)) {
+          run = line
+          gsub(/[[:space:]]/, "", run)
+          if (substr(run, 1, 1) == substr(fence, 1, 1) && length(run) >= length(fence)) fence = ""
+        }
+      } else if (match(line, /^[[:space:]]*(```+|~~~+)/)) {
         fenced = 1
-        fence = (line ~ /^[[:space:]]*```/) ? "```" : "~~~"
+        fence = substr(line, RSTART, RLENGTH)
+        gsub(/[[:space:]]/, "", fence)
       }
       if (!fenced && line ~ /^## /) {
         cur = substr(line, 4)
