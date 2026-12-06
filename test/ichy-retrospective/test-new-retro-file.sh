@@ -948,4 +948,166 @@ set -e
 assert_status 1 "$ec" "an ASK must not start a session when a SPEC exists"
 grep -qF "does not start a session" "$tmpd/askonly3.err" || fail "ASK with SPEC message"
 
+# --- 統合で後ろの RETRO の節外の本文・節の無い本文・フェンスの中を落とさない ---
+d_mc="$tmpd/proj-merge-content"
+s_mc="$d_mc/.pistack/sessions"
+r_mc="$d_mc/.pistack/retrospecives"
+mkdir -p "$s_mc" "$r_mc"
+printf '%s\n' '---' 'title: "Foo A"' '---' >"$s_mc/2025-08-01-foo-001-SPEC.md"
+cat >"$r_mc/2025-08-01-foo-RETRO.md" <<'EOF'
+---
+title: "Foo A"
+slug: "foo"
+session_date: 2025-08-01
+date: 2025-08-02
+session_id: "foo/2025-08-01/1"
+status: draft
+---
+
+# RETRO: Foo A
+
+## 対象セッション
+
+- slug: foo
+- セッション開始日: 2025-08-01
+
+## 決定と理由
+
+### D-001 first A
+
+- 背景: A background
+- 決定: a
+- 理由: A reason
+- 影響: A impact
+
+## 学び・教訓
+
+- lesson A
+EOF
+cat >"$r_mc/2025-09-09-foo-RETRO.md" <<'EOF'
+---
+title: "Foo B"
+slug: "foo"
+session_date: 2025-09-09
+date: 2025-09-10
+session_id: "foo/2025-09-09/2"
+status: draft
+---
+
+# RETRO: Foo B
+
+Free text before sections in B
+
+## 対象セッション
+
+- slug: foo
+- セッション開始日: 2025-09-09
+
+## 決定と理由
+
+### D-001 first B
+
+- 背景: B background
+- 決定: b
+- 理由: B reason
+- 影響: ADR-001 unchanged
+
+### D-002 second B
+
+- 背景: B2 background
+- 決定: b2 (see D-001)
+- 理由: B2 reason
+- 影響:
+
+### D-003 <決定の一行>
+
+- 背景:
+- 決定:
+- 理由:
+- 影響:
+
+## 追加の節
+
+```text
+## not a heading
+-
+<!-- in fence -->
+```
+EOF
+printf '%s\n' 'important line C' >"$r_mc/2025-09-20-foo-RETRO.md"
+chmod 600 "$r_mc"/*.md
+out_mc="$("$NR" "$s_mc/2025-08-01-foo-001-SPEC.md" 2>"$tmpd/mc.err")"
+retro_mc="$r_mc/2025-08-01-foo-RETRO.md"
+[[ "$out_mc" == "$retro_mc" ]] || fail "three split RETROs merge into the oldest (got $out_mc)"
+[[ "$(grep -c '^merge: ' "$tmpd/mc.err")" -eq 2 ]] || fail "merging three RETROs should say merge twice"
+[[ "$(find "$r_mc" -type f | wc -l)" -eq 1 ]] || fail "merging three RETROs must leave one file"
+body_mc="$(cat "$retro_mc")"
+assert_contains "$body_mc" 'Free text before sections in B' "text outside sections of a later RETRO must survive the merge"
+assert_contains "$body_mc" 'important line C' "a later RETRO without sections must survive the merge"
+[[ "$(grep -c '^# RETRO:' "$retro_mc")" -eq 1 ]] || fail "the merged RETRO keeps one title line"
+assert_contains "$body_mc" '  - "foo/2025-09-20/0"' "a RETRO without ids is recorded with the unknown start mark"
+assert_contains "$body_mc" $'```text\n## not a heading\n-\n<!-- in fence -->\n```' "a code fence survives the merge as is"
+[[ "$(grep -c '^## ' "$retro_mc")" -eq 5 ]] || fail "a heading inside a fence must not become a section"
+assert_contains "$body_mc" '### D-001 first A' "the oldest decision keeps its number"
+assert_contains "$body_mc" '### D-002 first B' "later decisions continue the numbering"
+assert_contains "$body_mc" '### D-003 second B' "later decisions are numbered in order"
+assert_contains "$body_mc" '- 決定: b2 (see D-002)' "a reference to a renumbered decision follows it"
+assert_contains "$body_mc" '- 影響: ADR-001 unchanged' "an id that is not a decision reference is kept"
+assert_not_contains "$body_mc" '<決定の一行>' "an untouched template decision is not carried into the merge"
+parsed_mc="$(bash "$ROOT/skills/ichy-adr/scripts/parse-retro.sh" "$retro_mc")" || fail "parse-retro must read a RETRO merged from three"
+[[ "$(printf '%s\n' "$parsed_mc" | grep -c '^id: D-')" -eq 3 ]] || fail "parse-retro should see three decisions"
+
+# --- 分割した RETRO への --force は、統合してから拒否する ---
+d_mf="$tmpd/proj-merge-force"
+s_mf="$d_mf/.pistack/sessions"
+r_mf="$d_mf/.pistack/retrospecives"
+mkdir -p "$s_mf" "$r_mf"
+printf '%s\n' '---' 'title: "MF"' '---' >"$s_mf/2025-08-01-mf-001-SPEC.md"
+printf '%s\n' '---' 'title: "MF"' 'slug: "mf"' 'session_date: 2025-08-01' 'session_id: "mf/2025-08-01/1"' '---' '' '## 学び・教訓' '' '- lesson MF A' >"$r_mf/2025-08-01-mf-RETRO.md"
+printf '%s\n' '---' 'title: "MF"' 'slug: "mf"' 'session_date: 2025-09-09' 'session_id: "mf/2025-09-09/2"' '---' '' '## 学び・教訓' '' '- lesson MF B' >"$r_mf/2025-09-09-mf-RETRO.md"
+set +e
+"$NR" "$s_mf/2025-08-01-mf-001-SPEC.md" --force >/dev/null 2>"$tmpd/mf.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "--force on split RETROs is refused"
+grep -qF "merge: $r_mf/2025-09-09-mf-RETRO.md -> $r_mf/2025-08-01-mf-RETRO.md" "$tmpd/mf.err" || fail "--force on split RETROs merges first"
+grep -qF "refusing to overwrite a merged RETRO" "$tmpd/mf.err" || fail "--force on split RETROs then refuses"
+[[ "$(find "$r_mf" -type f | wc -l)" -eq 1 ]] || fail "--force on split RETROs leaves the merged RETRO"
+assert_contains "$(cat "$r_mf/2025-08-01-mf-RETRO.md")" '- lesson MF B' "the refused --force keeps the merged content"
+
+# --- 旧 RETRO に追記した後、元のセッションを再実行しても二重に追記しない ---
+d_lr="$tmpd/proj-legacy-rerun"
+s_lr="$d_lr/.pistack/sessions"
+r_lr="$d_lr/.pistack/retrospecives"
+mkdir -p "$s_lr" "$r_lr"
+printf '%s\n' '---' 'title: "Leg"' '---' >"$s_lr/2025-01-01-leg-001-SPEC.md"
+printf '%s\n' '---' 'title: "Leg 2"' '---' >"$s_lr/2025-02-02-leg-002-SPEC.md"
+retro_lr="$r_lr/2025-01-01-leg-RETRO.md"
+cat >"$retro_lr" <<EOF
+---
+title: "Leg"
+slug: "leg"
+session_date: 2025-01-01
+date: 2025-01-01
+sources:
+  - "$(cd "$s_lr" && pwd)/2025-01-01-leg-001-SPEC.md"
+status: draft
+---
+
+# RETRO: Leg
+
+## 対象セッション
+
+- slug: leg
+- セッション開始日: 2025-01-01
+EOF
+"$NR" "$s_lr/2025-01-01-leg-001-SPEC.md" >/dev/null 2>"$tmpd/lr1.err"
+grep -qF "skip (exists): $retro_lr" "$tmpd/lr1.err" || fail "a legacy RETRO whose sources intersect is skipped"
+"$NR" "$s_lr/2025-02-02-leg-002-SPEC.md" >/dev/null 2>"$tmpd/lr2.err"
+grep -qF "append: $retro_lr" "$tmpd/lr2.err" || fail "another session is appended to a legacy RETRO"
+"$NR" "$s_lr/2025-01-01-leg-001-SPEC.md" >/dev/null 2>"$tmpd/lr3.err"
+grep -qF "skip (exists): $retro_lr" "$tmpd/lr3.err" || fail "the original session of a legacy RETRO stays recorded after an append"
+[[ "$(awk '/^sessions:/ { f = 1; next } f && /^  - / { n++; next } { f = 0 } END { print n + 0 }' "$retro_lr")" -eq 2 ]] || fail "re-running the original session must not add a session id"
+[[ "$(grep -c '^- 追記したセッションの開始日:' "$retro_lr")" -eq 1 ]] || fail "re-running the original session must not append again"
+
 echo "test-new-retro-file: OK"
