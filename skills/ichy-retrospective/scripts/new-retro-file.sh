@@ -33,7 +33,10 @@
 # - Two or more RETROs of the slug (split by date by an older version): merged
 #   into the oldest first (`merge: <from> -> <into>` on stderr). Bodies are
 #   joined section by section, oldest first, later decisions are renumbered
-#   after the highest D-###, and the other files are removed.
+#   after the highest D-### (with their references in the same decision
+#   section; untouched template decisions are dropped), and the other files are
+#   removed. Text outside sections, and files without sections, are kept after
+#   the oldest file's text outside sections. Code fences are copied as is.
 # A session is recorded when an id matches exactly, or when a lower NNN was
 # added on the same date while the recorded start SPEC or REVIEW is still
 # present. A RETRO without `sessions` and `session_id` (the old form) is matched
@@ -456,8 +459,13 @@ retro_body() { # <retro>
 
 # 古い順の RETRO を、節（## 見出し）ごとに本文を連結して1本にする。
 # 先頭のファイルはそのまま。後ろのファイルは、テンプレートのコメント行と空の
-# 箇条書きを落とし、決定の番号を先頭の最大番号の次から振り直す。
+# 箇条書きを落とし、決定の番号を先頭の最大番号の次から振り直す。振り直した番号は、
+# 同じファイルの「決定と理由」の中の参照（D-###）にも反映する。雛形のままの決定
+# （タイトルが <決定の一行> で、背景・決定・理由・影響がすべて空）は持ち込まない。
 # 後ろの「対象セッション」は、そのセッションの開始日を追記の行として残す。
+# 後ろのファイルの節の外の本文（# RETRO: の行を除く）は、先頭の節の外の本文の後ろに残す。
+# 節の無いファイルも、本文を落とさない。
+# コードフェンス（``` / ~~~）の中は見出しとして扱わず、行も落とさない。
 merge_bodies() { # <retro>...
   awk '
     function trim(s) {
@@ -465,23 +473,101 @@ merge_bodies() { # <retro>...
       sub(/\n+$/, "", s)
       return s
     }
-    FNR == 1 { f++; cur = ""; infm = ($0 ~ /^---\r?$/); if (infm) next }
+    # 決定の参照 D-<番号> を、対応表 dmap にある番号だけ同時に置き換える。
+    function remap(s,    out, pre, tok, n, c) {
+      out = ""
+      while (match(s, /D-[0-9]+/)) {
+        pre = substr(s, 1, RSTART - 1)
+        tok = substr(s, RSTART, RLENGTH)
+        s = substr(s, RSTART + RLENGTH)
+        c = (pre == "" ? "" : substr(pre, length(pre), 1))
+        n = substr(tok, 3) + 0
+        if (c !~ /[A-Za-z0-9_]/ && (n in dmap)) tok = sprintf("D-%03d", dmap[n])
+        out = out pre tok
+      }
+      return out s
+    }
+    function is_template_block(j, key, a, b,    k, l) {
+      if (L[j, key, a] !~ /^### D-[0-9]+[[:space:]]+<決定の一行>[[:space:]]*$/) return 0
+      for (k = a + 1; k <= b; k++) {
+        l = L[j, key, k]
+        if (l ~ /^[[:space:]]*$/) continue
+        if (!F[j, key, k] && l ~ /^- (背景|決定|理由|影響):[[:space:]]*$/) continue
+        return 0
+      }
+      return 1
+    }
+    function decisions(j, key,    m, k, e, keep, num, out, l) {
+      m = N[j, key]
+      for (k in dmap) delete dmap[k]
+      for (k in newhead) delete newhead[k]
+      for (k = 1; k <= m; k++) keep[k] = 1
+      for (k = 1; k <= m; k++) {
+        if (F[j, key, k] || L[j, key, k] !~ /^### D-[0-9]+/) continue
+        for (e = k + 1; e <= m; e++) if (!F[j, key, e] && L[j, key, e] ~ /^### /) break
+        if (is_template_block(j, key, k, e - 1)) {
+          for (; k < e; k++) keep[k] = 0
+          k--
+          continue
+        }
+        num = L[j, key, k]
+        sub(/^### D-/, "", num)
+        sub(/[^0-9].*$/, "", num)
+        maxd++
+        dmap[num + 0] = maxd
+        newhead[k] = maxd
+      }
+      out = ""
+      for (k = 1; k <= m; k++) {
+        if (!keep[k]) continue
+        l = L[j, key, k]
+        if (!F[j, key, k]) {
+          if (k in newhead) {
+            sub(/^### D-[0-9]+/, "", l)
+            l = sprintf("### D-%03d", newhead[k]) remap(l)
+            delete newhead[k]
+          } else {
+            l = remap(l)
+          }
+        }
+        out = out l "\n"
+      }
+      return out
+    }
+    function joined(j, key,    m, k, out) {
+      m = N[j, key]
+      out = ""
+      for (k = 1; k <= m; k++) out = out L[j, key, k] "\n"
+      return out
+    }
+    FNR == 1 {
+      f++
+      cur = ""
+      fence = ""
+      infm = ($0 ~ /^---\r?$/)
+      if (infm) next
+    }
     infm { if ($0 ~ /^---\r?$/) infm = 0; next }
     {
       line = $0
       sub(/\r$/, "", line)
-      if (line ~ /^## /) {
+      fenced = 0
+      if (fence != "") {
+        fenced = 1
+        if (line ~ ("^[[:space:]]*" fence)) fence = ""
+      } else if (line ~ /^[[:space:]]*(```|~~~)/) {
+        fenced = 1
+        fence = (line ~ /^[[:space:]]*```/) ? "```" : "~~~"
+      }
+      if (!fenced && line ~ /^## /) {
         cur = substr(line, 4)
         if (!(cur in seen)) { seen[cur] = 1; order[++no] = cur }
         next
       }
-      if (cur == "") {
-        if (f == 1) pre = pre line "\n"
-        next
-      }
-      if (f > 1) {
+      if (f > 1 && !fenced) {
         if (line ~ /^[[:space:]]*<!--.*-->[[:space:]]*$/) next
         if (line ~ /^-[[:space:]]*$/) next
+        if (cur == "" && line ~ /^# RETRO:/) next
         if (cur == "対象セッション") {
           if (line ~ /^- slug:/) next
           if (line ~ /^- セッション開始日:/) {
@@ -489,36 +575,38 @@ merge_bodies() { # <retro>...
             line = "- 追記したセッションの開始日: " line
           }
         }
-      } else if (cur == "決定と理由" && line ~ /^### D-[0-9]+/) {
+      }
+      if (cur == "") {
+        if (f == 1) pre = pre line "\n"
+        else extra[f] = extra[f] line "\n"
+        next
+      }
+      if (f == 1 && !fenced && cur == "決定と理由" && line ~ /^### D-[0-9]+/) {
         num = line
         sub(/^### D-/, "", num)
         sub(/[^0-9].*$/, "", num)
         if (num + 0 > maxd) maxd = num + 0
       }
-      body[f, cur] = body[f, cur] line "\n"
+      n = ++N[f, cur]
+      L[f, cur, n] = line
+      F[f, cur, n] = fenced
     }
     END {
       out = trim(pre)
+      for (j = 2; j <= f; j++) {
+        chunk = trim(extra[j])
+        if (chunk == "") continue
+        out = (out == "" ? chunk : out "\n\n" chunk)
+      }
       if (out != "") printf "%s\n\n", out
       for (i = 1; i <= no; i++) {
         key = order[i]
         printf "## %s\n", key
         printed = 0
         for (j = 1; j <= f; j++) {
-          chunk = trim(body[j, key])
+          if (j > 1 && key == "決定と理由") chunk = trim(decisions(j, key))
+          else chunk = trim(joined(j, key))
           if (chunk == "") continue
-          if (j > 1 && key == "決定と理由") {
-            m = split(chunk, ls, "\n")
-            chunk = ""
-            for (k = 1; k <= m; k++) {
-              l = ls[k]
-              if (l ~ /^### D-[0-9]+/) {
-                maxd++
-                sub(/^### D-[0-9]+/, sprintf("### D-%03d", maxd), l)
-              }
-              chunk = chunk (k > 1 ? "\n" : "") l
-            }
-          }
           if (j > 1 && key == "対象セッション" && printed) printf "%s\n", chunk
           else printf "\n%s\n", chunk
           printed = 1
