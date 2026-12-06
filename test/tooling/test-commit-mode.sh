@@ -40,9 +40,12 @@ assert_mode none "cursor agent without a cloud conversation id" CURSOR_AGENT=1
 assert_mode none "cloud conversation id without CURSOR_AGENT" CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
 assert_mode none "local conversation id" CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=local-session
 assert_mode pr "cloud agent" CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
+assert_mode pr "claude code on the web" CLAUDECODE=1 CLAUDE_CODE_REMOTE=true
+assert_mode none "claude code remote not true" CLAUDECODE=1 CLAUDE_CODE_REMOTE=false
 
 assert_mode pr "override pr" ICHY_COMMIT_MODE=pr CURSOR_AGENT=1
 assert_mode none "override none" ICHY_COMMIT_MODE=none CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
+assert_mode none "override none on the web" ICHY_COMMIT_MODE=none CLAUDE_CODE_REMOTE=true
 
 set +e
 env -i PATH="$PATH" HOME="$HOME" ICHY_COMMIT_MODE=maybe bash "$S" >"$tmp/out" 2>"$tmp/err"
@@ -62,5 +65,7 @@ grep -qF 'scripts/commit-mode.sh' "$mode_skill" || fail "ichy-mode should follow
 grep -qF 'scripts/commit-mode.sh' "$exec_skill" || fail "ichy-execute should follow commit-mode.sh"
 grep -qF 'CURSOR_CONVERSATION_ID' "$ROOT/shared/hosts.md" ||
   fail "hosts doc should name the cloud agent signal"
+grep -qF 'CLAUDE_CODE_REMOTE' "$ROOT/shared/hosts.md" ||
+  fail "hosts doc should name the Claude Code web signal"
 
 echo "test-commit-mode: OK"

@@ -5,9 +5,10 @@
 #   none  do not commit or push unless the user asked
 #
 # ICHY_COMMIT_MODE=pr or none wins. Any other value exits 2.
-# Unset: pr only for a Cursor Cloud Agent (CURSOR_AGENT set and
-# CURSOR_CONVERSATION_ID starting with bc-). pi, a local Cursor session,
-# and Claude Code print none.
+# Unset: pr for a Cursor Cloud Agent (CURSOR_AGENT set and
+# CURSOR_CONVERSATION_ID starting with bc-) and for Claude Code on the web
+# (CLAUDE_CODE_REMOTE=true). pi, a local Cursor session, and a local
+# Claude Code session print none.
 set -euo pipefail
 
 mode="${ICHY_COMMIT_MODE:-}"
@@ -25,6 +26,11 @@ case "$mode" in
 esac
 
 if [[ -n "${CURSOR_AGENT:-}" && "${CURSOR_CONVERSATION_ID:-}" == bc-* ]]; then
+  printf 'pr\n'
+  exit 0
+fi
+
+if [[ "${CLAUDE_CODE_REMOTE:-}" == true ]]; then
   printf 'pr\n'
   exit 0
 fi
