@@ -43,7 +43,8 @@
 # present. A RETRO without `sessions` and `session_id` (the old form) is matched
 # by the intersection of its `sources`; when merged or appended it is recorded
 # as `<slug>/<session_date>/0` (start file unknown), and while its `sources`
-# remain, that session is still matched by them. New RETROs do not write
+# remain, that session is still matched by them. Merging keeps the union of
+# the `sources` of all merged RETROs. New RETROs do not write
 # `sources`. Once the recorded start file is gone, the remainder is another
 # session and is appended.
 # The next --force on an old RETRO writes `session_id` from the recorded
@@ -420,14 +421,19 @@ retro_has_session() { # <retro>
 }
 
 # frontmatter を写し、slug / session_date / session_id / sessions だけを差し替える。
+# 旧 sources を渡したときは sources も差し替える（空なら元の行のまま）。
 # 値は環境変数で渡す（awk -v はバックスラッシュを解釈するため）。
-rewrite_frontmatter() { # <retro> <session_date> <session_id> <ids (1行1つ)>
-  local ids_yaml="" one
+rewrite_frontmatter() { # <retro> <session_date> <session_id> <ids (1行1つ)> [<sources (1行1つ)>]
+  local ids_yaml="" src_yaml="" one
   while IFS= read -r one; do
     [[ -n "$one" ]] || continue
     ids_yaml="$ids_yaml  - \"$(yaml_escape "$one")\""$'\n'
   done <<<"$4"
-  FM_SLUG="$(yaml_escape "$slug")" FM_DATE="$2" FM_ID="$(yaml_escape "$3")" FM_IDS="$ids_yaml" awk '
+  while IFS= read -r one; do
+    [[ -n "$one" ]] || continue
+    src_yaml="$src_yaml  - \"$(yaml_escape "$one")\""$'\n'
+  done <<<"${5:-}"
+  FM_SLUG="$(yaml_escape "$slug")" FM_DATE="$2" FM_ID="$(yaml_escape "$3")" FM_IDS="$ids_yaml" FM_SRC="$src_yaml" awk '
     function emit() {
       if (done) return
       done = 1
@@ -435,6 +441,7 @@ rewrite_frontmatter() { # <retro> <session_date> <session_id> <ids (1行1つ)>
       printf "session_date: %s\n", ENVIRON["FM_DATE"]
       printf "session_id: \"%s\"\n", ENVIRON["FM_ID"]
       printf "sessions:\n%s", ENVIRON["FM_IDS"]
+      if (ENVIRON["FM_SRC"] != "") printf "sources:\n%s", ENVIRON["FM_SRC"]
     }
     NR == 1 && /^---\r?$/ { fm = 1; print "---"; next }
     NR == 1 { print "---"; emit(); print "---"; exit }
@@ -448,6 +455,7 @@ rewrite_frontmatter() { # <retro> <session_date> <session_id> <ids (1行1つ)>
       }
       if (line ~ /^(slug|session_date|session_id):/) next
       if (line ~ /^sessions:[[:space:]]*$/) { in_list = 1; next }
+      if (ENVIRON["FM_SRC"] != "" && line ~ /^sources:[[:space:]]*$/) { in_list = 1; next }
       print line
       if (line ~ /^title:/) emit()
     }
@@ -680,6 +688,7 @@ slug_retros="$(printf '%s' "$slug_retros" | sed '/^$/d' | LC_ALL=C sort)"
 if [[ -n "$slug_retros" && "$(printf '%s\n' "$slug_retros" | wc -l | tr -d ' ')" -gt 1 ]]; then
   into="$(printf '%s\n' "$slug_retros" | sed -n '1p')"
   merged_ids=""
+  merged_sources=""
   merged_date=""
   merged_id=""
   while IFS= read -r part; do
@@ -692,6 +701,13 @@ if [[ -n "$slug_retros" && "$(printf '%s\n' "$slug_retros" | wc -l | tr -d ' ')"
         merged_ids="$merged_ids$one"$'\n'
       fi
     done <<<"$part_ids"
+    # 旧 RETRO の sources は和集合で残す。統合後も元のセッションを sources の交差で判定するため。
+    while IFS= read -r one; do
+      [[ -n "$one" ]] || continue
+      if ! printf '%s' "$merged_sources" | grep -qxF -- "$one"; then
+        merged_sources="$merged_sources$one"$'\n'
+      fi
+    done <<<"$(retro_frontmatter_field "$part" sources)"
     if [[ -z "$merged_date" || "$part_date" < "$merged_date" ]]; then
       merged_date="$part_date"
       merged_id="$(retro_frontmatter_field "$part" session_id | sed -n '1p')"
@@ -704,7 +720,7 @@ if [[ -n "$slug_retros" && "$(printf '%s\n' "$slug_retros" | wc -l | tr -d ' ')"
   done <<<"$slug_retros"
   tmp="$(mktemp "$retro_dir/.merge.XXXXXX")"
   {
-    rewrite_frontmatter "$into" "$merged_date" "$merged_id" "$merged_ids"
+    rewrite_frontmatter "$into" "$merged_date" "$merged_id" "$merged_ids" "$merged_sources"
     printf '\n'
     merge_bodies "${parts[@]}"
   } >"$tmp"
