@@ -41,7 +41,8 @@
 # added on the same date while the recorded start SPEC or REVIEW is still
 # present. A RETRO without `sessions` and `session_id` (the old form) is matched
 # by the intersection of its `sources`; when merged or appended it is recorded
-# as `<slug>/<session_date>/0` (start file unknown). New RETROs do not write
+# as `<slug>/<session_date>/0` (start file unknown), and while its `sources`
+# remain, that session is still matched by them. New RETROs do not write
 # `sources`. Once the recorded start file is gone, the remainder is another
 # session and is appended.
 # The next --force on an old RETRO writes `session_id` from the recorded
@@ -401,6 +402,11 @@ retro_has_session() { # <retro>
     [[ -n "$cand_id" ]] || continue
     [[ "$cand_id" == "$session_id" ]] && return 0
   done <<<"$ids"
+  # 旧 RETRO を統合・追記すると、元のセッションは開始ファイル不明の <slug>/<date>/0 になる。
+  # その RETRO に sources が残っていれば、元のセッションは引き続き sources の交差で判定する。
+  if grep -q '/0$' <<<"$ids" && retro_sources_intersect "$1"; then
+    return 0
+  fi
   while IFS= read -r cand_id; do
     [[ -n "$cand_id" ]] || continue
     session_id_parts "$cand_id" || continue
