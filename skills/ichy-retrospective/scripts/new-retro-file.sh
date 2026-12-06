@@ -37,6 +37,7 @@
 #   section; untouched template decisions are dropped), and the other files are
 #   removed. Text outside sections, and files without sections, are kept after
 #   the oldest file's text outside sections. Code fences are copied as is.
+#   --force on split RETROs merges first and then refuses.
 # A session is recorded when an id matches exactly, or when a lower NNN was
 # added on the same date while the recorded start SPEC or REVIEW is still
 # present. A RETRO without `sessions` and `session_id` (the old form) is matched

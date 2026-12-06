@@ -85,6 +85,7 @@ need '対象の日付に限らず、同じ slug の SPEC / REVIEW から探す' 
 need '各 TARGET の直後の ASK 行だけを読む' 'per-session ASK rows'
 need '別セッションの ASK は読まない' 'ASK stays with its session'
 forbid '日付が変わるファイルは、その日付を開始日とする別の記録として扱う' 'splitting one session by date'
+need '分割した RETRO があるときは統合してから拒否する' 'the --force merge order'
 
 # 旧挙動（--force は無条件の上書き、本文へファイルを並べる）が戻っていない
 forbid '`--force`（既存 RETRO の上書き）' 'the superseded --force scope'
