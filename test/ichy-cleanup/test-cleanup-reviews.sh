@@ -1563,4 +1563,78 @@ out="$(cd "$d" && "$CR" --apply)"
 assert_contains "$out" "deleted 1 file(s)" "a RETRO for the new session_date deletes the leftover"
 [[ ! -e "$d/.pistack/sessions/2025-01-02-keepdate-002-REVIEW.md" ]] || fail "leftover should be deleted once the new RETRO exists"
 
+# --- 同タイトルの RETRO は1本: sessions に後続セッションの開始日があれば、
+#     前のセッションを消した後の後続セッションも同じ RETRO で削除する ---
+write_merged_retro() { # <workdir> <slug> <session_date> <id>...
+  local dir="$1" slug="$2" date="$3" retro
+  shift 3
+  mkdir -p "$dir/.pistack/retrospecives"
+  retro="$dir/.pistack/retrospecives/$date-$slug-RETRO.md"
+  {
+    echo '---'
+    echo 'title: "t"'
+    printf 'slug: "%s"\n' "$slug"
+    echo "session_date: $date"
+    printf 'session_id: "%s"\n' "$1"
+    echo 'sessions:'
+    for id in "$@"; do
+      printf '  - "%s"\n' "$id"
+    done
+    echo "date: $date"
+    echo 'status: draft'
+    echo '---'
+  } >"$retro"
+}
+
+d="$tmpd/retro-sessions"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-02-02-later-003-SPEC.md" implemented
+mk_report "$d/.pistack/sessions/2025-02-03-later-004-REVIEW.md" fixed R-001:high:fixed
+mk_report "$d/.pistack/sessions/2025-02-02-other-001-REVIEW.md" fixed R-001:high:fixed
+mk_report "$d/.pistack/sessions/2025-02-02-open-001-REVIEW.md" open R-001:high:open
+drop_retros "$d"
+# 前のセッション（2025-01-01）だけを記録した RETRO では、後続セッションは残る
+write_merged_retro "$d" later 2025-01-01 "later/2025-01-01/1"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" "$retro_keep" "a RETRO without the later start date keeps the later session"
+assert_contains "$out" 'nothing to delete' "an unrecorded later session deletes nothing"
+[[ -f "$d/.pistack/sessions/2025-02-02-later-003-SPEC.md" ]] || fail "an unrecorded later session must stay"
+# 後続セッションを追記した RETRO（sessions に 2025-02-02）なら削除する
+write_merged_retro "$d" later 2025-01-01 "later/2025-01-01/1" "later/2025-02-02/3"
+write_merged_retro "$d" open 2025-01-01 "open/2025-01-01/1" "open/2025-02-02/1"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'DELETE [SPEC][implemented' "a recorded later session deletes its SPEC"
+assert_contains "$out" 'DELETE [REVIEW][fixed' "a recorded later session deletes its REVIEW"
+assert_contains "$out" "deleted 2 file(s)" "only the recorded later session is deleted"
+[[ ! -e "$d/.pistack/sessions/2025-02-02-later-003-SPEC.md" ]] || fail "the recorded later SPEC should be deleted"
+[[ ! -e "$d/.pistack/sessions/2025-02-03-later-004-REVIEW.md" ]] || fail "the recorded later REVIEW should be deleted"
+[[ -f "$d/.pistack/sessions/2025-02-02-other-001-REVIEW.md" ]] || fail "another slug must stay"
+[[ -f "$d/.pistack/sessions/2025-02-02-open-001-REVIEW.md" ]] || fail "an unresolved session must stay even when recorded"
+[[ -f "$d/.pistack/retrospecives/2025-01-01-later-RETRO.md" ]] || fail "the RETRO must survive cleanup"
+
+# new-retro-file.sh が追記した RETRO でも同じ流れで削除できる（retro -> cleanup）
+NR="$ROOT/skills/ichy-retrospective/scripts/new-retro-file.sh"
+d="$tmpd/retro-sessions-flow"
+mkdir -p "$d/.pistack/sessions"
+mk_report "$d/.pistack/sessions/2025-01-01-flow-001-SPEC.md" implemented
+mk_report "$d/.pistack/sessions/2025-01-01-flow-002-REVIEW.md" fixed R-001:high:fixed
+drop_retros "$d"
+retro_flow="$("$NR" "$d/.pistack/sessions/2025-01-01-flow-002-REVIEW.md" 2>/dev/null)"
+[[ -f "$retro_flow" ]] || fail "the first retro must exist"
+out="$(cd "$d" && "$CR" "$d/.pistack/sessions/2025-01-01-flow-002-REVIEW.md" --apply)"
+assert_contains "$out" "deleted 2 file(s)" "the first session is deleted with its RETRO"
+# mk_report はセッション配下だと RETRO を差し替えるので、外で作ってから移す
+mkdir -p "$d/stage"
+mk_report "$d/stage/2025-03-03-flow-003-SPEC.md" implemented
+mk_report "$d/stage/2025-03-03-flow-004-REVIEW.md" fixed R-001:high:fixed
+mv "$d/stage/"*.md "$d/.pistack/sessions/"
+out="$(cd "$d" && "$CR" "$d/.pistack/sessions/2025-03-03-flow-004-REVIEW.md" --apply)"
+assert_contains "$out" "$retro_keep" "the later session waits for its retro"
+retro_flow2="$("$NR" "$d/.pistack/sessions/2025-03-03-flow-004-REVIEW.md" 2>/dev/null)"
+[[ "$retro_flow2" == "$retro_flow" ]] || fail "the later session appends to the same RETRO (got $retro_flow2)"
+[[ -f "$retro_flow2" ]] || fail "the returned RETRO path must exist"
+out="$(cd "$d" && "$CR" "$d/.pistack/sessions/2025-03-03-flow-004-REVIEW.md" --apply)"
+assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "the later session is deleted with the shared RETRO"
+[[ -f "$retro_flow" ]] || fail "the shared RETRO must survive cleanup"
+
 echo "test-cleanup-reviews: OK"

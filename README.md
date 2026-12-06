@@ -147,7 +147,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の正典�
 
 ### ichy-retrospective
 
-終わったセッションの決定と学びを RETRO に残す。ファイルは消さない。削除は `ichy-cleanup` が行う。Pi は `/skill:ichy-retrospective`、Cursor は `/ichy-retrospective`、Claude Code は `/skill-ichy-retrospective`。
+終わったセッションの決定と学びを RETRO に残す。同じタイトルの RETRO は1本にまとめ、後のセッションは追記する。セッションのファイルは消さない。削除は `ichy-cleanup` が行う。Pi は `/skill:ichy-retrospective`、Cursor は `/ichy-retrospective`、Claude Code は `/skill-ichy-retrospective`。
 
 [skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
 

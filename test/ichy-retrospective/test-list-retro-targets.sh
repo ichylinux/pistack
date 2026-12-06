@@ -193,7 +193,8 @@ printf '%s\n' "$nits" | awk -F'\t' '$1 == "TARGET" && $2 == "nits" { found = 1 }
 printf '%s\n' "$nits" | awk -F'\t' '$1 == "ASK" && $2 == "nits" { found = 1 } END { exit(found ? 0 : 1) }' ||
   fail "the ASK of a low-only session should be listed"
 
-# 同居する同 slug は、開始日ごとに1行（後発の NNN が大きくても吸収しない）
+# 同居する同 slug は、開始日ごとに1行（後発の NNN が大きくても吸収しない）。
+# RETRO は同じ1本に追記されるが、蒸留の単位（TARGET）は開始日ごとのまま。
 cd_s="$tmpd/coexist"
 cs="$cd_s/.pistack/sessions"
 mkdir -p "$cs"
@@ -213,10 +214,11 @@ co_a="$("$NR" "$cs/2025-01-01-two-001-SPEC.md" 2>/dev/null)"
 co_b="$("$NR" "$cs/2025-02-02-two-003-SPEC.md" 2>/dev/null)"
 [[ "$co_a" == "$cd_s/.pistack/retrospecives/2025-01-01-two-RETRO.md" ]] ||
   fail "the earlier TARGET should name its own RETRO date (got $co_a)"
-[[ "$co_b" == "$cd_s/.pistack/retrospecives/2025-02-02-two-RETRO.md" ]] ||
-  fail "the later TARGET should name its own RETRO date (got $co_b)"
-[[ "$(find "$cd_s/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 2 ]] ||
-  fail "each TARGET should produce its own RETRO"
+[[ "$co_b" == "$co_a" ]] ||
+  fail "the later TARGET should append to the same RETRO (got $co_b)"
+[[ "$(find "$cd_s/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
+  fail "TARGETs of one title should share one RETRO"
+grep -qF '  - "two/2025-02-02/3"' "$co_a" || fail "the later TARGET should be recorded in the shared RETRO"
 
 # 複数日の1セッション（SPEC が先、REVIEW が後）は TARGET 1行。SPEC だけの日付を分けない。
 sp="$tmpd/span"
