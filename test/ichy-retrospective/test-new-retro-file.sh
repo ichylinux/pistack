@@ -1033,6 +1033,13 @@ Free text before sections in B
 -
 <!-- in fence -->
 ```
+
+````md
+```sh
+## nested not a heading
+-
+```
+````
 EOF
 printf '%s\n' 'important line C' >"$r_mc/2025-09-20-foo-RETRO.md"
 chmod 600 "$r_mc"/*.md
@@ -1047,7 +1054,8 @@ assert_contains "$body_mc" 'important line C' "a later RETRO without sections mu
 [[ "$(grep -c '^# RETRO:' "$retro_mc")" -eq 1 ]] || fail "the merged RETRO keeps one title line"
 assert_contains "$body_mc" '  - "foo/2025-09-20/0"' "a RETRO without ids is recorded with the unknown start mark"
 assert_contains "$body_mc" $'```text\n## not a heading\n-\n<!-- in fence -->\n```' "a code fence survives the merge as is"
-[[ "$(grep -c '^## ' "$retro_mc")" -eq 5 ]] || fail "a heading inside a fence must not become a section"
+[[ "$(grep -c '^## ' "$retro_mc")" -eq 6 ]] || fail "a heading inside a fence must not become a section"
+assert_contains "$body_mc" $'````md\n```sh\n## nested not a heading\n-\n```\n````' "a fence inside a longer fence survives the merge as is"
 assert_contains "$body_mc" '### D-001 first A' "the oldest decision keeps its number"
 assert_contains "$body_mc" '### D-002 first B' "later decisions continue the numbering"
 assert_contains "$body_mc" '### D-003 second B' "later decisions are numbered in order"
@@ -1109,5 +1117,48 @@ grep -qF "append: $retro_lr" "$tmpd/lr2.err" || fail "another session is appende
 grep -qF "skip (exists): $retro_lr" "$tmpd/lr3.err" || fail "the original session of a legacy RETRO stays recorded after an append"
 [[ "$(awk '/^sessions:/ { f = 1; next } f && /^  - / { n++; next } { f = 0 } END { print n + 0 }' "$retro_lr")" -eq 2 ]] || fail "re-running the original session must not add a session id"
 [[ "$(grep -c '^- 追記したセッションの開始日:' "$retro_lr")" -eq 1 ]] || fail "re-running the original session must not append again"
+
+# --- 旧 sources 形式の RETRO が2本に分かれていても、記録済みのセッションは skip する ---
+d_l2="$tmpd/proj-legacy-two"
+s_l2="$d_l2/.pistack/sessions"
+r_l2="$d_l2/.pistack/retrospecives"
+mkdir -p "$s_l2" "$r_l2"
+printf '%s\n' '---' 'title: "Leg"' '---' >"$s_l2/2025-01-01-leg-001-SPEC.md"
+printf '%s\n' '---' 'title: "Leg 2"' '---' >"$s_l2/2025-02-02-leg-002-SPEC.md"
+abs_s_l2="$(cd "$s_l2" && pwd)"
+for spec_l2 in 2025-01-01-leg-001-SPEC.md 2025-02-02-leg-002-SPEC.md; do
+  date_l2="${spec_l2:0:10}"
+  cat >"$r_l2/$date_l2-leg-RETRO.md" <<EOF
+---
+title: "Leg"
+slug: "leg"
+session_date: $date_l2
+date: $date_l2
+sources:
+  - "$abs_s_l2/$spec_l2"
+status: draft
+---
+
+# RETRO: Leg
+
+## 対象セッション
+
+- slug: leg
+- セッション開始日: $date_l2
+EOF
+done
+retro_l2="$r_l2/2025-01-01-leg-RETRO.md"
+"$NR" "$s_l2/2025-02-02-leg-002-SPEC.md" >/dev/null 2>"$tmpd/l2a.err"
+grep -qF "merge: $r_l2/2025-02-02-leg-RETRO.md -> $retro_l2" "$tmpd/l2a.err" || fail "two legacy RETROs are merged"
+grep -qF "skip (exists): $retro_l2" "$tmpd/l2a.err" || fail "the session of a later legacy RETRO stays recorded after the merge"
+assert_not_contains "$(cat "$tmpd/l2a.err")" "append:" "a recorded legacy session must not be appended after the merge"
+[[ "$(awk '/^sessions:/ { f = 1; next } f && /^  - / { n++; next } { f = 0 } END { print n + 0 }' "$retro_l2")" -eq 2 ]] || fail "merging two legacy RETROs records two sessions"
+[[ "$(grep -c '^- 追記したセッションの開始日:' "$retro_l2")" -eq 1 ]] || fail "merging two legacy RETROs appends one line"
+for spec_l2 in 2025-01-01-leg-001-SPEC.md 2025-02-02-leg-002-SPEC.md; do
+  "$NR" "$s_l2/$spec_l2" >/dev/null 2>"$tmpd/l2b.err"
+  grep -qF "skip (exists): $retro_l2" "$tmpd/l2b.err" || fail "re-running $spec_l2 after merging legacy RETROs is skipped"
+done
+[[ "$(awk '/^sessions:/ { f = 1; next } f && /^  - / { n++; next } { f = 0 } END { print n + 0 }' "$retro_l2")" -eq 2 ]] || fail "re-running merged legacy sessions must not add a session id"
+[[ "$(grep -c '^- 追記したセッションの開始日:' "$retro_l2")" -eq 1 ]] || fail "re-running merged legacy sessions must not append again"
 
 echo "test-new-retro-file: OK"
