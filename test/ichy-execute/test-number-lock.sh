@@ -240,4 +240,35 @@ sbase="${sbase%-[0-9][0-9][0-9]-SPEC.md}"
 [[ "$sbase" == "$expect" ]] || fail "spec slug is not 40 characters ($sbase)"
 grep -q "slug: \"${expect}\"" "$spec_out" || fail "spec frontmatter slug differs"
 
+# meta の無いロックを stale と判定した直後に持ち主が meta を書いても、奪取側は
+# その meta を消さない（CI で numbering lock lost が出た競合の再現）。
+d="$tmpd/latemeta"
+mkdir -p "$d/claims/num-late.lock"
+set +e
+(
+  set -e
+  source "$CLAIM"
+  host="$(claim_self_host)"
+  lock="$d/claims/num-late.lock"
+  claim_mutex_stale() { # 判定は stale、その直後に生きた持ち主の meta が現れる
+    printf 'pid=%s\nhost=%s\n' "$$" "$host" >"$1/meta"
+    return 0
+  }
+  claim_mutex_steal "$lock"
+  [[ -f "$lock/meta" ]]
+)
+code=$?
+set -e
+[[ "$code" -eq 0 ]] || fail "steal deleted an owner's meta written after the stale check"
+
+# mkdir 後に meta を書けなかった取得者は、他の持ち主の meta が入ったロックを消さない。
+d="$tmpd/foreignmeta"
+mkdir -p "$d/claims/num-fm.lock"
+printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/claims/num-fm.lock/meta"
+bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-fm.lock'"
+[[ -f "$d/claims/num-fm.lock/meta" ]] || fail "clear_empty removed another owner's meta"
+mkdir -p "$d/claims/num-empty.lock"
+bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-empty.lock'"
+[[ ! -e "$d/claims/num-empty.lock" ]] || fail "clear_empty left an empty lock"
+
 echo "test-number-lock: OK"

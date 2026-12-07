@@ -455,6 +455,17 @@ claim_mutex_clear() {
   rmdir "$lockdir" 2>/dev/null || true
 }
 
+# Removes a lock directory only while it has no meta. A meta written after the
+# check makes rmdir fail, so a new owner's pid is never deleted.
+claim_mutex_clear_empty() {
+  local lockdir="$1" ng=0
+  shopt -q nullglob && ng=1
+  shopt -s nullglob
+  rm -f "$lockdir"/.meta.*
+  [[ "$ng" -eq 1 ]] || shopt -u nullglob
+  rmdir "$lockdir" 2>/dev/null || true
+}
+
 # The poll slice is decided once per process, never taken from the environment.
 CLAIM_MUTEX_POLL=""
 
@@ -499,8 +510,16 @@ claim_mutex_steal() {
     fi
     return 1
   fi
-  if claim_mutex_stale "$lockdir"; then
-    claim_mutex_clear "$lockdir"
+  # Meta is deleted only when it names a dead pid: such a meta cannot be
+  # replaced (exclusive create), so it is the one that was checked. A lock
+  # without meta may be an owner between mkdir and its meta write (whole-second
+  # ages can call 1s "2s"), so it is only rmdir'ed and survives a late meta.
+  if claim_mutex_read "$lockdir"; then
+    if claim_mutex_stale "$lockdir"; then
+      claim_mutex_clear "$lockdir"
+    fi
+  elif claim_mutex_stale "$lockdir"; then
+    claim_mutex_clear_empty "$lockdir"
   fi
   rmdir "$guard" 2>/dev/null || true
   return 0
@@ -519,8 +538,9 @@ claim_mutex_acquire() {
         CLAIM_MUTEX="$lockdir"
         return 0
       fi
-      # The directory is ours and no pid was published; give it back.
-      claim_mutex_clear "$lockdir"
+      # No pid was published. The directory may already be gone or belong to
+      # another owner whose meta is in it, so only an empty one is removed.
+      claim_mutex_clear_empty "$lockdir"
     elif claim_mutex_stale "$lockdir"; then
       if claim_mutex_steal "$lockdir"; then
         continue
