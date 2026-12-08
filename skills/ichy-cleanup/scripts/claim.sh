@@ -468,30 +468,70 @@ claim_mutex_clear_empty() {
 
 # The poll slice is decided once per process, never taken from the environment.
 CLAIM_MUTEX_POLL=""
+# 50ms slices slept since claim_mutex_acquire began.
+CLAIM_MUTEX_SLICES=0
+
+# Wall clock in milliseconds, or nothing when no clock finer than a second is
+# available. EPOCHREALTIME (bash 5) needs no fork; GNU date prints %N; BSD date
+# leaves "N" in the output and gets nothing. Before bash 5, EPOCHREALTIME is an
+# ordinary variable that may come from the environment as a constant, so it is
+# read only from bash 5 on.
+claim_now_ms() {
+  local v=""
+  if (( BASH_VERSINFO[0] >= 5 )); then
+    v="${EPOCHREALTIME:-}"
+  fi
+  v="${v//[!0-9]/}"
+  if [[ ${#v} -ge 16 ]]; then
+    printf '%s\n' "${v:0:${#v}-3}"
+    return 0
+  fi
+  v="$(date +%s%N 2>/dev/null || true)"
+  if [[ "$v" =~ ^[0-9]{19,}$ ]]; then
+    printf '%s\n' "${v:0:${#v}-6}"
+    return 0
+  fi
+  return 1
+}
 
 # One poll slice. Prefer 50ms. sleep 0.05 is not portable, so a failed probe
-# uses sleep 1 for the rest of this process. Seconds from date +%s are whole,
-# so now - start >= timeout can be true up to 1s early. The 50ms slice waits
-# until now - start >= timeout + 1, so the real wait is at least timeout
-# seconds. The 1s slice keeps now - start >= timeout: each sleep 1 crosses a
-# second, and no sleep starts once the deadline is reached.
+# uses sleep 1 for the rest of this process. The 50ms slice gives up once
+# timeout seconds of wall clock have passed since start_ms, or once the slices
+# slept add up to timeout seconds, so a clock that does not move still ends the
+# wait. Without a millisecond clock (start_ms empty), whole seconds from
+# date +%s can make now - start >= timeout true up to 1s early, so the 50ms
+# slice gives up at
+# now - start >= timeout + 1 or once the slices slept add up to timeout
+# seconds. Both are reached no earlier than timeout seconds of wall clock; the
+# slice count only overruns by the time spent between slices. The 1s slice
+# keeps now - start >= timeout: each sleep 1 crosses a second, and no sleep
+# starts once the deadline is reached.
 claim_mutex_wait() {
-  local start="$1" timeout="$2" now
+  local start="$1" timeout="$2" start_ms="${3:-}" now now_ms
   if [[ "$CLAIM_MUTEX_POLL" != "0.05" && "$CLAIM_MUTEX_POLL" != "1" ]]; then
     if sleep 0.05 >/dev/null 2>&1; then
       CLAIM_MUTEX_POLL=0.05
+      CLAIM_MUTEX_SLICES=$((CLAIM_MUTEX_SLICES + 1))
       return 0
     fi
     CLAIM_MUTEX_POLL=1
   fi
-  now="$(date +%s)"
   if [[ "$CLAIM_MUTEX_POLL" == "0.05" ]]; then
-    if (( now - start >= timeout + 1 )); then
-      return 1
+    if [[ -n "$start_ms" ]] && now_ms="$(claim_now_ms)"; then
+      if (( now_ms - start_ms >= timeout * 1000 || CLAIM_MUTEX_SLICES * 50 >= timeout * 1000 )); then
+        return 1
+      fi
+    else
+      now="$(date +%s)"
+      if (( now - start >= timeout + 1 || CLAIM_MUTEX_SLICES * 50 >= timeout * 1000 )); then
+        return 1
+      fi
     fi
     sleep 0.05
+    CLAIM_MUTEX_SLICES=$((CLAIM_MUTEX_SLICES + 1))
     return 0
   fi
+  now="$(date +%s)"
   if (( now - start >= timeout )); then
     return 1
   fi
@@ -527,11 +567,13 @@ claim_mutex_steal() {
 
 claim_mutex_acquire() {
   local lockdir="$1" timeout="$2" message="$3"
-  local start host
+  local start start_ms host
   # Resolve the host before mkdir. Only a directory without meta for two
   # seconds counts as stale, so a slow step between mkdir and meta is avoided.
   host="$(claim_self_host)"
   start="$(date +%s)"
+  start_ms="$(claim_now_ms || true)"
+  CLAIM_MUTEX_SLICES=0
   while true; do
     if mkdir "$lockdir" 2>/dev/null; then
       if claim_mutex_create_meta "$lockdir" "$host"; then
@@ -546,7 +588,7 @@ claim_mutex_acquire() {
         continue
       fi
     fi
-    if ! claim_mutex_wait "$start" "$timeout"; then
+    if ! claim_mutex_wait "$start" "$timeout" "$start_ms"; then
       printf '%s\n' "$message" >&2
       return 1
     fi

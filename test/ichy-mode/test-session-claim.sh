@@ -378,9 +378,9 @@ run_poll_case() {
         if [[ "${FORCE_LONG:-}" == "1" ]]; then
           return 1
         fi
+        command sleep 0.05 || return $?
         n05=$((n05 + 1))
-        command sleep 0.05
-        return $?
+        return 0
       fi
       if [[ "${1-}" == "1" ]]; then
         n1=$((n1 + 1))
@@ -411,22 +411,20 @@ short_ok=0
 if sleep 0.05 >/dev/null 2>&1; then
   short_ok=1
 fi
-run_poll_case "$tmpd/poll-short" 3 0
+run_poll_case "$tmpd/poll-short" 1 0
 d="$tmpd/poll-short"
 [[ "$(cat "$d/code")" != "0" ]] || fail "short poll should time out"
 grep -q 'claim: lock timed out' "$d/err" || fail "short poll stderr ($(cat "$d/err"))"
 if [[ "$short_ok" -eq 1 ]]; then
   [[ "$(cat "$d/n1")" == "0" ]] || fail "short poll used sleep 1 ($(cat "$d/n1"))"
   [[ "$(cat "$d/n05")" -ge 6 ]] || fail "short poll slept too few times ($(cat "$d/n05"))"
-  wall="$(cat "$d/wall")"
-  [[ "$wall" -ge 2 && "$wall" -le 5 ]] || fail "short poll wall ${wall}s"
 else
   [[ "$(cat "$d/n05")" == "0" ]] || fail "long host counted a short sleep ($(cat "$d/n05"))"
   n1="$(cat "$d/n1")"
   [[ "$n1" -ge 1 && "$n1" -le 3 ]] || fail "long host sleep count $n1"
 fi
 
-run_poll_case "$tmpd/poll-long" 2 1
+run_poll_case "$tmpd/poll-long" 1 1
 d="$tmpd/poll-long"
 [[ "$(cat "$d/code")" != "0" ]] || fail "fallback poll should time out"
 grep -q 'claim: lock timed out' "$d/err" || fail "fallback poll stderr ($(cat "$d/err"))"
@@ -437,14 +435,17 @@ wall="$(cat "$d/wall")"
 [[ "$wall" -ge 1 && "$wall" -le 4 ]] || fail "fallback poll wall ${wall}s"
 
 # 環境から渡された待ち方は使わない。sleep 0.05 が失敗するなら、0.05 が export されていても sleep 1 で待つ。
-run_poll_case "$tmpd/poll-env" 2 1 0.05
+run_poll_case "$tmpd/poll-env" 1 1 0.05
 d="$tmpd/poll-env"
 [[ "$(cat "$d/code")" != "0" ]] || fail "inherited poll should time out"
 [[ "$(cat "$d/n05")" == "0" ]] || fail "inherited poll counted a short sleep ($(cat "$d/n05"))"
 n1="$(cat "$d/n1")"
 [[ "$n1" -ge 1 && "$n1" -le 2 ]] || fail "inherited poll ignored the failed probe (sleep 1 count $n1)"
 
-# 期限は実時間で timeout 秒以上。秒の端数が 0.9 を過ぎてから待ち始めても早く切れない。
+# 50ms の待ちの期限は実時間で timeout 秒以上、timeout + 0.5 秒未満。
+# 秒の端数が 0.9 を過ぎてから待ち始めても早く切れず、端数 0.1 未満から待ち始めても
+# 1 秒余計に待たない。fake=1 は sleep 0.05 が使えないホストの代わりで、
+# 0.05 を本物の sleep に渡さず成功させる。このケースは short_ok に関係なく走る。
 now_ms() {
   local v
   v="$(date +%s%N 2>/dev/null || true)"
@@ -454,8 +455,17 @@ now_ms() {
   fi
   perl -MTime::HiRes=time -e 'printf "%d\n", time * 1000' 2>/dev/null
 }
-run_min_wait_case() {
-  local d="$1" timeout="$2"
+# sleep 0.05 の代わり。ミリ秒時計で 50ms 経つまで回る。時計が無ければすぐ戻る。
+fake_short_sleep() {
+  local t e
+  t="$(now_ms)" && [[ "$t" =~ ^[0-9]+$ ]] || return 0
+  e=$((t + 50))
+  while (( t < e )); do
+    t="$(now_ms)"
+  done
+}
+run_min_wait_case() { # <dir> <timeout> <frac_lo> <frac_hi> <fake>
+  local d="$1" timeout="$2" lo="$3" hi="$4" fake="$5"
   mkdir -p "$d/.pistack/claims/.acquire-min.lock"
   chmod 700 "$d/.pistack" "$d/.pistack/claims"
   printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/.acquire-min.lock/meta"
@@ -463,10 +473,15 @@ run_min_wait_case() {
   (
     set -euo pipefail
     unset CLAIM_MUTEX_POLL || true
+    FAKE_SHORT="$fake"
     n05=0
     sleep() {
       if [[ "${1-}" == "0.05" ]]; then
         n05=$((n05 + 1))
+        if [[ "$FAKE_SHORT" == "1" ]]; then
+          fake_short_sleep
+          return 0
+        fi
       fi
       command sleep "$@"
     }
@@ -474,8 +489,8 @@ run_min_wait_case() {
     claim_self_host >/dev/null
     t0=""
     if t0="$(now_ms)" && [[ "$t0" =~ ^[0-9]+$ ]]; then
-      while (( t0 % 1000 < 900 )); do
-        command sleep 0.01
+      while (( t0 % 1000 < lo || t0 % 1000 >= hi )); do
+        command sleep 0.01 2>/dev/null || true
         t0="$(now_ms)"
       done
     else
@@ -496,18 +511,73 @@ run_min_wait_case() {
   set -e
   [[ -f "$d/code" && -f "$d/n05" ]] || fail "min wait case wrote nothing ($(cat "$d/err"))"
   [[ "$(cat "$d/code")" != "0" ]] || fail "min wait timeout $timeout should time out"
+  [[ "$(cat "$d/n05")" -ge 1 ]] || fail "min wait timeout $timeout did not use the 50ms slice"
   if [[ -f "$d/ms" ]]; then
     [[ "$(cat "$d/ms")" -ge $((timeout * 1000)) ]] ||
       fail "timeout $timeout gave up after $(cat "$d/ms")ms"
+    [[ "$(cat "$d/ms")" -lt $((timeout * 1000 + 500)) ]] ||
+      fail "timeout $timeout waited $(cat "$d/ms")ms"
   else
     [[ "$(cat "$d/n05")" -ge $((timeout * 20)) ]] ||
       fail "timeout $timeout gave up after $(cat "$d/n05") short sleeps"
   fi
 }
-if [[ "$short_ok" -eq 1 ]]; then
-  run_min_wait_case "$tmpd/min-1a" 1
-  run_min_wait_case "$tmpd/min-1b" 1
-  run_min_wait_case "$tmpd/min-3" 3
-fi
+run_min_wait_case "$tmpd/min-late" 1 900 1000 0
+run_min_wait_case "$tmpd/min-early" 1 0 100 1
+
+# 時計が進まなくても待ちは切れる。環境から渡された EPOCHREALTIME は bash 5 未満では
+# 普通の変数で、定数のまま読まれうる。frozen=1 は bash 5 でもその状態を作る
+# （unset で特殊変数でなくし、定数を入れる）。どちらも timeout 1 で数秒以内に失敗で戻る。
+run_frozen_clock_case() { # <dir> <frozen>
+  local d="$1" frozen="$2" begin end
+  mkdir -p "$d/.pistack/claims/.acquire-frozen.lock"
+  chmod 700 "$d/.pistack" "$d/.pistack/claims"
+  printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/.acquire-frozen.lock/meta"
+  begin="$(date +%s)"
+  set +e
+  env EPOCHREALTIME=1765000000.000000 FROZEN="$frozen" CLAIM_SH="$CLAIM_SH" \
+    LOCK="$d/.pistack/claims/.acquire-frozen.lock" \
+    bash -c '
+      set -euo pipefail
+      if [[ "$FROZEN" == "1" ]]; then
+        unset EPOCHREALTIME
+        EPOCHREALTIME=1765000000.000000
+        date() {
+          if [[ "${1-}" == "+%s%N" ]]; then
+            printf "1765000000000000000\n"
+            return 0
+          fi
+          command date "$@"
+        }
+      fi
+      source "$CLAIM_SH"
+      claim_mutex_acquire "$LOCK" 1 "claim: lock timed out"
+    ' >"$d/out" 2>"$d/err" &
+  local pid=$! waited=0
+  while kill -0 "$pid" 2>/dev/null && (( waited < 100 )); do
+    sleep 0.1 2>/dev/null || sleep 1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null
+    set -e
+    fail "frozen clock ($frozen) did not end the wait"
+  fi
+  wait "$pid"
+  local rc=$?
+  set -e
+  end="$(date +%s)"
+  [[ "$rc" -ne 0 ]] || fail "frozen clock ($frozen) acquire should time out"
+  grep -q 'claim: lock timed out' "$d/err" || fail "frozen clock ($frozen) stderr ($(cat "$d/err"))"
+  (( end - begin <= 4 )) || fail "frozen clock ($frozen) waited $((end - begin))s"
+}
+# 2 ケースは並べて走らせ、テスト全体の所要時間を延ばさない。
+run_frozen_clock_case "$tmpd/frozen-env" 0 &
+frozen_env_pid=$!
+run_frozen_clock_case "$tmpd/frozen-var" 1 &
+frozen_var_pid=$!
+wait "$frozen_env_pid" || exit 1
+wait "$frozen_var_pid" || exit 1
 
 echo "test-session-claim: OK"

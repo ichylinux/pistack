@@ -16,6 +16,10 @@ fail() {
   exit 1
 }
 
+# テスト全体の壁時計。待ちが間欠的に伸びる回帰を失敗にする。
+SECONDS=0
+MAX_SECONDS=15
+
 HOST="$(bash -c "source '$CLAIM'; claim_self_host")"
 [[ -n "$HOST" ]] || fail "hostname is empty"
 
@@ -34,15 +38,13 @@ nums_of() { # <dir> <slug>
   printf '%s' "$out" | sed '/^$/d' | sort -n | tr '\n' ' '
 }
 
+# 使われていない大きい pid を返す。子を起こして殺す方式は wait が子の終了まで
+# 戻らないことがあり、終了直後の pid は再利用されて生きていると誤認される。
 dead_pid() {
-  local p
-  sleep 30 >/dev/null 2>&1 &
-  p=$!
-  kill "$p" 2>/dev/null || true
-  wait "$p" 2>/dev/null || true
-  if kill -0 "$p" 2>/dev/null; then
-    fail "pid $p is still alive"
-  fi
+  local p=2147483647
+  while kill -0 "$p" 2>/dev/null; do
+    p=$((p - 1))
+  done
   printf '%s\n' "$p"
 }
 
@@ -170,11 +172,7 @@ done
 
 # 死んだ採番ロックを 8 プロセスが同時に奪っても NNN は一意。3 回反復し、
 # 毎回 新しいディレクトリと死んだ meta を作る。奪取の作業用ディレクトリ（.steal）も残さない。
-# pid は使われていない大きい値にする。終了直後の pid は再利用され、生きていると誤認される。
-dead=2147483647
-while kill -0 "$dead" 2>/dev/null; do
-  dead=$((dead - 1))
-done
+dead="$(dead_pid)"
 round=0
 while ((round < 3)); do
   d="$tmpd/stalepar-$round"
@@ -270,5 +268,7 @@ bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-fm.lock'"
 mkdir -p "$d/claims/num-empty.lock"
 bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-empty.lock'"
 [[ ! -e "$d/claims/num-empty.lock" ]] || fail "clear_empty left an empty lock"
+
+(( SECONDS < MAX_SECONDS )) || fail "test took ${SECONDS}s (limit ${MAX_SECONDS}s)"
 
 echo "test-number-lock: OK"
