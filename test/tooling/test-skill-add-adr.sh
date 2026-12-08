@@ -22,9 +22,20 @@ index="docs/adr/README.md"
 has "$adr" 'genre: "スキルの追加"'
 has "$adr" 'slug: "skill-add"'
 has "$adr" '## ADR-001 スキルを追加する手順は README に置かず、この決定に残す'
-[[ "$(grep -c '^## ADR-' "$adr")" -eq 1 ]] || fail "expected one ADR"
-if grep -qF -- '- source:' "$adr"; then
-  fail "$adr must not record a source"
+has "$adr" '## ADR-002 README の英語版を同期する規則は README に書かず、この決定に残す'
+[[ "$(grep -c '^## ADR-' "$adr")" -eq 2 ]] || fail "expected two ADRs in skill-add.md"
+adr001="$(awk 'BEGIN { p=0 } /^## ADR-001 / { p=1; print; next } /^## / { if (p) exit } p { print }' "$adr")"
+[[ -n "$adr001" ]] || fail "missing ADR-001 section"
+if printf '%s\n' "$adr001" | grep -qF -- '- source:'; then
+  fail "ADR-001 must not record a source"
+fi
+en_readme="README.en.md"
+sync_rule='README.md を変えるときは、同じ変更で README.en.md も更新する'
+if grep -qF -- "$sync_rule" "$readme"; then
+  fail "README still has the en sync rule"
+fi
+if grep -qF -- "$sync_rule" "$en_readme"; then
+  fail "README.en still has the en sync rule"
 fi
 
 for phrase in \
