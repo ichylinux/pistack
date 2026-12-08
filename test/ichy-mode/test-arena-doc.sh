@@ -63,4 +63,13 @@ has "$HOSTS" "arena.sh task graft" "Cursor arena procedure should give the graft
 has "$HOSTS" "prepare --cwd <cwd> --parent" "Cursor prepare should pass --parent"
 has "$MODE" "status: skipped" "arena section should say what to do when prepare fails"
 
+# Cursor の C3〜C7 の各 Task は prompt の先頭に Read 行を持つ。主作業ツリーの確認は diff のハッシュも比べる
+for step in C3 C4 C6 C7; do
+  line="$(grep -F -- "- ${step}（" "$HOSTS" || true)"
+  [[ -n "$line" ]] || fail "hosts.md has no ${step} line"
+  [[ "$line" == *'before anything else.'* ]] || fail "${step} Task prompt should start with the Read line"
+done
+has "$HOSTS" 'git diff HEAD | sha256sum' "Cursor arena should compare the main worktree diff hash"
+has "$HOSTS" "失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いとき" "Cursor arena should define a failed Task return"
+
 echo "test-arena-doc: OK"
