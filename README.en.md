@@ -1,0 +1,195 @@
+[日本語](README.md) | English
+
+# pistack
+
+ichy's skill stack for Pi / Cursor / Claude Code. The skill sources are managed in this repository. For Pi, they are used by symlinking them into `~/.agents/skills/`.
+
+## Origin
+
+Started, inspired by [poteto](https://github.com/poteto) (Lauren Tan)'s [pstack](https://github.com/cursor/plugins/tree/main/pstack) (inside the Cursor plugins repository).
+
+pstack collects skills in a single directory and distributes them as an agent plugin (`/add-plugin pstack`, etc.). Pi has no plugin mechanism, so pistack distributes the skills in this repository by symlinking them into `~/.agents/skills/`.
+
+The code in this repository is an original implementation. Where the wording or design of an upstream file was used as a reference, the top of that file gives the source (repository URL and MIT notice). The upstream pstack skills and design philosophy are used as references, but this is not a copy of upstream.
+
+## Layout
+
+```
+pistack/
+├── .cursor/
+│   └── agents/                 # links to ../../agents/<worker>.md (five workers, for Cloud Agents)
+├── agents/
+│   ├── ichy-execute.md
+│   ├── ichy-review.md
+│   ├── ichy-fix.md
+│   ├── ichy-retrospective.md
+│   └── ichy-cleanup.md
+├── shared/
+│   └── hosts.md                # source of truth for host differences (Pi / Cursor / Claude Code)
+├── scripts/
+│   ├── link.sh                 # links skills to all three hosts, agents to Cursor and Claude Code, extensions to Pi
+│   └── verify.sh               # machine checks: README lists, ignore rules, links, test/*/test-*.sh
+├── extensions/
+│   └── pistack-title.ts        # shows the most recent pistack skill in the terminal title (Pi only)
+├── test/
+│   ├── <skill-name>/           # regression tests for skill scripts (test-*.sh only directly in this directory)
+│   └── tooling/                # reserved name: tests for repository tooling (verify, etc.)
+├── .pistack/                   # namespace root
+│   ├── sessions/               # REVIEW / SPEC / ASK
+│   ├── claims/                 # owners of running sessions (not committed to the repository)
+│   └── retrospecives/          # RETRO (ichy-retrospective)
+└── skills/
+    └── <skill-name>/
+        ├── SKILL.md
+        ├── HOSTS.md            # symlink to ../../shared/hosts.md
+        └── scripts/            # optional (tests go under test/)
+```
+
+Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/` under the same root. Do not share the namespace root with other pistack directories.
+
+## Setup
+
+```bash
+./scripts/link.sh --dry-run   # check
+./scripts/link.sh             # link
+./scripts/link.sh --unlink    # unlink
+./scripts/verify.sh           # machine checks (external URLs with --links)
+```
+
+- Skills: `~/.agents/skills/<name>` (changeable with `PI_SKILLS_DIR`) → registered as `/skill:<name>` (`enableSkillCommands` defaults to true)
+- Extensions: `~/.pi/agent/extensions/<file>.ts` (changeable with `PI_EXTENSIONS_DIR`). `link.sh` links each `extensions/*.ts` / `*.js` as one extension per file
+- Cursor skills: `~/.cursor/skills/<name>` (changeable with `CURSOR_SKILLS_DIR`)
+- Cursor agents: `~/.cursor/agents/<stem>.md` (changeable with `CURSOR_AGENTS_DIR`). `link.sh` links the five worker `.md` files
+- Claude Code skills: `~/.claude/skills/<name>` (changeable with `CLAUDE_SKILLS_DIR`) → resolved as `/skill-<name>`
+- Claude Code agents: `~/.claude/agents/<stem>.md` (changeable with `CLAUDE_AGENTS_DIR`). `link.sh` links the five worker `.md` files
+- Host differences (invocation syntax, how child processes are started, Task parameters, model resolution, no-nesting, link targets) are defined in `shared/hosts.md`. Each skill reads the `HOSTS.md` (a symlink) in its own directory
+- To apply changes to Pi, run `/reload` (or restart). Typing `/skill:` in the editor shows it as a completion candidate.
+- `scripts/verify.sh` must also run under bash 3.2 (the macOS default). Bash 4+ syntax makes `verify.sh` FAIL, and under `set -u` an empty array expansion `"${arr[@]}"` is an error in bash 3.2. The extension regression tests require node 22.6+ (TypeScript stripping). To check this locally:
+
+  ```bash
+  ./scripts/verify-bash32.sh   # requires docker. Runs verify.sh inside a container
+  ```
+
+Notes for Cursor:
+
+- Not distributed as a `.cursor-plugin`. Only the user-directory links made by `link.sh` and the symlinks to `.cursor/agents/` in the repository are distributed
+- The repository does not contain `.cursor/skills` for skills (so no duplicate copy that has no effect after cloning). After `link.sh`, skills are read from the links at `~/.cursor/skills` and `~/.agents/skills`
+- Cloud Agents do not read `~/.cursor/agents`. The worker `.md` files need the project's `.cursor/agents/` links (the link to `CURSOR_AGENTS_DIR` above is for the local editor)
+- Cursor also reads `~/.agents/skills`. Linking to both may show the same name twice in the local skill menu. Invoke skills as given in each skill heading (Pi uses `/skill:<name>`, Cursor uses `/ichy-*`)
+
+Notes for Claude Code:
+
+- Skills are invoked from `~/.claude/skills/<name>` as `/skill-<name>` (resolved in the `/skill-<name>` form, as described in the `--bare` option in `claude --help`)
+- Host detection uses the `CLAUDECODE` env var. Claude has Task + `subagent_type`, so judging the host as Cursor without checking `CLAUDECODE` first would be a misidentification (the order is in `shared/hosts.md`)
+- Child processes are started with the `Agent` tool (`Task` is an alias since 2.1.63). `subagent_type` is the `name` in `agents/*.md`
+- Preventing nesting is enforced mechanically by `disallowedTools: Agent` in `agents/*.md`. Cursor drops this unknown key, so the shared file can stay as it is
+- A `model` can be passed per Task call. Priority: `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > inherited from the parent. Configure it with the `[claude]` section of `ichy-setup`
+- Verified on the real CLI (2.1.332): from `claude -p`, `Agent` was called once with `subagent_type: ichy-review` and `model: haiku`. The child returned `NO_NEST` (it has no `Agent` / `Task` and only `Read`). The per-Task `model` was accepted, and `disallowedTools: Agent` worked
+
+## Skill display in the title
+
+`extensions/pistack-title.ts` shows the most recently run pistack skill and that session's model in the terminal window title. It puts a status symbol in front. While running it shows `●`; when waiting for input (completion is the same) it shows `✓`. The skill name and model are not reset after the run ends. The exception is only while ichy-mode is running a child: during that time the title switches to the child's skill name and model, and when the child finishes it goes back to the parent's most recent skill and model. While the child is running the leading mark is `●`. After switching back, the mark is `●` if the parent is still running at that moment, or `✓` if it has settled.
+
+```text
+π - pistack                    # no skill run yet (Pi's default title. The extension leaves it alone)
+● π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # session running (● for any run, not only pistack. Shows the most recent skill)
+✓ π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # waiting for input (completion is the same. Skill name and model are kept)
+● π - pistack · ichy-execute cursor/grok-4.7@500k high  # a child of ichy-mode is running (the overlay takes priority)
+```
+
+- Only skills loaded from `skills/` in this repository are covered (other skills such as `gsd-*` are not shown). Sessions where the skill is not linked show nothing
+- The model is built as `<provider>/<model> <effort>` from `ctx.model`'s provider / id and `ctx.thinkingLevel`. If the thinking level is empty, it is just `<provider>/<model>`, with no trailing space. If there is no model, or the provider / id is empty, the title stays `<base> · <skill>`. Control characters are removed before inserting. Changes made with `/model` and Ctrl+P (`model_select`) or the thinking level (`thinking_level_select`) are rewritten immediately
+- Shown when Pi expands the `/skill:<name>` you sent (since it appears once the run starts, input that was not executed, for example because of an authentication error, does not show it), and when the model successfully reads that skill's `SKILL.md` (implicit invocation). A failed read does not show it
+- When the agent settles (`agent_settled`), the title is not reset: the most recent skill name and model stay, and only the leading mark changes from `●` to `✓`. Even when tmux's `rename-window` or another external tool changes the title, the title is restored on the next run. Each time a run starts, the most recent skill name and model are rewritten with `●`. The title remains until another pistack skill starts or the extension is recreated by `/reload` / session switch. When the UI is present and stdout is a TTY, the extension writes `CSI 22 t` once to the title stack at the first `session_start` in the process, and at exit (when the `session_shutdown` reason is `quit`) it writes Pi's default title and then `CSI 23 t` once. On terminals that support it, the title returns to what it was before Pi started. It is not restored after an abnormal exit. On terminals that do not support it, the sequences are ignored and the default title written at exit remains. `/reload` and session switches do not push again, and the title is not restored for anything other than `quit`. No sequences are written when stdout is not a TTY or when there is no UI
+- `/name` is applied immediately (`session_info_changed`). Session switches and `/reload` create a new extension instance, so no reapplication is needed
+- "Running" is an approximation based on `/skill:` invocations and reads of `SKILL.md`. So if the model reads `SKILL.md` only for an explanation, it still shows and stays
+- The title prefix copies Pi's default title (`π - <session> - <dir>`). With a rebranded distribution (where `piConfig.name` is set) the prefix differs from Pi's, and only the title during a skill run becomes `π - ...`
+- The child Pi processes that `ichy-mode` starts run with `--mode text` (no UI), and they do not touch the title. Only while a child runs, the parent replaces the title with the child's skill name and model, and the leading mark is `●`. When the child finishes, control returns to ichy-mode. The title it returns to includes the parent's model at that point. The mark on return is `●` if the parent is still running, or `✓` after `agent_settled`. If another pistack skill became active during the overlay, the return target is that skill. The child's values go through a state file, which is deleted when the child exits. A file left behind by a forced termination is ignored after the deadline written by dispatch (`--timeout` + 60 seconds). A file without a deadline is ignored 6 hours after its last update. The policy of keeping the most recent skill name and model is not used for this replacement. The format and mechanism are unchanged
+- To disable it, remove the link at `~/.pi/agent/extensions/pistack-title.ts` (`./scripts/link.sh --unlink` also removes the skills, so use `rm ~/.pi/agent/extensions/pistack-title.ts`)
+
+## Skills
+
+Procedures are written in each `skills/<name>/SKILL.md`. This list only states what each skill does.
+
+### ichy-adr
+
+Distills RETRO decisions into per-genre ADRs and updates the canonical `docs/adr` files and index. It writes only clear decisions whose background and reasons explain why the response was chosen. RETROs that have been evaluated are deleted. When settings exist, it syncs only the canonical genre files whose content changed to the translation, and updates the translation index and the links from the canonical index. In Pi use `/skill:ichy-adr`, in Cursor `/ichy-adr`, and in Claude Code `/skill-ichy-adr`.
+
+[skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
+
+### ichy-ask
+
+Records questions and answers in an ASK file. It does not implement, review, or fix anything. In Pi use `/skill:ichy-ask`, in Cursor `/ichy-ask`, and in Claude Code `/skill-ichy-ask`.
+
+[skills/ichy-ask/SKILL.md](skills/ichy-ask/SKILL.md)
+
+### ichy-cleanup
+
+Deletes finished sessions (SPEC, REVIEW, and ASK files with the same title). Unfinished sessions are kept. In Pi use `/skill:ichy-cleanup`, in Cursor `/ichy-cleanup`, and in Claude Code `/skill-ichy-cleanup`.
+
+[skills/ichy-cleanup/SKILL.md](skills/ichy-cleanup/SKILL.md)
+
+### ichy-execute
+
+Turns a request into a SPEC and does the first implementation from that spec. In Pi use `/skill:ichy-execute`, in Cursor `/ichy-execute`, and in Claude Code `/skill-ichy-execute`.
+
+[skills/ichy-execute/SKILL.md](skills/ichy-execute/SKILL.md)
+
+### ichy-fix
+
+Fixes the open findings of an `ichy-review` report, verifies them, and records the result in the report. In Pi use `/skill:ichy-fix`, in Cursor `/ichy-fix`, and in Claude Code `/skill-ichy-fix`.
+
+[skills/ichy-fix/SKILL.md](skills/ichy-fix/SKILL.md)
+
+### ichy-mode
+
+Breaks down a request and starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, then returns only the results. Tests and verification are run by the implementer of each step (the child), and the PdM checks their results. Before each child starts, the user is told in one sentence which role, step, and provider/model/effort it uses. In Pi use `/skill:ichy-mode`, in Cursor `/ichy-mode`, and in Claude Code `/skill-ichy-mode`.
+
+[skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md)
+
+### ichy-retrospective
+
+Records the decisions and lessons of a finished session in a RETRO. Only one RETRO is kept per title, and later sessions append to it. Session files are not deleted here; `ichy-cleanup` does the deletion. In Pi use `/skill:ichy-retrospective`, in Cursor `/ichy-retrospective`, and in Claude Code `/skill-ichy-retrospective`.
+
+[skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
+
+### ichy-review
+
+Reviews code, diffs, documents, and designs. Details are kept in the report, and the chat gets only a summary. In Pi use `/skill:ichy-review`, in Cursor `/ichy-review`, and in Claude Code `/skill-ichy-review`.
+
+[skills/ichy-review/SKILL.md](skills/ichy-review/SKILL.md)
+
+### ichy-setup
+
+Sets the models and thinking levels used by the PdM, the implementer, and the reviewer. It writes the ADR canonical language and the translation language and directory to the project's `.pistack/config`. This is separate from the model settings. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup`, and in Claude Code `/skill-ichy-setup`.
+
+[skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
+
+## Session flow
+
+This diagram is an explanation. The authoritative procedure is [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md). The entry point is `ichy-mode`. The workers in the diagram are subagents that `ichy-mode` starts one level down, and only the ASK written at the early gate is written by `ichy-mode` itself. Exceptions are described in the authoritative procedure.
+
+```mermaid
+stateDiagram-v2
+  state "ichy-mode (PdM)" as mode
+  state "Early gate (PdM writes the ASK)" as gate
+  state "ichy-execute" as execute
+  state "ichy-review" as review1
+  state "ichy-fix" as fix
+  state "ichy-review" as review2
+  state "ichy-retrospective" as retro
+  state "ichy-cleanup" as cleanup
+  [*] --> mode
+  mode --> gate
+  gate --> execute
+  execute --> review1
+  review1 --> fix
+  fix --> review2
+  review2 --> retro
+  retro --> cleanup
+  cleanup --> [*]
+```
+
+## License
+
+See [MIT](LICENSE).

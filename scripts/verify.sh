@@ -34,6 +34,13 @@ ok() {
   echo "verify: OK: $*"
 }
 
+# 検証対象の README は日本語版（README.md）と英語版（README.en.md）。英語版は必須。
+# 引数の label は表示用（日本語版は "README"、英語版は "README.en"）。
+require_readmes() {
+  [[ -f "$ROOT/README.md" ]] || fail "README.md not found"
+  [[ -f "$ROOT/README.en.md" ]] || fail "README.en.md not found (English README is required)"
+}
+
 run_link_checks() {
   if ! command -v curl >/dev/null 2>&1; then
     fail "curl required for link checks"
@@ -44,10 +51,17 @@ run_link_checks() {
       2*) ok "link $code $url" ;;
       *) fail "link $code $url" ;;
     esac
-  done < <(grep -oE 'https://[^ )]+' README.md | sort -u)
+  done < <(
+    for readme in README.md README.en.md; do
+      grep -oE 'https://[^ )]+' "$readme" || true
+    done | sort -u
+  )
 }
 
+# run_readme_relative_link_checks <readme-file> <label>
 run_readme_relative_link_checks() {
+  local readme="$1"
+  local label="$2"
   local checked=0
   local target
   while IFS= read -r target; do
@@ -56,28 +70,54 @@ run_readme_relative_link_checks() {
       \#* | http://* | https://* | mailto:* | /* ) continue ;;
     esac
     checked=$((checked + 1))
-    [[ -e "$ROOT/$target" ]] || fail "README relative link not found: $target"
-    ok "README relative link: $target"
+    [[ -e "$ROOT/$target" ]] || fail "$label relative link not found: $target"
+    ok "$label relative link: $target"
   done < <(
     # コードフェンス内の Markdown 例はリンクとして扱わない
-    awk '/^[[:space:]]*(```|~~~)/ { fence = !fence; next } !fence' README.md |
+    awk '/^[[:space:]]*(```|~~~)/ { fence = !fence; next } !fence' "$readme" |
       grep -oE '\]\([^)]+\)' |
       # ](URL "title") は URL だけにする
       sed -e 's/^](//' -e 's/)$//' -e 's/[[:space:]].*$//' |
       sort -u
   )
   if [[ "$checked" -eq 0 ]]; then
-    ok "README relative links: none"
+    ok "$label relative links: none"
   else
-    ok "README relative links: $checked checked"
+    ok "$label relative links: $checked checked"
   fi
 }
 
+# check_readme_skills <readme-file> <section-heading-regex> <label>
+# skills/ 直下のディレクトリ名と、README の見出し節内の ### 見出しを突合する
+check_readme_skills() {
+  local readme="$1"
+  local heading_re="$2"
+  local label="$3"
+  local readme_skills
+  readme_skills="$(awk -v re="$heading_re" '
+    $0 ~ re { f=1; next }
+    /^## / && f { exit }
+    f && /^### / { sub(/^### /, ""); print }
+  ' "$readme" | sort)"
+
+  if [[ -z "$skill_dirs" ]]; then
+    fail "no skills under skills/"
+  fi
+
+  diff <(printf '%s\n' "$skill_dirs") <(printf '%s\n' "$readme_skills") \
+    >/dev/null || fail "skills/ dirs and $label skill list differ"
+
+  ok "skills/ matches $label skill list"
+}
+
 if [[ "$links_only" -eq 1 ]]; then
+  require_readmes
   run_link_checks
   echo "verify: all link checks passed"
   exit 0
 fi
+
+require_readmes
 
 git check-ignore -q tmp || fail "tmp should be ignored"
 if git check-ignore -q tmpfoo 2>/dev/null; then
@@ -109,24 +149,13 @@ else
   ok "README links skipped (use --links or --links-only to check)"
 fi
 
-run_readme_relative_link_checks
+run_readme_relative_link_checks README.md README
+run_readme_relative_link_checks README.en.md README.en
 
-# skills/*/ と README「## スキル一覧」内の ### 見出しのみ突合
+# skills/*/ と各 README の見出し節（日本語版「## スキル一覧」、英語版「## Skills」）内の ### 見出しのみ突合
 skill_dirs="$(find skills -mindepth 1 -maxdepth 1 -type d | sed 's#.*/##' | sort)"
-readme_skills="$(awk '
-  /^## スキル一覧$/ { f=1; next }
-  /^## / && f { exit }
-  f && /^### / { sub(/^### /, ""); print }
-' README.md | sort)"
-
-if [[ -z "$skill_dirs" ]]; then
-  fail "no skills under skills/"
-fi
-
-diff <(printf '%s\n' "$skill_dirs") <(printf '%s\n' "$readme_skills") \
-  >/dev/null || fail "skills/ dirs and README skill list differ"
-
-ok "skills/ matches README skill list"
+check_readme_skills README.md '^## スキル一覧$' README
+check_readme_skills README.en.md '^## Skills$' README.en
 
 # test/<name>/ の name は skills/* と一致するか、予約名 tooling のみ。symlink は深さ無制限で禁止
 test_dirs="$(

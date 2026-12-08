@@ -135,3 +135,13 @@ slug: "verify"
 - 理由: ドキュメントへの追記のたびにテストが壊れるのを防ぐ。
 - 影響: 以後の hosts.md や SKILL.md への追記で、これらのテストは行番号起因では落ちない。
 
+## ADR-014 verify.sh は README.en.md を必須ファイルとし、README.md と同じ検証をかける
+
+- id: ADR-014
+- status: accepted
+- source: readme英語版 D-002
+- 背景: verify.sh は README.md についてだけ、スキル一覧（`### ` 見出し）と skills/ 直下の一致、相対リンクの実在、`--links` / `--links-only` の外部 URL を検査していた。
+- 決定: 同じ検証を README.en.md にもかける（英語版のスキル節は `## Skills`）。README.en.md が無いと verify は FAIL する。検査は対象ファイルと表示名を引数に取る関数にまとめ、両版を同じ経路に通す。
+- 理由: スキルを追加・改名したとき、英語版のスキル一覧の更新漏れとリンク切れを機械で検出するため（ユーザの確定）。英語版を任意（無ければ skip）にすると、英語版の消し忘れや欠落を検出できないため必須にした。
+- 影響: verify.sh とそのテストの skeleton は README.en.md を前提にする。スキルの追加・改名では両 README の更新が必要になり、片方だけだと verify が FAIL する。外部 URL の検査対象が README.en.md の分だけ増える。
+

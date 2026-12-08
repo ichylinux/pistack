@@ -116,6 +116,7 @@
 | ichy-setup のホスト別設定 | [ADR-006](setup.md#adr-006-staff-の入居条件は判断の所在であり、作業の軽重ではない) | staff の入居条件は判断の所在であり、作業の軽重ではない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-007](setup.md#adr-007-ロールを足すときはモデル値も同時に決め、実投入は-pdm-に任せる) | ロールを足すときはモデル値も同時に決め、実投入は PdM に任せる | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
+| スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-001](title.md#adr-001-io-は-nodefs-の-default-export-のプロパティ経由で呼ぶ) | IO は node:fs の default export のプロパティ経由で呼ぶ | accepted | title.md |
 | pistack タイトル拡張 | [ADR-002](title.md#adr-002-size-だけの変化は新規断言せず、mtime-と-size-をキャッシュキーにし続ける) | size だけの変化は新規断言せず、mtime と size をキャッシュキーにし続ける | accepted | title.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
@@ -148,3 +149,4 @@
 | 検証と文書契約 | [ADR-011](verify.md#adr-011-verify-bash32-のコンテナに-python3-を入れる) | verify-bash32 のコンテナに python3 を入れる | accepted | verify.md |
 | 検証と文書契約 | [ADR-012](verify.md#adr-012-ホスト固有の語は-sharedhostsmd-にだけ置き、skillmd-には書かない) | ホスト固有の語は shared/hosts.md にだけ置き、SKILL.md には書かない | accepted | verify.md |
 | 検証と文書契約 | [ADR-013](verify.md#adr-013-ドキュメントの行番号を固定したテストは、内容の検査に直す) | ドキュメントの行番号を固定したテストは、内容の検査に直す | accepted | verify.md |
+| 検証と文書契約 | [ADR-014](verify.md#adr-014-verifysh-は-readmeenmd-を必須ファイルとし、readmemd-と同じ検証をかける) | verify.sh は README.en.md を必須ファイルとし、README.md と同じ検証をかける | accepted | verify.md |

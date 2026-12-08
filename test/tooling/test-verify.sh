@@ -37,6 +37,13 @@ EOF
 
 ### $skill
 EOF
+  cat >"$d/README.en.md" <<EOF
+# mini
+
+## Skills
+
+### $skill
+EOF
   printf '%s\n' '#!/usr/bin/env bash' 'true' >"$d/skills/$skill/scripts/stub.sh"
   chmod +x "$d/skills/$skill/scripts/stub.sh"
   git -C "$d" init -q
@@ -453,6 +460,117 @@ EOF
   [[ "$ec" -ne 0 ]] || fail "broken list-findings should fail verify"
 }
 
+# README.en.md が無い → FAIL（英語版は必須）
+case_en_readme_missing() {
+  local d="$tmpd/case-en-missing"
+  skeleton_repo "$d"
+  rm -f "$d/README.en.md"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "(en-missing) verify should fail without README.en.md"
+  assert_contains "$out" "README.en.md" "(en-missing) message"
+}
+
+# README.en.md の「## Skills」節と skills/ の不一致 → FAIL
+case_en_skill_mismatch() {
+  local d="$tmpd/case-en-skill"
+  skeleton_repo "$d"
+  mkdir -p "$d/skills/ichy-other/scripts"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  # 日本語版には ichy-other の ### があり、英語版には無い（英語版だけ不一致にする）
+  printf '\n### ichy-other\n' >>"$d/README.md"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "(en-skill) verify should fail when README.en.md misses a skill"
+  assert_contains "$out" "README.en skill list differ" "(en-skill) message"
+}
+
+# 英語版の ## Skills 節は、日本語版の見出しでは代わりにならない
+case_en_skill_heading_required() {
+  local d="$tmpd/case-en-heading"
+  skeleton_repo "$d"
+  cat >"$d/README.en.md" <<EOF
+# mini
+
+## スキル一覧
+
+### ichy-fix
+EOF
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "(en-heading) README.en.md must use ## Skills"
+  assert_contains "$out" "README.en skill list differ" "(en-heading) message"
+}
+
+# 英語版の相対リンクが無ければ FAIL、実在すれば OK
+case_en_relative_link_missing() {
+  local d="$tmpd/case-en-rel-miss"
+  skeleton_repo "$d"
+  printf '\n[x](MISSING.md)\n' >>"$d/README.en.md"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "(en-rel-miss) broken English relative link should fail verify"
+  assert_contains "$out" "README.en relative link not found: MISSING.md" "(en-rel-miss) message"
+}
+
+case_en_relative_link_ok() {
+  local d="$tmpd/case-en-rel-ok"
+  skeleton_repo "$d"
+  printf '\n[LICENSE](LICENSE)\n' >>"$d/README.en.md"
+  touch "$d/LICENSE"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  out="$(run_verify "$d")" || fail "(en-rel-ok) English relative link should pass"
+  assert_contains "$out" "README.en relative link: LICENSE" "(en-rel-ok) message"
+}
+
+# --links-only は README.md と README.en.md の外部 URL を両方検査する（curl はスタブ）
+case_en_links_only() {
+  local d="$tmpd/case-en-links"
+  local stub="$tmpd/stub-bin"
+  local log="$tmpd/curl-calls.log"
+  skeleton_repo "$d"
+  printf '\n[ja](https://ja-only.example/)\n' >>"$d/README.md"
+  printf '\n[en](https://en-only.example/)\n' >>"$d/README.en.md"
+  mkdir -p "$stub"
+  cat >"$stub/curl" <<EOF
+#!/usr/bin/env bash
+echo "\$*" >>"$log"
+printf '200'
+EOF
+  chmod +x "$stub/curl"
+  out="$(cd "$d" && PATH="$stub:$PATH" ./scripts/verify.sh --links-only 2>&1)" \
+    || fail "(en-links) --links-only should pass with stub curl"
+  assert_contains "$out" "all link checks passed" "(en-links) final message"
+  grep -qF 'https://en-only.example/' "$log" || fail "(en-links) English README URL must be checked"
+  grep -qF 'https://ja-only.example/' "$log" || fail "(en-links) Japanese README URL must be checked"
+}
+
 case_a
 case_b
 case_c
@@ -474,5 +592,11 @@ case_readme_relative_link_skip
 case_readme_relative_link_mixed
 case_readme_relative_link_markdown_edges
 case_skill_script_regression
+case_en_readme_missing
+case_en_skill_mismatch
+case_en_skill_heading_required
+case_en_relative_link_missing
+case_en_relative_link_ok
+case_en_links_only
 
 echo "test-verify: all passed"
