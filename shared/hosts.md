@@ -74,7 +74,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 ### pi（`dispatch.sh`）
 
 1. 明示 env: `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`
-2. `models.conf` の `[pi]`（`ichy-models.sh get <role> provider|model|thinking`）
+2. `models.conf` の `[pi]`（`ichy-models.sh get <role> provider|model|thinking`）。ロールに `<role>_pool` があれば、provider / model / thinking はその先頭エントリ（`provider/model@effort`）から決まる。pool が無いロールは単一値を使う。
 3. 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`
 
 `provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。`inherit` は未設定と同じ扱いで argv に入れない。

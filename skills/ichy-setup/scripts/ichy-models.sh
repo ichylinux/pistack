@@ -4,8 +4,8 @@
 #   ichy-models.sh show [--host pi|cursor|claude]
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
-#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback> [--host H]
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--claude-model S] [--fallback LIST] [--inherit] [--check] [--host H]
+#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback|pool> [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--claude-model S] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
@@ -36,13 +36,18 @@
 # model: model=inherit does not satisfy that, and set/validate reject it.
 # fallback is the exception: inherit is one list entry, so get prints it and
 # exits 0. An unset fallback still exits 1. launch never puts fallback in argv.
+# pool is the per-role candidate list on the pi host: provider/model[@effort],
+# comma-separated, concrete entries only. When a role has a pool, its first
+# entry is the primary: get, launch, and dispatch read provider / model /
+# thinking from it (thinking is unset when the entry has no @effort). A role
+# without a pool keeps reading the single provider / model / thinking values.
 #
 # Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
 #       3 prerequisite missing (pi for --check)
 set -euo pipefail
 
 ROLES="pdm implementer reviewer techlead staff"
-FIELDS="provider model thinking cursor_model claude_model fallback"
+FIELDS="provider model thinking cursor_model claude_model fallback pool"
 HOSTS="pi cursor claude"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 # A stored value that means "inherit the parent session".
@@ -269,6 +274,92 @@ fallback_is_inherit_only() { # <value>
   return 0
 }
 
+# pool is provider/model or provider/model@effort, comma-separated, in order.
+# Spaces around commas are accepted. An empty piece, an entry without a model
+# part, more than one @, and an effort outside THINKING_LEVELS are invalid. inherit is not a
+# pool entry (it has no provider part).
+normalize_pool() { # <value>; prints the canonical list or returns 1
+  local raw="$1" rest entry out="" prov_model effort
+  rest="$raw"
+  while true; do
+    entry="${rest%%,*}"
+    if [[ "$rest" == *","* ]]; then
+      rest="${rest#*,}"
+      # A comma with nothing after it is an empty trailing piece.
+      [[ -n "${rest//[[:space:]]/}" ]] || return 1
+    else
+      rest=""
+    fi
+    while [[ "$entry" == [[:space:]]* ]]; do
+      entry="${entry#?}"
+    done
+    while [[ "$entry" == *[[:space:]] ]]; do
+      entry="${entry%?}"
+    done
+    [[ -n "$entry" ]] || return 1
+    prov_model="$entry"
+    if [[ "$entry" == *@* ]]; then
+      prov_model="${entry%@*}"
+      effort="${entry##*@}"
+      [[ -n "$effort" ]] || return 1
+      is_thinking "$effort" || return 1
+    fi
+    # Only one @ separates the effort; a second one would leak into the model.
+    [[ "$prov_model" != *@* ]] || return 1
+    [[ "$prov_model" == */* ]] || return 1
+    [[ -n "${prov_model%%/*}" && -n "${prov_model#*/}" ]] || return 1
+    check_token "${prov_model%%/*}" || return 1
+    check_token "${prov_model#*/}" || return 1
+    if [[ -n "$out" ]]; then
+      out="$out,$entry"
+    else
+      out="$entry"
+    fi
+    [[ -n "$rest" ]] || break
+  done
+  printf '%s\n' "$out"
+}
+
+check_pool() { # <value>
+  normalize_pool "$1" >/dev/null
+}
+
+# The first pool entry is the pi primary. Prints provider, model, or thinking.
+# thinking fails when the entry has no @effort.
+pool_primary() { # <pool> <provider|model|thinking>
+  local first prov_model effort=""
+  first="${1%%,*}"
+  prov_model="$first"
+  if [[ "$first" == *@* ]]; then
+    prov_model="${first%@*}"
+    effort="${first##*@}"
+  fi
+  case "$2" in
+    provider) printf '%s\n' "${prov_model%%/*}" ;;
+    model) printf '%s\n' "${prov_model#*/}" ;;
+    thinking)
+      [[ -n "$effort" ]] || return 1
+      printf '%s\n' "$effort"
+      ;;
+    *) return 1 ;;
+  esac
+}
+
+# The value dispatch and launch use. With a pool, provider / model / thinking
+# come from its first entry; otherwise they are the stored single values.
+resolve_value() { # <role> <field>; fails when unset/empty
+  local role="$1" field="$2" pool
+  case "$field" in
+    provider | model | thinking)
+      if pool="$(read_value "$role" pool)"; then
+        pool_primary "$pool" "$field" || return 1
+        return 0
+      fi
+      ;;
+  esac
+  read_value "$role" "$field"
+}
+
 read_value() { # <role> <field>; fails when unset/empty
   local role="$1" field="$2" file key section current place line k found
   file="$(config_path)"
@@ -411,9 +502,9 @@ write_value() { # <role> <field> <value>; an empty value removes the key
 
 launch_line() { # <role>
   local role="$1" p m t line
-  p="$(read_value "$role" provider || true)"
-  m="$(read_value "$role" model || true)"
-  t="$(read_value "$role" thinking || true)"
+  p="$(resolve_value "$role" provider || true)"
+  m="$(resolve_value "$role" model || true)"
+  t="$(resolve_value "$role" thinking || true)"
   # An inherited value is not a concrete value; it never reaches argv.
   if is_inherit "$p"; then p=""; fi
   if is_inherit "$m"; then m=""; fi
@@ -432,35 +523,42 @@ launch_line() { # <role>
 }
 
 launch_line_if_safe() {
-  local role="$1" p m t c d fb
-  p="$(read_value "$role" provider || true)"
-  m="$(read_value "$role" model || true)"
-  t="$(read_value "$role" thinking || true)"
+  local role="$1" p m t c d fb pl
+  p="$(resolve_value "$role" provider || true)"
+  m="$(resolve_value "$role" model || true)"
+  t="$(resolve_value "$role" thinking || true)"
   c="$(read_value "$role" cursor_model || true)"
   d="$(read_value "$role" claude_model || true)"
   fb="$(read_value "$role" fallback || true)"
+  pl="$(read_value "$role" pool || true)"
   if [[ -n "$p" ]] && ! is_inherit "$p"; then check_token "$p" || return 1; fi
   if [[ -n "$m" ]] && ! is_inherit "$m"; then check_token "$m" || return 1; fi
   if [[ -n "$t" ]] && ! is_inherit "$t"; then check_thinking "$t" || return 1; fi
   if [[ -n "$c" ]] && ! is_inherit "$c"; then check_token "$c" || return 1; fi
   if [[ -n "$d" ]] && ! is_inherit "$d"; then check_token "$d" || return 1; fi
   if [[ -n "$fb" ]] && ! check_fallback "$fb"; then return 1; fi
+  if [[ -n "$pl" ]] && ! check_pool "$pl"; then return 1; fi
   if [[ -n "$p" ]] && ! is_inherit "$p" && { [[ -z "$m" ]] || is_inherit "$m"; }; then return 1; fi
   launch_line "$role"
 }
 
 show_pi_section() {
-  local label role p m t fb
+  local label role p m t fb pl
   label="$1"
   printf '\n[pi] provider / model / effort（%s）\n' "$label"
   printf '%-12s %-16s %-40s %-8s\n' role provider model effort
   for role in $ROLES; do
-    p="$(read_value "$role" provider || true)"
-    m="$(read_value "$role" model || true)"
-    t="$(read_value "$role" thinking || true)"
+    p="$(resolve_value "$role" provider || true)"
+    m="$(resolve_value "$role" model || true)"
+    t="$(resolve_value "$role" thinking || true)"
     printf '%-12s %-16s %-40s %-8s\n' "$role" "${p:--}" "${m:--}" "${t:--}"
   done
   printf '優先順位: ICHY_MODE_* > ichy-setup のロール設定 > 親の PI_*\n'
+  printf 'pool（候補の列。先頭が一次。未設定は -）\n'
+  for role in $ROLES; do
+    pl="$(read_value "$role" pool || true)"
+    printf '%-12s %s\n' "$role" "${pl:--}"
+  done
   printf 'fallback（利用上限の代替。未設定は -）\n'
   for role in $ROLES; do
     fb="$(read_value "$role" fallback || true)"
@@ -603,7 +701,7 @@ cmd_get() {
   [[ "$field" == "effort" ]] && field="thinking"
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
   is_field "$field" || die "unknown field: $field (expected: $FIELDS)"
-  if ! value="$(read_value "$role" "$field")"; then
+  if ! value="$(resolve_value "$role" "$field")"; then
     exit 1
   fi
   # An inherit marker resolves to the parent, exactly like an absent key.
@@ -615,6 +713,8 @@ cmd_get() {
     check_thinking "$value" || die "invalid ${role}_thinking: $value"
   elif [[ "$field" == "fallback" ]]; then
     check_fallback "$value" || die "invalid ${role}_fallback: $value"
+  elif [[ "$field" == "pool" ]]; then
+    check_pool "$value" || die "invalid ${role}_pool: $value"
   else
     check_token "$value" || die "invalid ${role}_${field}: $value"
   fi
@@ -623,8 +723,8 @@ cmd_get() {
 
 cmd_set() {
   local role p_set m_set t_set c_set d_set f_set i_set p_val m_val t_val c_val d_val f_val check
-  local p m t c d f pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
-  local need_pi concrete_model concrete_fb
+  local p m t c d f pl pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
+  local need_pi concrete_model concrete_fb pl_set pl_val pool_rest pool_entry pool_pm
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer|techlead|staff)"
   role="$1"
@@ -638,12 +738,14 @@ cmd_set() {
   d_set=0
   f_set=0
   i_set=0
+  pl_set=0
   p_val=""
   m_val=""
   t_val=""
   c_val=""
   d_val=""
   f_val=""
+  pl_val=""
   check=0
 
   while [[ $# -gt 0 ]]; do
@@ -714,6 +816,17 @@ cmd_set() {
         f_set=1
         shift
         ;;
+      --pool)
+        [[ $# -ge 2 ]] || die "--pool needs a value"
+        pl_val="$2"
+        pl_set=1
+        shift 2
+        ;;
+      --pool=*)
+        pl_val="${1#*=}"
+        pl_set=1
+        shift
+        ;;
       --inherit)
         i_set=1
         shift
@@ -732,9 +845,9 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $i_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --claude-model / --fallback / --inherit)"
-  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 ) ]]; then
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $i_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --claude-model / --fallback / --pool / --inherit)"
+  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 ) ]]; then
     die "--inherit cannot be combined with field options"
   fi
   if [[ $i_set -eq 1 && $check -eq 1 ]]; then
@@ -763,6 +876,15 @@ cmd_set() {
     fi
   else
     f="$(read_value "$role" fallback || true)"
+  fi
+  if [[ $pl_set -eq 1 ]]; then
+    if [[ -n "$pl_val" ]]; then
+      pl="$(normalize_pool "$pl_val")" || die "invalid pool: $pl_val"
+    else
+      pl=""
+    fi
+  else
+    pl="$(read_value "$role" pool || true)"
   fi
 
   if [[ -n "$p" ]] && ! is_inherit "$p"; then valid_token "provider" "$p"; fi
@@ -794,7 +916,7 @@ cmd_set() {
       concrete_fb=1
     fi
     need_pi=0
-    if [[ "$concrete_model" -eq 1 || "$concrete_fb" -eq 1 ]]; then
+    if [[ "$concrete_model" -eq 1 || "$concrete_fb" -eq 1 || -n "$pl" ]]; then
       need_pi=1
     fi
     if [[ "$need_pi" -eq 0 ]]; then
@@ -843,6 +965,26 @@ cmd_set() {
           [[ -n "$fb_rest" ]] || break
         done
       fi
+      if [[ -n "$pl" ]]; then
+        pool_rest="$pl"
+        while true; do
+          pool_entry="${pool_rest%%,*}"
+          if [[ "$pool_rest" == *","* ]]; then
+            pool_rest="${pool_rest#*,}"
+          else
+            pool_rest=""
+          fi
+          pool_pm="${pool_entry%@*}"
+          if ! "$pi_bin" --list-models 2>/dev/null |
+            awk -v p="${pool_pm%%/*}" -v m="${pool_pm#*/}" '
+              NR > 1 && $1 == p && $2 == m { found = 1 }
+              END { exit(found ? 0 : 1) }
+            '; then
+            die "model not found in pi --list-models: $pool_pm"
+          fi
+          [[ -n "$pool_rest" ]] || break
+        done
+      fi
     fi
   fi
 
@@ -855,7 +997,14 @@ cmd_set() {
   if [[ "$HOST" != "pi" && $f_set -eq 1 ]]; then
     printf 'ichy-models: note: fallback is not used on the %s host\n' "$HOST" >&2
   fi
+  if [[ "$HOST" != "pi" && $pl_set -eq 1 ]]; then
+    printf 'ichy-models: note: pool is not used on the %s host\n' "$HOST" >&2
+  fi
+  if [[ -n "$pl" && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 ) ]]; then
+    printf 'ichy-models: note: %s has a pool, so provider/model/thinking come from its first entry\n' "$role" >&2
+  fi
   if [[ $p_set -eq 1 ]]; then write_value "$role" provider "$p"; fi
+  if [[ $pl_set -eq 1 ]]; then write_value "$role" pool "$pl"; fi
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
   if [[ $c_set -eq 1 ]]; then write_value "$role" cursor_model "$c"; fi
@@ -880,8 +1029,9 @@ cmd_set() {
   c="$(read_value "$role" cursor_model || true)"
   d="$(read_value "$role" claude_model || true)"
   f="$(read_value "$role" fallback || true)"
-  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s fallback=%s\n' \
-    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}" "${f:--}"
+  pl="$(read_value "$role" pool || true)"
+  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s fallback=%s pool=%s\n' \
+    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}" "${f:--}" "${pl:--}"
 }
 
 cmd_unset() {
@@ -894,14 +1044,14 @@ cmd_unset() {
     printf 'no settings: %s\n' "$file"
     return 0
   fi
-  for field in provider model thinking cursor_model claude_model fallback; do
+  for field in provider model thinking cursor_model claude_model fallback pool; do
     write_value "$role" "$field" ""
   done
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
 validate_file() { # <file>
-  local file role p m t c d fb errors
+  local file role p m t c d fb pl errors
   file="$1"
   if [[ ! -f "$file" ]]; then
     printf 'no config: %s\n' "$file"
@@ -915,6 +1065,7 @@ validate_file() { # <file>
     c="$(read_value "$role" cursor_model || true)"
     d="$(read_value "$role" claude_model || true)"
     fb="$(read_value "$role" fallback || true)"
+    pl="$(read_value "$role" pool || true)"
     if [[ -n "$p" ]] && ! is_inherit "$p" && ! check_token "$p"; then
       printf 'invalid %s_provider: %s\n' "$role" "$p" >&2
       errors=$((errors + 1))
@@ -937,6 +1088,10 @@ validate_file() { # <file>
     fi
     if [[ -n "$fb" ]] && ! check_fallback "$fb"; then
       printf 'invalid %s_fallback: %s\n' "$role" "$fb" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$pl" ]] && ! check_pool "$pl"; then
+      printf 'invalid %s_pool: %s\n' "$role" "$pl" >&2
       errors=$((errors + 1))
     fi
     if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then

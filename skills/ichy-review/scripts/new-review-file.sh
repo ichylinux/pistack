@@ -178,12 +178,14 @@ supersedes: []
 <!--
 1件1ブロック。ID は R-001 から連番。重要度は critical / high / medium / low / info。
 観点は correctness / edge-cases / errors / security / performance / readability / tests / consistency。
+再レビューの指摘は分類（回帰（fix 由来） / 新規（fix と無関係））を書き、回帰は状態 regression にする。初回は分類を書かない。
 該当なしの場合は「なし」と明記し、フロントマターの status を ok にする。
 
 コピー用の雛形（このコメント内なので list-findings は読まない）:
 
 ### R-001 [high] 指摘タイトル
 - 観点: correctness
+- 分類: （再レビューのみ: 回帰（fix 由来） / 新規（fix と無関係））
 - 場所: path/to/file:123
 - 問題:
 - 根拠:

@@ -374,6 +374,7 @@ mk_case "$d" withmed open R-001:low:open R-002:medium:open
 mk_case "$d" asked partial R-001:low:open R-002:info:question
 mk_case "$d" fixedlow fixed R-001:low:open
 mk_case "$d" nitopen open R-001:nit:open
+mk_case "$d" regr partial R-001:low:regression
 out="$(cd "$d" && "$CR")"
 assert_contains "$out" 'DELETE [REVIEW][open' "low and info only is deletable"
 assert_contains "$out" 'DELETE [REVIEW][fixed' "fixed with an open low is deletable"
@@ -384,7 +385,7 @@ for gone in lows fixedlow; do
   printf '%s\n' "$out" | grep -F "2025-01-01-$gone-001-REVIEW.md" | grep -q 'DELETE' ||
     fail "$gone should be a DELETE line"
 done
-for kept in withmed asked nitopen; do
+for kept in withmed asked nitopen regr; do
   printf '%s\n' "$out" | grep -F "2025-01-01-$kept-001-REVIEW.md" | grep -q 'KEEP' ||
     fail "$kept should be a KEEP line"
 done

@@ -339,4 +339,22 @@ assert_clean_ok "low-only is finished"
 assert_exact "$(printf 'review-open\tmed\t%s\n' "$(abs_file "$d" "2026-01-01-med-001-REVIEW.md")")" \
   "low and info do not keep a session open; medium does"
 
+# a regression keeps the session open even at low severity (AC-011)
+d="$tmpd/regr"
+init_repo "$d"
+mkdir -p "$d/.pistack/sessions"
+{
+  echo '---'
+  echo 'title: "t"'
+  echo 'status: partial'
+  echo '---'
+  echo '### R-001 [low] fix が壊した'
+  echo '- 状態: regression'
+} >"$d/.pistack/sessions/2026-01-01-regr-001-REVIEW.md"
+commit_pistack "$d"
+run_at "$d"
+assert_clean_ok "regression-only session"
+assert_exact "$(printf 'review-open\tregr\t%s\n' "$(abs_file "$d" "2026-01-01-regr-001-REVIEW.md")")" \
+  "a low regression keeps the session open and resumes at that REVIEW"
+
 echo "test-list-open-sessions: OK"

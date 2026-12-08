@@ -54,7 +54,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 ## 判定
 
-「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。`question` は重要度に関係なく未解決。
+「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。`question` と `regression` は重要度に関係なく未解決。`regression` は fix 由来の回帰の印で、open の件数には入らないが、解決済みを妨げる。
 
 下表の『削除』は、いずれも slug が一致し、`session_date` または `sessions` の開始日が最古日付と一致する RETRO があることが前提。
 
@@ -71,9 +71,9 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 | SPEC / REVIEW が無く、`done` でない ASK が残る | 残す | 理由は `ASK not done (status=...)`。対話が未完了のまま蒸留しない |
 | REVIEW の指摘0件（`status` が既知） | 削除 | 対応完了・対応不要・未記入テンプレート |
 | REVIEW が `ok` | 削除 | 指摘なし |
-| REVIEW が `fixed` | 削除 | must-fix の open も `question` もなし。low / info の open は残ってよい |
+| REVIEW が `fixed` | 削除 | must-fix の open も `question` も `regression` もなし。low / info の open は残ってよい |
 | REVIEW が `superseded` | 削除 | 新レポートに置換済み＝セッション終了（残すなら `--keep-superseded`） |
-| REVIEW が `open` / `partial`（must-fix または `question` あり） | 残す | 周回する指摘、または未回答の質問が残る |
+| REVIEW が `open` / `partial`（must-fix、`question`、または `regression` あり） | 残す | 周回する指摘、未回答の質問、または fix 由来の回帰が残る |
 | REVIEW が `open` / `partial`（must-fix 0件。low / info の open は残ってよい） | 削除 | low と info だけではセッションを終わらせる。残件は RETRO の未解決に残す |
 | REVIEW の status が不明・欠落 | 残す | 手で直す |
 | SPEC の `status` / 指摘 | 解決判定には使わない | `--keep-superseded` の `superseded` 判定と表示には使う。REVIEW が解決済みなら SPEC も一緒に削除する |
@@ -82,7 +82,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 - `--keep-latest` で最古日付のファイルを消すと、残っている SPEC / REVIEW の最古日付が新しい `session_date` になる。既存 RETRO の `session_date` は元の日付のままなので、残りは `no RETRO for this session; run ichy-retrospective first` で残る。`ichy-retrospective` は開始ファイルを消した残りを別セッションとして扱い、同じ RETRO に追記して、その開始日を `sessions` に足す。すると次の cleanup で削除できる。`session_date` は残っている SPEC / REVIEW 全体の最古日付であり、その回の削除候補だけからは求めない。
 - `--keep-latest` / `--keep-superseded` で `superseded` の SPEC だけが残ったセッションは、残ったファイルの日付が `session_date` のままなら、次の cleanup（フラグなし）で削除できる（SPEC がすべて `superseded` のため）。
 - `superseded` を消すと新レポートの `supersedes` は履歴参照として宙に浮く。これは既定で許容する（旧ファイルの内容は新ファイルと git 履歴に残る）。
-- フロントマターが `fixed` / `ok` / `open` / `partial` でも、must-fix（low / info 以外。重要度が空・未知の値も含む）の未対応、または `question` が1件でもあれば、そのセッションは未解決として残す。low と info の open だけでは残さない。表示の `open <未対応>/<総数>` は重要度を分けず、low と info も含む。
+- フロントマターが `fixed` / `ok` / `open` / `partial` でも、must-fix（low / info 以外。重要度が空・未知の値も含む）の未対応、または `question` か `regression` が1件でもあれば、そのセッションは未解決として残す。low と info の open だけでは残さない。表示の `open <未対応>/<総数>` は重要度を分けず、low と info も含む。
 - git 管理下かどうかは SPEC / REVIEW / ASK の削除条件にしない。未追跡ファイルも、他の削除条件を満たせば削除する。
 - `--apply` で削除に成功した追跡ファイルは、セッションディレクトリを含むリポジトリで1コミットにまとめる。コミットに含めるパスは、その成功した追跡ファイルだけである。ドライランは git の HEAD も index も動かさない。リポジトリ外ではコミットしない。
 

@@ -77,7 +77,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | セッションの状態 | 既定の対象 | 理由 |
 | --- | --- | --- |
 | `ichy-cleanup` が DELETE と判定する、または解決済みだが RETRO がまだ無いため KEEP になる | 対象 | 削除前に知識を残す。未保存の RETRO は削除だけを止める。low と info だけの open は解決済みで、RETRO の未解決に残す |
-| 未解決の REVIEW が残る（must-fix の open、または `question`） | 対象外 | 決定が変わりうるので、蒸留が古くなる |
+| 未解決の REVIEW が残る（must-fix の open、`question`、または `regression`） | 対象外 | 決定が変わりうるので、蒸留が古くなる。`regression` は fix 由来の回帰で、人が判断するまで止まっている |
 | REVIEW が無く SPEC だけ | 対象外 | 仕様が未確定で、片付ける段階ではない |
 | SPEC / REVIEW が無く、すべての ASK が `status: done` | 対象 | PdM がインラインで終えた小さな依頼も蒸留する。開始日は最古の ASK ファイル名日付 |
 | SPEC / REVIEW が無く、`done` でない ASK が残る | 対象外 | 未完了の対話を蒸留すると古くなる |

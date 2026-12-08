@@ -72,7 +72,8 @@ report_status() {
 findings_summary() {
   # total open unclosed blocking
   # blocking は must-fix の未対応（重要度が low / info 以外の open・空・不明）と、
-  # 重要度に関係ない question。low / info の open は open には数えるが blocking には数えない。
+  # 重要度に関係ない question と regression。low / info の open は open には数えるが blocking には数えない。
+  # regression は fix 由来の回帰の印で、open には数えない（打ち切り専用）。解決済みは妨げる。
   awk '
     BEGIN { region = "normal"; total = 0; open = 0; blocking = 0; id = "" }
     function norm(s) {
@@ -92,7 +93,7 @@ findings_summary() {
     function flush() {
       if (id == "") return
       total++
-      if (state == "question") blocking++
+      if (state == "question" || state == "regression") blocking++
       else if (state == "" || !has_line || state == "open" || (has_line && !known(state))) {
         open++
         if (blocks(sev)) blocking++

@@ -893,4 +893,37 @@ assert_contains "$warn" "R-002" "strict --must-fix warns on medium"
 assert_contains "$warn" "missing 場所" "strict --must-fix warns on a missing place"
 assert_not_contains "$warn" "R-001" "strict --must-fix does not warn on low"
 
+# regression: a stop marker outside the open counts (AC-009 / AC-010)
+out="$("$LF" "$FIXTURES/regression-mixed.md" --regression)"
+assert_contains "$out" $'R-002\tmedium\tregression\t' "--regression lists a medium regression"
+assert_contains "$out" $'R-003\tlow\tregression\t' "--regression lists a low regression too"
+assert_not_contains "$out" "R-001" "--regression omits open findings"
+assert_not_contains "$out" "R-004" "--regression omits info open findings"
+
+out="$("$LF" "$FIXTURES/regression-mixed.md" --open)"
+assert_contains "$out" $'R-001\thigh\topen\t' "--open keeps open findings"
+assert_contains "$out" $'R-004\tinfo\topen\t' "--open keeps info open findings"
+assert_not_contains "$out" "regression" "--open never lists a regression"
+assert_not_contains "$out" "R-002" "--open does not count a regression"
+
+out="$("$LF" "$FIXTURES/regression-mixed.md" --must-fix)"
+assert_contains "$out" $'R-001\thigh\topen\t' "--must-fix keeps the high open finding"
+assert_not_contains "$out" "R-002" "--must-fix does not count a medium regression"
+assert_not_contains "$out" "R-003" "--must-fix does not count a low regression"
+
+out="$("$LF" "$FIXTURES/regression-only.md" --must-fix)"
+[[ -z "$out" ]] || fail "--must-fix is empty when only regressions remain"
+out="$("$LF" "$FIXTURES/regression-only.md" --regression)"
+assert_contains "$out" $'R-001\thigh\tregression\t' "--regression lists the only finding"
+
+out="$("$LF" "$FIXTURES/open-one.md" --regression)"
+[[ -z "$out" ]] || fail "--regression is empty when no regression exists"
+
+warn="$("$LF" "$FIXTURES/regression-mixed.md" --strict --regression 2>&1 >/dev/null || true)"
+assert_not_contains "$warn" "unknown" "regression is a known state in --strict"
+warn="$("$LF" "$FIXTURES/regression-mixed.md" --strict --all 2>&1 >/dev/null || true)"
+assert_not_contains "$warn" "unknown" "--strict --all accepts the regression state"
+warn="$("$LF" "$FIXTURES/regression-mixed.md" --strict --open 2>&1 >/dev/null || true)"
+assert_not_contains "$warn" "unknown" "--strict --open does not warn about regression"
+
 echo "test-list-findings: all passed"

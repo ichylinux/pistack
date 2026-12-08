@@ -13,8 +13,8 @@
 # continues that session and does not get its own TARGET. A SPEC on another
 # date is another session, one TARGET each, and each ASK follows only its own
 # TARGET. TARGETs of one slug come oldest first; new-retro-file.sh keeps one
-# RETRO per slug and appends each later session to it. A SPEC-only session, a session with a must-fix or question still
-# open, and a session with a newer unreviewed SPEC never appear.
+# RETRO per slug and appends each later session to it. A SPEC-only session, a session with a must-fix,
+# a question, or a regression (fix 由来の回帰) still open, and a session with a newer unreviewed SPEC never appear.
 # Open low and info findings do not keep a session out. The deletion rule lives
 # in cleanup-reviews.sh; this script runs its dry run and reads the DELETE lines
 # instead of re-implementing the decision. One KEEP reason is finished too:

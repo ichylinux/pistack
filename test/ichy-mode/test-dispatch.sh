@@ -1014,4 +1014,16 @@ if [[ "${ICHY_MODE_REAL_PI_TEST:-0}" == "1" ]]; then
     fail "real pi integration failed: $(tail -n 5 "$tmpd/real/err")"
 fi
 
+# --- a role pool: its first entry is the primary (AC-008) ---
+printf 'reviewer_pool=pool-a/pool-model@high, pool-b/other-model\nreviewer_provider=single-provider\nreviewer_model=single-model\n' >"$tmpd/pool.conf"
+(
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  ICHY_SETUP_CONFIG="$tmpd/pool.conf" \
+    bash "$D" review --title "Pool" --task "x" --dry-run
+) >"$tmpd/pool-out.txt" 2>"$tmpd/pool-err.txt"
+assert_contains "$(cat "$tmpd/pool-out.txt")" 'provider=pool-a' "pool primary provider is used"
+assert_contains "$(cat "$tmpd/pool-out.txt")" 'model=pool-model' "pool primary model is used"
+assert_contains "$(cat "$tmpd/pool-out.txt")" 'thinking=high' "pool primary effort is used"
+assert_not_contains "$(cat "$tmpd/pool-out.txt")" 'single-model' "single values are ignored once a pool exists"
+
 echo "test-dispatch: OK"

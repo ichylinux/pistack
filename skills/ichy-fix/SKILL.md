@@ -16,7 +16,8 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    bash <skill-dir>/scripts/list-findings.sh          # 引数なしは <cwd>/.pistack/sessions の最新 *-REVIEW.md
    bash <skill-dir>/scripts/list-findings.sh <report.md> --all
    bash <skill-dir>/scripts/list-findings.sh <report.md> --must-fix # --open のうち重要度が low / info 以外
-   bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question 以外も警告（exit は通常どおり）
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --regression # 状態 regression の指摘（fix 由来の回帰。数えない。直さない）
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question/regression 以外も警告（exit は通常どおり）
    bash <skill-dir>/scripts/list-findings.sh .pistack --include-closed # superseded も選択対象に含める
    ```
    - 出力は `ID / 重要度 / 状態 / タイトル` の TSV。ディレクトリ指定時は `status: superseded` を除外して mtime 最新を選ぶ（`fixed` / `ok` などは除外せず選ばれうる。`--open` が空なら対応不要としてよい）。同秒タイブレークはファイル名の辞書順。引数なし、`.pistack`、`.pistack/`、`./.pistack` は `<cwd>/.pistack/sessions/` を非再帰で探索する。自動選択の対象は `*-REVIEW.md` のみで、同じディレクトリの `*-SPEC.md` は対象外（触らない）。ディレクトリが無いときは `not found` で終わり、ディレクトリは作らない。`tmp` は `tmp` というディレクトリである。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
@@ -24,7 +25,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    - 明示パスは名前検証せず読む（読み取り専用のため）。削除する `cleanup-reviews.sh` は明示パスにも新形式名を要求する。この非対称は意図的。
    - **exit 3** は異常ではなく「レポートに `### R-###` 指摘ブロックが0件」の正常系（未記入テンプレート含む）。このときは対応不要と返してよい。
    - 複数レポートがあり対象が曖昧なとき、`判断:` の行が無いなら、推測せず1問だけ確認する。判断があるときは質問しない。判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。タスクの入力レポートがあればそれを使う。無ければ、list-findings の既定で最新の REVIEW を対象にし、その選択を `現状維持` と対応ログに書く。
-   - `状態` が `fixed` / `wontfix` / `superseded` の指摘は触らない。
+   - `状態` が `fixed` / `wontfix` / `superseded` / `regression` の指摘は触らない。`regression` は fix 由来の回帰の印で、`--open` にも `--must-fix` にも出ない。見つけたら、対応ログに「regression が残っているため人の判断を待つ」と書き、レポートは `partial` のまま返す。直すのは人か、新しいレビューの後である。
 2. **現物と照合する**
    - レポートは作成時点のスナップショット。各指摘の `場所`（`path:line`）を読み直し、まだ成立しているか確認する。
    - 既に解消済みなら、修正せず `状態: fixed` にし、対応ログに「差分時点で解消済み」と根拠を書く。
@@ -67,6 +68,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
 | fixed | 修正し、検証まで通した |
 | wontfix | 対応しないと決めた（理由必須） |
 | question | 判断か情報が要る。`判断:` の行が無いときだけ使い、依頼者かレビュアーに返す |
+| regression | fix 由来の回帰（ichy-review が書く）。打ち切りの印。このスキルは状態を変えず、直さない |
 
 ## 引き継ぎ
 

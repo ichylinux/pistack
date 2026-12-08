@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # List findings in an ichy-review report.
 #
-#   list-findings.sh [report.md|dir] [--open|--all|--must-fix] [--strict] [--include-closed]
+#   list-findings.sh [report.md|dir] [--open|--all|--must-fix|--regression] [--strict] [--include-closed]
 #
 # --must-fix lists open findings whose severity is not low or info.
+# --regression lists findings whose state is regression (any severity). A
+# regression is a stop marker, not an open finding: --open, --must-fix, and
+# the counts never include it.
 # An empty stdout means those severities are the only open rows, or none are open.
 #
 # Directory: newest *-REVIEW.md by mtime among non-superseded reports
@@ -16,7 +19,7 @@ set -euo pipefail
 target=""
 if [[ $# -ge 1 && "$1" != --* ]]; then
   if [[ -z "${1// /}" ]]; then
-    echo "usage: $(basename "$0") [report.md|dir] [--open|--all|--must-fix] [--strict] [--include-closed]" >&2
+    echo "usage: $(basename "$0") [report.md|dir] [--open|--all|--must-fix|--regression] [--strict] [--include-closed]" >&2
     exit 1
   fi
   target="${1%/}"
@@ -27,7 +30,7 @@ strict=0
 include_closed=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --open | --all | --must-fix) mode="$1" ;;
+    --open | --all | --must-fix | --regression) mode="$1" ;;
     --strict) strict=1 ;;
     --include-closed) include_closed=1 ;;
     *)
@@ -187,7 +190,7 @@ function normalize_state(s) {
   return tolower(s)
 }
 function state_is_known(s) {
-  return s == "open" || s == "fixed" || s == "wontfix" || s == "question"
+  return s == "open" || s == "fixed" || s == "wontfix" || s == "question" || s == "regression"
 }
 function state_is_openish() {
   if (state_empty || state == "" || state == "open") return 1
@@ -203,12 +206,14 @@ function sev_is_must_fix(s, t) {
 function strict_warns() {
   if (!strict) return 0
   if (mode == "--all") return 1
+  if (mode == "--regression") return state == "regression"
   if (!state_is_openish()) return 0
   if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
   return 1
 }
 function emit_row() {
   if (mode == "--all") return 1
+  if (mode == "--regression") return state == "regression"
   if (!state_is_openish()) return 0
   if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
   return 1

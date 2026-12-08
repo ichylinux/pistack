@@ -13,7 +13,7 @@
 # 最新ファイルが superseded でない SPEC なら spec-pending。再開パスはその SPEC。
 # 未解決の古い REVIEW があってもこちらが勝つ。
 # それ以外で未解決の REVIEW があるなら review-open。再開パスは未解決 REVIEW の最新。
-# 未解決は must-fix の open、または question。low と info だけの open は解決済み。
+# 未解決は must-fix の open、question、または regression（fix 由来の回帰）。low と info だけの open は解決済み。
 # それ以外（すべて superseded の SPEC のみを含む）は完了で、出さない。
 #
 # stdout はヘッダなし。1セッション1行、新しい順:
