@@ -190,13 +190,56 @@ function sanitize(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 
+/**
+ * dispatch.sh が書く状態ファイル（`<base>` と、並列の子が書く `<base>-<run id>`）を、
+ * 新しい順に並べる。並列の子は同じ base を共有しないので、どれか1つが表示を決める。
+ */
+function candidateStateFiles(base: string): string[] {
+  // 基の状態ファイルは従来どおり毎 tick stat する（読み込みは mtime が変わったときだけ）。
+  const baseStat = fs.statSync(base, { throwIfNoEntry: false });
+  const dir = path.dirname(base);
+  const prefix = path.basename(base);
+  let names: string[];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    return baseStat ? [base] : [];
+  }
+  const found: { file: string; mtimeMs: number }[] = [];
+  for (const name of names) {
+    if (name !== prefix && !name.startsWith(`${prefix}-`)) continue;
+    const file = path.join(dir, name);
+    try {
+      const stat = fs.statSync(file);
+      if (stat.isFile()) found.push({ file, mtimeMs: stat.mtimeMs });
+    } catch {
+      // 読めないファイルは候補にしない
+    }
+  }
+  found.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return found.map((entry) => entry.file);
+}
+
 function readOverlay(
   root: string | null,
   key: string,
   cache: { body: StateBody | null },
 ): { skill: string; model: string } | null {
-  const file = stateFilePath(root, key);
-  if (!file) return null;
+  const base = stateFilePath(root, key);
+  if (!base) return null;
+  // 期限切れや他人のファイルを飛ばして、残りの中で最新のものを使う。
+  for (const file of candidateStateFiles(base)) {
+    const overlay = readStateFile(file, cache);
+    if (overlay) return overlay;
+  }
+  cache.body = null;
+  return null;
+}
+
+function readStateFile(
+  file: string,
+  cache: { body: StateBody | null },
+): { skill: string; model: string } | null {
   let stat: ReturnType<typeof fs.statSync> | undefined;
   try {
     stat = fs.statSync(file, { throwIfNoEntry: false });

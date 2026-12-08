@@ -13,6 +13,16 @@
 #   --dry-run            Print the resolved invocation; start nothing.
 #   --keep-tmp           Keep the temp dir (instructions/task/stdout/stderr).
 #   --verbose            Print the argv and the child's stderr tail.
+#   --label <text>       Show <text> instead of the model label in the stderr
+#                        line and the title state (parallel candidates use the
+#                        pool name, e.g. `implementer_pool #1`).
+#   --async              Start the child in the background and return at once.
+#                        Prints `dispatch-async: <out_dir>` on stdout and exits 0.
+#                        The child's stdout / stderr go to <out_dir>/stdout and
+#                        <out_dir>/stderr; its exit status is written to
+#                        <out_dir>/status when it ends (dispatch-await.sh waits).
+#   --out-dir <dir>      Directory for --async output. Default: a new directory
+#                        under ${TMPDIR:-/tmp}. The caller removes it.
 #
 # The child gets the target skill's SKILL.md as an appended system prompt
 # (`<skill-dir>` resolves to that skill's real directory), a restricted tool
@@ -72,7 +82,7 @@ fi
 trap remove_dispatch_snapshot EXIT
 
 usage() {
-  sed -n '2,38p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,49p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # Dispatch is flat: a subagent may not start another one.
@@ -92,6 +102,9 @@ dry_run=0
 keep_tmp=0
 verbose=0
 title_state=""
+async=0
+out_dir=""
+label=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -137,6 +150,20 @@ while [[ $# -gt 0 ]]; do
     --keep-tmp)
       keep_tmp=1
       shift
+      ;;
+    --async)
+      async=1
+      shift
+      ;;
+    --out-dir)
+      [[ $# -ge 2 ]] || { echo "dispatch: --out-dir needs a value" >&2; exit 2; }
+      out_dir="$2"
+      shift 2
+      ;;
+    --label)
+      [[ $# -ge 2 ]] || { echo "dispatch: --label needs a value" >&2; exit 2; }
+      label="$2"
+      shift 2
       ;;
     -h | --help)
       usage
@@ -350,6 +377,10 @@ fi
 args+=(-- "@$prompt_file")
 
 model_display_label() {
+  if [[ -n "$label" ]]; then
+    printf '%s' "$label"
+    return
+  fi
   if [[ -z "$model" ]]; then
     if [[ -n "$thinking" ]]; then
       printf 'inherit %s' "$thinking"
@@ -370,6 +401,18 @@ model_display_label() {
 }
 
 title_state_path() {
+  local base
+  base="$(title_state_base)"
+  # Parallel (--async) children share the repo and the parent session, so each
+  # run gets its own file: <base>-<run id>. The extension reads the newest one.
+  if [[ -n "${ICHY_MODE_RUN_ID:-}" ]]; then
+    printf '%s-%s' "$base" "$ICHY_MODE_RUN_ID"
+  else
+    printf '%s' "$base"
+  fi
+}
+
+title_state_base() {
   if [[ -n "${ICHY_MODE_TITLE_STATE:-}" ]]; then
     printf '%s' "$ICHY_MODE_TITLE_STATE"
     return
@@ -434,6 +477,38 @@ if [[ "$dry_run" -eq 1 ]]; then
   for a in ${args[@]+"${args[@]}"}; do
     printf 'arg=%s\n' "$a"
   done
+  exit 0
+fi
+
+if [[ "$async" -eq 1 ]]; then
+  # The outer call only prepares <out_dir> and starts a detached run of this
+  # same script with the resolved arguments. The run writes its own title
+  # state, stdout, stderr, and status. The outer call removes its temp dir.
+  if [[ -z "$out_dir" ]]; then
+    out_dir="$(mktemp -d "${TMPDIR:-/tmp}/ichy-mode-async.XXXXXX")"
+  else
+    mkdir -p "$out_dir" || { echo "dispatch: cannot create --out-dir: $out_dir" >&2; exit 2; }
+  fi
+  out_dir="$(cd "$out_dir" && pwd -P)"
+  run_id="$(basename "$out_dir")"
+  run_id="${run_id//[^A-Za-z0-9._-]/_}"
+  rm -f "$out_dir/status"
+  printf '%s\n' "$task" >"$out_dir/task.md"
+  cp "${BASH_SOURCE[0]}" "$out_dir/dispatch-run.sh"
+  inner_args=("$role" --task-file "$out_dir/task.md" --cwd "$cwd" --timeout "$timeout_s")
+  if [[ -n "$title" ]]; then inner_args+=(--title "$title"); fi
+  if [[ -n "$label" ]]; then inner_args+=(--label "$label"); fi
+  if [[ "$verbose" -eq 1 ]]; then inner_args+=(--verbose); fi
+  (
+    trap - EXIT
+    ec=0
+    ICHY_DISPATCH_SNAPSHOT=1 ICHY_DISPATCH_SCRIPT_DIR="$script_dir" \
+      ICHY_DISPATCH_ASYNC_INNER=1 ICHY_MODE_RUN_ID="$run_id" \
+      bash "$out_dir/dispatch-run.sh" "${inner_args[@]}" \
+      >"$out_dir/stdout" 2>"$out_dir/stderr" </dev/null || ec=$?
+    printf '%s\n' "$ec" >"$out_dir/status.tmp" && mv -f "$out_dir/status.tmp" "$out_dir/status"
+  ) </dev/null >/dev/null 2>&1 &
+  printf 'dispatch-async: %s\n' "$out_dir"
   exit 0
 fi
 

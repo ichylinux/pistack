@@ -235,6 +235,37 @@ if (process.env.PISTACK_TITLE_E2E === "1") {
 }
 
 // tick は実パスを解決せず、状態ファイルは mtime / size が変わったときだけ読む。
+// AC-011: 並列の子が書く <base>-<run id> を読む。基のファイルが無くても表示する。
+{
+  const runTmp = mkdtempSync(path.join(os.tmpdir(), "pistack-title-run-"));
+  const savedTmpRun = process.env.TMPDIR;
+  process.env.TMPDIR = runTmp;
+  delete process.env.ICHY_MODE_TITLE_STATE;
+  delete process.env.PI_SESSION_ID;
+  const runBase = defaultStatePathFor(repo);
+  const runState = `${runBase}-run1`;
+  try {
+    const { ctx, titles } = makeCtx({ sessionId: "" });
+    const h = makeExt();
+    await loaded(h, ctx, [MODE]);
+    await h.session_start({}, ctx);
+    await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+    await h.agent_start({}, ctx);
+    writeFileSync(runState, "ichy-execute\nimplementer_pool #1\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute implementer_pool #1`)),
+      true,
+      "a per-run state file <base>-<run id> drives the title",
+    );
+    await h.session_shutdown({}, ctx);
+  } finally {
+    try { unlinkSync(runState); } catch {}
+    rmSync(runTmp, { recursive: true, force: true });
+    if (savedTmpRun === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmpRun;
+  }
+}
+
 if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
   const ioTmp = mkdtempSync(path.join(os.tmpdir(), "pistack-title-io-"));
   const savedTmp = process.env.TMPDIR;

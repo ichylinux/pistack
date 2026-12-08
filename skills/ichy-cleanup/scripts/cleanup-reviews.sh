@@ -58,6 +58,11 @@ set -euo pipefail
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
 source "${BASH_SOURCE[0]%/*}/claim.sh"
 
+# kind_tag <path>: ASK または ARENA（ファイル名の種別。表示用）
+kind_tag() {
+  local k="${1##*-}"
+  printf '%s' "${k%.md}"
+}
 skip_if_held() { # <slug> <path> — held なら SKIP を出して 0
   local slug="$1" f="$2"
   claim_classify "$(claim_file_for_sessions "$dir" "$slug")"
@@ -80,6 +85,7 @@ usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
                         even when the session has no REVIEW)
 
 ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
+ARENA files (YYYY-MM-DD-<slug>-<NNN>-ARENA.md) follow the same rule when the slug has a SPEC, REVIEW, or ASK; a lone ARENA is left alone.
 --keep-latest / --keep-superseded do not keep ASK files.
 A session is deleted only when ../retrospecives has a *-RETRO.md whose
 frontmatter slug matches and whose session_date, or the date of one of its
@@ -212,9 +218,9 @@ ask_only_files=()
 ask_only_file_slugs=()
 ask_only_slugs=""
 shopt -s nullglob
-for a in "$dir"/*-ASK.md; do
+for a in "$dir"/*-ASK.md "$dir"/*-ARENA.md; do
   base="${a##*/}"
-  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-ASK\.md$ ]] || continue
+  [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(ASK|ARENA)\.md$ ]] || continue
   ask_slug="${BASH_REMATCH[1]}"
   if ((dir_mode == 0)) && [[ "$ask_slug" != "$explicit_slug" ]]; then
     continue
@@ -224,6 +230,8 @@ for a in "$dir"/*-ASK.md; do
     ask_slugs+=("$ask_slug")
     continue
   fi
+  # ARENA は同じ slug の SPEC / REVIEW / ASK があるセッションにだけ属する。単独の ARENA は触らない。
+  [[ "${BASH_REMATCH[2]}" == "ASK" ]] || continue
   ask_only_files+=("$a")
   ask_only_file_slugs+=("$ask_slug")
   if ! printf '%s' "$ask_only_slugs" | grep -qxF -- "$ask_slug"; then
@@ -529,9 +537,9 @@ while ((i < ${#asks[@]})); do
   fi
   if [[ -z "$reason" ]]; then
     deletable+=("$a")
-    printf 'DELETE [ASK][%-10s] %s\n' "$st" "$a"
+    printf 'DELETE [%s][%-10s] %s\n' "$(kind_tag "$a")" "$st" "$a"
   else
-    printf 'KEEP   [ASK][%-10s] %s  <- %s\n' "${st:-unknown}" "$a" "$reason"
+    printf 'KEEP   [%s][%-10s] %s  <- %s\n' "$(kind_tag "$a")" "${st:-unknown}" "$a" "$reason"
   fi
   i=$((i + 1))
 done
@@ -570,9 +578,9 @@ if [[ -n "$ask_only_slugs" ]]; then
       st="$(report_status "$a")"
       if [[ -z "$reason" ]]; then
         deletable+=("$a")
-        printf 'DELETE [ASK][%-10s] %s\n' "$st" "$a"
+        printf 'DELETE [%s][%-10s] %s\n' "$(kind_tag "$a")" "$st" "$a"
       else
-        printf 'KEEP   [ASK][%-10s] %s  <- %s\n' "${st:-unknown}" "$a" "$reason"
+        printf 'KEEP   [%s][%-10s] %s  <- %s\n' "$(kind_tag "$a")" "${st:-unknown}" "$a" "$reason"
       fi
       i=$((i + 1))
     done

@@ -36,18 +36,20 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 | エージェント定義のリンク先 | 使わない | `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR`、Cloud Agents はリポジトリ内 `.cursor/agents/`） | `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR`） |
 | 子の起動方法 | `dispatch.sh <role>` で子 pi プロセスを起動 | in-process の Task ツール | in-process の `Agent` ツール（`Task` は 2.1.63 以降の別名） |
 | `subagent_type` | 使わない（`dispatch.sh` の role） | `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` | 同左（`agents/*.md` の `name`） |
-| `run_in_background` | 使わない | `false` | `false` |
+| `run_in_background` | 使わない（`dispatch.sh --async` で並列） | `false`（arena の候補だけ `true`） | `false`（arena の候補だけ `true`。ただし claude は arena を起動しない） |
 | Task 単位の `model` | 使わない（`pi --model`） | 渡せる。省略時は親を継承 | 渡せる。省略時は親を継承 |
 | 子のツール集合 | `--tools read,bash,edit,write,grep,find,ls` に固定（`dispatch.sh`） | 定義なし。タスク文の指示だけに従う | 全ツール − `Agent`（`disallowedTools: Agent`） |
 | ネスト禁止の担保 | `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否（exit 4） | タスク文で「サブエージェントを起動しない」と渡す | `agents/*.md` の `disallowedTools: Agent` で機械的に禁止 |
 | 子がユーザに質問できるか | できない（`pi -p`） | できない | できない |
-| 既定の実行 | 逐次 | 逐次 | 逐次 |
+| 既定の実行 | 逐次 | 逐次 | 逐次（arena の候補3件だけ並列） |
 
 ## 子の起動方法
 
 ### pi
 
 `bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` で必須（無ければ exit 2）。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
+
+`--async` を付けると、子を裏で起動して `dispatch-async: <out_dir>` を1行出して戻る（exit 0）。子の stdout / stderr は `<out_dir>/stdout` / `<out_dir>/stderr`、終了コードは `<out_dir>/status` に書く。完了は `dispatch-await.sh <out_dir>...` で待つ（`<out_dir> status=<n>` を出す。待ち時間の上限は `ICHY_AWAIT_TIMEOUT`、超えたら exit 124）。`--label <text>` は stderr の `dispatch: model` 行と title 表示に、モデル表示の代わりに使う（並列候補は `<pool名> #<n>`）。`--async` の title state は `<base>-<run id>` に書き、同時に動く子が衝突しない。`arena.sh` は `--async` を候補の並列起動だけに使う。
 
 終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `5` 利用上限（そのロールの `fallback` が設定されていて、子の stderr が終端パターンに一致したときだけ。stderr に `dispatch: usage limit` を出す。行が無い exit 5 は子の失敗。未設定なら終了コードは変えない。`0` と `124` はパターンがあっても変えない）/ `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
 
@@ -65,7 +67,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | `retro` | `techlead` | `ichy-retrospective` |
 | `cleanup` | `staff` | `ichy-cleanup` |
 
-`run_in_background` は常に `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。独立したレビューだけなら並列にできるが、採番が衝突しうるので推奨しない。
+`run_in_background` は既定 `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。例外は arena の候補（`ichy-mode` の SKILL.md「arena」）だけで、候補ごとの Task / `Agent` を `run_in_background: true` で起動し、全部が戻るまで待つ。候補は採番を使わず、新規の SPEC / REVIEW を作らない。候補の列は implementer のプールで、ホストごとに違う（pi は `[pi]` の `implementer_pool`、Cursor は `[cursor]` の `implementer_cursor_pool`。「arena」の節の表）。Claude Code には別ベンダーの judge が無いので、arena を起動せず人に返す。pi / Cursor で列が2件未満、または親と別ベンダーの judge が無いときも、arena を起動せず人に返す。独立したレビューを並列にするのは引き続き推奨しない。
 
 `subagent_type` が揃っていないときは、子の作業をこのプロセスで代行しない。リンク先（この表）にワーカー定義が無いとユーザに伝える。pi の exit 3 と同じ扱い。
 
@@ -98,6 +100,35 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると、選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違う slug は exit 2 になる）。
 
 `models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。`dispatch.sh` は `[pi]` だけを読む。読むロールはステップ対応表に従う。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。
+
+## arena
+
+arena の候補の列、judge の選び方、子の起動の仕方はホストごとに違う。judge は親と別ベンダーの reviewer が1回行う（ASK の確定事項）。`arena.sh` は、ホストごとに次のとおり動く。
+
+| ホスト | 候補の列 | judge の選び方 | 候補・子の起動 | arena |
+| --- | --- | --- | --- | --- |
+| pi | `[pi]` の `implementer_pool`（先頭3件） | `reviewer_pool` のうち `PI_PROVIDER` と違う provider の最初のエントリ | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
+| cursor | `[cursor]` の `implementer_cursor_pool`（slug の列、先頭3件） | `[cursor]` の `reviewer_cursor_pool` のうち、親の slug（`--parent`、無ければ `[pdm]` の `cursor_model`）と vendor が違う最初の slug | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
+| claude | なし | なし。Claude Code のモデルは全部 Anthropic なので、別ベンダーの judge が存在しない | — | 起動しない（exit 3） |
+
+vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o1*` / `o3*` / `o4*` / `codex*` → openai、`gemini*` → google、`grok*` → xai、それ以外は最初の区切りまで）。
+
+- `arena.sh` は、起動しないホストの `candidates` / `pick-judge` / `prepare` を exit 3 で止める。`frame` / `fanout` / `judge` / `graft` は pi 以外で exit 1（Task で起動する手順へ誘導する）。
+- Cursor の候補の並列は Task の `run_in_background: true` で行う。候補の列は slug で、`provider` は vendor として扱う。
+- 表の `run_in_background` の行（Cursor / Claude の `true`）は、Cursor の arena の候補だけに当てはまる。
+
+### Cursor の arena 手順
+
+`ichy-mode` の SKILL.md の手順 0〜9 のうち、3〜7 を次に置き換える。0 と 2 は `--parent` を付け、1・8・9 は SKILL.md のとおり。親の slug は `[pdm]` の `cursor_model`、または起動に使った親のモデル slug（`--parent`）。`arena.sh` の `frame` / `fanout` / `judge` / `graft` は cursor では exit 1 になる。
+
+- C0（手順 0）: `arena.sh pick-judge --parent <親 slug>`。出力の `model=` が judge の slug。exit 3 なら止める。
+- C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug>`。
+- C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `ichy-retrospective`、`model`: `ichy-models.sh get techlead cursor_model` の値。未設定なら省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。
+- C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `ichy-execute`、`model`: その行の slug、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「サブエージェントを起動しない」。起動の前に、主作業ツリーの `git status --short` を控える。
+- C5（手順 4 の判定と 5）: 全候補の Task が戻るまで待つ（全件の完了通知を受けるまで collect しない）。戻ったあと `git status --short` が控えと同じか確認する。違えば候補が主作業ツリーに書いたので、`collect` と `finish` だけ行って回帰で人に返して止める。1件でも失敗の戻りなら、SKILL.md の手順 4 のとおり 6 と 7 を行わず、`collect` と `finish` で止める。全部戻ったら `arena.sh collect --run <dir>`。
+- C6（手順 6）: `arena.sh task judge --run <dir> --arena <ARENA> --title <タイトル>` の出力を、Task（`subagent_type`: `ichy-review`、`model`: C0 の `model=`、`run_in_background`: `false`）の prompt にする。
+- C7（手順 7）: `arena.sh task graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル> --judgement <なし または ASK の絶対パス>` の出力を、Task（`subagent_type`: `ichy-execute`、`model`: `ichy-models.sh get implementer cursor_model` の値。未設定なら省く、`run_in_background`: `false`）の prompt にする。先頭の `Read` 行は `ichy-execute` の SKILL.md。作業ディレクトリは主作業ツリー。
+- 候補・judge・graft の prompt には「サブエージェントを起動しない」と書く。`run_in_background: true` は候補の Task だけである。
 
 ## ネスト禁止
 

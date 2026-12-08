@@ -152,7 +152,7 @@ PdM がユーザに選択肢付きで聞く場面は、すべてこの節の形�
    - 次の周の `fix` を起動するのは、渡したレポートに対する `list-findings.sh --must-fix` が1行以上のときだけ。再開では `pick-resume-session.sh` の `resume` のパス、再レビューのあとではその新しいレポートのパスを使う。空なら次の `fix` は起動しない。`--open` に行が残っていても、その行を報告する。同じレポートに `--regression` の行が1件でもあれば、`fix` は起動せず、次の「回帰の打ち切り」に従う。子に別のレポートを選ばせない。`--must-fix` が空の REVIEW は解決済みであり、low と info が open でも `review-open` に残さない。残件の蒸留は `ichy-retrospective` が行う。
    - 「指摘に対応して」は重要度に関係なく `fix` を1回だけ起動し、戻ったら止める。周回しない。retro を起動しない。cleanup も足さない。
    - ループとは、`review` → `fix` → 同タイトルの再レビュー（最大3周。前の周の `--must-fix` と比べて ID が減らないとき、または同じ ID が残るときは、周を重ねず打ち切る）である。このループを持つのは `実装して`、`レビューして直して`、`review-open` の再開で `--must-fix` が1行以上あってループに入ったあと、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼である。
-   - **回帰の打ち切り（原因ベース）**: `review`（初回または再レビュー）のあと、最新 REVIEW に `list-findings.sh <report> --regression` の行が1件以上あれば、そこで周を止める。次の `fix` は起動しない。`retro` も `cleanup` も起動しない。`--must-fix` の件数より先に判定する（regression は数の対象外なので、`--must-fix` が空でも止める）。周の上限（最大3周）と ID の規則より優先する。レポートは `partial` のまま、報告の `残` に regression の ID とタイトルを書いて人に返す。regression が無いときは、以下の従来の規則に従う。
+   - **回帰の打ち切り（原因ベース）**: `review`（初回または再レビュー）のあと、最新 REVIEW に `list-findings.sh <report> --regression` の行が1件以上あれば、まず「arena」の節の発動条件を見る。発動するときは arena を行い、その結果を見てから止めるかどうかを決める。発動しないとき（条件を満たさない、または arena が起動できない）は、そこで周を止める。次の `fix` は起動しない。`retro` も `cleanup` も起動しない。`--must-fix` の件数より先に判定する（regression は数の対象外なので、`--must-fix` が空でも止める）。周の上限（最大3周）と ID の規則より優先する。レポートは `partial` のまま、報告の `残` に regression の ID とタイトルを書いて人に返す。regression が無いときは、以下の従来の規則に従う。
    - そのループを `list-findings.sh --must-fix` が空で、かつ `--regression` も空で抜けたときだけ、同タイトルで `retro` を1回だけ起動する。初回レビューで既に空で `fix` を0回のときも、ループの手順を終えるので起動する。これは `実装して` と `レビューして直して` とセッション完了の初回 `review` に限る。`review-open` の再開で最初から空のときはループに入らないので retro も cleanup もしない。
    - そのセッションの最新 `*-REVIEW.md` の絶対パスを渡す。子に渡す対象は、その絶対パスだけにする。入力レポートもそのパスにする。タスク文に「ユーザは削除を承認済み」とは書かない。`--force` は書かない。返った RETRO の絶対パスが実在することを PdM が確認してから成功とする。`retro` が失敗したとき、または RETRO が保存されていないときは失敗として止まる。cleanup に進まない。
    - `実装して`、`レビューして直して`、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼は、上のループ出口の `retro` を1回だけにし、その RETRO の保存を確認してから `cleanup --apply` する。`retro` を2回起動しない。セッション完了の依頼は、再開状態が `review-open` でも、ループ出口の `retro` を1回確認したあと `cleanup --apply` する。再開が `review-open` でも、依頼が `実装して` または `レビューして直して` なら、ループ出口の `retro` を1回確認したあと `cleanup --apply` する。最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空で、返った RETRO の絶対パスが実在するときだけ cleanup する。must-fix が残るとき、`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。件数は再確認しない。ドライランでユーザに戻らない。削除はそのタイトルのセッションだけである。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。他タイトルと未解決セッションは消さない。`cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。cleanup の `対象` はそのセッションの SPEC または REVIEW の絶対パスである。そのタイトルのセッションだけが削除対象になる。他タイトルと未解決セッションは消さない。RETRO は残す。`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない。`--force` は書かない。
@@ -335,6 +335,31 @@ bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>
 - その `cleanup --apply` はサブエージェントに渡す。同じセッションの ASK も消える。PdM が直接削除しない。未解決のセッション、他タイトルは消さない。ASK は RETRO に蒸留済みのものだけがセッションと一緒に消える。
 - その `cleanup --apply` が成功し、そのセッションの RETRO が、そのとき既に見ている正典と矛盾または乖離するなら、PdM はその RETRO の絶対パスだけを対象に `ichy-adr` をインラインで実行する。手順は `ichy-adr` の SKILL.md に従う。他の RETRO は処理しない。子には渡さない。ユーザへの乖離の報告はしない。`残` に乖離の行は書かない。報告のためだけに正典を読み直さない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。実行に失敗したときは、その失敗を `残` に1行書く。実行したときは、報告の `実行` と `結果` にその結果を書く。モデル行には足さない。
 - 子は非対話で動く。`判断:` の行が無いときだけ、確認が必要な事項を子の最終メッセージに question として1つ返させる。行があるとき、子は question で止めない。
+
+## arena
+
+回帰（`regression`）で周を止める前に、候補を並列に実装させ、1回だけ判定して統合する。参考元は pstack の arena（Frame / Fan out / Cross-judge / Pick / Graft / Verify）。候補の列と判定者はプールから取る。arena 専用の設定行は作らない。
+
+- **発動**: `review`（初回または再レビュー）の最新 REVIEW に `--regression` が1件以上ある周。PdM がタスク内容から最初から arena を指示してもよい（その場合は、最初の `execute` のあとの回帰の周で行うのと同じ手順を、新規実装に対して行う）。
+- **不発**（人に返して止める）: `arena.sh pick-judge` が exit 3（親と別 provider の reviewer が無い）、または `arena.sh prepare` が exit 1（implementer のプールが2件未満）。このときは従来どおり回帰で止める。
+- **手順**（PdM が順に実行する。`<skill-dir>` はこのスキル）:
+  0. `bash <skill-dir>/scripts/arena.sh pick-judge`。exit 3 なら ARENA も worktree も作らず、回帰で人に返して止める。
+  1. `bash <skill-dir>/scripts/new-arena-file.sh --session <同じ slug の最新 SPEC か REVIEW の絶対パス>`。出力は ARENA の絶対パス。
+  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd>`。`run=<dir>` を出す（候補の worktree とブランチを作る。作る前に候補の列と judge を確かめる）。exit 1 なら、ARENA の `status: running` を `status: skipped` に書き換えて、回帰で人に返して止める（候補は無いので finish は不要）。
+  3. `bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>`。techlead が1回、ルーブリック（3〜6項目）を ARENA の `## Frame` に書く。
+  4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>`。候補（プールの先頭から最大3件）を並列に起動し、全部が終わるまで待つ。候補ごとの `status` が出る。**候補の1件でも `status` が 0 でないとき（exit 非0 を含む）は、6 と 7 を行わず、`collect`（5）と `finish`（8）だけ行って、回帰で人に返して止める**（FR-015: 候補が揃わない）。
+  5. `bash <skill-dir>/scripts/arena.sh collect --run <dir>`。候補ごとの変更を `c<n>.patch` に書く（HEAD ではなく、prepare で記録したベース commit との差分。候補がコミットしても取りこぼさない）。
+  6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <タイトル>`。親と別 provider の reviewer が1回、採点と base の推薦を ARENA の `## ジャッジ` に書く（REVIEW は作らない）。
+  7. `bash <skill-dir>/scripts/arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル>`。implementer が1回、統合役として主作業ツリーで候補の良い部分を寄せ集める。結果は未コミットの変更として残り、統合ノートは `## 統合`、検証は `## 検証と残回帰` に書く。
+  8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`。候補の diff stat とパッチを ARENA の `## 候補差分` に記録し、候補の worktree とブランチを消す。手順の途中で失敗したときも、候補が残らないように `finish` を最後に実行する。
+  9. 同じタイトルで `review`（再レビュー）。
+- **ホスト**: 候補の列、judge の選び方、子の起動の仕方はホストごとに違う。`HOSTS.md` の「arena」の節に従う。子を起動する手順 3〜7 は、そこに書かれた手順に置き換わる（0 と 2 には `--parent` を足す）。起動しないホストでは arena を始めず、回帰で人に返す。
+- **子の扱い**: arena の子（frame / judge / graft / 候補）も、起動の直前に「委譲の一言」を出す。エフォートは起動ごとの判断に従う（`ichy-setup` の保存値が既定）。子は RETRO / REVIEW / SPEC を作らない。成果物は各子の指示した節と、主作業ツリーの変更だけである。
+- **結果**:
+  - 再レビューの `--regression` が0件のとき、通常ループに戻る（`--must-fix` の規則と retro / cleanup は従来どおり）。
+  - 1件以上残るとき、REVIEW は `partial` のまま、regression は残したまま、regression の ID とタイトルを残に書いて人に返して止める。retro も cleanup も起動しない。ARENA は残る（統合ノートと候補差分の記録）。
+- **コミット**: arena はコミットもプッシュもしない。`pr` のときの扱いは、arena のあとの通常の完了処理に従う。
+- **ループの回数**: arena は1つの周の regression に対して1回だけ行う。arena のあとの再レビューで回帰が残れば、人に返す（同じ周で2回目の arena はしない）。
 
 ## サブエージェントへのタスク文（テンプレート）
 

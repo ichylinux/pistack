@@ -43,7 +43,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、子起動は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
 - `fallback` は利用上限の代替列である。カンマ区切りの `<provider>/<model>` と `inherit` を、探索順に書く。未設定が既定で、未設定なら子の起動は現状のまま何もしない。値 `inherit` は列の1件なので、`get` は exit 0 で `inherit` を返す。空文字はそのキーを消す。`launch` の argv には入れない。置き場所と選出は HOSTS.md を見る。
 - 設定例（実在のモデル ID ではない）: `implementer_fallback=<provider>/<model>,inherit`
-- `pool` は、ロールごとの候補の列である。置き場所と選出は HOSTS.md を見る。書式は `<provider>/<model>[@<effort>]` のカンマ区切りで、具体値だけを書く（`inherit` は不可）。effort は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` のいずれか。先頭エントリが一次になり、`provider` / `model` / `thinking` はそこから決まる（`@effort` が無ければ thinking は未設定）。pool が無いロールは単一値（`provider` / `model` / `thinking`）をそのまま使う。空文字は pool を消す。`unset` も pool を消す。
+- `pool` は、ロールごとの候補の列である。`implementer_pool` の先頭3件が arena の候補になり、`reviewer_pool` のうち親と別 provider のエントリが arena の judge になる（`ichy-mode` の SKILL.md「arena」）。arena 専用の行は作らない。置き場所と選出は HOSTS.md を見る。書式は `<provider>/<model>[@<effort>]` のカンマ区切りで、具体値だけを書く（`inherit` は不可）。effort は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` のいずれか。先頭エントリが一次になり、`provider` / `model` / `thinking` はそこから決まる（`@effort` が無ければ thinking は未設定）。pool が無いロールは単一値（`provider` / `model` / `thinking`）をそのまま使う。空文字は pool を消す。`unset` も pool を消す。
 - 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>@high, <provider>/<model>@medium`
 - `inherit` は予約値（同名の model / slug は設定できない）。
 - 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。`techlead` も同じで、未設定なら `reviewer` にフォールバックせず親を継承する。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。

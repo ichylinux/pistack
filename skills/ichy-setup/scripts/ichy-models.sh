@@ -5,7 +5,7 @@
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
 #   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback|pool> [--host H]
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--claude-model S] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
@@ -47,7 +47,7 @@
 set -euo pipefail
 
 ROLES="pdm implementer reviewer techlead staff"
-FIELDS="provider model thinking cursor_model claude_model fallback pool"
+FIELDS="provider model thinking cursor_model claude_model fallback pool cursor_pool"
 HOSTS="pi cursor claude"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 # A stored value that means "inherit the parent session".
@@ -169,7 +169,7 @@ is_inherit() { # <value>
 
 section_of_field() { # <field>
   case "$1" in
-    cursor_model) printf 'cursor\n' ;;
+    cursor_model | cursor_pool) printf 'cursor\n' ;;
     claude_model) printf 'claude\n' ;;
     *) printf 'pi\n' ;;
   esac
@@ -184,7 +184,7 @@ place_of_key() { # <key> <current-section-or-empty>
     return 0
   fi
   case "$key" in
-    *_cursor_model) printf 'cursor\n' ;;
+    *_cursor_model | *_cursor_pool) printf 'cursor\n' ;;
     *_claude_model) printf 'claude\n' ;;
     *) printf 'pi\n' ;;
   esac
@@ -315,6 +315,28 @@ normalize_pool() { # <value>; prints the canonical list or returns 1
     else
       out="$entry"
     fi
+    [[ -n "$rest" ]] || break
+  done
+  printf '%s\n' "$out"
+}
+
+# cursor_pool: comma-separated Cursor model slugs, in order (the first is the
+# primary). Each piece is one check_token value; no empty pieces; spaces only
+# around commas are dropped.
+normalize_slug_list() { # <value>; prints the canonical list or returns 1
+  local raw="$1" piece out="" rest
+  rest="$raw"
+  while true; do
+    piece="${rest%%,*}"
+    if [[ "$rest" == *","* ]]; then
+      rest="${rest#*,}"
+    else
+      rest=""
+    fi
+    piece="$(printf '%s' "$piece" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [[ -n "$piece" ]] || return 1
+    check_token "$piece" || return 1
+    if [[ -n "$out" ]]; then out="$out,$piece"; else out="$piece"; fi
     [[ -n "$rest" ]] || break
   done
   printf '%s\n' "$out"
@@ -715,6 +737,8 @@ cmd_get() {
     check_fallback "$value" || die "invalid ${role}_fallback: $value"
   elif [[ "$field" == "pool" ]]; then
     check_pool "$value" || die "invalid ${role}_pool: $value"
+  elif [[ "$field" == "cursor_pool" ]]; then
+    normalize_slug_list "$value" >/dev/null || die "invalid ${role}_cursor_pool: $value"
   else
     check_token "$value" || die "invalid ${role}_${field}: $value"
   fi
@@ -723,6 +747,7 @@ cmd_get() {
 
 cmd_set() {
   local role p_set m_set t_set c_set d_set f_set i_set p_val m_val t_val c_val d_val f_val check
+  local cp_set=0 cp_val="" cp=""
   local p m t c d f pl pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
   local need_pi concrete_model concrete_fb pl_set pl_val pool_rest pool_entry pool_pm
 
@@ -781,6 +806,17 @@ cmd_set() {
       --thinking=* | --effort=*)
         t_val="${1#*=}"
         t_set=1
+        shift
+        ;;
+      --cursor-pool)
+        [[ $# -ge 2 ]] || die "--cursor-pool needs a value"
+        cp_val="$2"
+        cp_set=1
+        shift 2
+        ;;
+      --cursor-pool=*)
+        cp_val="${1#*=}"
+        cp_set=1
         shift
         ;;
       --cursor-model)
@@ -845,8 +881,11 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $i_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --claude-model / --fallback / --pool / --inherit)"
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $i_set -eq 1 || $cp_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --cursor-pool / --claude-model / --fallback / --pool / --inherit)"
+  if [[ $cp_set -eq 1 && -n "$cp_val" ]]; then
+    cp="$(normalize_slug_list "$cp_val")" || die "invalid cursor pool: $cp_val"
+  fi
   if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 ) ]]; then
     die "--inherit cannot be combined with field options"
   fi
@@ -1008,6 +1047,7 @@ cmd_set() {
   if [[ $m_set -eq 1 ]]; then write_value "$role" model "$m"; fi
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
   if [[ $c_set -eq 1 ]]; then write_value "$role" cursor_model "$c"; fi
+  if [[ $cp_set -eq 1 ]]; then write_value "$role" cursor_pool "$cp"; fi
   if [[ $d_set -eq 1 ]]; then write_value "$role" claude_model "$d"; fi
   if [[ $f_set -eq 1 ]]; then write_value "$role" fallback "$f"; fi
   if [[ $i_set -eq 1 ]]; then
