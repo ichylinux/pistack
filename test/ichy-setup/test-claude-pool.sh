@@ -152,7 +152,7 @@ assert_not_contains_file "$cfg"
 ICHY_SETUP_CONFIG="$cur" bash "$S" unset techlead >/dev/null
 run_status 1 "unset clears cursor_pool" -- env ICHY_SETUP_CONFIG="$cur" bash "$S" get techlead cursor_pool
 
-# R-003: a stored single value and a pool on the same role. The pool primary wins
+# A stored single value and a pool on the same role. The pool primary wins
 # while the pool exists, and the single value returns when the pool is cleared.
 cs="$tmpd/cursor-single.conf"
 ICHY_SETUP_CONFIG="$cs" ICHY_SETUP_HOST=cursor bash "$S" set implementer --cursor-model 'slug-single' >/dev/null
@@ -163,7 +163,7 @@ ICHY_SETUP_CONFIG="$cs" ICHY_SETUP_HOST=cursor bash "$S" set implementer --curso
 assert_eq "slug-single" "$(ICHY_SETUP_CONFIG="$cs" bash "$S" get implementer cursor_model)" \
   "cursor_model returns to the single value once the pool is cleared"
 
-# R-001 / R-003: ichy-setup 手順5 の親継承。--inherit のあとプールを空にして、親を継承する。
+# ichy-setup 手順5 の親継承。--inherit のあとプールを空にして、親を継承する。
 # プールが残ったままだと先頭が読まれ続けるため、両方を確認する。
 inh="$tmpd/inherit.conf"
 ICHY_SETUP_CONFIG="$inh" ICHY_SETUP_HOST=claude bash "$S" set reviewer --claude-pool 'claude-i1, claude-i2' >/dev/null
@@ -186,7 +186,7 @@ ICHY_SETUP_CONFIG="$pin" ICHY_SETUP_HOST=pi bash "$S" set implementer --pool '' 
 run_status 1 "pi inherit with the pool cleared resolves provider to the parent" -- \
   env ICHY_SETUP_CONFIG="$pin" bash "$S" get implementer provider
 
-# R-003 (3)(4): launch on Cursor prints the cursor pool primary; --host picks the section.
+# Launch on Cursor prints the cursor pool primary; --host picks the section.
 out="$(ICHY_SETUP_CONFIG="$cur" ICHY_SETUP_HOST=cursor bash "$S" launch implementer)"
 assert_eq "cursor-model: slug-x" "$out" "launch on the cursor host prints the cursor pool primary"
 case "$out" in
