@@ -40,6 +40,15 @@ status: in-progress
 - 反映先: SPEC
 - 備考: なし
 
+### Q-002 実装手段: hooks から /dev/tty に書くか、status line で代替するか、両方か
+
+- なぜ聞くか: Claude Code には pi の拡張 API が無い
+- 選択肢: 1. hooks から /dev/tty / 2. status line / 3. 両方
+- 回答: hooks から /dev/tty にタイトル（OSC）を書く
+- 確度: 確定
+- 反映先: SPEC
+- 備考: なし
+
 ## わかったこと
 
 - なし（まだ質問していない）
