@@ -188,7 +188,7 @@ function writeState(file, state) {
 }
 
 // 状態ファイルの読み・変更・書きを1プロセスずつにする（並行する hook で更新を失わない）
-const LOCK_WAIT_MS = 2000;
+const LOCK_WAIT_MS = 500;
 const LOCK_RETRY_MS = 5;
 const LOCK_STALE_MS = 10 * 1000;
 
@@ -196,7 +196,34 @@ function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** `${file}.lock` ディレクトリを取る。取れなければ null（書かずに終わる）。 */
+function ownUid() {
+  return typeof process.getuid === "function" ? process.getuid() : null;
+}
+
+function isStale(stat) {
+  return Date.now() - stat.mtimeMs > LOCK_STALE_MS;
+}
+
+/** エントリを一意な別名へ移してから消す。中身があっても名前は空く。移せたら true。 */
+function discard(entry) {
+  const aside = `${entry}.stale.${process.pid}.${Date.now()}`;
+  try {
+    fs.renameSync(entry, aside);
+  } catch {
+    return false;
+  }
+  try {
+    fs.rmSync(aside, { recursive: true, force: true });
+  } catch {
+    // 別名のまま残っても、ロックの名前は空いている
+  }
+  return true;
+}
+
+/**
+ * `${file}.lock` ディレクトリを取る。取れなければ null（呼び出し側はロックなしで進める）。
+ * 待つのは自分の新しいロックだけ。他人のロックと、回収できない古いロックは待たない。
+ */
 function acquireLock(file) {
   const lock = `${file}.lock`;
   const deadline = Date.now() + LOCK_WAIT_MS;
@@ -207,20 +234,17 @@ function acquireLock(file) {
     } catch (err) {
       if (!err || err.code !== "EEXIST") return null;
     }
-    // 落ちたプロセスが残したロックは古くなったら捨てる
-    let stale = false;
+    let stat = null;
     try {
-      const stat = fs.lstatSync(lock);
-      stale = stat.isDirectory() && Date.now() - stat.mtimeMs > LOCK_STALE_MS;
+      stat = fs.lstatSync(lock);
     } catch {
       // 直前に外れた。次の試行で取る
     }
-    if (stale) {
-      try {
-        fs.rmdirSync(lock);
-      } catch {
-        // 消せない（他人のもの、既に無い）ときは待つ
-      }
+    if (stat) {
+      const uid = ownUid();
+      if (uid !== null && stat.uid !== uid) return null;
+      // 落ちたプロセスが残したロックは古くなったら捨てる
+      if (isStale(stat) && !discard(lock)) return null;
     }
     if (Date.now() >= deadline) return null;
     sleepMs(LOCK_RETRY_MS);
@@ -335,12 +359,12 @@ function handle(input) {
   const host = detectHost(input);
   const event = eventName(input, host);
   const file = stateFile(host, input);
+  // ロックが取れないときもタイトルは書く。そのときだけ、並行する hook と重なれば更新を失いうる
   const lock = acquireLock(file);
-  if (!lock) return;
   try {
     update(input, host, event, file, skillsDir, skills);
   } finally {
-    releaseLock(lock);
+    if (lock) releaseLock(lock);
   }
 }
 

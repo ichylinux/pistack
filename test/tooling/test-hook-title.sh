@@ -261,6 +261,59 @@ reset_out
 run_hook "$(claude s13 Stop '')"
 expect_out "$(title "✓ CC - proj · ichy-fix")" "stale lock is removed"
 
+# ロックの周りに残骸が無いこと（回収の guard と別名に移したロック）
+no_lock_debris() { # <state file> <label>
+  local f
+  for f in "$1".lock "$1".lock.*; do
+    [[ ! -e "$f" ]] || fail "$2: left behind $(basename "$f")"
+  done
+}
+
+# elapsed_ms <json> : hook を1回動かした所要時間（ms）を echo する
+elapsed_ms() {
+  local start end
+  start="${EPOCHREALTIME/./}"
+  run_hook "$1"
+  end="${EPOCHREALTIME/./}"
+  echo $(((end - start) / 1000))
+}
+# 待ち時間（500 ms）を待たないことは、ロックの無いときの所要時間（3回の最大）との差で見る
+base_ms=0
+for _ in 1 2 3; do
+  ms="$(elapsed_ms "$(claude s15 PreToolUse '"tool_name":"Bash","tool_input":{}')")"
+  if ((ms > base_ms)); then base_ms="$ms"; fi
+done
+max_ms=$((base_ms + 400))
+
+# 中身があって消せない古い自分のロックは待たずに回収し、タイトルを書く
+run_hook "$(claude s16 UserPromptSubmit '"prompt":"/ichy-fix"')"
+lock16="$TMPDIR/pistack-hook-title-claude-s16.lock"
+mkdir "$lock16"
+touch "$lock16/x"
+touch -d '1 hour ago' "$lock16"
+reset_out
+ms="$(elapsed_ms "$(claude s16 Stop '')")"
+expect_out "$(title "✓ CC - proj · ichy-fix")" "non-empty stale lock"
+((ms < max_ms)) || fail "non-empty stale lock: took ${ms} ms (limit ${max_ms} ms)"
+no_lock_debris "$TMPDIR/pistack-hook-title-claude-s16" "non-empty stale lock"
+
+# 他人のロックは待たず、触らず、ロックなしでタイトルを書く（root で動かすときだけ chown で確かめられる）
+if [[ "$(id -u)" == "0" ]]; then
+  for age in now old; do
+    sid="s17$age"
+    run_hook "$(claude "$sid" UserPromptSubmit '"prompt":"/ichy-fix"')"
+    lock17="$TMPDIR/pistack-hook-title-claude-$sid.lock"
+    mkdir "$lock17"
+    if [[ "$age" == "old" ]]; then touch -d '1 hour ago' "$lock17"; fi
+    chown 65534 "$lock17"
+    reset_out
+    ms="$(elapsed_ms "$(claude "$sid" Stop '')")"
+    expect_out "$(title "✓ CC - proj · ichy-fix")" "foreign lock ($age)"
+    ((ms < max_ms)) || fail "foreign lock ($age): took ${ms} ms (limit ${max_ms} ms)"
+    [[ -d "$lock17" && "$(stat -c %u "$lock17")" == "65534" ]] || fail "foreign lock ($age) was touched"
+  done
+fi
+
 # 一時ファイルの名前に先に置かれた symlink を辿らない
 victim="$tmp/victim"
 printf 'keep\n' >"$victim"
