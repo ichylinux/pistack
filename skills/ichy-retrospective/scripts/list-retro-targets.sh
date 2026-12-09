@@ -20,6 +20,11 @@
 # instead of re-implementing the decision. One KEEP reason is finished too:
 # "no RETRO for this session" (the retrospective has not been saved yet, so
 # cleanup keeps the session; distillation is what produces that RETRO).
+# A SPEC / REVIEW kept for "ASK not done (status=...)" is a target as well: cleanup
+# checks that reason only after the unresolved, spec-only, and pending-SPEC
+# reasons, so the session is resolved and only its ASK keeps it from deletion.
+# An ASK-only session whose ASK is not done never appears (its KEEP rows are ASK
+# rows, not SPEC / REVIEW rows).
 # Git tracking is not a deletion condition, so it is not a KEEP reason.
 # No argument, and .pistack / .pistack/ / ./.pistack, mean <cwd>/.pistack/sessions.
 # The directory is not created.
@@ -52,6 +57,12 @@ while IFS= read -r line; do
       ;;
     'DELETE ['*)
       base="${line##*/}"
+      [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]] || continue
+      slugs="$slugs${BASH_REMATCH[1]}"$'\n'
+      ;;
+    'KEEP   ['*'<- ASK not done (status='*')')
+      base="${line##*/}"
+      base="${base%%  <-*}"
       [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(REVIEW|SPEC)\.md$ ]] || continue
       slugs="$slugs${BASH_REMATCH[1]}"$'\n'
       ;;

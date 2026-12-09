@@ -115,15 +115,22 @@ kept='| 解決済みを掃除して | `cleanup`（ドライラン）→ ユー�
 got="$(one_row "$patterns" '| 解決済みを掃除して |')"
 [[ "$got" == "$kept" ]] || fail "解決済みを掃除しての行が変わった: $got"
 
-retro_kept='| 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 序盤ゲートは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認してから、削除件数をユーザに確認して apply する。削除対象は引数なしの cleanup と同じで、完了済みの全タイトル。RETRO は残す。PdM が直接削除しない |'
+# 振り返りは RETRO の保存を確認したら、ユーザ確認なしで、今回 RETRO を作成または追記したタイトルだけ apply する
+retro_kept='| 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup --apply`（今回 RETRO を作成または追記したタイトルだけ） | 序盤ゲートは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認したら、ユーザに確認せず apply する。ドライランでユーザに戻らない。削除対象は、今回の `retro` が RETRO を作成（created）または追記（appended）したタイトルだけである。そのタイトルが無ければ cleanup しない。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。PdM が直接削除しない |'
 got_retro="$(one_row "$patterns" '| 振り返り |')"
 [[ "$got_retro" == "$retro_kept" ]] || fail "振り返りの行が変わった: $got_retro"
-lacks_text "$got_retro" 'ドライランでユーザに戻らない' '振り返りの行'
+lacks_text "$got_retro" '`cleanup`（ドライラン）' '振り返りの行'
+lacks_text "$got_retro" 'ユーザ確認 →' '振り返りの行'
+lacks_text "$got_retro" '削除件数をユーザに確認' '振り返りの行'
+lacks_text "$got_retro" '完了済みの全タイトル' '振り返りの行'
+has_text "$got_retro" 'ドライランでユーザに戻らない' '振り返りの行'
 has_text "$got_retro" '序盤ゲートは走らない' '振り返りの行'
 has_text "$got_retro" '`0 sessions`' '振り返りの行'
 has_text "$got_retro" 'タイトルは `振り返り`' '振り返りの行'
 has_text "$got_retro" 'slug は取得しない' '振り返りの行'
-has_text "$got_retro" '削除対象は引数なしの cleanup と同じで、完了済みの全タイトル。RETRO は残す。' '振り返りの行'
+has_text "$got_retro" '保存を確認したら、ユーザに確認せず apply する。' '振り返りの行'
+has_text "$got_retro" '削除対象は、今回の `retro` が RETRO を作成（created）または追記（appended）したタイトルだけである。' '振り返りの行'
+has_text "$got_retro" '`done` でない ASK が残るセッションは消さない' '振り返りの行'
 
 review_only='| レビューして | `review` | 終了する。残件と重要度を返す。序盤ゲートは走らない |'
 got_review="$(one_row "$patterns" '| レビューして |')"
@@ -202,8 +209,14 @@ has_text "$task" '`入力レポート` は n/a のままである' 'タスク文
 has_text "$task" '子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない' 'タスク文'
 has_text "$task" 'この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない' 'タスク文'
 has_text "$task" '`振り返り` の `retro` では、`レビュータイトル` は `振り返り`、`対象` は `名指しなし（list-retro-targets.sh の TARGET 行）`、`入力レポート` は n/a とする。' 'タスク文'
-has_text "$task" '`振り返り` の `cleanup --apply` では、`対象` は `名指しなし（引数なしの cleanup、完了済みの全タイトル）` とし、タスク文に「ユーザは削除を承認済み」と明記する。' 'タスク文'
-has_text "$task" '子は引数なしの `cleanup-reviews.sh --apply` を実行する。' 'タスク文'
+has_text "$task" '`返すもの` には、`RETRO:` 行ごとにその状態（created / appended / skipped / failed）を添えると書く。' 'タスク文'
+has_text "$task" '`振り返り` の `cleanup --apply` のタイトルは、`retro` が created または appended として返し、PdM が実在を確認した RETRO の frontmatter `slug` である。1件も無ければ cleanup を起動しない。' 'タスク文'
+has_text "$task" '`対象` は `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）` とし、タスク文に「ユーザは削除を承認済み」と明記する。' 'タスク文'
+has_text "$task" '子は slug ごとに `--slug <slug>` を付けて `cleanup-reviews.sh --apply --slug <slug> ...` を1回実行する。引数なしの `cleanup-reviews.sh --apply` は使わない。' 'タスク文'
+has_text "$task" '振り返りの cleanup は 名指しなし（今回 RETRO を作成または追記したタイトルの slug。--slug で絞る）' 'タスク文'
+lacks_text "$task" '完了済みの全タイトル' 'タスク文'
+lacks_text "$task" '子は引数なしの `cleanup-reviews.sh --apply` を実行する。' 'タスク文'
+lacks_text "$task" '確認つき apply の順は変えない。' 'タスク文'
 has_text "$task" 'scripts/commit-mode.sh` が `none` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う' 'タスク文'
 has_text "$task" 'この削除コミットは PdM のコミットではない。PdM 自身はコミットしない。' 'タスク文'
 has_text "$task" '`scripts/commit-mode.sh` が `none` ならコミット・プッシュしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。' 'タスク文'
@@ -212,6 +225,11 @@ has_text "$avoid" '`commit-mode.sh` が `none` のときの依頼なしの `git 
 
 has_text "$avoid" 'ユーザ確認なしの `cleanup --apply` は、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼であり、最新 REVIEW の `--must-fix` と `--regression` が両方空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。' 'やらないこと'
 lacks_text "$avoid" '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言い' 'やらないこと'
+has_text "$avoid" '`振り返り` では、RETRO の保存を確認したときだけ、今回 RETRO を作成または追記したタイトルに限り、`--slug` を付けてサブエージェントに渡す。' 'やらないこと'
+has_text "$avoid" '`振り返り` の `cleanup --apply` を引数なし（完了済みの全タイトル）で実行させること。' 'やらないこと'
+has_text "$steps" '`振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。' '手順'
+has_text "$steps" 'skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。' '手順'
+has_text "$steps" '`振り返り` もこのループを持たない。名指しなしの `retro` が返した RETRO の保存を確認したら、ユーザに確認せず、今回 RETRO を作成または追記したタイトルだけ `cleanup --apply` する。' '手順'
 has_text "$avoid" 'PdM が直接削除しない' 'やらないこと'
 has_text "$avoid" '依頼なしの `git commit` / `git push`' 'やらないこと'
 lacks_text "$avoid" 'ユーザ確認なしの `cleanup --apply`、依頼なしの `git commit` / `git push`。' 'やらないこと'

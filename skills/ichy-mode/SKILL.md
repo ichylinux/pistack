@@ -226,8 +226,10 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
    - question が残って止まるときも retro も cleanup もしない。序盤ゲートの1回再起動のあとでも、状態 question が残って止めたときは retro も cleanup もしない。
    - 既存 RETRO があるときのスキップや `--force` は `ichy-retrospective` の規則のままである。PdM は `--force` を新たに要求しない。
    - `レビューして` 単独、`仕様だけ先に`、`解決済みを掃除して` は、このループが無いので retro を起動しない。`レビューして` 単独と `仕様だけ先に` は cleanup も足さない。
+   - `振り返り` もこのループを持たない。名指しなしの `retro` が返した RETRO の保存を確認したら、ユーザに確認せず、今回 RETRO を作成または追記したタイトルだけ `cleanup --apply` する。ドライランでユーザに戻らない。タイトルの決め方と cleanup 子への渡し方は「サブエージェントへのタスク文」に従う。
 6. **報告する**（12行以内）
    - 結論（各役割1〜2行の結果）を先に、そのあと実行した役割と順序、モデルの1行、レポートの絶対パス、残タスク、他の未完了、範囲外、次の判断。ユーザが先に知りたいのは結果である。
+   - `振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。`ASK not done` のタイトルは、ASK を `done` にするか整理するまで消えないと書く。
    - パッチ・指摘本文・子の要約の丸写しはしない。
 
 ## 序盤ゲート
@@ -392,7 +394,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>
 | セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 実装完了を依頼されたときだけ。ループ出口の `retro` を1回だけにし、`retro` を2回起動しない。最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空なら、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを `retro` に渡す。入力レポートもそのパスである。RETRO の保存を確認してから cleanup する。削除はそのタイトルのセッションだけである。`retro` が失敗したら cleanup しない。件数は再確認しない。must-fix が残るとき、または regression があるときは cleanup しない。最大3周 |
 | 仕様だけ先に | 序盤ゲート → `execute`（仕様のみ）→ `review` | 実装の `execute` は同じ ASK を `判断:` に渡す。序盤ゲートはやり直さない。SPEC のパスも引き継ぐ |
 | 解決済みを掃除して | `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 削除件数をユーザに確認してから apply する。PdM が直接削除しない。序盤ゲートは走らない |
-| 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 序盤ゲートは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認してから、削除件数をユーザに確認して apply する。削除対象は引数なしの cleanup と同じで、完了済みの全タイトル。RETRO は残す。PdM が直接削除しない |
+| 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup --apply`（今回 RETRO を作成または追記したタイトルだけ） | 序盤ゲートは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認したら、ユーザに確認せず apply する。ドライランでユーザに戻らない。削除対象は、今回の `retro` が RETRO を作成（created）または追記（appended）したタイトルだけである。そのタイトルが無ければ cleanup しない。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。PdM が直接削除しない |
 
 - 既存レポートは明示の対象を優先する。名指しが無ければ `pick-resume-session.sh` の `resume` の絶対パスである。`choose` では子を起動しない。`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）。`review-open` のパスを `fix` と再レビューに渡す。子に別のレポートを選ばせない。
 - `ichy-cleanup` のドライランは PdM が直接叩いてよい（読み取りのみ）。`--apply` は必ずサブエージェントに渡し、タスク文に「ユーザは削除を承認済み」と明記する（子は非対話で確認できないため）。
@@ -437,7 +439,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>
 判断: <ゲートを通したときだけ。ASK の絶対パス、または なし。レビューしてと cleanup では行ごと書かない>
 前提: <リポと依頼から決まっている事実。無ければなし>
 作業ディレクトリ: <repo の絶対パス>
-対象: <ファイル / diff / PR / 文書。名指しが無ければ未完了セッション。無ければ未コミット変更。実装して、レビューして直して、およびセッション完了の cleanup --apply では、そのセッションの最新 *-REVIEW.md または SPEC の絶対パス。振り返りの retro は 名指しなし（list-retro-targets.sh の TARGET 行）。振り返りの cleanup は 名指しなし（引数なしの cleanup、完了済みの全タイトル）>
+対象: <ファイル / diff / PR / 文書。名指しが無ければ未完了セッション。無ければ未コミット変更。実装して、レビューして直して、およびセッション完了の cleanup --apply では、そのセッションの最新 *-REVIEW.md または SPEC の絶対パス。振り返りの retro は 名指しなし（list-retro-targets.sh の TARGET 行）。振り返りの cleanup は 名指しなし（今回 RETRO を作成または追記したタイトルの slug。--slug で絞る）>
 仕様書: <execute / review で対象にする SPEC の絶対パス。無ければ n/a>
 レビュータイトル: <固定のタイトル。再開でも再レビューでも変えない。振り返りは 振り返り>
 入力レポート: <fix、review-open の再レビュー、またはループ出口の retro で、そのセッションの最新 *-REVIEW.md の絶対パス。それ以外の review / cleanup、および振り返りの retro は n/a>
@@ -452,7 +454,8 @@ bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>
 - `fix` にはレポートのパスを必ず渡す。渡さないと子が別レポートを選ぶことがある。
 - ループ出口の `retro` では、対象と入力レポートに、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを書く。「ユーザは削除を承認済み」とは書かない。`--force` は書かない。
 - `実装して`、`レビューして直して`、およびセッション完了の `cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。`--force` は書かない。ドライランでユーザに戻らない。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。cleanup の `対象` はそのセッションの SPEC または REVIEW の絶対パスである。そのタイトルのセッションだけが削除対象になる。他タイトルと未解決セッションは消さない。RETRO は残す。`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない。`--force` は書かない。
-- `振り返り` の `retro` では、`レビュータイトル` は `振り返り`、`対象` は `名指しなし（list-retro-targets.sh の TARGET 行）`、`入力レポート` は n/a とする。slug は取得しない。`振り返り` の `cleanup --apply` では、`対象` は `名指しなし（引数なしの cleanup、完了済みの全タイトル）` とし、タスク文に「ユーザは削除を承認済み」と明記する。子は引数なしの `cleanup-reviews.sh --apply` を実行する。削除対象は完了済みの全タイトルである。RETRO は残す。確認つき apply の順は変えない。
+- `振り返り` の `retro` では、`レビュータイトル` は `振り返り`、`対象` は `名指しなし（list-retro-targets.sh の TARGET 行）`、`入力レポート` は n/a とする。slug は取得しない。`返すもの` には、`RETRO:` 行ごとにその状態（created / appended / skipped / failed）を添えると書く。
+- `振り返り` の `cleanup --apply` のタイトルは、`retro` が created または appended として返し、PdM が実在を確認した RETRO の frontmatter `slug` である。1件も無ければ cleanup を起動しない。`対象` は `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）` とし、タスク文に「ユーザは削除を承認済み」と明記する。子は slug ごとに `--slug <slug>` を付けて `cleanup-reviews.sh --apply --slug <slug> ...` を1回実行する。引数なしの `cleanup-reviews.sh --apply` は使わない。削除対象はそのタイトルだけである。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。ドライランでユーザに戻らない。`--force` は書かない。
 - cleanup 子のタスク文の制約には、`scripts/commit-mode.sh` が `none` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う、と書く。この削除コミットは PdM のコミットではない。PdM 自身はコミットしない。自分でやるときも、コミットとプッシュはしない。
 
 ## 利用上限
@@ -509,7 +512,7 @@ review と fix の最大3周には数えない。
 - サブエージェントの出力をそのまま貼る、レポートを読まずに「完了」と言う。
 - 子の代わりにテストスイートや検証コマンドを実行して、子の完了を確かめること。子の検証が足りないときに PdM が代行すること。
 - レビュータイトルを途中で変える（セッションが分裂し、`superseded` と採番が壊れる）。
-- 無限ループ。`commit-mode.sh` が `none` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。`pr` のときに、差分があるのにプルリクエストを作らせないこと。ユーザ確認なしの `cleanup --apply` は、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼であり、最新 REVIEW の `--must-fix` と `--regression` が両方空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。PdM が直接削除しない。
+- 無限ループ。`commit-mode.sh` が `none` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。`pr` のときに、差分があるのにプルリクエストを作らせないこと。ユーザ確認なしの `cleanup --apply` は、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼であり、最新 REVIEW の `--must-fix` と `--regression` が両方空で RETRO が保存されているときだけ、そのタイトルのセッションに限り、サブエージェントに渡す。`振り返り` では、RETRO の保存を確認したときだけ、今回 RETRO を作成または追記したタイトルに限り、`--slug` を付けてサブエージェントに渡す。`振り返り` の `cleanup --apply` を引数なし（完了済みの全タイトル）で実行させること。PdM が直接削除しない。
 - `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` の手順をこのスキルに写して再実装すること（各 SKILL.md が正）。
 - `busy` のセッションを再開して子を起動すること。`--steal` でも `ICHY_SESSION_STEAL=1` でもないのに、他の実行の claim を奪うこと。
 

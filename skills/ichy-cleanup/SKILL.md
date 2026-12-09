@@ -1,6 +1,6 @@
 ---
 name: ichy-cleanup
-description: Delete finished ichy-review / ichy-execute sessions — a session (all SPEC, REVIEW, and ASK files sharing one title, 001..NNN) is deleted only after every REVIEW in it is resolved and a RETRO with the same slug and session_date exists; unresolved sessions, sessions with no matching RETRO, and SPEC-only sessions that still need review are never touched, except that a SPEC-only session whose SPECs are all superseded is deleted once that RETRO exists. A slug with no SPEC and no REVIEW is a session only when every ASK is done. The ASK records of a deleted session are deleted with it. Use when asked to clean up or delete finished review reports and their specs (解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて). Fixing findings is ichy-fix, not this skill.
+description: Delete finished ichy-review / ichy-execute sessions — a session (all SPEC, REVIEW, and ASK files sharing one title, 001..NNN) is deleted only after every REVIEW in it is resolved and a RETRO with the same slug and session_date exists; unresolved sessions, sessions with no matching RETRO, and SPEC-only sessions that still need review are never touched, except that a SPEC-only session whose SPECs are all superseded is deleted once that RETRO exists. A slug with no SPEC and no REVIEW is a session only when every ASK is done, and a session with a SPEC or REVIEW is kept whole while any of its ASKs is not done. The ASK records of a deleted session are deleted with it. `--slug` limits a run to the named titles. Use when asked to clean up or delete finished review reports and their specs (解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて). Fixing findings is ichy-fix, not this skill.
 ---
 
 # ichy-cleanup
@@ -15,6 +15,8 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 **SPEC / REVIEW が1件も無い ASK だけの slug も、すべての ASK が `status: done` ならセッションとして扱う。** 開始日は最古の ASK ファイル名日付になり、RETRO の `session_date` と一致すれば削除する。`done` でない ASK が1件でも残る間は残す（理由は `ASK not done (status=...)`）。明示パスに ASK は渡せない。
 
+**SPEC / REVIEW のあるセッションでも、同じ slug の ASK が1件でも `status: done` でなければ、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す。** 理由は ASK だけのセッションと同じ `ASK not done (status=...)`（status が無い ASK は `unknown`）。対話が未完了のまま蒸留も削除もしない。この理由は、閉じていないフェンス、未解決の REVIEW、spec only、未レビューの新しい SPEC より後で、`--keep-superseded`、`--keep-latest`、RETRO が無いことより前に見る。したがって `--keep-latest` / `--keep-superseded` を付けても、そのセッションのファイルは1件も消さない。
+
 セッション内に未解決の REVIEW が1件でも残っている間は、そのセッションの SPEC / REVIEW / ASK を `001` からすべて残す（古いファイルだけ先に消さない）。
 
 **振り返りが保存されていないセッションは削除しない。** 削除単位は slug 全体であり、日付では分割しない。その slug の `session_date` は、いま残っている SPEC / REVIEW のファイル名日付のうち最も古い日付である（SPEC / REVIEW が無い ASK だけのセッションでは最古の ASK 日付。SPEC / REVIEW があるとき ASK の日付は使わない。その回に削除するファイルだけからは求めない）。セッションディレクトリの隣の `.pistack/retrospecives/` を非再帰で見て、`*-RETRO.md` のフロントマター `slug` がその slug に一致し、`session_date` または `sessions` の各値（`<slug>/<開始日>/<NNN>`）の開始日が最古日付に一致するものが1つでもあれば振り返り済みとする。ファイル名だけでは一致しない。`session_id` は見ない。`session_id` の無い旧 RETRO も、`slug` と `session_date` が一致すれば振り返り済みである。RETRO の `date` やファイルの新しさは見ない。ディレクトリが無い、RETRO が1件も無い、別 slug、別 `session_date` のときは削除しない。より新しい日付だけが一致する RETRO では slug 全体を残す。最古日付が一致すれば、より新しい日付のファイルもまとめて削除する。同 slug に開始日が複数あるときは、最古日の RETRO 1本で slug 全体を削除する（開始日ごとではない）。`ichy-retrospective` は同じタイトルの RETRO を1本にまとめ、後続セッションを追記したとき、その開始日を `sessions` に足す。前のセッションを削除した後に残る後続セッション（最古日付が新しい）は、その開始日が同じ RETRO の `sessions` にあれば削除できる。まだ追記されていない後続セッションは、その開始日が無いので残る。逃げ道のフラグは無い。残す理由は `no RETRO for this session; run ichy-retrospective first`。未解決、spec only、未レビューの新しい SPEC、`--keep-latest` の最新1件、`--keep-superseded`、閉じていないフェンスは、これまでどおりそちらの理由を優先する。RETRO ファイル自体は削除しない。
@@ -27,6 +29,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - 名前検証は新形式のみ。旧形式（例: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`）や新形式でない `*-REVIEW.md` / `*-SPEC.md` は探索・削除しない。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring ...` を stderr に出す。
    - **ASK ファイル（`*-ASK.md`）は、そのセッションを削除するときだけ対象になる。** 同じ slug の `YYYY-MM-DD-<slug>-<NNN>-ASK.md` をセッションの一部として扱い、SPEC / REVIEW と一緒に削除する。
    - **ARENA ファイル（`*-ARENA.md`）も ASK と同じ扱いにする。** 同じ slug の SPEC / REVIEW / ASK があるセッションの一部として、そのセッションの削除と同じ条件で削除する。ARENA だけの slug（同じ slug の SPEC / REVIEW / ASK が無い）は触らない（削除も KEEP の行も出さない）。ARENA は arena（`ichy-mode` の SKILL.md「arena」）が作る統合ノートと候補差分の記録である。ASK だけの slug（SPEC / REVIEW が無い）は、すべての ASK が `status: done` のときだけセッションとして扱う（開始日は最古の ASK ファイル名日付）。名前が新形式でない `*-ASK.md` は無視する。ASK を明示パスで渡すと `not a report name: ...` で exit 1（ASK からセッションを特定させない）。
+   - `--slug <slug>`（繰り返し可）は、ディレクトリ実行（引数なしを含む）の対象を、その slug の SPEC / REVIEW / ASK / ARENA だけに絞る。ASK だけのセッションも絞れる。指定外の slug のファイルは `DELETE` / `KEEP` / `SKIP` のどの行にも出さず、削除もしない。明示パスと併用すると exit 1。値が無い、空、または `-` で始まる（`--slug --apply` のように別のオプションを取り込む）`--slug` も exit 1。1件も一致しないときは `no session for --slug <slug,...> in <dir>` を出して exit 0（何も消さない）。複数タイトルのうち決まったタイトルだけを消すとき（ichy-mode の `振り返り`）に使う。
    - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。**渡したファイルの同じディレクトリ・同じ slug のセッション全体**を対象にする（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非新形式名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）。
 2. **ドライラン**
    ```bash
@@ -37,7 +40,9 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `DELETE` 行だけが削除対象。`KEEP` 行は理由を読み、消すべきものが残っていないか確認する。
    - `session unresolved (see <report>)` は「同じセッションの REVIEW が未解決」の意味。SPEC / ASK も一緒に残る。そのセッションは `ichy-fix` で片付けるまで一切触らない。
    - `spec only; no REVIEW in session` は「SPEC だけでレビューされていないセッション」。未レビューの仕様を守るため残す。
-   - `ASK not done (status=<status>)` は「SPEC / REVIEW が無く、`done` でない ASK が残るセッション」。対話が未完了なので残す。
+   - `ASK not done (status=<status>)` は「`done` でない ASK が残るセッション」。SPEC / REVIEW があってもなくても同じ。対話が未完了なので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す。
+     - `abandoned`（序盤ゲートを打ち切った ASK）も `in-progress` も、status の無い ASK も `done` ではない。このセッションは cleanup のどの実行でも消えず、フラグでも消せない。`abandoned` はタスクメモ（`list-in-progress-asks.sh`）にも出ない。
+     - 解除するには、`finalize-ask.sh <ask> --status in-progress` で開き直してタスクメモから回答を終える（`--status done` は未回答の `Q-###` が残る間は拒否される）か、人が ASK を整理する（回答を記録して `done` にする、不要な ASK を消す）。cleanup は ASK の status を書き換えない。
    - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
    - `no RETRO for this session; run ichy-retrospective first` は「削除条件は満たしたが、slug が一致し、`session_date` か `sessions` の開始日が一致する RETRO が無い」。`ichy-retrospective` で保存してから再度掃除する。フラグでは消せない。
    - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
@@ -65,12 +70,13 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 | セッションに REVIEW が1件もない（SPEC のみ・`superseded` 以外を含む） | 残す | 未レビューの仕様を消さない。`status` は問わない（`--keep-latest` 時は最新1件だけ残す） |
 | セッションに REVIEW が1件もなく、SPEC がすべて `superseded` | 削除 | 置換済みのみ。残すと永久に `spec only` で残るため削除する（`--keep-superseded` で残せる） |
 | セッションの最新ファイルが `superseded` でない SPEC | 残す | 解決済み REVIEW の後に作られた未レビューの SPEC。レビューされるまでセッションごと残す（`--keep-latest` 時は最新1件だけ残す） |
-| セッションが解決済みで、一致する RETRO があり、同じ slug の ASK がある | 削除 | `--keep-latest` / `--keep-superseded` でも ASK は残さない |
+| セッションが解決済みで、一致する RETRO があり、同じ slug の ASK がすべて `done` | 削除 | `--keep-latest` / `--keep-superseded` でも ASK は残さない |
 | セッションが削除条件を満たすが、一致する RETRO が無い | 残す | SPEC / REVIEW / ASK を残す。理由は `no RETRO for this session; run ichy-retrospective first`。ディレクトリが無い・RETRO が0件・別 slug・別 session_date も同じ。逃げ道フラグは無い |
 | セッションが未解決で、同じ slug の ASK がある | 残す | `KEEP [ASK] ... <- session unresolved` など。ASK だけ孤児にしない（ARENA も同じ。`KEEP [ARENA] ...`） |
 | セッションが削除条件を満たし、同じ slug の ARENA がある | 削除 | `DELETE [ARENA] ...`。ARENA は ASK と同じ扱い。同じ slug の SPEC / REVIEW / ASK が無い ARENA は対象外 |
 | SPEC / REVIEW が無く、すべての ASK が `done` で、一致する RETRO がある | 削除 | ASK だけのセッションも同じ RETRO ゲートを通る。開始日は最古の ASK 日付 |
 | SPEC / REVIEW が無く、`done` でない ASK が残る | 残す | 理由は `ASK not done (status=...)`。対話が未完了のまま蒸留しない |
+| SPEC / REVIEW があり、同じ slug に `done` でない ASK が残る | 残す | SPEC / REVIEW / ASK / ARENA をすべて残す。理由は `ASK not done (status=...)`。未解決・spec only・未レビューの新しい SPEC の理由が先。`--keep-latest` / `--keep-superseded` でも消さない |
 | REVIEW の指摘0件（`status` が既知） | 削除 | 対応完了・対応不要・未記入テンプレート |
 | REVIEW が `ok` | 削除 | 指摘なし |
 | REVIEW が `fixed` | 削除 | must-fix の open も `question` も `regression` もなし。low / info の open は残ってよい |
@@ -91,7 +97,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 ## やらないこと
 
 - 指摘の修正（`ichy-fix`）、レポート / SPEC の書き換え・採番・再レビュー（`ichy-review` / `ichy-execute`）。
-- SPEC / REVIEW が無いセッションで、`done` でない ASK が残るものの削除。
+- `done` でない ASK が残るセッションの削除（SPEC / REVIEW があってもなくても）。
 - RETRO（`.pistack/retrospecives/`）の削除・作成・書き換え。読むのは、削除してよいかを slug と `session_date` / `sessions` で決めるときだけである。
 - セッションに属さないファイル、空ディレクトリの削除。
 - `list-findings.sh` の変更（SPEC を指摘レポートとして扱わない）。
