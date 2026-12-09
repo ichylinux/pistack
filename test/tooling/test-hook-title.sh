@@ -35,6 +35,11 @@ run_hook() {
   [[ -z "$stdout" ]] || fail "hook wrote to stdout: $stdout"
 }
 
+# age_1h <path> : mtime と atime を1時間前にする。touch -d の相対時刻は BusyBox で使えないので node で付ける
+age_1h() {
+  node -e 'const fs=require("fs");const t=Date.now()/1000-3600;fs.utimesSync(process.argv[1],t,t)' "$1"
+}
+
 reset_out() { : >"$OUT"; }
 out() { cat "$OUT"; }
 
@@ -256,7 +261,7 @@ done
 # 古いロックは捨てて書く
 run_hook "$(claude s13 UserPromptSubmit '"prompt":"/ichy-fix"')"
 mkdir "$TMPDIR/pistack-hook-title-claude-s13.lock"
-touch -d '1 hour ago' "$TMPDIR/pistack-hook-title-claude-s13.lock"
+age_1h "$TMPDIR/pistack-hook-title-claude-s13.lock"
 reset_out
 run_hook "$(claude s13 Stop '')"
 expect_out "$(title "✓ CC - proj · ichy-fix")" "stale lock is removed"
@@ -269,13 +274,18 @@ no_lock_debris() { # <state file> <label>
   done
 }
 
+# now_ms : 壁時計のミリ秒。EPOCHREALTIME は bash 5 専用なので node で取る（bash 3.2 / 4.4 でも動く）
+now_ms() {
+  node -e 'console.log(Date.now())'
+}
+
 # elapsed_ms <json> : hook を1回動かした所要時間（ms）を echo する
 elapsed_ms() {
   local start end
-  start="${EPOCHREALTIME/./}"
+  start="$(now_ms)"
   run_hook "$1"
-  end="${EPOCHREALTIME/./}"
-  echo $(((end - start) / 1000))
+  end="$(now_ms)"
+  echo $((end - start))
 }
 # 待ち時間（500 ms）を待たないことは、ロックの無いときの所要時間（3回の最大）との差で見る
 base_ms=0
@@ -290,7 +300,7 @@ run_hook "$(claude s16 UserPromptSubmit '"prompt":"/ichy-fix"')"
 lock16="$TMPDIR/pistack-hook-title-claude-s16.lock"
 mkdir "$lock16"
 touch "$lock16/x"
-touch -d '1 hour ago' "$lock16"
+age_1h "$lock16"
 reset_out
 ms="$(elapsed_ms "$(claude s16 Stop '')")"
 expect_out "$(title "✓ CC - proj · ichy-fix")" "non-empty stale lock"
@@ -304,7 +314,7 @@ if [[ "$(id -u)" == "0" ]]; then
     run_hook "$(claude "$sid" UserPromptSubmit '"prompt":"/ichy-fix"')"
     lock17="$TMPDIR/pistack-hook-title-claude-$sid.lock"
     mkdir "$lock17"
-    if [[ "$age" == "old" ]]; then touch -d '1 hour ago' "$lock17"; fi
+    if [[ "$age" == "old" ]]; then age_1h "$lock17"; fi
     chown 65534 "$lock17"
     reset_out
     ms="$(elapsed_ms "$(claude "$sid" Stop '')")"
@@ -362,6 +372,33 @@ HOOK_PATH="$HOOK" UNIT_DIR="$tmp" node --input-type=module -e '
   fs.rmdirSync(lock);
   const left = fs.readdirSync(dir).filter((n) => n.startsWith("u1."));
   check(left.length === 0, `left behind: ${left.join(" ")}`);
+
+  // 他人所有のロックと回収ガードは、uid を差し替えて非 root でも確かめる（root の chown テストに頼らない）
+  const realGetuid = process.getuid;
+  try {
+    const foreign = `${dir}/u2.lock`;
+    fs.mkdirSync(foreign);
+    fs.utimesSync(foreign, old, old);
+    const foreignStat = fs.lstatSync(foreign);
+    process.getuid = () => foreignStat.uid + 1;
+
+    // 他人の古いロック: 待たず、触らず、null
+    const t0 = Date.now();
+    check(acquireLock(`${dir}/u2`) === null, "foreign lock was acquired");
+    check(Date.now() - t0 < 200, "foreign lock was waited for");
+    check(fs.existsSync(foreign) && fs.lstatSync(foreign).mtimeMs === foreignStat.mtimeMs, "foreign lock was touched");
+
+    // 他人所有の古い回収ガード: 消さず、false（待っても変わらない）
+    const guard = `${foreign}.reclaim`;
+    fs.mkdirSync(guard);
+    fs.utimesSync(guard, old, old);
+    check(reclaimStaleLock(foreign, foreignStat) === false, "reclaim with foreign guard should return false");
+    check(fs.existsSync(guard), "foreign reclaim guard was removed");
+    check(fs.existsSync(foreign) && fs.lstatSync(foreign).mtimeMs === foreignStat.mtimeMs, "foreign lock was touched by reclaim");
+    fs.rmdirSync(guard);
+  } finally {
+    process.getuid = realGetuid;
+  }
 ' </dev/null || fail "stale lock reclaim unit checks"
 
 # 古いロックが残った状態から並行する hook が来ても、子の表示の追加を失わない
@@ -370,7 +407,7 @@ for round in 1 2 3 4 5 6 7 8 9 10; do
   run_hook "$(claude "$sid" SessionStart '"source":"startup","model":"claude-opus-4-5"')"
   run_hook "$(claude "$sid" UserPromptSubmit '"prompt":"/ichy-mode"')"
   mkdir "$TMPDIR/pistack-hook-title-claude-$sid.lock"
-  touch -d '1 hour ago' "$TMPDIR/pistack-hook-title-claude-$sid.lock"
+  age_1h "$TMPDIR/pistack-hook-title-claude-$sid.lock"
   pids=()
   for k in a b c d e f; do
     printf '%s' "$(claude "$sid" PreToolUse "\"tool_name\":\"Agent\",\"tool_use_id\":\"$k\",\"tool_input\":{\"subagent_type\":\"ichy-review\"}")" | node "$HOOK" >/dev/null &
@@ -387,9 +424,14 @@ victim="$tmp/victim"
 printf 'keep\n' >"$victim"
 state14="$TMPDIR/pistack-hook-title-claude-s14"
 printf '%s' "$(claude s14 UserPromptSubmit '"prompt":"/ichy-fix"')" |
-  (ln -s "$victim" "$state14.$BASHPID.tmp" && exec node "$HOOK") >/dev/null ||
+  # BASHPID は bash 4 以降なので、サブシェルの pid は子の PPID で取る（exec した node も同じ pid になる）
+  (sub_pid="$(exec sh -c 'echo "$PPID"')" && ln -s "$victim" "$state14.$sub_pid.tmp" && exec node "$HOOK") >/dev/null ||
   fail "hook with planted symlink exited non-zero"
 [[ "$(cat "$victim")" == "keep" ]] || fail "hook wrote through a planted symlink"
+# 置いた symlink が hook の一時ファイル名と一致していれば、hook がそれを消している（一致しなければ試験になっていない）
+for planted in "$state14".*.tmp; do
+  [[ ! -L "$planted" ]] || fail "planted symlink was not the hook's temp name: $planted"
+done
 [[ -f "$state14" && ! -L "$state14" ]] || fail "state file was not written as a regular file"
 node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$state14" || fail "state file is not JSON"
 
