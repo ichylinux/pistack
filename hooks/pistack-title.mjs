@@ -188,7 +188,7 @@ function writeState(file, state) {
 }
 
 // 状態ファイルの読み・変更・書きを1プロセスずつにする（並行する hook で更新を失わない）
-const LOCK_WAIT_MS = 2000;
+const LOCK_WAIT_MS = 500;
 const LOCK_RETRY_MS = 5;
 const LOCK_STALE_MS = 10 * 1000;
 
@@ -196,8 +196,82 @@ function sleepMs(ms) {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-/** `${file}.lock` ディレクトリを取る。取れなければ null（書かずに終わる）。 */
-function acquireLock(file) {
+function ownUid() {
+  return typeof process.getuid === "function" ? process.getuid() : null;
+}
+
+function isStale(stat) {
+  return Date.now() - stat.mtimeMs > LOCK_STALE_MS;
+}
+
+/** 同じエントリのままか（取り直されたロックは inode か mtime が変わる）。 */
+function sameEntry(a, b) {
+  return a.dev === b.dev && a.ino === b.ino && a.mtimeMs === b.mtimeMs;
+}
+
+/** エントリを一意な別名へ移してから消す。中身があっても名前は空く。移せたら true。 */
+function discard(entry) {
+  const aside = `${entry}.stale.${process.pid}.${Date.now()}`;
+  try {
+    fs.renameSync(entry, aside);
+  } catch {
+    return false;
+  }
+  try {
+    fs.rmSync(aside, { recursive: true, force: true });
+  } catch {
+    // 別名のまま残っても、ロックの名前は空いている
+  }
+  return true;
+}
+
+/**
+ * 古いと判断したロック（`judged` はそのときの lstat）を回収する。
+ * 回収は `${lock}.reclaim` ディレクトリで1プロセスずつにし、その中で判断したロックが
+ * まだ同じまま古いときだけ消す。判断のあとに別のプロセスが取り直したロックは消さない。
+ * 返り値: もう一度取りに行ってよいなら true、回収できない（待っても変わらない）なら false。
+ */
+export function reclaimStaleLock(lock, judged) {
+  const guard = `${lock}.reclaim`;
+  try {
+    fs.mkdirSync(guard, { mode: 0o700 });
+  } catch (err) {
+    if (!err || err.code !== "EEXIST") return false;
+    // 回収の途中で落ちたプロセスが残した guard は、古くなったら捨てる
+    let stat;
+    try {
+      stat = fs.lstatSync(guard);
+    } catch {
+      return true;
+    }
+    const uid = ownUid();
+    if (uid !== null && stat.uid !== uid) return false;
+    if (isStale(stat)) return discard(guard);
+    return true;
+  }
+  try {
+    let current;
+    try {
+      current = fs.lstatSync(lock);
+    } catch {
+      return true;
+    }
+    if (!sameEntry(current, judged) || !isStale(current)) return true;
+    return discard(lock);
+  } finally {
+    try {
+      fs.rmdirSync(guard);
+    } catch {
+      // 既に無ければそれでよい
+    }
+  }
+}
+
+/**
+ * `${file}.lock` ディレクトリを取る。取れなければ null（呼び出し側はロックなしで進める）。
+ * 待つのは自分の新しいロックだけ。他人のロックと、回収できない古いロックは待たない。
+ */
+export function acquireLock(file) {
   const lock = `${file}.lock`;
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
@@ -207,20 +281,17 @@ function acquireLock(file) {
     } catch (err) {
       if (!err || err.code !== "EEXIST") return null;
     }
-    // 落ちたプロセスが残したロックは古くなったら捨てる
-    let stale = false;
+    let stat = null;
     try {
-      const stat = fs.lstatSync(lock);
-      stale = stat.isDirectory() && Date.now() - stat.mtimeMs > LOCK_STALE_MS;
+      stat = fs.lstatSync(lock);
     } catch {
       // 直前に外れた。次の試行で取る
     }
-    if (stale) {
-      try {
-        fs.rmdirSync(lock);
-      } catch {
-        // 消せない（他人のもの、既に無い）ときは待つ
-      }
+    if (stat) {
+      const uid = ownUid();
+      if (uid !== null && stat.uid !== uid) return null;
+      // 落ちたプロセスが残したロックは古くなったら捨てる
+      if (isStale(stat) && !reclaimStaleLock(lock, stat)) return null;
     }
     if (Date.now() >= deadline) return null;
     sleepMs(LOCK_RETRY_MS);
@@ -335,12 +406,12 @@ function handle(input) {
   const host = detectHost(input);
   const event = eventName(input, host);
   const file = stateFile(host, input);
+  // ロックが取れないときもタイトルは書く。そのときだけ、並行する hook と重なれば更新を失いうる
   const lock = acquireLock(file);
-  if (!lock) return;
   try {
     update(input, host, event, file, skillsDir, skills);
   } finally {
-    releaseLock(lock);
+    if (lock) releaseLock(lock);
   }
 }
 
@@ -451,5 +522,13 @@ function main() {
   }
 }
 
-main();
-process.exitCode = 0;
+// テストが関数を import したときは動かさない
+function isMain() {
+  const entry = typeof process.argv[1] === "string" ? realpathOrNull(process.argv[1]) : null;
+  return entry !== null && entry === realpathOrNull(fileURLToPath(import.meta.url));
+}
+
+if (isMain()) {
+  main();
+  process.exitCode = 0;
+}
