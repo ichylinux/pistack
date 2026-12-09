@@ -24,12 +24,14 @@ has "$SETUP" '--<プールのフラグ> "<要素>, <要素>"' "ichy-setup writes
 has "$SETUP" "[--cursor-pool LIST]" "ichy-setup's script table names --cursor-pool"
 has "$SETUP" '[--claude-pool LIST]' "ichy-setup's script table names --claude-pool"
 has "$SETUP" '`cursor_pool` / `claude_pool`' "ichy-setup names the slug pool fields"
-# R-001: 親継承は --inherit と、同じロールのプールを空にする指定を別々に書く
+# 親継承は --inherit と、同じロールのプールを空にする指定を別々に書く
 has "$SETUP" '親継承` を選んだら' "ichy-setup handles the inherit answer"
 has "$SETUP" 'set <role> --<プールのフラグ> ""' "ichy-setup clears the pool when the role inherits"
 has "$SETUP" '`--inherit` とプールのフラグは1回に併記できない' "ichy-setup runs --inherit and the pool clear separately"
-# R-002: pdm は単一選択
+# pdm は単一選択
 has "$SETUP" '`pdm` は単一選択' "ichy-setup keeps pdm to one candidate"
+# pdm はプールを持てないので、プールを空にする指定を実行しない
+has "$SETUP" '`pdm` では実行しない（プールを持てない）' "ichy-setup skips the pool clear for pdm"
 
 # AC-011: ichy-mode の子起動（難易度でプールから1件、先頭が既定、列の外は選ばない、上限 high）
 has "$MODE" '子を起動する直前に、ロールのプールを読む' "ichy-mode reads the role pool before a child launch"
@@ -44,7 +46,7 @@ has "$HOSTS" '<role>_claude_pool' "hosts.md names claude_pool"
 has "$HOSTS" '<role>_cursor_pool` があれば、その先頭の slug' "hosts.md resolves the Cursor pool primary"
 has "$HOSTS" '<role>_claude_pool` があれば、その先頭の slug' "hosts.md resolves the Claude Code pool primary"
 has "$HOSTS" 'arena の候補は、従来どおり列の先頭3件' "hosts.md keeps the arena candidates at the first three entries"
-# R-004: プールのフラグは他ホストでも書ける（拒否しない）と書く
+# プールのフラグは他ホストでも書ける（拒否しない）と書く
 has "$HOSTS" 'プールのフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける' "hosts.md says pool flags are written on any host"
 has "$HOSTS" '`--inherit` は列を消さない' "hosts.md says --inherit keeps the pool"
 

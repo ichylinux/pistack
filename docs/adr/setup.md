@@ -75,3 +75,63 @@ slug: "setup"
 - 理由: 設定値はユーザしか決められず、実装の受け入れ基準（テスト）とは別の作業だから。
 - 影響: pi は commandcode/deepseek/deepseek-v4.1-flash と thinking medium、cursor は composer-2.5-fast、claude は haiku。staff_fallback も reviewer_fallback とは別に持つ。
 
+## ADR-008 難易度選択のプールを持てるのは子の4ロールで、pdm は外す
+
+- id: ADR-008
+- status: accepted
+- source: 難易度でプールからモデルを選ぶ D-002
+- 背景: プールを持てるロールの範囲で、ichy-setup の質問と PdM の選択規則の範囲が変わる。
+- 決定: 子の4ロール（implementer / reviewer / techlead / staff）だけがプールを持てる。pdm に `--pool` / `--cursor-pool` / `--claude-pool` を書くと（空文字でも）exit 2 で拒否する。ichy-setup でも pdm は単一選択にする。
+- 理由: pdm は実行中に自分のモデルを替えられないため。
+- 影響: ichy-setup の手順で、プールを空にする操作を pdm に対して実行しない旨を明記する。
+
+## ADR-009 Claude Code のプールは難易度選択にだけ使い、arena は起動しないまま
+
+- id: ADR-009
+- status: accepted
+- source: 難易度でプールからモデルを選ぶ D-003
+- 背景: judge は親と別（pi は provider、Cursor は vendor）という決定があり、Claude Code のモデルはすべて Anthropic である。
+- 決定: Claude Code の arena は起動しない（exit 3 のまま）。pi と Cursor の judge の選び方と、arena の候補がプールの先頭3件であることも変えない。
+- 理由: ユーザがベンダー（作った会社）とプロバイダ（呼び出し窓口）の違いを確認したうえで、別ベンダーの judge が取れない Claude Code では起動しないままにすると確定した。
+- 影響: arena 系の挙動とテストは変更なし。
+
+## ADR-010 Claude Code のプールは claude_pool として cursor_pool と対称に作る
+
+- id: ADR-010
+- status: accepted
+- source: 難易度でプールからモデルを選ぶ D-004
+- 背景: `[claude]` には単一の `claude_model` しか無かった。
+- 決定: `[claude]` に `<role>_claude_pool=<slug>,...` を足し、命名・フラグ・検証・unset・show を `cursor_pool` と対称にする。プールのフラグは検出ホストに関係なく書ける（拒否しない）。
+- 理由: 対称にすれば既存の読み書きと検証を流用できる。`--cursor-pool` が全ホストで書けるので、`--claude-pool` も揃える。
+- 影響: `unset` と `validate` は `cursor_pool` も扱うようになった（従来は見なかった）。
+
+## ADR-011 プールがあるロールの単一値フィールドは、プールの先頭を返す
+
+- id: ADR-011
+- status: accepted
+- source: 難易度でプールからモデルを選ぶ D-005
+- 背景: 一次（既定）のモデルをどこに置くかの選択があった。別の `*_primary` キーを作る案もあった。
+- 決定: `get <role> claude_model` / `cursor_model` はプールがあればその先頭、無ければ単一値を返す。pi は既存どおりプールの先頭から provider / model / thinking が決まる。
+- 理由: ichy-setup の「2件以上ならプール、1件なら単一値」という回答と、pi の既存規則に合わせるため。
+- 影響: プールが残っていると単一値や親継承の書き込みが効かないので、1件選択や親継承のときは同じロールのプールを空にする手順を ichy-setup に置いた（pdm を除く）。graft が参照する `cursor_model` もプールの先頭になる。
+
+## ADR-012 ichy-setup はロールごとの1問で候補を複数選べるようにする
+
+- id: ADR-012
+- status: accepted
+- source: 難易度でプールからモデルを選ぶ D-006
+- 背景: 単一値とプールを別の質問にするか、同じ質問にするかの選択があった。
+- 決定: 1問で複数選択を許し、2件以上ならプール、1件なら単一値として書く（そのロールのプールは空にする）。pdm は単一選択。
+- 理由: ユーザが同じ質問で聞く形を確定で選んだ。
+- 影響: 親継承は `--inherit` とプールを空にする指定を別の実行に分ける（pi では `--inherit` と `--pool` を1回に併記できないため）。
+
+## ADR-013 launch の既定ホストを検出したホストにする
+
+- id: ADR-013
+- status: accepted
+- source: 難易度でプールからモデルを選ぶ D-007
+- 背景: `launch <role>` の既定ホストが pi に固定されており、Claude Code 上でも `pi --provider ...` を返していた。
+- 決定: `--host` 省略時は検出したホストで出力する。Claude Code では `claude-model: <slug>`（未設定なら `inherit`）を出す。
+- 理由: Claude Code 上で誤った起動行が出るのを直すため。
+- 影響: 既定ホストに依存していた既存テストは、ホストを pi に固定する export を足して挙動を保った。
+
