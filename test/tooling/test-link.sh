@@ -176,6 +176,35 @@ fi
 printf '%s' "$out" | grep -qF "skip: $claude_agent_real" || fail "missing claude agent skip message: $out"
 rm -f "$claude_agent_real"
 
+# 設定ファイルが無いまま --unlink しても、設定ファイルを作らない
+nocfg_claude="$tmp/nocfg/claude-settings.json"
+nocfg_cursor="$tmp/nocfg/cursor-hooks.json"
+CLAUDE_SETTINGS_FILE="$nocfg_claude" CURSOR_HOOKS_FILE="$nocfg_cursor" \
+  "$ROOT/scripts/link.sh" --unlink >/dev/null || fail "unlink without config files should exit 0"
+[[ -e "$nocfg_claude" ]] && fail "unlink created $nocfg_claude"
+[[ -e "$nocfg_cursor" ]] && fail "unlink created $nocfg_cursor"
+
+# node が無いときは登録を飛ばして skip を出し、exit 0 で設定ファイルを作らない
+nonode_bin="$tmp/nonode-bin"
+mkdir -p "$nonode_bin"
+for tool in bash env dirname basename mkdir ln rm sed; do
+  tool_path="$(command -v "$tool")" || fail "missing $tool"
+  ln -s "$tool_path" "$nonode_bin/$tool"
+done
+[[ -e "$nonode_bin/node" ]] && fail "nonode PATH must not contain node"
+nonode_claude="$tmp/nonode/claude-settings.json"
+nonode_cursor="$tmp/nonode/cursor-hooks.json"
+if ! err="$(PATH="$nonode_bin" CLAUDE_SETTINGS_FILE="$nonode_claude" CURSOR_HOOKS_FILE="$nonode_cursor" \
+  "$ROOT/scripts/link.sh" 2>&1 >/dev/null)"; then
+  fail "link.sh without node should exit 0: $err"
+fi
+printf '%s\n' "$err" | grep -qF "skip: node not found; claude hooks not registered in $nonode_claude" || fail "missing claude node skip: $err"
+printf '%s\n' "$err" | grep -qF "skip: node not found; cursor hooks not registered in $nonode_cursor" || fail "missing cursor node skip: $err"
+[[ "$(printf '%s\n' "$err" | grep -c '^skip: node not found')" == "2" ]] || fail "expected one skip line per host: $err"
+[[ -e "$nonode_claude" ]] && fail "link.sh without node created $nonode_claude"
+[[ -e "$nonode_cursor" ]] && fail "link.sh without node created $nonode_cursor"
+"$ROOT/scripts/link.sh" --unlink >/dev/null
+
 # README に拡張の置き場所とターゲットが書かれている
 grep -qF 'extensions/' "$ROOT/README.md" || fail "README should mention extensions/"
 grep -qF 'PI_EXTENSIONS_DIR' "$ROOT/README.md" || fail "README should mention PI_EXTENSIONS_DIR"

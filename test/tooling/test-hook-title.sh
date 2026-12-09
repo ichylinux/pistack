@@ -201,6 +201,28 @@ reset_out
 run_hook "$(cursor sessionEnd '')"
 expect_out "${ESC}[23t" "cursor sessionEnd pop"
 
+# SessionStart の resume でも push する
+reset_out
+run_hook "$(claude s11 SessionStart '"source":"resume","model":"claude-opus-4-5"')"
+expect_out "${ESC}[22t" "SessionStart resume push"
+
+# 期限を過ぎた子の表示は無視して親へ戻る（FR-005 の6時間）
+run_hook "$(claude s12 SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+run_hook "$(claude s12 UserPromptSubmit '"prompt":"/ichy-mode"')"
+run_hook "$(claude s12 PreToolUse '"tool_name":"Agent","tool_use_id":"e1","tool_input":{"subagent_type":"ichy-fix","model":"sonnet"}')"
+state12="$TMPDIR/pistack-hook-title-claude-s12"
+node -e '
+  const fs = require("fs");
+  const file = process.argv[1];
+  const st = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (st.overlays.length !== 1) process.exit(1);
+  st.overlays[0].expires = Date.now() - 1000;
+  fs.writeFileSync(file, JSON.stringify(st));
+' "$state12" || fail "could not age the overlay"
+reset_out
+run_hook "$(claude s12 PreToolUse '"tool_name":"Bash","tool_input":{}')"
+expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "expired overlay ignored"
+
 # 並行する hook でも子の表示の追加と除去を失わない
 overlay_count() { # <state file>
   node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).overlays.length)' "$1"
