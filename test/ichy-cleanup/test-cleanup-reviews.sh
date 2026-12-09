@@ -1763,6 +1763,22 @@ for case_name in missing empty explicit; do
 done
 [[ -f "$gamma" ]] || fail "a rejected --slug call deletes nothing"
 
+# 指定外の slug が他の実行に保持されていても、その SKIP [busy] 行は出さない
+d="$tmpd/slug-busy"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims"
+mk_seq "$d" mine 001 fixed R-001:high:fixed
+mk_seq "$d" theirs 001 fixed R-001:high:fixed
+printf 'host=remote\nowner=bob\npid=1\nstarted_at=%s\nheartbeat_at=%s\nchild_running=0\n' \
+  "$(date +%s)" "$(date +%s)" >"$d/.pistack/claims/theirs.claim"
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'SKIP [busy]' "fixture: the held slug is skipped without --slug"
+assert_contains "$out" 'theirs' "fixture: the held slug is printed without --slug"
+out="$(cd "$d" && "$CR" --slug mine --apply)"
+assert_not_contains "$out" 'SKIP [busy]' "--slug does not print SKIP for an unselected held slug"
+assert_not_contains "$out" 'theirs' "--slug does not print an unselected held slug"
+assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "--slug deletes the selected free session"
+[[ -f "$d/.pistack/sessions/2025-01-01-theirs-001-REVIEW.md" ]] || fail "the unselected held slug must survive"
+
 # --- SKILL.md の判定表と手順に、done でない ASK と --slug が書かれている（文書契約） ---
 skill_doc="$ROOT/skills/ichy-cleanup/SKILL.md"
 grep -qF '| SPEC / REVIEW があり、同じ slug に `done` でない ASK が残る | 残す |' "$skill_doc" ||
