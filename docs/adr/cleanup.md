@@ -149,3 +149,43 @@ slug: "cleanup"
 - 理由: 利用者のフック・署名の方針を cleanup が迂回しない。
 - 影響: ichy-mode 経由では cleanup 子の失敗として表に出る。
 
+## ADR-015 SPEC / REVIEW があるセッションでも、同じ slug の ASK が1件でも `done` でなければ cleanup はセッション全体を残す
+
+- id: ADR-015
+- status: accepted
+- source: 振り返りの自動クリーンアップ D-003
+- 背景: cleanup は SPEC / REVIEW のあるセッションでは ASK の status を見ず、対話が未完了のセッションも消せた。ASK だけの slug は既に `done` でなければ残していた。
+- 決定: その slug の SPEC / REVIEW / ASK / ARENA をすべて KEEP にし、理由は ASK だけのセッションと同じ `ASK not done (status=<最初に見つかった done でない status。空なら unknown>)` にする。理由の優先順位は、閉じていないフェンス・未解決の REVIEW・`spec only`・`newer SPEC pending review` より後、`--keep-superseded`・`--keep-latest`・`no RETRO` より前。ARENA は done 判定に使わない。
+- 理由: ユーザ判断（ASK が1件でも done でないセッションは、SPEC / REVIEW があっても消さない）。文言は既存の ASK だけのセッションの理由を再利用して揃えた。`--keep-*` より前に置くのは、どのオプションでも1件も消さないため。
+- 影響: セッション単位の理由（`SESSION_ASK_NOT_DONE`）を SPEC / REVIEW 行と ASK / ARENA 行で同じ順に見るので、理由がファイルごとにずれない。理由の文字列が変わるので、cleanup の出力を読む側（振り返り対象の判定）に波及した（D-005）。
+
+## ADR-016 cleanup に、ディレクトリ実行の対象を slug で絞る `--slug <slug>`（繰り返し可）を足す
+
+- id: ADR-016
+- status: accepted
+- source: 振り返りの自動クリーンアップ D-004
+- 背景: D-002 の削除範囲を cleanup に渡す手段が無かった。明示パスは SPEC / REVIEW しか受け付けない。
+- 決定: `--slug` で SPEC / REVIEW / ASK / ARENA と ASK だけのセッションを絞り、指定外の slug は DELETE / KEEP / SKIP（`SKIP [busy]` を含む）のどの行にも出さない。明示パスとの併用、値なし、空値、`-` で始まる値は exit 1。1件も一致しないときは `no session for --slug <slug,...> in <dir>` を出して exit 0。
+- 理由: 明示パスで ASK を受け付けるのは「ASK からセッションを特定させない」既存の規則に反するため。`-` 始まりの拒否と一致なしの文言は、`--slug --apply` が apply せず成功に見え、一致なしが「SPEC / REVIEW が無い」と同じ見た目になると、非対話の cleanup 子では slug の取り違えが成功と区別できないため。slug は作成時に先頭の `-` が除かれるので、正当な slug を拒否しない。
+- 影響: CLI にオプションが1つ増えた。既存の引数の意味は変えていない。
+
+## ADR-017 `abandoned` の ASK を持つセッションも消さず、解除手段を cleanup の SKILL.md に書く
+
+- id: ADR-017
+- status: accepted
+- source: 振り返りの自動クリーンアップ D-006
+- 背景: 序盤ゲートを打ち切ると ASK は `abandoned` になり、同じタイトルで依頼し直すと新しい ASK でそのまま SPEC / REVIEW まで進む。そのセッションは D-003 でどの cleanup でも消えず、タスクメモにも未完了セッションにも出なかった。`finalize-ask.sh --status done` は未回答があると拒否する。
+- 決定: 削除しない振る舞いは変えない。`abandoned` / `in-progress` / status なしはどれも done ではないこと、解除は `finalize-ask.sh <ask> --status in-progress` で開き直して回答を終えるか、人が ASK を整理することを書く。
+- 理由: ユーザ判断（done でない ASK のセッションは消さない）を保ったまま、どの一覧にも出ず永久に残る状態に出口を示すため。
+- 影響: 文書と、abandoned のケースの振る舞いテスト・文書契約が増えた。
+
+## ADR-018 `--slug` 実行の `N left in <dir>` は、絞り込んだ範囲内の残数のままにする
+
+- id: ADR-018
+- status: accepted
+- source: 振り返りの自動クリーンアップ D-008
+- 背景: `--slug` 付きの apply は、ディレクトリに他 slug のファイルが残っていても `0 left` と出る。
+- 決定: 文言も数え方も変えない。
+- 理由: 明示パスの実行と同じ「対象範囲内の残数」で、既存の意味と既存テストの期待を変えないため。
+- 影響: なし。
+

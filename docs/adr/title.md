@@ -199,3 +199,133 @@ slug: "title"
 - 理由: 「有効な状態ファイルがある間は常に ●」という上位の要求に実装が一致しており、記号の一貫性を優先する。コードを変えるより文面を実装に寄せる方が、既存の overlay 規則を壊さない。
 - 影響: 要件・基準・テスト計画の文面と unit テストのみ。ハンドラが同期実行なので、状態ファイル書き込み直後に settle を駆動すれば順序が決定的になり、境界を自動テストで再現できる。
 
+## ADR-020 終了時は「pi 起動前のタイトル」へ戻す（端末のタイトルスタックを push / pop する）
+
+- id: ADR-020
+- status: accepted
+- source: pi終了時のタイトル復元 D-001
+- 背景: pi 1.8.0 は起動時に OSC 0 でタイトルを書き、終了時は戻さない。拡張の `session_shutdown` も pi の既定タイトル `π - <dir>` を書くため、終了後もそれが残っていた。端末は alacritty で、`CSI 22 t` / `CSI 23 t` によるタイトルスタックに対応している。
+- 決定: プロセスで最初の `session_start` で `CSI 22 t` を1回書き、`quit` の `session_shutdown` で既定タイトルを `setTitle` したあと `CSI 23 t` を1回書く。
+- 理由: ユーザ判断（起動前のタイトルへ戻す、を選択）。空タイトルや固定文字列ではなく、起動前の値をそのまま戻すのが期待に合う。
+- 影響: 対応端末では起動前の文字列に戻る。復元は端末側の実装依存で、ハーネスはバイト列しか検証できない。
+
+## ADR-021 タイトルスタック非対応の端末では何もしない
+
+- id: ADR-021
+- status: accepted
+- source: pi終了時のタイトル復元 D-002
+- 背景: tmux 経由など `CSI 22 t` / `CSI 23 t` を解釈しない端末がありうる。
+- 決定: 非対応端末向けの空タイトルや固定の代替文字列は書かない。`quit` 時の既定タイトル `setTitle` だけを残す。
+- 理由: ユーザ判断（非対応端末では何もしない、を選択）。「今と同じ `π - <dir>` が残る」を受け入れる方が、端末ごとに違う代替文字列を出すより一貫する。
+- 影響: 非対応端末の見え方は変更前と同一。`setTitle` を pop の前に置く順序もこの決定から来ている（pop のあとに書くと、対応端末で戻したタイトルを上書きしてしまう）。
+
+## ADR-022 制御シーケンスは `setTitle` に混ぜず `process.stdout.write` へ単独で書く
+
+- id: ADR-022
+- status: accepted
+- source: pi終了時のタイトル復元 D-003
+- 背景: pi-tui の `setTitle` は OSC 0（`ESC ] 0 ; <title>`）で包んで stdout に書く。
+- 決定: `CSI 22 t` / `CSI 23 t` は `ctx.ui.setTitle` ではなく `process.stdout.write` に完全な短いバイト列として1回で書く。タイトル文字列に ESC は混ぜない。
+- 理由: `setTitle` に渡すと OSC 0 の中に CSI が入り、タイトル文字列として扱われて機能しない。出口は同じ `process.stdout` なので TUI 描画や終了時のリストアとも競合しない。
+- 影響: 生のエスケープはこの2つに限定される（NFR-002）。テストも `setTitle` の引数に ESC が無いことを別途 assert している。
+
+## ADR-023 push / pop の状態は `globalThis` + `Symbol.for` に置く
+
+- id: ADR-023
+- status: accepted
+- source: pi終了時のタイトル復元 D-004
+- 背景: `/reload` は同一 isolate で拡張モジュールを再評価するだけなので、モジュール局所変数は初期化される。
+- 決定: 「積んだ / 戻した」の印は `globalThis[Symbol.for("pistack.terminalTitleStack")]` に持つ。フラグは書き込み前に立てる。
+- 理由: 局所変数だと reload のたびに二重 push になる。書き込み前にフラグを立てれば、書き込みが throw しても他人のスタックを pop しない。
+- 影響: reload を跨いで 1 対 1 が保たれる。反面、テストがこの内部キー名を直接知ることになり、置き場所を変えるリファクタで無言の no-op になる（未解決 R-003）。
+
+## ADR-024 pop は reason が `quit` のときだけ、既定タイトルの `setTitle` のあとに1回
+
+- id: ADR-024
+- status: accepted
+- source: pi終了時のタイトル復元 D-005
+- 背景: `session_shutdown` の reason は `quit` | `reload` | `new` | `resume` | `fork`。
+- 決定: `quit` 以外では pop しない。`quit` でもプロセス内で1回まで。`setTitle(既定タイトル)` を先に行い、そのあとに pop する。
+- 理由: `reload` / `new` / `resume` / `fork` ではプロセスが続くので、pop すると 1 対 1 が崩れる。`setTitle` を先にするのは D-002 の非対応端末の見え方を保つため。
+- 影響: uncaught exception / fatal runtime error / SIGKILL では `session_shutdown` が出ず、スタックに1段残る。SIGTERM / SIGHUP は pi が graceful shutdown として扱い reason `quit` になるため、復元を試みる。
+
+## ADR-025 UI があり stdout が TTY のときだけシーケンスを書く
+
+- id: ADR-025
+- status: accepted
+- source: pi終了時のタイトル復元 D-006
+- 背景: `--mode text` の子 pi や非対話実行ではタイトルを触らない既存方針がある。
+- 決定: `hasUI` が偽、または `process.stdout.isTTY` が偽なら push も pop も書かない。pop 時にも同じ条件を再確認する。
+- 理由: 端末でない stdout に制御シーケンスを混ぜると、パイプやログを汚す。`hasUI` が途中で落ちた場合に pop だけ書く事故も防ぐ。
+- 影響: 子 pi・CI・リダイレクト時は挙動が変わらない。
+
+## ADR-026 Claude Code / Cursor のタイトルは hooks から /dev/tty へ OSC 0 で書く
+
+- id: ADR-026
+- status: accepted
+- source: claude-codeのターミナルタイトル D-001
+- 背景: pi では `extensions/pistack-title.ts` が直近の pistack スキルとモデルをタイトルに出すが、Claude Code と Cursor では何も出ず、複数ターミナルでどれがどの段階か見分けられなかった。
+- 決定: hook スクリプト `hooks/pistack-title.mjs` を1本、Claude Code と Cursor で共有し、イベントごとに `/dev/tty`（テストでは `PISTACK_TITLE_TTY` で差し替え）へ OSC 0 を書く。status line は使わない。
+- 理由: Claude Code には pi の拡張 API に当たるものが無い。ユーザが status line ではなく hooks から書く方式を選んだ。
+- 影響: `scripts/link.sh` が hook を各ホストの hooks ディレクトリへリンクし、Claude の `settings.json` と Cursor の `hooks.json` に冪等に登録する（`--unlink` は自分の登録だけ外す、node が無ければ `skip:` を1行出して飛ばす）。hook は stdout に何も書かず常に exit 0（Claude の SessionStart / UserPromptSubmit では stdout が文脈に入るため）。
+
+## ADR-027 接頭辞はホストを問わず `CC`、形式は pi と同じ
+
+- id: ADR-027
+- status: accepted
+- source: claude-codeのターミナルタイトル D-002
+- 背景: タイトルの形式と、pi の `π` に当たる接頭辞を決める必要があった。初回実装は Cursor のとき接頭辞を `Cursor` にしていた。
+- 決定: `<mark> CC - <dir> · <skill> <label>`。`<mark>` は実行中 `●`、入力待ち `✓`。Cursor でも `CC`。Claude の label は `anthropic|bedrock|vertex/<model> <effort>`、Cursor は `cursor/<model>`（effort は slug に含まれるので付けない）。model が空なら label を付けない。
+- 理由: ユーザの回答は「pi と同じ形式で、π の代わりに CC」で、ホストによる使い分けは決めていない。Cursor も対象に含めると答えている。回答に無い区別を実装が足した形になったため、回答どおりに揃えた。
+- 影響: README（日英）、hook 冒頭コメント、テストの期待値が `CC` で揃う。
+
+## ADR-028 サブエージェント実行中は、そのスキル名とモデルを overlay で出す
+
+- id: ADR-028
+- status: accepted
+- source: claude-codeのターミナルタイトル D-004
+- 背景: pi は dispatch の状態ファイルで子を出している。Claude Code / Cursor の子は `Agent`（別名 `Task`）で起動される。
+- 決定: `Agent` の起動前に `subagent_type` が pistack スキルなら、同じ `tool_use_id` の終了後まで `<subagent_type> <model>`（model が無ければ `inherit`）を出す。並列なら最後に始まったもの、Stop とプロンプト送信で残りを消し、6時間を過ぎたものは無視する。サブエージェントの中の hook（入力に `agent_id`）はスキル名を変えない。
+- 理由: ユーザが「子のスキルとモデルを出す」を選んだ。`inherit` は hosts 文書にある Cursor / Claude Code のモデル表示の書式に合わせた。
+- 影響: Cursor の hook 入力のフィールド名（`tool_use_id`、`tool_input.subagent_type` / `model`）は Claude と同じと仮定しており未検証。違っても子の表示が出ないだけで害は無いため現状維持。
+
+## ADR-029 依存は node だけにし、配布は link.sh の経路に乗せる
+
+- id: ADR-029
+- status: accepted
+- source: claude-codeのターミナルタイトル D-006
+- 背景: hook と設定ファイルへの登録を何で書くか。
+- 決定: hook と登録スクリプト（`scripts/hook-config.mjs`）は node 18 以上の標準モジュールの `.mjs`（TypeScript stripping を使わない）。
+- 理由: bash + jq は jq が必須依存になる。Claude の plugin として配ると link.sh の配布経路（ユーザーディレクトリへのリンク）と別経路になる。
+- 影響: リポジトリ外にコピーされた hook（隣に `skills/` が無い）は何もしない。
+
+## ADR-030 状態ファイルの更新はロックで排他するが、ロックが取れなくてもタイトルは書く
+
+- id: ADR-030
+- status: accepted
+- source: claude-codeのターミナルタイトル D-008
+- 背景: hook はイベントごとに別プロセスで、並列のツール呼び出しで読み・変更・rename が重なり overlay の追加や除去が消えた。最初に入れたロック（取れなければ最大2秒待って何も書かない）は、消せないロック（他ユーザが共有 `/tmp` に先置き、中身入り）で全 hook が毎回2秒止まりタイトルを書かなくなる回帰と、古いロックの回収の競合（2プロセスが同時に排他区間に入る）を生んだ。
+- 決定: `${file}.lock` ディレクトリを `mkdir` で取り、最大 500 ms 待つ。ロックの所有者が自分でなければ待たずに諦める。古い自分のロックは `${lock}.reclaim` ガードを取った1プロセスだけが回収し、判断したロックと同じエントリ（dev / ino / mtime）のまま古いときだけ一意な別名へ rename してから消す。ロックが取れないときもロックなしで更新してタイトルを書く。
+- 理由: 他人の状態ファイルは無視してタイトルは書く、という元の振る舞いを守るため。rename と同一エントリの再確認で、判断後に別プロセスが取り直したロックを消さない。ユーザごとの 0700 ディレクトリへの移動は、状態ファイル名と既存テストの前提を変えないため行わず、他人のロックは待たないので遅延と停止は起きないとした。
+- 影響: ロックなしで進む場合（他人のロック・回収不能・待ち切れ）は、並行する hook と重なれば更新を失いうる。ガード自体が古くなったときの回収には同じ形の競合が極めて低い確率で残る（現状維持）。unit のため `acquireLock` / `reclaimStaleLock` を export し、`process.argv[1]` の実パスが hook 自身のときだけ `main` を動かす。
+
+## ADR-031 状態の一時ファイルは排他作成し、symlink を辿らない
+
+- id: ADR-031
+- status: accepted
+- source: claude-codeのターミナルタイトル D-009
+- 背景: 一時ファイル名 `${file}.${pid}.tmp` は予測でき、`writeFileSync` は既存の symlink を辿るため、共有 `/tmp` で任意ファイルを上書きされうる。
+- 決定: `openSync(tmp, "wx", 0o600)` で作り、既存エントリがあればそれ自体を unlink して1回だけ作り直す。
+- 理由: 小さい変更で symlink 先の上書きを防げる。
+- 影響: テストは hook の pid を先に知って実際の一時ファイル名に罠を置き、名前が一致していなければ FAIL する確認も持つ。
+
+## ADR-032 unlink 後に空の hooks 設定ファイルを残す（現状維持）
+
+- id: ADR-032
+- status: accepted
+- source: claude-codeのターミナルタイトル D-011
+- 背景: link.sh はホストを使っていないユーザにも hooks ディレクトリと設定ファイルを作り、`--unlink` 後も空の設定を残す。
+- 決定: 変えない。
+- 理由: ユーザの回答に答えが無く、既存の skills / agents ディレクトリも同じく作る流儀である。
+- 影響: 変えるなら、登録が空になったら自分が作ったファイルを消す規則をユーザに決めてもらってから。
+

@@ -147,3 +147,13 @@ slug: "retrospective"
 - 理由: 変更前は同じ再実行が `skip (exists)` だった。ASK に答えが無く、現状維持で閉じた。二重に追記されると、同じセッションを二重に蒸留する。
 - 影響: `/0` は開始ファイル不明の印で、実在の NNN とは一致しない。`sources` の交差は同一セッションと同名ファイルを作り直した別セッションを区別できない（既知の限界）。
 
+## ADR-014 振り返り対象の集合は変更前のまま保ち、SPEC / REVIEW が解決済みで `done` でない ASK が残るセッションも対象に数える
+
+- id: ADR-014
+- status: accepted
+- source: 振り返りの自動クリーンアップ D-005
+- 背景: 振り返り対象の判定（`list-retro-targets.sh`）は cleanup のドライランの DELETE 行と `no RETRO` の KEEP 行だけを読む。D-003 で該当セッションの理由が `ASK not done` に変わり、そのセッションが黙って振り返り対象から外れた。最初の設計はこれを「対話が未完了のまま蒸留しない」として受け入れていた。
+- 決定: `list-retro-targets.sh` は、ファイル名が SPEC / REVIEW の行で理由が `ASK not done (status=...)` の KEEP 行も対象に数える。ASK 行は数えないので、ASK だけで `done` でないセッションは従来どおり対象外。ichy-retrospective の SKILL.md の対象の説明と判定表にも同じ行を足した。cleanup 側の判定は変えない。
+- 理由: ユーザの決定は「cleanup が消さない」ことだけで、蒸留の対象を変えることは決めていない。決定の無い振る舞い変更は現状維持（変更前に戻す）で閉じた。cleanup の理由の優先順位上、この理由は未解決・spec only・未レビュー SPEC が無いときだけ出るので、変更前の DELETE + `no RETRO` と同じ集合になる。
+- 影響: 対象の判定が cleanup の理由の文字列と優先順位に依存する（変えるときは両方を見る）。統合テストで in-progress / abandoned の ASK を持つ解決済みセッションが対象になり、ASK だけの in-progress と未解決 REVIEW のセッションは出ないこと、RETRO があっても対象に残ることを固定した。最初の設計文書は「自動的に外れる」「ichy-retrospective を変更しない」と書いたまま食い違っている（申し送り参照）。
+

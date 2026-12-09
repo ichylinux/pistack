@@ -45,3 +45,23 @@ slug: "review-reports"
 - 理由: 消えるファイルへの参照をコードに残さない。今回編集するファイルだったため同時に直せた。
 - 影響: コメント行のみで断言は不変。grep -n "R-[0-9]" が空になることを確認条件にできる。
 
+## ADR-005 回帰か新規かはレビュアーが分類し、回帰を `状態: regression` と書く
+
+- id: ADR-005
+- status: accepted
+- source: fixの収束 D-002
+- 背景: 回帰の判定方法には、レビュアーの分類、前回 ID と対応ログの機械的な突き合わせ、must-fix 件数の増加、fix が壊しうる範囲の事前宣言の4案があった。
+- 決定: 同タイトルの前回レポートに対する再レビューで、各新規指摘に `- 分類: 回帰（fix 由来）` か `- 分類: 新規（fix と無関係）` を書く。回帰は `- 状態: regression` にする。判定根拠は前回レポートの対応ログの「触ったファイル」とその fix 差分。初回レビューは分類行を書かない。
+- 理由: レビュアーの分類はスキル文の変更だけで済む。機械判定や範囲宣言はスクリプトの拡張が要る。レビュアーの仕事が増えることは受け入れた。
+- 影響: `skills/ichy-review/SKILL.md` と `new-review-file.sh` の雛形に分類行が入った。分類の精度は自動テストで決められず、実運用の REVIEW で人が確かめる（UAT）。
+
+## ADR-006 regression は数の対象外の打ち切りマーカーとし、片付け側では未解決として扱う
+
+- id: ADR-006
+- status: accepted
+- source: fixの収束 D-003
+- 背景: list-findings.sh の `--open` / `--must-fix` は `状態: open` が前提で、未知の状態は open 扱いだった。regression を別状態にすると、残件が空に見えて完了と誤判定するおそれがあった。
+- 決定: regression は既知の状態とし、`--open` / `--must-fix` に含めない。`--regression` で重要度に関係なく抜き出す。ichy-fix は regression を対象外とし状態を変えない。ichy-cleanup は regression のある REVIEW を重要度に関係なく未解決（blocking、`review-open`）とし、ichy-retrospective はそのセッションを対象外にする。
+- 理由: regression は人が判断するまで止めるための印であり、fix が数を減らす対象ではない。数から外す一方で、完了の誤判定は retro / cleanup 側の明示的な条件で防ぐ。
+- 影響: 状態の列に「対応状況」と「原因」の2つの軸が混ざる。list-findings.sh、session-classify.sh、各 SKILL.md の状態表とテストが変わった。既存の `--open` / `--must-fix` / `--all` の出力は変わらない。
+

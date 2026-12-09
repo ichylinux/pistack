@@ -135,3 +135,13 @@ slug: "setup"
 - 理由: Claude Code 上で誤った起動行が出るのを直すため。
 - 影響: 既定ホストに依存していた既存テストは、ホストを pi に固定する export を足して挙動を保った。
 
+## ADR-014 models.conf のモデル候補はロールごとのプール `<role>_pool` に統一し、一次モデルは先頭エントリで決める
+
+- id: ADR-014
+- status: accepted
+- source: fixの収束 D-004
+- 背景: 第2段の並列実行に向けて、ロールごとに provider＋model＋effort を複数持てる設定が要る。当初は arena 専用の行を足す案だったが、ロールごとのプールと重なった。
+- 決定: `[pi]` に `<role>_pool=<provider>/<model>[@<effort>], ...` を置ける（`inherit` 不可、effort は既存の段）。プールがあるロールは先頭エントリが provider / model / thinking を決め、無いロールは従来の単一値を使う。arena 専用のキーは作らない。既存の単一値は読み続け、自動変換しない。
+- 理由: ロールごとのプールに統一すると models.conf が素直になる。単一値と pool を相互に書き換える案は二重管理になるため却下した。単一値の自動変換は利用者の設定を書き換えるため却下した。
+- 影響: `ichy-models.sh` に `set --pool` / `get pool` / `unset` / `show` / `validate` / `set --check` の対応が入った。`dispatch.sh` は `ichy-models.sh get` の結果を使うためロジックは据え置き。単一値だけの設定の出力は変更前と同じ（後方互換）。旧版の読み手は pool を無視する。`set` の `updated` 行は provider / model / effort に一次値を出さない（`pool=` の併記で読めるとして現状維持）。
+
