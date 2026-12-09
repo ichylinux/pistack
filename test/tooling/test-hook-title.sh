@@ -201,6 +201,44 @@ reset_out
 run_hook "$(cursor sessionEnd '')"
 expect_out "${ESC}[23t" "cursor sessionEnd pop"
 
+# 並行する hook でも子の表示の追加と除去を失わない
+overlay_count() { # <state file>
+  node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).overlays.length)' "$1"
+}
+for round in 1 2 3 4 5 6 7 8 9 10; do
+  sid="par$round"
+  run_hook "$(claude "$sid" SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+  run_hook "$(claude "$sid" UserPromptSubmit '"prompt":"/ichy-mode"')"
+  pids=()
+  for k in a b c; do
+    printf '%s' "$(claude "$sid" PreToolUse "\"tool_name\":\"Agent\",\"tool_use_id\":\"$k\",\"tool_input\":{\"subagent_type\":\"ichy-review\"}")" | node "$HOOK" >/dev/null &
+    pids+=("$!")
+  done
+  for p in "${pids[@]}"; do wait "$p" || fail "parallel PreToolUse exited non-zero"; done
+  n="$(overlay_count "$TMPDIR/pistack-hook-title-claude-$sid")"
+  [[ "$n" == "3" ]] || fail "round $round: expected 3 overlays after parallel PreToolUse, got $n"
+  pids=()
+  for k in a b c; do
+    printf '%s' "$(claude "$sid" PostToolUse "\"tool_name\":\"Agent\",\"tool_use_id\":\"$k\",\"tool_input\":{\"subagent_type\":\"ichy-review\"}")" | node "$HOOK" >/dev/null &
+    pids+=("$!")
+  done
+  for p in "${pids[@]}"; do wait "$p" || fail "parallel PostToolUse exited non-zero"; done
+  n="$(overlay_count "$TMPDIR/pistack-hook-title-claude-$sid")"
+  [[ "$n" == "0" ]] || fail "round $round: expected 0 overlays after parallel PostToolUse, got $n"
+  reset_out
+  run_hook "$(claude "$sid" PreToolUse '"tool_name":"Bash","tool_input":{}')"
+  expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "round $round: back to parent"
+  [[ ! -e "$TMPDIR/pistack-hook-title-claude-$sid.lock" ]] || fail "round $round: lock left behind"
+done
+
+# 古いロックは捨てて書く
+run_hook "$(claude s13 UserPromptSubmit '"prompt":"/ichy-fix"')"
+mkdir "$TMPDIR/pistack-hook-title-claude-s13.lock"
+touch -d '1 hour ago' "$TMPDIR/pistack-hook-title-claude-s13.lock"
+reset_out
+run_hook "$(claude s13 Stop '')"
+expect_out "$(title "✓ CC - proj · ichy-fix")" "stale lock is removed"
+
 # リポジトリ外にコピーされた hook は何もしない
 cp "$HOOK" "$tmp/copied.mjs"
 reset_out

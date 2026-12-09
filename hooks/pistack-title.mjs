@@ -162,6 +162,54 @@ function writeState(file, state) {
   }
 }
 
+// 状態ファイルの読み・変更・書きを1プロセスずつにする（並行する hook で更新を失わない）
+const LOCK_WAIT_MS = 2000;
+const LOCK_RETRY_MS = 5;
+const LOCK_STALE_MS = 10 * 1000;
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** `${file}.lock` ディレクトリを取る。取れなければ null（書かずに終わる）。 */
+function acquireLock(file) {
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock, { mode: 0o700 });
+      return lock;
+    } catch (err) {
+      if (!err || err.code !== "EEXIST") return null;
+    }
+    // 落ちたプロセスが残したロックは古くなったら捨てる
+    let stale = false;
+    try {
+      const stat = fs.lstatSync(lock);
+      stale = stat.isDirectory() && Date.now() - stat.mtimeMs > LOCK_STALE_MS;
+    } catch {
+      // 直前に外れた。次の試行で取る
+    }
+    if (stale) {
+      try {
+        fs.rmdirSync(lock);
+      } catch {
+        // 消せない（他人のもの、既に無い）ときは待つ
+      }
+    }
+    if (Date.now() >= deadline) return null;
+    sleepMs(LOCK_RETRY_MS);
+  }
+}
+
+function releaseLock(lock) {
+  try {
+    fs.rmdirSync(lock);
+  } catch {
+    // 既に無ければそれでよい
+  }
+}
+
 /** プロンプト先頭の `/skill-<name>` または `/<name>`（名前は最初の空白まで）。 */
 function skillFromPrompt(prompt, skills) {
   if (typeof prompt !== "string" || !prompt.startsWith("/")) return null;
@@ -262,6 +310,16 @@ function handle(input) {
   const host = detectHost(input);
   const event = eventName(input, host);
   const file = stateFile(host, input);
+  const lock = acquireLock(file);
+  if (!lock) return;
+  try {
+    update(input, host, event, file, skillsDir, skills);
+  } finally {
+    releaseLock(lock);
+  }
+}
+
+function update(input, host, event, file, skillsDir, skills) {
   const state = readState(file);
   const now = Date.now();
   state.overlays = state.overlays.filter((o) => typeof o.expires === "number" && o.expires > now);
