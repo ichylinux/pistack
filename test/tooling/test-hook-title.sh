@@ -239,6 +239,17 @@ reset_out
 run_hook "$(claude s13 Stop '')"
 expect_out "$(title "✓ CC - proj · ichy-fix")" "stale lock is removed"
 
+# 一時ファイルの名前に先に置かれた symlink を辿らない
+victim="$tmp/victim"
+printf 'keep\n' >"$victim"
+state14="$TMPDIR/pistack-hook-title-claude-s14"
+printf '%s' "$(claude s14 UserPromptSubmit '"prompt":"/ichy-fix"')" |
+  (ln -s "$victim" "$state14.$BASHPID.tmp" && exec node "$HOOK") >/dev/null ||
+  fail "hook with planted symlink exited non-zero"
+[[ "$(cat "$victim")" == "keep" ]] || fail "hook wrote through a planted symlink"
+[[ -f "$state14" && ! -L "$state14" ]] || fail "state file was not written as a regular file"
+node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$state14" || fail "state file is not JSON"
+
 # リポジトリ外にコピーされた hook は何もしない
 cp "$HOOK" "$tmp/copied.mjs"
 reset_out

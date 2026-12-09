@@ -148,12 +148,37 @@ function readState(file) {
   }
 }
 
+/**
+ * 一時ファイルは O_EXCL で作る（既存の symlink を辿って他のファイルへ書かない）。
+ * 名前が残っていれば、そのエントリ自体を消してから1回だけ作り直す。
+ */
+function openExclusive(tmp) {
+  try {
+    return fs.openSync(tmp, "wx", 0o600);
+  } catch (err) {
+    if (!err || err.code !== "EEXIST") throw err;
+  }
+  fs.unlinkSync(tmp);
+  return fs.openSync(tmp, "wx", 0o600);
+}
+
 function writeState(file, state) {
   const tmp = `${file}.${process.pid}.tmp`;
+  let fd;
   try {
-    fs.writeFileSync(tmp, JSON.stringify(state), { mode: 0o600 });
+    fd = openExclusive(tmp);
+    fs.writeSync(fd, JSON.stringify(state));
+    fs.closeSync(fd);
+    fd = undefined;
     fs.renameSync(tmp, file);
   } catch {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // 閉じられなくても続ける
+      }
+    }
     try {
       fs.unlinkSync(tmp);
     } catch {
