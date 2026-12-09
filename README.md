@@ -115,13 +115,13 @@ Claude Code 向けの補足:
 
 ### Claude Code / Cursor
 
-`hooks/pistack-title.mjs` は、同じ形式のタイトルを hooks から `/dev/tty` へ OSC 0 で書く。接頭辞は Claude Code が `CC`、Cursor が `Cursor` である。
+`hooks/pistack-title.mjs` は、同じ形式のタイトルを hooks から `/dev/tty` へ OSC 0 で書く。接頭辞は Claude Code でも Cursor でも `CC` である。
 
 ```text
 ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # run 中
 ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # 入力待ち（Stop のあと）
 ● CC - pistack · ichy-execute sonnet                         # ichy-mode の子（Agent）の実行中
-● Cursor - pistack · ichy-review cursor/gpt-5                # Cursor
+● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
 ```
 
 - スキル名は、`/skill-<name>` か `/<name>` の送信、`Skill` ツール、`skills/<name>/SKILL.md` の read で決める。対象はこのリポジトリの `skills/` にあるスキルだけ。サブエージェントの中の hook（入力に `agent_id` がある）はスキル名を変えない。pistack のスキルがまだ出ていないセッションではタイトルを書かない

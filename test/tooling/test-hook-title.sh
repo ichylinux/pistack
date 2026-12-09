@@ -187,16 +187,16 @@ run_hook "$(cursor sessionStart '')"
 expect_out "${ESC}[22t" "cursor sessionStart push"
 reset_out
 run_hook "$(cursor beforeSubmitPrompt '"prompt":"/ichy-review please"')"
-expect_out "$(title "● Cursor - proj · ichy-review cursor/gpt-5")" "cursor prompt"
+expect_out "$(title "● CC - proj · ichy-review cursor/gpt-5")" "cursor prompt"
 reset_out
 run_hook "$(cursor preToolUse '"tool_name":"Task","tool_use_id":"k1","tool_input":{"subagent_type":"ichy-fix","model":"gpt-5-high"}')"
-expect_out "$(title "● Cursor - proj · ichy-fix gpt-5-high")" "cursor subagent"
+expect_out "$(title "● CC - proj · ichy-fix gpt-5-high")" "cursor subagent"
 reset_out
 run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1","tool_input":{"subagent_type":"ichy-fix"}')"
-expect_out "$(title "● Cursor - proj · ichy-review cursor/gpt-5")" "cursor subagent end"
+expect_out "$(title "● CC - proj · ichy-review cursor/gpt-5")" "cursor subagent end"
 reset_out
 run_hook "$(cursor stop '"status":"completed"')"
-expect_out "$(title "✓ Cursor - proj · ichy-review cursor/gpt-5")" "cursor stop"
+expect_out "$(title "✓ CC - proj · ichy-review cursor/gpt-5")" "cursor stop"
 reset_out
 run_hook "$(cursor sessionEnd '')"
 expect_out "${ESC}[23t" "cursor sessionEnd pop"

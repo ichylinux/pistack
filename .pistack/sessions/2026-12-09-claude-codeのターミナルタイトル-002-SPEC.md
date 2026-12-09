@@ -47,7 +47,7 @@ supersedes: []
 
 ### 機能要件
 
-- [x] FR-001: タイトルの形式は pi と同じで、接頭辞は Claude Code では `CC`、Cursor では `Cursor` とする。`<mark> <prefix> - <dir> · <skill> <label>`。`<mark>` は実行中 `●`、入力待ち（完了も同じ）`✓`。`<dir>` は hook 入力の作業ディレクトリ（Claude は `cwd`、Cursor は `workspace_roots[0]`、無ければプロセスの cwd）の basename。（Q-001）
+- [x] FR-001: タイトルの形式は pi と同じで、接頭辞は Claude Code でも Cursor でも `CC` とする。`<mark> <prefix> - <dir> · <skill> <label>`。`<mark>` は実行中 `●`、入力待ち（完了も同じ）`✓`。`<dir>` は hook 入力の作業ディレクトリ（Claude は `cwd`、Cursor は `workspace_roots[0]`、無ければプロセスの cwd）の basename。（Q-001）
 - [x] FR-002: 親の `<label>` は `<provider>/<model> <effort>`。Claude Code: provider は `anthropic`（`CLAUDE_CODE_USE_BEDROCK` が真なら `bedrock`、`CLAUDE_CODE_USE_VERTEX` が真なら `vertex`）、model は hook 入力の `model`（文字列。SessionStart で受け取ったものを保存し、以後の入力に `model` があれば更新）、無ければ環境変数 `ANTHROPIC_MODEL`、effort は環境変数 `CLAUDE_CODE_EFFORT_LEVEL`。Cursor: provider は `cursor`、model は hook 入力の `model`、effort は付けない（Cursor の slug に含まれる）。model が空なら `<label>` を付けずスキル名だけにする（ADR-012 と同じ）。effort が空なら末尾に空白を残さない。
 - [x] FR-003: 「実行中のスキル」は、このリポジトリの `skills/*/SKILL.md` があるスキル名だけを対象にし、次で決める。(a) プロンプト送信（Claude `UserPromptSubmit` / Cursor `beforeSubmitPrompt`）の `prompt` 先頭が `/skill-<name>` または `/<name>`（名前は最初の空白まで）、(b) `Skill` ツールの起動前で `tool_input.skill` が名前、(c) ツール終了後に `tool_input` の `file_path` / `path` / `target_file` が、実パスで `skills/<name>/SKILL.md` を指す。サブエージェントの中の hook（入力に `agent_id` がある）はスキル名を変えない。直近のスキル名は次の pistack スキルが始まるまで残す。
 - [x] FR-004: hook はイベントのたびにタイトルを書き直す（Claude Code の自動タイトルを上書きし返す。Q-003）。プロンプト送信・ツールの起動前と終了後は `●`、`Stop`（Cursor `stop`）は `✓`。直近のスキルもサブエージェントの表示も無いときはタイトルを書かない（pi の「スキル未実行は触らない」と同じ）。
@@ -75,7 +75,7 @@ supersedes: []
 - [x] AC-006: `TMUX` を設定すると、OSC の生バイトのあとに `ESC Ptmux; ESC ESC ]0;...BEL ESC \` が続く。`STY` だけなら `ESC P ESC ]0;...BEL ESC \`。
 - [x] AC-007: どのイベントでも stdout は空、exit 0。壊れた JSON、出力先を開けない場合も exit 0。
 - [x] AC-008: タイトルの model に ESC などの制御文字を入れても、出力のタイトル本体に入らない。
-- [x] AC-009: Cursor 入力（`hook_event_name: beforeSubmitPrompt`、`conversation_id`、`model: gpt-5`、`workspace_roots`、prompt `/ichy-review`）で `● Cursor - <dir> · ichy-review cursor/gpt-5`、`stop` で `✓`、`sessionStart` / `sessionEnd` で CSI 22 t / 23 t。
+- [x] AC-009: Cursor 入力（`hook_event_name: beforeSubmitPrompt`、`conversation_id`、`model: gpt-5`、`workspace_roots`、prompt `/ichy-review`）で `● CC - <dir> · ichy-review cursor/gpt-5`、`stop` で `✓`、`sessionStart` / `sessionEnd` で CSI 22 t / 23 t。
 - [x] AC-010: `link.sh` は env で差し替えたディレクトリに hook をリンクし、Claude の settings.json（既存の他キーと他の hook を残す）と Cursor の hooks.json に登録する。2回実行しても登録は1件ずつ。`--dry-run` は設定ファイルを作らない。`--unlink` は自分の登録だけを外し、他の hook を残す。
 
 ## 6. 設計方針
@@ -97,7 +97,7 @@ supersedes: []
 | AC-006 | integration | TMUX / STY | パススルーのバイト列 |
 | AC-007 | integration | stdout、壊れた JSON、開けない出力先 | 空 stdout、exit 0 |
 | AC-008 | integration | 制御文字入りの model | ESC が本体に無い |
-| AC-009 | integration | Cursor の入力 | Cursor 接頭辞と push / pop |
+| AC-009 | integration | Cursor の入力 | CC 接頭辞と push / pop |
 | AC-010 | integration | link.sh の link / 再実行 / dry-run / unlink | 登録件数と他設定の保持 |
 
 - 自動化できない残余と理由: 実際の端末・tmux がタイトルを表示するか、Claude Code / Cursor が hook に `/dev/tty` を開かせるかは、出力バイト列の外である（Q-007 で手動確認は残さない）。
@@ -105,7 +105,7 @@ supersedes: []
 
 ## 8. 未解決の質問
 
-- [x] Q-001 [non-blocking] Cursor の接頭辞（ASK は Claude の `CC` だけを決めた）。置いた前提: ホスト名の略を使う規則に合わせて `Cursor`。
+- [x] Q-001 [non-blocking] Cursor の接頭辞（ASK は Claude の `CC` だけを決めた）。ASK Q-001 の回答（ホストを問わず `CC`）に合わせて `CC`。
 - [x] Q-002 [non-blocking] 終了時、タイトルスタック非対応の端末に既定タイトルを書くか。置いた前提: `現状維持`（Claude Code の既定の振る舞いに任せ、pop だけ書く）。
 - [x] Q-003 [non-blocking] Cursor の hook 入力でサブエージェントの値がどのフィールドに来るか。置いた前提: Claude と同じ `preToolUse` / `postToolUse` の `Task` と `tool_input.subagent_type` / `tool_input.model` を読む。
 

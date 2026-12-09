@@ -115,13 +115,13 @@ Notes for Claude Code:
 
 ### Claude Code / Cursor
 
-`hooks/pistack-title.mjs` writes a title in the same format from hooks, as OSC 0 to `/dev/tty`. The prefix is `CC` for Claude Code and `Cursor` for Cursor.
+`hooks/pistack-title.mjs` writes a title in the same format from hooks, as OSC 0 to `/dev/tty`. The prefix is `CC` for both Claude Code and Cursor.
 
 ```text
 ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # running
 ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # waiting for input (after Stop)
 ● CC - pistack · ichy-execute sonnet                         # an ichy-mode child (Agent) is running
-● Cursor - pistack · ichy-review cursor/gpt-5                # Cursor
+● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
 ```
 
 - The skill name comes from sending `/skill-<name>` or `/<name>`, the `Skill` tool, or a read of `skills/<name>/SKILL.md`. Only skills under this repository's `skills/` count. Hooks inside a subagent (input with `agent_id`) do not change the skill name. Until a pistack skill has appeared in the session, the hook writes no title

@@ -8,7 +8,7 @@
  *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （入力待ち。完了も同じ）
  *   ● CC - pistack · ichy-execute sonnet                           （ichy-mode の子の実行中）
  *
- * Cursor では接頭辞が `Cursor`、モデルは `cursor/<model>` になる。
+ * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
  *
  * 1回の hook 呼び出しは1イベントで、stdin に JSON が来る。イベントをまたぐ値
  * （直近のスキル、run 状態、親のモデル、子の一覧）はセッションごとの状態ファイルに置く。
@@ -202,7 +202,7 @@ function parentLabel(host, state) {
 }
 
 function titleFor(host, input, state) {
-  const prefix = host === "cursor" ? "Cursor" : "CC";
+  const prefix = "CC";
   const base = `${prefix} - ${sanitize(path.basename(workDir(input)))}`;
   const overlay = state.overlays[state.overlays.length - 1];
   if (overlay) return `${STATUS_RUNNING} ${base} · ${overlay.skill} ${overlay.model}`;
