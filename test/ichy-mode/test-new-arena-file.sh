@@ -39,11 +39,11 @@ arena2="$(bash "$NEW_ARENA" --session "$spec")"
 
 # 他の作成スクリプトも ARENA の番号を飛び越える
 review_new="$(bash "$NEW_REVIEW" "arena test")"
-[[ "$(basename "$review_new")" == "2026-12-08-arena-test-005-REVIEW.md" ]] || fail "REVIEW should skip ARENA numbers: $review_new"
+[[ "$(basename "$review_new")" == ????-??-??-arena-test-005-REVIEW.md ]] || fail "REVIEW should skip ARENA numbers: $review_new"
 ask_new="$(bash "$NEW_ASK" "arena test")"
-[[ "$(basename "$ask_new")" == "2026-12-08-arena-test-006-ASK.md" ]] || fail "ASK should skip ARENA numbers: $ask_new"
+[[ "$(basename "$ask_new")" == ????-??-??-arena-test-006-ASK.md ]] || fail "ASK should skip ARENA numbers: $ask_new"
 spec_new="$(bash "$NEW_SPEC" "arena test")"
-[[ "$(basename "$spec_new")" == "2026-12-08-arena-test-007-SPEC.md" ]] || fail "SPEC should skip ARENA numbers: $spec_new"
+[[ "$(basename "$spec_new")" == ????-??-??-arena-test-007-SPEC.md ]] || fail "SPEC should skip ARENA numbers: $spec_new"
 
 # 別 slug は独立に 001
 other="$sessions/2026-12-08-other-001-REVIEW.md"
