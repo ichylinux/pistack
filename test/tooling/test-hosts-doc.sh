@@ -174,6 +174,13 @@ export CURSOR_SKILLS_DIR="$tmp/cursor-skills"
 export CURSOR_AGENTS_DIR="$tmp/cursor-agents"
 export CLAUDE_SKILLS_DIR="$tmp/claude-skills"
 export CLAUDE_AGENTS_DIR="$tmp/claude-agents"
+# hook の登録先もホームの外へ向け、既定値が残っても実ホームに届かないよう HOME も差し替える
+export CLAUDE_HOOKS_DIR="$tmp/claude-hooks"
+export CLAUDE_SETTINGS_FILE="$tmp/claude-settings.json"
+export CURSOR_HOOKS_DIR="$tmp/cursor-hooks"
+export CURSOR_HOOKS_FILE="$tmp/cursor-hooks.json"
+export HOME="$tmp/home"
+mkdir -p "$HOME"
 
 "$ROOT/scripts/link.sh" >/dev/null
 for skill_md in "$ROOT"/skills/*/SKILL.md; do

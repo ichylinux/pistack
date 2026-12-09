@@ -27,10 +27,13 @@ pistack/
 ├── shared/
 │   └── hosts.md                # source of truth for host differences (Pi / Cursor / Claude Code)
 ├── scripts/
-│   ├── link.sh                 # links skills to all three hosts, agents to Cursor and Claude Code, extensions to Pi
+│   ├── link.sh                 # links skills to all three hosts, agents and hooks to Cursor and Claude Code, extensions to Pi
+│   ├── hook-config.mjs         # registers / unregisters the title hook in Claude Code / Cursor hook settings
 │   └── verify.sh               # machine checks: README lists, ignore rules, links, test/*/test-*.sh
 ├── extensions/
 │   └── pistack-title.ts        # shows the most recent pistack skill in the terminal title (Pi only)
+├── hooks/
+│   └── pistack-title.mjs       # writes the same title from hooks (Claude Code / Cursor)
 ├── test/
 │   ├── <skill-name>/           # regression tests for skill scripts (test-*.sh only directly in this directory)
 │   └── tooling/                # reserved name: tests for repository tooling (verify, etc.)
@@ -62,6 +65,9 @@ Session files are kept in `sessions/`, and RETRO files go in its sibling `retros
 - Cursor agents: `~/.cursor/agents/<stem>.md` (changeable with `CURSOR_AGENTS_DIR`). `link.sh` links the five worker `.md` files
 - Claude Code skills: `~/.claude/skills/<name>` (changeable with `CLAUDE_SKILLS_DIR`) → resolved as `/skill-<name>`
 - Claude Code agents: `~/.claude/agents/<stem>.md` (changeable with `CLAUDE_AGENTS_DIR`). `link.sh` links the five worker `.md` files
+- Title hook (Claude Code): linked to `~/.claude/hooks/pistack-title.mjs` (changeable with `CLAUDE_HOOKS_DIR`) and registered under `hooks` in `~/.claude/settings.json` (changeable with `CLAUDE_SETTINGS_FILE`)
+- Title hook (Cursor): linked to `~/.cursor/hooks/pistack-title.mjs` (changeable with `CURSOR_HOOKS_DIR`) and registered in `~/.cursor/hooks.json` (changeable with `CURSOR_HOOKS_FILE`)
+- Hook registration uses node. Without node it is skipped with a warning. Running it again still leaves one entry per event, and other hooks and settings keys are kept. `--unlink` removes only its own entries. If a settings file is not valid JSON, it is left untouched and the script exits 1
 - Host differences (invocation syntax, how child processes are started, Task parameters, model resolution, no-nesting, link targets) are defined in `shared/hosts.md`. Each skill reads the `HOSTS.md` (a symlink) in its own directory
 - To apply changes to Pi, run `/reload` (or restart). Typing `/skill:` in the editor shows it as a completion candidate.
 - `scripts/verify.sh` must also run under bash 3.2 (the macOS default). Bash 4+ syntax makes `verify.sh` FAIL, and under `set -u` an empty array expansion `"${arr[@]}"` is an error in bash 3.2. The extension regression tests require node 22.6+ (TypeScript stripping). To check this locally:
@@ -106,6 +112,26 @@ Notes for Claude Code:
 - The title prefix copies Pi's default title (`π - <session> - <dir>`). With a rebranded distribution (where `piConfig.name` is set) the prefix differs from Pi's, and only the title during a skill run becomes `π - ...`
 - The child Pi processes that `ichy-mode` starts run with `--mode text` (no UI), and they do not touch the title. Only while a child runs, the parent replaces the title with the child's skill name and model, and the leading mark is `●`. When the child finishes, control returns to ichy-mode. The title it returns to includes the parent's model at that point. The mark on return is `●` if the parent is still running, or `✓` after `agent_settled`. If another pistack skill became active during the overlay, the return target is that skill. The child's values go through a state file, which is deleted when the child exits. A file left behind by a forced termination is ignored after the deadline written by dispatch (`--timeout` + 60 seconds). A file without a deadline is ignored 6 hours after its last update. The policy of keeping the most recent skill name and model is not used for this replacement. The format and mechanism are unchanged
 - To disable it, remove the link at `~/.pi/agent/extensions/pistack-title.ts` (`./scripts/link.sh --unlink` also removes the skills, so use `rm ~/.pi/agent/extensions/pistack-title.ts`)
+
+### Claude Code / Cursor
+
+`hooks/pistack-title.mjs` writes a title in the same format from hooks, as OSC 0 to `/dev/tty`. The prefix is `CC` for both Claude Code and Cursor.
+
+```text
+● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # running
+✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # waiting for input (after Stop)
+● CC - pistack · ichy-execute sonnet                         # an ichy-mode child (Agent) is running
+● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
+```
+
+- The skill name comes from sending `/skill-<name>` or `/<name>`, the `Skill` tool, or a read of `skills/<name>/SKILL.md`. Only skills under this repository's `skills/` count. Hooks inside a subagent (input with `agent_id`) do not change the skill name. Until a pistack skill has appeared in the session, the hook writes no title
+- In Claude Code the model is `anthropic/<model> <effort>`. The model is the hook input's `model` (mainly from SessionStart), else `ANTHROPIC_MODEL`. The effort is `CLAUDE_CODE_EFFORT_LEVEL`. With `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` the provider is `bedrock` / `vertex`. In Cursor it is `cursor/<model>` without an effort. If the model is unknown, only the skill name is shown. Control characters are removed first
+- Claude Code also writes the title itself. `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` is not set; the hook rewrites the title on every event (prompt submit, before and after each tool, Stop). Between hooks, Claude Code's own title may show
+- Before an `Agent` (`Task`) call whose `subagent_type` is a pistack skill, the title becomes `● <prefix> - <dir> · <subagent_type> <model>` until that call ends. The model is the slug passed to `Agent`, or `inherit` when omitted. Afterwards it returns to the parent's most recent skill and model. Stop and the next prompt submit clear leftovers, and entries older than 6 hours are ignored
+- SessionStart (`source` other than `clear` / `compact`) writes `CSI 22 t`, and SessionEnd (`reason` other than `clear`) writes `CSI 23 t`. Terminals that support it return to the title from before startup
+- With `TMUX` set, each sequence is written raw and again through tmux passthrough (`ESC P tmux; ... ESC \`). tmux 3.3 or later needs `set -g allow-passthrough on`. With `STY` (screen) it is also wrapped in DCS
+- The hook writes nothing to stdout and always exits 0. When `/dev/tty` cannot be opened (IDE, CI) it does nothing. State lives in `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>`, and files not owned by the user are not read
+- To disable it, remove only the registration with `node scripts/hook-config.mjs uninstall --host claude --file ~/.claude/settings.json` (Cursor: `--host cursor --file ~/.cursor/hooks.json`)
 
 ## Skills
 

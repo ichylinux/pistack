@@ -1,0 +1,455 @@
+#!/usr/bin/env node
+/**
+ * pistack terminal title (Claude Code / Cursor hooks)
+ *
+ * pi の `extensions/pistack-title.ts` と同じ形式のタイトルを、hook から端末へ書く。
+ *
+ *   ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （実行中）
+ *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （入力待ち。完了も同じ）
+ *   ● CC - pistack · ichy-execute sonnet                           （ichy-mode の子の実行中）
+ *
+ * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
+ *
+ * 1回の hook 呼び出しは1イベントで、stdin に JSON が来る。イベントをまたぐ値
+ * （直近のスキル、run 状態、親のモデル、子の一覧）はセッションごとの状態ファイルに置く。
+ * タイトルは `/dev/tty` に OSC 0 で書く。stdout には何も書かない（Claude は
+ * SessionStart と UserPromptSubmit の stdout を会話の文脈に入れる）。どの失敗でも exit 0。
+ *
+ * 既知の制約:
+ *   - Claude Code は自分でもタイトルを書く。hook はイベントのたびに書き直して上書きし返すが、
+ *     次の hook までの間は Claude Code のタイトルが見えることがある。
+ *   - 「実行中のスキル」は `/skill-<name>`・`/<name>` の送信、`Skill` ツール、`SKILL.md` の
+ *     read による近似である（pi の拡張と同じ考え方）。
+ *   - 親のモデルは hook 入力の `model`（Claude は主に SessionStart）から取る。セッション中に
+ *     `/model` で変えても、入力に `model` が来るまで古い値のままである。
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const STATUS_RUNNING = "●";
+const STATUS_WAITING = "✓";
+const TITLE_STACK_PUSH = "\x1b[22t";
+const TITLE_STACK_POP = "\x1b[23t";
+// 子の表示は PostToolUse が来なかったとき（中断など）に残りうる。期限で捨てる。
+const OVERLAY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+/** 1行から制御文字（C0 と DEL）を落とす。タイトルに端末制御を差し込ませない。 */
+function sanitize(value) {
+  return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, "").trim() : "";
+}
+
+function realpathOrNull(target) {
+  try {
+    return fs.realpathSync(target);
+  } catch {
+    return null;
+  }
+}
+
+/** hook 自身の位置からリポジトリの `skills/` を求める（`hooks/` の隣）。 */
+function repoSkillsDir() {
+  const self = realpathOrNull(fileURLToPath(import.meta.url));
+  if (!self) return null;
+  const dir = path.join(path.dirname(path.dirname(self)), "skills");
+  try {
+    return fs.statSync(dir).isDirectory() ? dir : null;
+  } catch {
+    return null;
+  }
+}
+
+function pistackSkills(skillsDir) {
+  const names = new Set();
+  let entries = [];
+  try {
+    entries = fs.readdirSync(skillsDir);
+  } catch {
+    return names;
+  }
+  for (const name of entries) {
+    if (fs.existsSync(path.join(skillsDir, name, "SKILL.md"))) names.add(name);
+  }
+  return names;
+}
+
+/** Cursor の入力は lowerCamel のイベント名を持つ。Claude の名前にそろえる。 */
+const CURSOR_EVENTS = {
+  sessionStart: "SessionStart",
+  sessionEnd: "SessionEnd",
+  beforeSubmitPrompt: "UserPromptSubmit",
+  preToolUse: "PreToolUse",
+  postToolUse: "PostToolUse",
+  stop: "Stop",
+};
+
+function detectHost(input) {
+  const raw = typeof input.hook_event_name === "string" ? input.hook_event_name : "";
+  if (Object.prototype.hasOwnProperty.call(CURSOR_EVENTS, raw)) return "cursor";
+  if (typeof input.conversation_id === "string" && typeof input.session_id !== "string") return "cursor";
+  return "claude";
+}
+
+function eventName(input, host) {
+  const raw = typeof input.hook_event_name === "string" ? input.hook_event_name : "";
+  return host === "cursor" ? CURSOR_EVENTS[raw] ?? raw : raw;
+}
+
+function workDir(input) {
+  if (typeof input.cwd === "string" && input.cwd) return input.cwd;
+  if (Array.isArray(input.workspace_roots) && typeof input.workspace_roots[0] === "string") {
+    return input.workspace_roots[0];
+  }
+  return process.cwd();
+}
+
+function stateFile(host, input) {
+  let id = "";
+  if (host === "cursor" && typeof input.conversation_id === "string") id = input.conversation_id;
+  if (!id && typeof input.session_id === "string") id = input.session_id;
+  if (!id) {
+    const cwd = workDir(input);
+    id = realpathOrNull(cwd) ?? cwd;
+  }
+  let tmp = process.env.TMPDIR || os.tmpdir() || "/tmp";
+  while (tmp.length > 1 && tmp.endsWith("/")) tmp = tmp.slice(0, -1);
+  const key = `${host}-${id}`.split("/").join("_").split(":").join("_");
+  return path.join(tmp, `pistack-hook-title-${key}`);
+}
+
+function emptyState() {
+  return { active: null, running: false, model: "", overlays: [] };
+}
+
+function readState(file) {
+  let stat;
+  try {
+    stat = fs.statSync(file);
+  } catch {
+    return emptyState();
+  }
+  // 他人が用意したファイルをタイトルに使わない
+  if (typeof process.getuid === "function" && stat.uid !== process.getuid()) return emptyState();
+  try {
+    const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
+    const state = emptyState();
+    if (typeof parsed.active === "string") state.active = parsed.active;
+    state.running = parsed.running === true;
+    if (typeof parsed.model === "string") state.model = parsed.model;
+    if (Array.isArray(parsed.overlays)) {
+      state.overlays = parsed.overlays.filter(
+        (o) => o && typeof o.key === "string" && typeof o.skill === "string" && typeof o.model === "string",
+      );
+    }
+    return state;
+  } catch {
+    return emptyState();
+  }
+}
+
+/**
+ * 一時ファイルは O_EXCL で作る（既存の symlink を辿って他のファイルへ書かない）。
+ * 名前が残っていれば、そのエントリ自体を消してから1回だけ作り直す。
+ */
+function openExclusive(tmp) {
+  try {
+    return fs.openSync(tmp, "wx", 0o600);
+  } catch (err) {
+    if (!err || err.code !== "EEXIST") throw err;
+  }
+  fs.unlinkSync(tmp);
+  return fs.openSync(tmp, "wx", 0o600);
+}
+
+function writeState(file, state) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  let fd;
+  try {
+    fd = openExclusive(tmp);
+    fs.writeSync(fd, JSON.stringify(state));
+    fs.closeSync(fd);
+    fd = undefined;
+    fs.renameSync(tmp, file);
+  } catch {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // 閉じられなくても続ける
+      }
+    }
+    try {
+      fs.unlinkSync(tmp);
+    } catch {
+      // 一時ファイルが無ければそれでよい
+    }
+  }
+}
+
+// 状態ファイルの読み・変更・書きを1プロセスずつにする（並行する hook で更新を失わない）
+const LOCK_WAIT_MS = 2000;
+const LOCK_RETRY_MS = 5;
+const LOCK_STALE_MS = 10 * 1000;
+
+function sleepMs(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** `${file}.lock` ディレクトリを取る。取れなければ null（書かずに終わる）。 */
+function acquireLock(file) {
+  const lock = `${file}.lock`;
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try {
+      fs.mkdirSync(lock, { mode: 0o700 });
+      return lock;
+    } catch (err) {
+      if (!err || err.code !== "EEXIST") return null;
+    }
+    // 落ちたプロセスが残したロックは古くなったら捨てる
+    let stale = false;
+    try {
+      const stat = fs.lstatSync(lock);
+      stale = stat.isDirectory() && Date.now() - stat.mtimeMs > LOCK_STALE_MS;
+    } catch {
+      // 直前に外れた。次の試行で取る
+    }
+    if (stale) {
+      try {
+        fs.rmdirSync(lock);
+      } catch {
+        // 消せない（他人のもの、既に無い）ときは待つ
+      }
+    }
+    if (Date.now() >= deadline) return null;
+    sleepMs(LOCK_RETRY_MS);
+  }
+}
+
+function releaseLock(lock) {
+  try {
+    fs.rmdirSync(lock);
+  } catch {
+    // 既に無ければそれでよい
+  }
+}
+
+/** プロンプト先頭の `/skill-<name>` または `/<name>`（名前は最初の空白まで）。 */
+function skillFromPrompt(prompt, skills) {
+  if (typeof prompt !== "string" || !prompt.startsWith("/")) return null;
+  const head = prompt.slice(1).split(/\s/, 1)[0];
+  if (head.startsWith("skill-") && skills.has(head.slice(6))) return head.slice(6);
+  return skills.has(head) ? head : null;
+}
+
+/** ツール入力のパスが `skills/<name>/SKILL.md` を実パスで指していれば、その name。 */
+function skillFromReadPath(toolInput, cwd, skillsDir, skills) {
+  if (!toolInput || typeof toolInput !== "object") return null;
+  for (const field of ["file_path", "path", "target_file"]) {
+    const value = toolInput[field];
+    if (typeof value !== "string" || !value) continue;
+    const resolved = realpathOrNull(path.resolve(cwd, value.split("\\").join("/")));
+    if (!resolved) continue;
+    const rel = path.relative(skillsDir, resolved).split(path.sep);
+    if (rel.length === 2 && rel[1] === "SKILL.md" && skills.has(rel[0])) return rel[0];
+  }
+  return null;
+}
+
+function isTruthyEnv(name) {
+  const value = process.env[name];
+  return typeof value === "string" && value !== "" && value !== "0" && value.toLowerCase() !== "false";
+}
+
+function parentLabel(host, state) {
+  let model = sanitize(state.model);
+  if (!model && host === "claude") model = sanitize(process.env.ANTHROPIC_MODEL);
+  if (!model) return "";
+  if (host === "cursor") return `cursor/${model}`;
+  let provider = "anthropic";
+  if (isTruthyEnv("CLAUDE_CODE_USE_BEDROCK")) provider = "bedrock";
+  else if (isTruthyEnv("CLAUDE_CODE_USE_VERTEX")) provider = "vertex";
+  const effort = sanitize(process.env.CLAUDE_CODE_EFFORT_LEVEL);
+  return effort ? `${provider}/${model} ${effort}` : `${provider}/${model}`;
+}
+
+function titleFor(host, input, state) {
+  const prefix = "CC";
+  const base = `${prefix} - ${sanitize(path.basename(workDir(input)))}`;
+  const overlay = state.overlays[state.overlays.length - 1];
+  if (overlay) return `${STATUS_RUNNING} ${base} · ${overlay.skill} ${overlay.model}`;
+  if (!state.active) return null;
+  const label = parentLabel(host, state);
+  const body = label ? `${base} · ${state.active} ${label}` : `${base} · ${state.active}`;
+  return `${state.running ? STATUS_RUNNING : STATUS_WAITING} ${body}`;
+}
+
+/** 生のシーケンスに加え、tmux / screen の中では外側の端末にも届くよう包んで書く。 */
+function wrap(seq) {
+  let out = seq;
+  if (process.env.TMUX) {
+    out += `\x1bPtmux;${seq.split("\x1b").join("\x1b\x1b")}\x1b\\`;
+  } else if (process.env.STY) {
+    out += `\x1bP${seq}\x1b\\`;
+  }
+  return out;
+}
+
+function writeTerminal(chunks) {
+  if (chunks.length === 0) return;
+  const target = process.env.PISTACK_TITLE_TTY || "/dev/tty";
+  let fd;
+  try {
+    fd = fs.openSync(target, "a");
+    fs.writeSync(fd, chunks.map(wrap).join(""));
+  } catch {
+    // 端末が無い（IDE、CI、非対話）ときは何もしない
+  } finally {
+    if (fd !== undefined) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        // 閉じられなくても続ける
+      }
+    }
+  }
+}
+
+function toolUseKey(input) {
+  for (const field of ["tool_use_id", "tool_call_id"]) {
+    if (typeof input[field] === "string" && input[field]) return input[field];
+  }
+  return "default";
+}
+
+function isAgentTool(name) {
+  return name === "Agent" || name === "Task";
+}
+
+function handle(input) {
+  const skillsDir = repoSkillsDir();
+  // リポジトリ外に置かれた（コピーされた）hook では何もしない
+  if (!skillsDir) return;
+  const skills = pistackSkills(skillsDir);
+  const host = detectHost(input);
+  const event = eventName(input, host);
+  const file = stateFile(host, input);
+  const lock = acquireLock(file);
+  if (!lock) return;
+  try {
+    update(input, host, event, file, skillsDir, skills);
+  } finally {
+    releaseLock(lock);
+  }
+}
+
+function update(input, host, event, file, skillsDir, skills) {
+  const state = readState(file);
+  const now = Date.now();
+  state.overlays = state.overlays.filter((o) => typeof o.expires === "number" && o.expires > now);
+  // サブエージェントの中の hook は、親の直近スキルを変えない
+  const inSubagent = typeof input.agent_id === "string" && input.agent_id !== "";
+  const cwd = workDir(input);
+  const chunks = [];
+  let writeTitle = true;
+
+  if (typeof input.model === "string" && sanitize(input.model)) state.model = sanitize(input.model);
+
+  switch (event) {
+    case "SessionStart": {
+      const source = typeof input.source === "string" ? input.source : "";
+      if (source !== "clear" && source !== "compact") chunks.push(TITLE_STACK_PUSH);
+      state.running = false;
+      state.overlays = [];
+      break;
+    }
+    case "UserPromptSubmit": {
+      state.running = true;
+      state.overlays = [];
+      const name = inSubagent ? null : skillFromPrompt(input.prompt, skills);
+      if (name) state.active = name;
+      break;
+    }
+    case "PreToolUse": {
+      state.running = true;
+      const tool = typeof input.tool_name === "string" ? input.tool_name : "";
+      const toolInput = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
+      if (tool === "Skill" && !inSubagent && typeof toolInput.skill === "string" && skills.has(toolInput.skill)) {
+        state.active = toolInput.skill;
+      }
+      if (isAgentTool(tool) && typeof toolInput.subagent_type === "string" && skills.has(toolInput.subagent_type)) {
+        const model = sanitize(toolInput.model) || "inherit";
+        const key = toolUseKey(input);
+        state.overlays = state.overlays.filter((o) => o.key !== key);
+        state.overlays.push({ key, skill: toolInput.subagent_type, model, expires: now + OVERLAY_MAX_AGE_MS });
+      }
+      break;
+    }
+    case "PostToolUse": {
+      state.running = true;
+      const tool = typeof input.tool_name === "string" ? input.tool_name : "";
+      if (isAgentTool(tool)) {
+        const key = toolUseKey(input);
+        state.overlays = state.overlays.filter((o) => o.key !== key);
+      }
+      if (!inSubagent) {
+        const name = skillFromReadPath(input.tool_input, cwd, skillsDir, skills);
+        if (name) state.active = name;
+      }
+      break;
+    }
+    case "Stop": {
+      state.running = false;
+      state.overlays = [];
+      break;
+    }
+    case "SessionEnd": {
+      writeTitle = false;
+      const reason = typeof input.reason === "string" ? input.reason : "";
+      if (reason !== "clear") chunks.push(TITLE_STACK_POP);
+      break;
+    }
+    default:
+      writeTitle = false;
+  }
+
+  if (writeTitle) {
+    const title = titleFor(host, input, state);
+    if (title) chunks.push(`\x1b]0;${title}\x07`);
+  }
+  if (event === "SessionEnd") {
+    try {
+      fs.unlinkSync(file);
+    } catch {
+      // 無ければそれでよい
+    }
+  } else {
+    writeState(file, state);
+  }
+  writeTerminal(chunks);
+}
+
+function main() {
+  let text = "";
+  try {
+    text = fs.readFileSync(0, "utf8");
+  } catch {
+    return;
+  }
+  let input;
+  try {
+    input = JSON.parse(text);
+  } catch {
+    return;
+  }
+  if (!input || typeof input !== "object") return;
+  try {
+    handle(input);
+  } catch {
+    // タイトルのためにホストの処理を止めない
+  }
+}
+
+main();
+process.exitCode = 0;
