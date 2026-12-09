@@ -126,12 +126,12 @@ Claude Code 向けの補足:
 
 - スキル名は、`/skill-<name>` か `/<name>` の送信、`Skill` ツール、`skills/<name>/SKILL.md` の read で決める。対象はこのリポジトリの `skills/` にあるスキルだけ。サブエージェントの中の hook（入力に `agent_id` がある）はスキル名を変えない。pistack のスキルがまだ出ていないセッションではタイトルを書かない
 - モデルは Claude Code では `anthropic/<model> <effort>`。model は hook 入力の `model`（主に SessionStart）、無ければ `ANTHROPIC_MODEL`。effort は `CLAUDE_CODE_EFFORT_LEVEL`。`CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` なら provider は `bedrock` / `vertex`。Cursor は `cursor/<model>` で effort は付けない。model が分からなければスキル名だけにする。制御文字は落としてから入れる
-- Claude Code は自分でもタイトルを書く。`CLAUDE_CODE_DISABLE_TERMINAL_TITLE` は設定せず、hook がイベント（プロンプト送信、ツールの起動前と終了後、Stop）のたびに書き直す。次の hook までの間は Claude Code のタイトルが見えることがある
+- Claude Code は自分でもタイトルを書き、hook のタイトルを上書きする。そのため `scripts/link.sh`（`hook-config.mjs install --host claude`）は、hook の登録と一緒に `~/.claude/settings.json` の `env` へ `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` を入れ、Claude Code 自身のタイトル書き込みを止める。`env` の他のキーは残し、2回実行しても変わらない。Cursor の hooks.json には入れない
 - `Agent`（`Task`）の起動前に `subagent_type` が pistack スキルなら、その呼び出しが終わるまで `● <接頭辞> - <dir> · <subagent_type> <model>` を出す。model は `Agent` に渡した slug、省略したときは `inherit`。終わると親の直近スキルとモデルに戻る。Stop と次のプロンプト送信で残りを消し、6時間を過ぎたものは無視する
 - SessionStart（`source` が `clear` / `compact` 以外）で `CSI 22 t`、SessionEnd（`reason` が `clear` 以外）で `CSI 23 t` を書く。対応する端末では起動前のタイトルに戻る
 - `TMUX` があれば、生のシーケンスに加えて tmux のパススルー（`ESC P tmux; ... ESC \`）でも書く。tmux 3.3 以降では `set -g allow-passthrough on` が要る。`STY`（screen）なら DCS で包んで書く
-- hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（IDE、CI）ときは何もしない。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない
-- 不要なら `node scripts/hook-config.mjs uninstall --host claude --file ~/.claude/settings.json`（Cursor は `--host cursor --file ~/.cursor/hooks.json`）で登録だけを外す
+- hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（Claude Code の hook は制御端末を持たない）ときは、祖先プロセスが持つ端末へ書く。探すのは自分と祖先のうち端末を持つ最初のプロセスだけで、それより遠い祖先へは登らない（Linux は `/proc/<pid>/fd/0,1,2` の `/dev/pts/N`、/proc が無い環境は `ps -A -o pid=,ppid=,tty=` を1回実行して `/dev/ttysNNN`。Linux の VT `/dev/ttyN` は対象外）。書き込み先は文字デバイスで所有者が自分のものだけ。端末がどこにも無い（IDE、CI）ときは何もしない。`PISTACK_TITLE_TTY` があれば常にそれを優先する。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない
+- 不要なら `node scripts/hook-config.mjs uninstall --host claude --file ~/.claude/settings.json`（Cursor は `--host cursor --file ~/.cursor/hooks.json`）で登録と、`env` の `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`（値が `"1"` のときだけ）を外す。`./scripts/link.sh --unlink` も同じ。自分で入れた `"1"` も外れる。install は既存の値（`"0"` など）も `"1"` で上書きし、uninstall で元の値には戻らない
 
 ## スキル一覧
 

@@ -8,12 +8,17 @@
 //         `{ matcher?, hooks: [{ type: "command", command }] }` を足す。
 // cursor: <file> は Cursor の hooks.json。`{ version: 1, hooks: { <event>: [{ command }] } }`。
 //
+// claude の install は settings.json の `env` に CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 も入れる
+// （Claude Code 自身のタイトル書き込みを止め、hook のタイトルを上書きさせない）。uninstall は値が
+// "1" のときだけ外す（ユーザが自分で入れた "1" とは区別できない）。cursor は env を触らない。
+//
 // 自分の登録は command に MARKER を含むもので見分ける。install は先に自分の登録を外してから
 // 足すので冪等。他の hook と設定キーは残す。JSON が壊れていたら何も書かずに exit 1。
 import fs from "node:fs";
 import path from "node:path";
 
 const MARKER = "pistack-title.mjs";
+const TITLE_ENV = "CLAUDE_CODE_DISABLE_TERMINAL_TITLE";
 
 const CLAUDE_EVENTS = [
   ["SessionStart", null],
@@ -99,6 +104,21 @@ function addClaude(data, command) {
   }
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function addClaudeEnv(data) {
+  if (!isPlainObject(data.env)) data.env = {};
+  data.env[TITLE_ENV] = "1";
+}
+
+function removeClaudeEnv(data) {
+  if (!isPlainObject(data.env) || data.env[TITLE_ENV] !== "1") return;
+  delete data.env[TITLE_ENV];
+  if (Object.keys(data.env).length === 0) delete data.env;
+}
+
 function removeCursor(data) {
   const hooks = data.hooks;
   if (!hooks || typeof hooks !== "object" || Array.isArray(hooks)) return;
@@ -147,7 +167,12 @@ function main() {
   const before = JSON.stringify(data);
   if (opts.host === "claude") {
     removeClaude(data);
-    if (opts.action === "install") addClaude(data, opts.command);
+    if (opts.action === "install") {
+      addClaude(data, opts.command);
+      addClaudeEnv(data);
+    } else {
+      removeClaudeEnv(data);
+    }
   } else {
     removeCursor(data);
     if (opts.action === "install") addCursor(data, opts.command);

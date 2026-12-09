@@ -12,7 +12,8 @@
  *
  * 1回の hook 呼び出しは1イベントで、stdin に JSON が来る。イベントをまたぐ値
  * （直近のスキル、run 状態、親のモデル、子の一覧）はセッションごとの状態ファイルに置く。
- * タイトルは `/dev/tty` に OSC 0 で書く。stdout には何も書かない（Claude は
+ * タイトルは `/dev/tty` に OSC 0 で書く。`/dev/tty` を開けないとき（Claude Code の hook は制御端末を持たない）は、
+ * 祖先プロセスが持つ自分の端末デバイスへ書く。stdout には何も書かない（Claude は
  * SessionStart と UserPromptSubmit の stdout を会話の文脈に入れる）。どの失敗でも exit 0。
  *
  * 既知の制約:
@@ -23,6 +24,7 @@
  *   - 親のモデルは hook 入力の `model`（Claude は主に SessionStart）から取る。セッション中に
  *     `/model` で変えても、入力に `model` が来るまで古い値のままである。
  */
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -367,15 +369,122 @@ function wrap(seq) {
   return out;
 }
 
-function writeTerminal(chunks) {
-  if (chunks.length === 0) return;
-  const target = process.env.PISTACK_TITLE_TTY || "/dev/tty";
+const ANCESTOR_DEPTH = 16;
+// Linux の VT（/dev/ttyN）は OSC 0 のタイトルを扱わず、GUI セッションの VT に書くのも避けたいので、
+// 擬似端末（Linux の /dev/pts/N、macOS の /dev/ttysNNN）だけを対象にする。
+const TTY_PATH = /^\/dev\/(?:pts\/\d+|ttys\d+)$/;
+
+/** `ps` の TTY 列（`pts/3`、`ttys003`、`??`）を /dev のパスにする。端末が無ければ null。 */
+function ttyPathFromPs(value) {
+  const name = typeof value === "string" ? value.trim() : "";
+  if (!name || name === "?" || name === "??" || name === "-") return null;
+  const candidate = name.startsWith("/dev/") ? name : `/dev/${name}`;
+  return TTY_PATH.test(candidate) ? candidate : null;
+}
+
+/** 親の pid を /proc から読む。`comm` に空白や `)` が入るので、最後の `)` の後ろを見る。 */
+function procParent(pid, deps) {
+  try {
+    const stat = deps.readFile(`/proc/${pid}/stat`);
+    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    const ppid = Number(rest[1]);
+    return Number.isInteger(ppid) && ppid > 0 ? ppid : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `ps -A -o pid=,ppid=,tty=` の出力を pid -> { ppid, tty } の表にする。 */
+function parsePsTable(text) {
+  const table = new Map();
+  for (const line of String(text).split("\n")) {
+    const [pid, ppid, tty] = line.trim().split(/\s+/);
+    if (/^\d+$/.test(pid ?? "") && /^\d+$/.test(ppid ?? "")) table.set(Number(pid), { ppid: Number(ppid), tty: tty ?? "" });
+  }
+  return table;
+}
+
+/**
+ * 自分とその祖先のうち、端末を持つ最初のプロセスが持つ端末デバイスのパスを返す。
+ * hook は制御端末を持たないことがある（Claude Code が起動する hook など）。
+ * それより遠い祖先へは登らない。Linux は /proc/<pid>/fd/0,1,2 の readlink、
+ * /proc が無い環境（macOS など）は `ps` を1回だけ起動して表から辿る。
+ */
+export function ancestorTerminals(deps) {
+  const seen = new Set();
+  let table = null;
+  if (!deps.hasProc) {
+    try {
+      table = parsePsTable(deps.ps(["-A", "-o", "pid=,ppid=,tty="]));
+    } catch {
+      return [];
+    }
+  }
+  let pid = deps.pid;
+  for (let depth = 0; depth < ANCESTOR_DEPTH && pid && pid > 1 && !seen.has(pid); depth += 1) {
+    seen.add(pid);
+    const found = [];
+    let next = null;
+    if (table === null) {
+      for (const fd of [0, 1, 2]) {
+        let target = "";
+        try {
+          target = deps.readLink(`/proc/${pid}/fd/${fd}`);
+        } catch {
+          continue;
+        }
+        if (TTY_PATH.test(target) && !found.includes(target)) found.push(target);
+      }
+      next = procParent(pid, deps);
+    } else {
+      const row = table.get(pid);
+      if (!row) break;
+      const tty = ttyPathFromPs(row.tty);
+      if (tty) found.push(tty);
+      next = row.ppid > 0 ? row.ppid : null;
+    }
+    if (found.length > 0) return found;
+    pid = next;
+  }
+  return [];
+}
+
+/** 書き込んでよい端末か。文字デバイスで、所有者が自分のものだけ。 */
+export function isOwnTerminal(stat, uid) {
+  return stat.isCharacterDevice() && (uid === null || stat.uid === uid);
+}
+
+function systemDeps() {
+  return {
+    pid: process.pid,
+    hasProc: fs.existsSync("/proc/self/stat"),
+    readLink: (p) => fs.readlinkSync(p),
+    readFile: (p) => fs.readFileSync(p, "utf8"),
+    ps: (args) => execFileSync("ps", args, { encoding: "utf8", timeout: 500, stdio: ["ignore", "pipe", "ignore"] }),
+  };
+}
+
+/** 制御端末が無いときの書き込み先。祖先の端末のうち、検査を通った最初のもの。 */
+export function findAncestorTerminal(deps = systemDeps(), statFn = (p) => fs.statSync(p)) {
+  const uid = ownUid();
+  for (const candidate of ancestorTerminals(deps)) {
+    try {
+      if (isOwnTerminal(statFn(candidate), uid)) return candidate;
+    } catch {
+      // 消えた端末は飛ばす
+    }
+  }
+  return null;
+}
+
+function writeTo(target, flags, text) {
   let fd;
   try {
-    fd = fs.openSync(target, "a");
-    fs.writeSync(fd, chunks.map(wrap).join(""));
+    fd = fs.openSync(target, flags);
+    fs.writeSync(fd, text);
+    return true;
   } catch {
-    // 端末が無い（IDE、CI、非対話）ときは何もしない
+    return false;
   } finally {
     if (fd !== undefined) {
       try {
@@ -384,6 +493,25 @@ function writeTerminal(chunks) {
         // 閉じられなくても続ける
       }
     }
+  }
+}
+
+function writeTerminal(chunks) {
+  if (chunks.length === 0) return;
+  const text = chunks.map(wrap).join("");
+  const override = process.env.PISTACK_TITLE_TTY;
+  if (override) {
+    writeTo(override, "a", text);
+    return;
+  }
+  if (writeTo("/dev/tty", "a", text)) return;
+  // 制御端末が無い（Claude Code の hook など）。祖先が持つ端末へ書く。それも無ければ何もしない
+  try {
+    const target = findAncestorTerminal();
+    // 端末を開いて制御端末にしてしまわないよう O_NOCTTY を付ける
+    if (target) writeTo(target, fs.constants.O_WRONLY | fs.constants.O_APPEND | (fs.constants.O_NOCTTY ?? 0), text);
+  } catch {
+    // 端末が無い（IDE、CI、非対話）ときは何もしない
   }
 }
 

@@ -120,6 +120,8 @@ grep -qF '"model": "opus"' "$CLAUDE_SETTINGS_FILE" || fail "claude settings lost
 grep -qF 'echo other-stop' "$CLAUDE_SETTINGS_FILE" || fail "claude settings lost other Stop hook"
 grep -qF 'echo note' "$CLAUDE_SETTINGS_FILE" || fail "claude settings lost Notification hook"
 grep -qF './other.sh' "$CURSOR_HOOKS_FILE" || fail "cursor hooks lost other hook"
+grep -qF '"CLAUDE_CODE_DISABLE_TERMINAL_TITLE": "1"' "$CLAUDE_SETTINGS_FILE" || fail "link.sh did not set CLAUDE_CODE_DISABLE_TERMINAL_TITLE in claude settings"
+grep -qF 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' "$CURSOR_HOOKS_FILE" && fail "cursor hooks got the claude env"
 
 # 壊れた設定ファイルは書き換えず exit 1
 cp "$CURSOR_HOOKS_FILE" "$tmp/cursor-hooks.saved"
@@ -138,6 +140,7 @@ grep -qF 'pistack-title.mjs' "$CLAUDE_SETTINGS_FILE" && fail "unlink left claude
 grep -qF 'pistack-title.mjs' "$CURSOR_HOOKS_FILE" && fail "unlink left cursor hook registration"
 grep -qF 'echo other-stop' "$CLAUDE_SETTINGS_FILE" || fail "unlink removed other Stop hook"
 grep -qF '"model": "opus"' "$CLAUDE_SETTINGS_FILE" || fail "unlink removed other keys"
+grep -qF 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' "$CLAUDE_SETTINGS_FILE" && fail "unlink left CLAUDE_CODE_DISABLE_TERMINAL_TITLE"
 grep -qF './other.sh' "$CURSOR_HOOKS_FILE" || fail "unlink removed other cursor hook"
 [[ -e "$ext_link" || -L "$ext_link" ]] && fail "unlink left $ext_link"
 [[ -e "$PI_SKILLS_DIR/ichy-review" || -L "$PI_SKILLS_DIR/ichy-review" ]] && fail "unlink left skills"
