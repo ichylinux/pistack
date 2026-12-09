@@ -227,6 +227,8 @@ has_text "$avoid" 'ユーザ確認なしの `cleanup --apply` は、依頼が `�
 lacks_text "$avoid" '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言い' 'やらないこと'
 has_text "$avoid" '`振り返り` では、RETRO の保存を確認したときだけ、今回 RETRO を作成または追記したタイトルに限り、`--slug` を付けてサブエージェントに渡す。' 'やらないこと'
 has_text "$avoid" '`振り返り` の `cleanup --apply` を引数なし（完了済みの全タイトル）で実行させること。' 'やらないこと'
+has_text "$steps" '`振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。' '手順'
+has_text "$steps" 'skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。' '手順'
 has_text "$steps" '`振り返り` もこのループを持たない。名指しなしの `retro` が返した RETRO の保存を確認したら、ユーザに確認せず、今回 RETRO を作成または追記したタイトルだけ `cleanup --apply` する。' '手順'
 has_text "$avoid" 'PdM が直接削除しない' 'やらないこと'
 has_text "$avoid" '依頼なしの `git commit` / `git push`' 'やらないこと'
