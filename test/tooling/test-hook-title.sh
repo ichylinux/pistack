@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# hooks/pistack-title.mjs（Claude Code / Cursor のタイトル hook）の回帰テスト。
+# hook に入力 JSON を stdin で渡し、PISTACK_TITLE_TTY に書かれたバイト列を確かめる。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+HOOK="$ROOT/hooks/pistack-title.mjs"
+
+fail() {
+  echo "test-hook-title: FAIL: $*" >&2
+  exit 1
+}
+
+[[ -f "$HOOK" ]] || fail "missing $HOOK"
+command -v node >/dev/null 2>&1 || fail "node is required"
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+export TMPDIR="$tmp/state"
+mkdir -p "$TMPDIR"
+OUT="$tmp/tty"
+export PISTACK_TITLE_TTY="$OUT"
+unset TMUX STY CLAUDE_CODE_EFFORT_LEVEL ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX || true
+
+ESC=$'\033'
+BEL=$'\007'
+DIR="$tmp/work/proj"
+mkdir -p "$DIR"
+
+# run_hook <json> : hook を1回動かす。stdout が空で exit 0 であることも確かめる
+run_hook() {
+  local stdout
+  stdout="$(printf '%s' "$1" | node "$HOOK")" || fail "hook exited non-zero for: $1"
+  [[ -z "$stdout" ]] || fail "hook wrote to stdout: $stdout"
+}
+
+reset_out() { : >"$OUT"; }
+out() { cat "$OUT"; }
+
+expect_out() { # <expected> <label>
+  local got
+  got="$(out)"
+  [[ "$got" == "$1" ]] || fail "$2: expected $(printf '%q' "$1") got $(printf '%q' "$got")"
+}
+
+claude() { # <session> <event> <extra json fields>
+  printf '{"session_id":"%s","cwd":"%s","hook_event_name":"%s"%s}' "$1" "$DIR" "$2" "${3:+,$3}"
+}
+
+title() { printf '%s]0;%s%s' "$ESC" "$1" "$BEL"; }
+
+# AC-001: SessionStart で push、/skill-<name> で ● とモデル
+export CLAUDE_CODE_EFFORT_LEVEL=high
+reset_out
+run_hook "$(claude s1 SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+expect_out "${ESC}[22t" "SessionStart push (no skill yet)"
+reset_out
+run_hook "$(claude s1 UserPromptSubmit '"prompt":"/skill-ichy-review x"')"
+expect_out "$(title "● CC - proj · ichy-review anthropic/claude-opus-4-5 high")" "UserPromptSubmit skill"
+
+# AC-001: effort が無ければ末尾に空白を残さない
+unset CLAUDE_CODE_EFFORT_LEVEL
+reset_out
+run_hook "$(claude s1 PreToolUse '"tool_name":"Bash","tool_input":{"command":"ls"},"tool_use_id":"b1"')"
+expect_out "$(title "● CC - proj · ichy-review anthropic/claude-opus-4-5")" "no effort"
+
+# provider は Bedrock / Vertex の env で変わる
+reset_out
+CLAUDE_CODE_USE_BEDROCK=1 run_hook "$(claude s1 PreToolUse '"tool_name":"Bash","tool_input":{}')"
+expect_out "$(title "● CC - proj · ichy-review bedrock/claude-opus-4-5")" "bedrock provider"
+
+# AC-002: Stop で ✓、スキル名とモデルは残す
+reset_out
+run_hook "$(claude s1 Stop '"stop_hook_active":false')"
+expect_out "$(title "✓ CC - proj · ichy-review anthropic/claude-opus-4-5")" "Stop waiting mark"
+
+# AC-002: スキルの無いセッションでは何も書かない。pistack 外の名前でも書かない
+reset_out
+run_hook "$(claude s2 UserPromptSubmit '"prompt":"hello"')"
+run_hook "$(claude s2 UserPromptSubmit '"prompt":"/foo bar"')"
+run_hook "$(claude s2 Stop '')"
+expect_out "" "no pistack skill"
+
+# model が無いセッションはスキル名だけ
+reset_out
+run_hook "$(claude s2 UserPromptSubmit '"prompt":"/ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-fix")" "no model"
+
+# ANTHROPIC_MODEL は入力に model が無いときの代わり
+reset_out
+ANTHROPIC_MODEL=opus run_hook "$(claude s2b UserPromptSubmit '"prompt":"/ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-fix anthropic/opus")" "ANTHROPIC_MODEL fallback"
+
+# AC-003: Skill ツール / SKILL.md の read / agent_id 付きは変えない
+reset_out
+run_hook "$(claude s3 PreToolUse '"tool_name":"Skill","tool_input":{"skill":"ichy-fix"}')"
+expect_out "$(title "● CC - proj · ichy-fix")" "Skill tool"
+reset_out
+run_hook "$(claude s3 PostToolUse "\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ROOT/skills/ichy-adr/SKILL.md\"}")"
+expect_out "$(title "● CC - proj · ichy-adr")" "Read SKILL.md"
+reset_out
+run_hook "$(claude s3 PostToolUse "\"agent_id\":\"a1\",\"agent_type\":\"ichy-review\",\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ROOT/skills/ichy-review/SKILL.md\"}")"
+expect_out "$(title "● CC - proj · ichy-adr")" "subagent read keeps parent skill"
+reset_out
+run_hook "$(claude s3 PostToolUse "\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ROOT/README.md\"}")"
+expect_out "$(title "● CC - proj · ichy-adr")" "other read keeps skill"
+
+# AC-004: Agent の起動前と終了後で子の表示を出し、親へ戻す
+run_hook "$(claude s4 SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+run_hook "$(claude s4 UserPromptSubmit '"prompt":"/skill-ichy-mode 実装して"')"
+reset_out
+run_hook "$(claude s4 PreToolUse '"tool_name":"Agent","tool_use_id":"t1","tool_input":{"subagent_type":"ichy-execute","model":"sonnet","prompt":"x"}')"
+expect_out "$(title "● CC - proj · ichy-execute sonnet")" "Agent overlay"
+reset_out
+run_hook "$(claude s4 PreToolUse '"agent_id":"a1","tool_name":"Bash","tool_input":{}')"
+expect_out "$(title "● CC - proj · ichy-execute sonnet")" "overlay survives child tool hooks"
+reset_out
+run_hook "$(claude s4 PreToolUse '"tool_name":"Task","tool_use_id":"t2","tool_input":{"subagent_type":"ichy-review"}')"
+expect_out "$(title "● CC - proj · ichy-review inherit")" "inherit model and newest overlay"
+reset_out
+run_hook "$(claude s4 PostToolUse '"tool_name":"Task","tool_use_id":"t2","tool_input":{"subagent_type":"ichy-review"}')"
+expect_out "$(title "● CC - proj · ichy-execute sonnet")" "back to remaining overlay"
+reset_out
+run_hook "$(claude s4 PostToolUse '"tool_name":"Agent","tool_use_id":"t1","tool_input":{"subagent_type":"ichy-execute"}')"
+expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "back to parent"
+reset_out
+run_hook "$(claude s4 PreToolUse '"tool_name":"Agent","tool_use_id":"t3","tool_input":{"subagent_type":"Explore"}')"
+expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "non-pistack agent"
+# Stop で残った子の表示を消す
+run_hook "$(claude s4 PreToolUse '"tool_name":"Agent","tool_use_id":"t4","tool_input":{"subagent_type":"ichy-fix"}')"
+reset_out
+run_hook "$(claude s4 Stop '')"
+expect_out "$(title "✓ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "Stop clears overlays"
+
+# AC-005: SessionEnd で pop。clear では push も pop もしない
+reset_out
+run_hook "$(claude s4 SessionEnd '"reason":"prompt_input_exit"')"
+expect_out "${ESC}[23t" "SessionEnd pop"
+reset_out
+run_hook "$(claude s5 SessionEnd '"reason":"clear"')"
+run_hook "$(claude s5 SessionStart '"source":"clear"')"
+run_hook "$(claude s5 SessionStart '"source":"compact"')"
+expect_out "" "clear / compact do not touch the title stack"
+
+# AC-006: tmux / screen のパススルー
+run_hook "$(claude s6 UserPromptSubmit '"prompt":"/ichy-fix"')"
+raw="$(title "✓ CC - proj · ichy-fix")"
+reset_out
+TMUX=/tmp/tmux-0/default,1,0 run_hook "$(claude s6 Stop '')"
+tmux_inner="${raw//$ESC/$ESC$ESC}"
+expect_out "${raw}${ESC}Ptmux;${tmux_inner}${ESC}\\" "tmux passthrough"
+reset_out
+STY=123.pts-0 run_hook "$(claude s6 Stop '')"
+expect_out "${raw}${ESC}P${raw}${ESC}\\" "screen passthrough"
+reset_out
+TMUX=/tmp/tmux-0/default,1,0 run_hook "$(claude s7 SessionStart '"source":"startup"')"
+expect_out "${ESC}[22t${ESC}Ptmux;${ESC}${ESC}[22t${ESC}\\" "tmux push passthrough"
+
+# AC-007: 壊れた JSON、開けない出力先でも exit 0、stdout は空
+run_hook 'not json'
+run_hook ''
+PISTACK_TITLE_TTY="$tmp/no/such/dir/tty" run_hook "$(claude s6 Stop '')"
+
+# AC-008: 制御文字はタイトルに入らない
+reset_out
+run_hook "$(claude s8 SessionStart '"source":"compact","model":"evil\u001b]0;pwned\u0007x"')"
+run_hook "$(claude s8 UserPromptSubmit '"prompt":"/ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-fix anthropic/evil]0;pwnedx")" "control characters stripped"
+
+# 他人の状態ファイルは読まない（root で動かすときだけ chown で確かめられる）
+if [[ "$(id -u)" == "0" ]]; then
+  run_hook "$(claude s9 UserPromptSubmit '"prompt":"/ichy-fix"')"
+  state_file="$(ls "$TMPDIR"/pistack-hook-title-claude-s9)"
+  chown 65534 "$state_file"
+  reset_out
+  run_hook "$(claude s9 Stop '')"
+  expect_out "" "foreign state file ignored"
+fi
+
+# AC-009: Cursor の入力
+cursor() { # <event> <extra>
+  printf '{"conversation_id":"c1","generation_id":"g1","model":"gpt-5","hook_event_name":"%s","workspace_roots":["%s"]%s}' "$1" "$DIR" "${2:+,$2}"
+}
+reset_out
+run_hook "$(cursor sessionStart '')"
+expect_out "${ESC}[22t" "cursor sessionStart push"
+reset_out
+run_hook "$(cursor beforeSubmitPrompt '"prompt":"/ichy-review please"')"
+expect_out "$(title "● Cursor - proj · ichy-review cursor/gpt-5")" "cursor prompt"
+reset_out
+run_hook "$(cursor preToolUse '"tool_name":"Task","tool_use_id":"k1","tool_input":{"subagent_type":"ichy-fix","model":"gpt-5-high"}')"
+expect_out "$(title "● Cursor - proj · ichy-fix gpt-5-high")" "cursor subagent"
+reset_out
+run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1","tool_input":{"subagent_type":"ichy-fix"}')"
+expect_out "$(title "● Cursor - proj · ichy-review cursor/gpt-5")" "cursor subagent end"
+reset_out
+run_hook "$(cursor stop '"status":"completed"')"
+expect_out "$(title "✓ Cursor - proj · ichy-review cursor/gpt-5")" "cursor stop"
+reset_out
+run_hook "$(cursor sessionEnd '')"
+expect_out "${ESC}[23t" "cursor sessionEnd pop"
+
+# リポジトリ外にコピーされた hook は何もしない
+cp "$HOOK" "$tmp/copied.mjs"
+reset_out
+printf '%s' "$(claude s10 UserPromptSubmit '"prompt":"/ichy-fix"')" | node "$tmp/copied.mjs" >/dev/null
+expect_out "" "copied hook does nothing"
+
+echo "test-hook-title: OK"

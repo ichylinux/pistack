@@ -172,6 +172,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 | skills | `~/.agents/skills/<name>` | `~/.cursor/skills/<name>` | `~/.claude/skills/<name>` |
 | agents | — | `~/.cursor/agents/<stem>.md` | `~/.claude/agents/<stem>.md` |
 | extensions | `~/.pi/agent/extensions/<file>` | — | — |
+| hooks | — | `~/.cursor/hooks/pistack-title.mjs`（`~/.cursor/hooks.json` に登録） | `~/.claude/hooks/pistack-title.mjs`（`~/.claude/settings.json` の `hooks` に登録） |
 
 スキルは `~/.agents/skills/<name>` などのユーザーディレクトリへ symlink で配る。共有ファイルは各スキルディレクトリの中に無いと相対参照できないため、`skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く。このリンクも `link.sh` のスキルリンクに含まれる。
 
@@ -200,6 +201,8 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 ### Cursor / Claude Code
 
 `dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。保存した slug ではない。
+
+ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同じ呼び出しの終了後の hook で親に戻す。値は報告と同じく、渡した slug である。
 
 ### 委譲の一言
 

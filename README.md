@@ -27,10 +27,13 @@ pistack/
 ├── shared/
 │   └── hosts.md                # ホスト差分の正本（pi / Cursor / Claude Code）
 ├── scripts/
-│   ├── link.sh                 # skills を3ホストへ、agents を Cursor と Claude Code へ、extensions を pi へリンク
+│   ├── link.sh                 # skills を3ホストへ、agents と hooks を Cursor と Claude Code へ、extensions を pi へリンク
+│   ├── hook-config.mjs         # タイトルの hook を Claude Code / Cursor の hooks 設定に登録・解除する
 │   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
 ├── extensions/
 │   └── pistack-title.ts        # 直近の pistack スキルをターミナルタイトルに出す（Pi 専用）
+├── hooks/
+│   └── pistack-title.mjs       # 同じタイトルを hooks から出す（Claude Code / Cursor）
 ├── test/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
@@ -62,6 +65,9 @@ pistack/
 - Cursor エージェント: `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
 - Claude Code スキル: `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR` で変更可）→ `/skill-<name>` として解決される
 - Claude Code エージェント: `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
+- タイトルの hook（Claude Code）: `~/.claude/hooks/pistack-title.mjs`（`CLAUDE_HOOKS_DIR` で変更可）へリンクし、`~/.claude/settings.json`（`CLAUDE_SETTINGS_FILE` で変更可）の `hooks` に登録する
+- タイトルの hook（Cursor）: `~/.cursor/hooks/pistack-title.mjs`（`CURSOR_HOOKS_DIR` で変更可）へリンクし、`~/.cursor/hooks.json`（`CURSOR_HOOKS_FILE` で変更可）に登録する
+- hook の登録は node で行う。node が無いときは登録を飛ばして警告を出す。登録は何度実行しても1件ずつで、他の hook と設定キーは残す。`--unlink` は自分の登録だけを外す。設定ファイルが JSON として読めないときは書き換えず exit 1
 - ホスト差分（呼び出し記法、子の起動方法、Task のパラメータ、モデル解決、ネスト禁止、リンク先）は `shared/hosts.md` が正本。各スキルは同じディレクトリの `HOSTS.md`（symlink）を読む
 - Pi への反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
 - `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。拡張の回帰テストは node 22.6+（TypeScript stripping）を要求する。手元で確かめるには:
@@ -106,6 +112,26 @@ Claude Code 向けの補足:
 - スキル名を付けるときの接頭辞は pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では接頭辞が pi と異なり、スキル実行中のタイトルだけ `π - ...` になる
 - `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親は、子の実行中だけタイトルを子のスキル名とモデルに差し替え、先頭は `●` にする。子が終わると ichy-mode に戻す。戻るタイトルには、その時点の親のモデルも付く。戻ったときの記号は、親がまだ run 中なら `●`、`agent_settled` のあとなら `✓` である。overlay の途中で別の pistack スキルが active になっていれば、戻る先はそのスキルである。子の値は状態ファイル経由で、子の終了時にそのファイルは消える。書式と仕組みは変えない。子の overlay が出ている間は、親のモデル付きタイトルより overlay が優先される。強制終了で残ったファイルは、dispatch が書いた期限（`--timeout` + 60秒）を過ぎると無視する（期限の無いファイルは更新から6時間）。直近のスキル名とモデルを残す方針は、この差し替えには使わない
 - 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
+
+### Claude Code / Cursor
+
+`hooks/pistack-title.mjs` は、同じ形式のタイトルを hooks から `/dev/tty` へ OSC 0 で書く。接頭辞は Claude Code が `CC`、Cursor が `Cursor` である。
+
+```text
+● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # run 中
+✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # 入力待ち（Stop のあと）
+● CC - pistack · ichy-execute sonnet                         # ichy-mode の子（Agent）の実行中
+● Cursor - pistack · ichy-review cursor/gpt-5                # Cursor
+```
+
+- スキル名は、`/skill-<name>` か `/<name>` の送信、`Skill` ツール、`skills/<name>/SKILL.md` の read で決める。対象はこのリポジトリの `skills/` にあるスキルだけ。サブエージェントの中の hook（入力に `agent_id` がある）はスキル名を変えない。pistack のスキルがまだ出ていないセッションではタイトルを書かない
+- モデルは Claude Code では `anthropic/<model> <effort>`。model は hook 入力の `model`（主に SessionStart）、無ければ `ANTHROPIC_MODEL`。effort は `CLAUDE_CODE_EFFORT_LEVEL`。`CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` なら provider は `bedrock` / `vertex`。Cursor は `cursor/<model>` で effort は付けない。model が分からなければスキル名だけにする。制御文字は落としてから入れる
+- Claude Code は自分でもタイトルを書く。`CLAUDE_CODE_DISABLE_TERMINAL_TITLE` は設定せず、hook がイベント（プロンプト送信、ツールの起動前と終了後、Stop）のたびに書き直す。次の hook までの間は Claude Code のタイトルが見えることがある
+- `Agent`（`Task`）の起動前に `subagent_type` が pistack スキルなら、その呼び出しが終わるまで `● <接頭辞> - <dir> · <subagent_type> <model>` を出す。model は `Agent` に渡した slug、省略したときは `inherit`。終わると親の直近スキルとモデルに戻る。Stop と次のプロンプト送信で残りを消し、6時間を過ぎたものは無視する
+- SessionStart（`source` が `clear` / `compact` 以外）で `CSI 22 t`、SessionEnd（`reason` が `clear` 以外）で `CSI 23 t` を書く。対応する端末では起動前のタイトルに戻る
+- `TMUX` があれば、生のシーケンスに加えて tmux のパススルー（`ESC P tmux; ... ESC \`）でも書く。tmux 3.3 以降では `set -g allow-passthrough on` が要る。`STY`（screen）なら DCS で包んで書く
+- hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（IDE、CI）ときは何もしない。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない
+- 不要なら `node scripts/hook-config.mjs uninstall --host claude --file ~/.claude/settings.json`（Cursor は `--host cursor --file ~/.cursor/hooks.json`）で登録だけを外す
 
 ## スキル一覧
 
