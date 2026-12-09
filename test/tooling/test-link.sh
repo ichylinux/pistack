@@ -22,6 +22,9 @@ export CLAUDE_HOOKS_DIR="$tmp/claude-hooks"
 export CLAUDE_SETTINGS_FILE="$tmp/claude-settings.json"
 export CURSOR_HOOKS_DIR="$tmp/cursor-hooks"
 export CURSOR_HOOKS_FILE="$tmp/cursor-hooks.json"
+# 既定値が残っても実ホームに届かないよう HOME も差し替える
+export HOME="$tmp/home"
+mkdir -p "$HOME"
 
 ext_src="$ROOT/extensions/pistack-title.ts"
 ext_link="$PI_EXTENSIONS_DIR/pistack-title.ts"
