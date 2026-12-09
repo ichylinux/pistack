@@ -354,4 +354,38 @@ printf '%s\n' "$ao_clean" | grep -q 'DELETE \[ASK\]' ||
 ao_after="$("$LST" "$aos")"
 printf '%s\n' "$ao_after" | grep -qF 'askonly' && fail "an ASK-only session with a RETRO must not be listed"
 
+# --- 解決済みの SPEC / REVIEW に done でない ASK が残るセッションは、cleanup が
+# ASK not done で残しても TARGET に出る。ASK だけで done でないセッションは出さない ---
+an="$tmpd/ask-not-done"
+ans="$an/.pistack/sessions"
+mkdir -p "$ans"
+mk_simple "$ans/2025-07-07-pend-001-ASK.md" in-progress
+mk_simple "$ans/2025-07-07-pend-002-SPEC.md" implemented
+mk_review "$ans/2025-07-07-pend-003-REVIEW.md" fixed fixed
+mk_simple "$ans/2025-07-08-gaveup-001-ASK.md" abandoned
+mk_simple "$ans/2025-07-08-gaveup-002-ASK.md" done
+mk_simple "$ans/2025-07-08-gaveup-003-SPEC.md" implemented
+mk_review "$ans/2025-07-08-gaveup-004-REVIEW.md" fixed fixed
+mk_simple "$ans/2025-07-09-onlyask-001-ASK.md" in-progress
+# 未解決の REVIEW は ASK より先に判定され、TARGET にならない
+mk_simple "$ans/2025-07-10-stillopen-001-ASK.md" in-progress
+mk_review "$ans/2025-07-10-stillopen-002-REVIEW.md" open open
+an_clean="$("$CR" "$ans")"
+printf '%s\n' "$an_clean" | grep -qF '2025-07-07-pend-003-REVIEW.md  <- ASK not done (status=in-progress)' ||
+  fail "cleanup should keep the pend session for its in-progress ASK"
+an_out="$("$LST" "$ans")"
+an_targets="$(printf '%s\n' "$an_out" | awk -F'\t' '$1 == "TARGET" { print $2" "$3 }' | sort)"
+an_expected="$(printf '%s\n' "gaveup $ans/2025-07-08-gaveup-003-SPEC.md" "pend $ans/2025-07-07-pend-002-SPEC.md" | sort)"
+[[ "$an_targets" == "$an_expected" ]] ||
+  fail "resolved sessions kept for ASK not done should be TARGETs (got [$an_targets])"
+printf '%s\n' "$an_out" | awk -F'\t' '$1 == "ASK" && $2 == "pend" && $3 ~ /pend-001-ASK[.]md$/ { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "the in-progress ASK should follow its TARGET"
+printf '%s\n' "$an_out" | grep -qF 'onlyask' && fail "an ASK-only session with an in-progress ASK must not be listed"
+printf '%s\n' "$an_out" | grep -qF 'stillopen' && fail "an unresolved session must not be listed even with an in-progress ASK"
+# RETRO があっても ASK not done のまま残り、TARGET に出続ける（変更前の DELETE 行と同じ集合）
+write_matching_retro "$ans" 2025-07-07 pend
+an_after="$("$LST" "$ans")"
+printf '%s\n' "$an_after" | awk -F'\t' '$1 == "TARGET" && $2 == "pend" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "a session with a RETRO and an in-progress ASK should stay a TARGET"
+
 echo "test-list-retro-targets: OK"
