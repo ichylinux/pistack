@@ -88,3 +88,26 @@ supersedes: ["2026-12-09-claude-codeのターミナルタイトル-003-REVIEW.md
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-09 ichy-fix
+
+- 前提: ユーザの依頼「指摘に対応して」を受け、親（ichy-mode）が R-001 / R-002 を今回の範囲として指定した。判断は ASK 001（答えの無い判断は `現状維持`）。コードは直したが、ichy-fix は `regression` の状態を変えない規則なので、両指摘の `状態` は `regression` のまま、レポートの `status` も `partial` のままにした。解消の確認は同タイトルの再レビューに委ねる。
+- R-001: コミット c6457c5。
+  - `acquireLock` は、ロックの所有者が自分でなければ待たずに `null` を返す。古い自分のロックは `discard`（一意な別名へ `rename` してから `rmSync`）で回収し、中身があっても名前を空ける。移せなければ待たずに `null`。待ち時間 `LOCK_WAIT_MS` を 2000 から 500 ms に縮めた。
+  - `handle` はロックが取れないときもロックなしで `update` を行い、タイトルを書く（修正前の「他人の状態ファイルは無視してタイトルは書く」に戻す）。ロックなしで進むのは他人のロック・回収できないロック・待ち切れのときだけで、そのときに並行する hook と重なれば更新を失いうる。
+  - ユーザごとの 0700 ディレクトリへの移動（修正案の後半）は行っていない（`現状維持`。状態ファイル名と既存テストの前提を変えないため。他人のロックは待たずにロックなしで進むので、先置きでの遅延とタイトルの停止は起きない）。
+  - テスト（`test/tooling/test-hook-title.sh`）: 中身のある古い自分のロック（`lock/x`、mtime 1時間前）で、タイトルを書き、所要時間がロック無しの所要時間（3回の最大）+400 ms 未満で、`.lock` / `.lock.*` の残骸が無いこと。root のときは他人所有（uid 65534）のロックを新旧2通り置き、待たずにタイトルを書き、ロックに触らないこと。
+  - 変異確認: 修正前の hook では「non-empty stale lock」でタイトルが空になり FAIL。uid の判定を外すと「foreign lock (now)」が 541 ms で FAIL。
+- R-002: コミット 36569c3。
+  - 回収を `reclaimStaleLock(lock, judged)` に切り出した。`${lock}.reclaim` ディレクトリを取ったプロセスだけが回収し、その中で判断したロックが同じエントリ（dev / ino / mtimeMs）のまま古いときだけ `discard` する。guard が他人のものなら回収しない（待たない）。回収途中で落ちて残った古い guard は捨てる。
+  - unit で確かめられるよう `acquireLock` と `reclaimStaleLock` を export し、`process.argv[1]` の実パスが hook 自身のときだけ `main` を動かすようにした。
+  - テスト: unit（`node --input-type=module` で import）で、判断後に削除・再作成されたロック、同じ inode で mtime だけ新しくなったロック、回収中（新しい guard）のロックを消さないこと、同じまま古いロックは消すこと、古い guard が残っていても取得できて残骸が無いこと。integration で、古いロックを置いた状態から PreToolUse（Agent、tool_use_id a〜f）を6本同時に流し、overlay が6件で残骸が無いことを 10 ラウンド。
+  - 変異確認: 回収の中の再確認（同じエントリかつ古いか）を外すと unit が「retaken lock was removed」で FAIL。guard と再確認の両方を外しても integration の並行テストは5回とも通った（競合の窓が狭く、並行テストでは検出できない）。競合の検出は unit が担う。
+- 検証:
+  - `bash test/tooling/test-hook-title.sh` → `test-hook-title: OK`（R-001 のコミット時点と最終で各1回以上、最終は5回連続 OK）。
+  - 全 `test/*/test-*.sh` を各々空の tmp HOME で実行 → 失敗は範囲外の既存2件（`test/ichy-mode/test-quota-fallback.sh`、`test/tooling/test-skill-host-drift.sh`）だけ。tmp HOME への書き込みは0件。
+  - `HOME=<tmp> ./scripts/verify.sh` → exit 1。`verify: OK` 64 件のあと既存の `test-quota-fallback` で止まる。基点（変更前）でも同じ 64 件・同じ箇所で止まることを確認。
+- 触ったファイル: `hooks/pistack-title.mjs`、`test/tooling/test-hook-title.sh`。
+- 追加発見（次のレビューへ）:
+  - `isMain` は `process.argv[1]` で判断するので、`node -e '<code>' <hook のパス>` のように hook のパスを最初の引数に渡すと import でも `main` が動き stdin を待つ。テストではパスを env で渡して避けた。hook の通常の起動（`node <hook>`、symlink 経由を含む）には影響しない。
+  - 回収の guard 自体が古くなったときの回収には、R-002 と同じ形の競合が残る。起きるのは guard を持ったプロセスが回収の数 µs の間に落ち、10 秒後に複数の hook が同時に来たときに限られる。
