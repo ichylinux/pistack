@@ -204,6 +204,11 @@ function isStale(stat) {
   return Date.now() - stat.mtimeMs > LOCK_STALE_MS;
 }
 
+/** 同じエントリのままか（取り直されたロックは inode か mtime が変わる）。 */
+function sameEntry(a, b) {
+  return a.dev === b.dev && a.ino === b.ino && a.mtimeMs === b.mtimeMs;
+}
+
 /** エントリを一意な別名へ移してから消す。中身があっても名前は空く。移せたら true。 */
 function discard(entry) {
   const aside = `${entry}.stale.${process.pid}.${Date.now()}`;
@@ -221,10 +226,52 @@ function discard(entry) {
 }
 
 /**
+ * 古いと判断したロック（`judged` はそのときの lstat）を回収する。
+ * 回収は `${lock}.reclaim` ディレクトリで1プロセスずつにし、その中で判断したロックが
+ * まだ同じまま古いときだけ消す。判断のあとに別のプロセスが取り直したロックは消さない。
+ * 返り値: もう一度取りに行ってよいなら true、回収できない（待っても変わらない）なら false。
+ */
+export function reclaimStaleLock(lock, judged) {
+  const guard = `${lock}.reclaim`;
+  try {
+    fs.mkdirSync(guard, { mode: 0o700 });
+  } catch (err) {
+    if (!err || err.code !== "EEXIST") return false;
+    // 回収の途中で落ちたプロセスが残した guard は、古くなったら捨てる
+    let stat;
+    try {
+      stat = fs.lstatSync(guard);
+    } catch {
+      return true;
+    }
+    const uid = ownUid();
+    if (uid !== null && stat.uid !== uid) return false;
+    if (isStale(stat)) return discard(guard);
+    return true;
+  }
+  try {
+    let current;
+    try {
+      current = fs.lstatSync(lock);
+    } catch {
+      return true;
+    }
+    if (!sameEntry(current, judged) || !isStale(current)) return true;
+    return discard(lock);
+  } finally {
+    try {
+      fs.rmdirSync(guard);
+    } catch {
+      // 既に無ければそれでよい
+    }
+  }
+}
+
+/**
  * `${file}.lock` ディレクトリを取る。取れなければ null（呼び出し側はロックなしで進める）。
  * 待つのは自分の新しいロックだけ。他人のロックと、回収できない古いロックは待たない。
  */
-function acquireLock(file) {
+export function acquireLock(file) {
   const lock = `${file}.lock`;
   const deadline = Date.now() + LOCK_WAIT_MS;
   for (;;) {
@@ -244,7 +291,7 @@ function acquireLock(file) {
       const uid = ownUid();
       if (uid !== null && stat.uid !== uid) return null;
       // 落ちたプロセスが残したロックは古くなったら捨てる
-      if (isStale(stat) && !discard(lock)) return null;
+      if (isStale(stat) && !reclaimStaleLock(lock, stat)) return null;
     }
     if (Date.now() >= deadline) return null;
     sleepMs(LOCK_RETRY_MS);
@@ -475,5 +522,13 @@ function main() {
   }
 }
 
-main();
-process.exitCode = 0;
+// テストが関数を import したときは動かさない
+function isMain() {
+  const entry = typeof process.argv[1] === "string" ? realpathOrNull(process.argv[1]) : null;
+  return entry !== null && entry === realpathOrNull(fileURLToPath(import.meta.url));
+}
+
+if (isMain()) {
+  main();
+  process.exitCode = 0;
+}

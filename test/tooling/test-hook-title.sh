@@ -314,6 +314,74 @@ if [[ "$(id -u)" == "0" ]]; then
   done
 fi
 
+# 古いロックの回収は、判断のあとに取り直されたロックを消さない
+# （hook のパスを argv で渡すと hook 本体が動くので、env で渡す）
+HOOK_PATH="$HOOK" UNIT_DIR="$tmp" node --input-type=module -e '
+  import fs from "node:fs";
+  const { reclaimStaleLock, acquireLock } = await import(process.env.HOOK_PATH);
+  const dir = process.env.UNIT_DIR;
+  const check = (ok, msg) => { if (!ok) { console.error(msg); process.exit(1); } };
+  const old = new Date(Date.now() - 3600 * 1000);
+
+  // 判断したロックが消え、別のプロセスが新しく取り直した
+  const lock = `${dir}/u1.lock`;
+  fs.mkdirSync(lock);
+  fs.utimesSync(lock, old, old);
+  const judged = fs.lstatSync(lock);
+  fs.rmdirSync(lock);
+  fs.mkdirSync(lock);
+  const fresh = fs.lstatSync(lock);
+  check(reclaimStaleLock(lock, judged) === true, "retaken: should retry");
+  check(fs.existsSync(lock) && fs.lstatSync(lock).mtimeMs === fresh.mtimeMs, "retaken lock was removed");
+
+  // 同じ inode のまま mtime だけ新しくなった（取り直されたのと同じ扱い）
+  fs.utimesSync(lock, old, old);
+  const judged2 = fs.lstatSync(lock);
+  const now = new Date();
+  fs.utimesSync(lock, now, now);
+  check(reclaimStaleLock(lock, judged2) === true && fs.existsSync(lock), "touched lock was removed");
+
+  // 別のプロセスが回収中（guard が新しい）なら消さずに待つ
+  fs.utimesSync(lock, old, old);
+  const judged3 = fs.lstatSync(lock);
+  fs.mkdirSync(`${lock}.reclaim`);
+  check(reclaimStaleLock(lock, judged3) === true && fs.existsSync(lock), "lock removed while another reclaim runs");
+  check(fs.existsSync(`${lock}.reclaim`), "foreign reclaim guard was removed");
+  fs.rmdirSync(`${lock}.reclaim`);
+
+  // 判断したロックがそのまま古ければ消す
+  check(reclaimStaleLock(lock, judged3) === true && !fs.existsSync(lock), "stale lock was not removed");
+
+  // 回収の途中で落ちて残った古い guard も捨て、ロックを取れる
+  fs.mkdirSync(lock);
+  fs.utimesSync(lock, old, old);
+  fs.mkdirSync(`${lock}.reclaim`);
+  fs.utimesSync(`${lock}.reclaim`, old, old);
+  const got = acquireLock(`${dir}/u1`);
+  check(got === lock, "could not acquire after a stale guard");
+  fs.rmdirSync(lock);
+  const left = fs.readdirSync(dir).filter((n) => n.startsWith("u1."));
+  check(left.length === 0, `left behind: ${left.join(" ")}`);
+' </dev/null || fail "stale lock reclaim unit checks"
+
+# 古いロックが残った状態から並行する hook が来ても、子の表示の追加を失わない
+for round in 1 2 3 4 5 6 7 8 9 10; do
+  sid="stalepar$round"
+  run_hook "$(claude "$sid" SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+  run_hook "$(claude "$sid" UserPromptSubmit '"prompt":"/ichy-mode"')"
+  mkdir "$TMPDIR/pistack-hook-title-claude-$sid.lock"
+  touch -d '1 hour ago' "$TMPDIR/pistack-hook-title-claude-$sid.lock"
+  pids=()
+  for k in a b c d e f; do
+    printf '%s' "$(claude "$sid" PreToolUse "\"tool_name\":\"Agent\",\"tool_use_id\":\"$k\",\"tool_input\":{\"subagent_type\":\"ichy-review\"}")" | node "$HOOK" >/dev/null &
+    pids+=("$!")
+  done
+  for p in "${pids[@]}"; do wait "$p" || fail "parallel PreToolUse with stale lock exited non-zero"; done
+  n="$(overlay_count "$TMPDIR/pistack-hook-title-claude-$sid")"
+  [[ "$n" == "6" ]] || fail "round $round: expected 6 overlays after parallel PreToolUse with a stale lock, got $n"
+  no_lock_debris "$TMPDIR/pistack-hook-title-claude-$sid" "round $round with stale lock"
+done
+
 # 一時ファイルの名前に先に置かれた symlink を辿らない
 victim="$tmp/victim"
 printf 'keep\n' >"$victim"
