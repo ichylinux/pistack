@@ -24,7 +24,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 ## 入力
 
-- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッション、解決済みだが RETRO がまだ無いため KEEP になるセッション、および SPEC / REVIEW が解決済みで `done` でない ASK が残るため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない。SPEC / REVIEW が1件も無い slug は、すべての ASK が `status: done` のときだけセッションとして対象になる。
+- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッション、および解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない。SPEC / REVIEW が解決済みで `done` でない ASK が残るため KEEP になるセッションも対象である（ASK は削除だけを止める）。SPEC / REVIEW が1件も無い slug は、すべての ASK が `status: done` のときだけセッションとして対象になる。
 - 作業ディレクトリ（既定はカレント）。
 - `--force`（同じセッションの RETRO の作り直し。別セッションの RETRO には効かない）。
 - 判断があるときの ASK。回答を要件・受け入れ基準に反映済みなら、その範囲で蒸留する。
