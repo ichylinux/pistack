@@ -4,7 +4,7 @@ slug: "claude-codeのターミナルタイトル"
 number: 001
 date: 2026-12-08
 interviewer: "agent"
-status: in-progress
+status: done
 ---
 
 # ASK: Claude Codeのターミナルタイトル
@@ -45,6 +45,51 @@ status: in-progress
 - なぜ聞くか: Claude Code には pi の拡張 API が無い
 - 選択肢: 1. hooks から /dev/tty / 2. status line / 3. 両方
 - 回答: hooks から /dev/tty にタイトル（OSC）を書く
+- 確度: 確定
+- 反映先: SPEC
+- 備考: なし
+
+### Q-003 Claude Code の自動タイトル: CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1 をどこで設定するか
+
+- なぜ聞くか: 自動タイトルが hook のタイトルを上書きする
+- 選択肢: 1. link.sh が settings.json の env に書く / 2. README で手動 / 3. 設定せず hook で毎回書き直す
+- 回答: 設定しない。hook の中で毎回書き直して上書きし返す
+- 確度: 確定
+- 反映先: SPEC
+- 備考: なし
+
+### Q-004 子（サブエージェント）実行中の表示: 子の skill / model を出すか
+
+- なぜ聞くか: pi は dispatch の状態ファイルで子を出している
+- 選択肢: 1. 子のスキルとモデルを出す（Agent の PreToolUse/PostToolUse） / 2. 親の表示のまま
+- 回答: 子のスキルとモデルを出す（Agent の起動前と終了後に動く hook で subagent_type と model からタイトルを作る）
+- 確度: 確定
+- 反映先: SPEC
+- 備考: なし
+
+### Q-005 終了時の復元: 起動前のタイトルへ戻すか
+
+- なぜ聞くか: pi は CSI 22/23 t で戻している
+- 選択肢: 1. 戻す（SessionStart で CSI 22 t、SessionEnd で CSI 23 t） / 2. 戻さない
+- 回答: pi と同じく起動前のタイトルに戻す（SessionStart で CSI 22 t、SessionEnd で CSI 23 t）
+- 確度: 確定
+- 反映先: SPEC
+- 備考: なし
+
+### Q-006 対象範囲: tmux/screen と Cursor ホストを含めるか
+
+- なぜ聞くか: 対象外の範囲を決める
+- 選択肢: 1. tmux/screen 対応 / 2. Cursor ホストも対象 / 3. どちらも対象外（複数可）
+- 回答: 1, 2（tmux/screen の中でもタイトルを出す。Cursor ホストも対象にする）
+- 確度: 確定
+- 反映先: SPEC
+- 備考: なし
+
+### Q-007 受け入れ基準: 自動テストで何を見るか。手動確認を残すか
+
+- なぜ聞くか: 完了の観測を決める
+- 選択肢: 1. 自動テストだけ（hook スクリプトの出力バイト列） / 2. 自動テスト+手動確認
+- 回答: 自動テストだけ。hook スクリプトに入力 JSON を渡し、出力バイト列（OSC 0、CSI 22 t / 23 t、tmux パススルー）を確かめる。手動確認は残さない
 - 確度: 確定
 - 反映先: SPEC
 - 備考: なし
