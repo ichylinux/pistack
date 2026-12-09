@@ -1705,6 +1705,27 @@ assert_contains "$out" 'KEEP   [ARENA]' "the ARENA is kept while an ASK is not d
   fail "the ARENA names the unfinished ASK"
 [[ -f "$d/.pistack/sessions/2025-01-01-arenask-003-ARENA.md" ]] || fail "the ARENA must survive while an ASK is not done"
 
+# abandoned の ASK（序盤ゲートを打ち切った記録）も done ではない。RETRO があっても、
+# --slug 付きの --apply でも、何も消さない
+d="$tmpd/ask-abandoned"
+mkdir -p "$d/.pistack/sessions"
+printf '%s\n' '---' 'status: abandoned' '---' >"$d/.pistack/sessions/2025-01-01-ab-001-ASK.md"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-ab-002-ASK.md"
+mk_spec "$d" ab 003 implemented
+mk_seq "$d" ab 004 fixed R-001:high:fixed
+[[ -f "$d/.pistack/retrospecives/2025-01-01-ab-RETRO.md" ]] || fail "fixture should have a matching RETRO"
+for args in "--apply" "--slug ab --apply"; do
+  # shellcheck disable=SC2086
+  out="$(cd "$d" && "$CR" $args)"
+  assert_not_contains "$out" 'DELETE [' "an abandoned ASK keeps its session ($args)"
+  [[ "$(printf '%s\n' "$out" | grep -c 'ASK not done (status=abandoned)')" -eq 4 ]] ||
+    fail "every file of the session names the abandoned ASK ($args)"
+  assert_contains "$out" 'nothing to delete' "an abandoned ASK deletes nothing ($args)"
+done
+for f in 2025-01-01-ab-001-ASK.md 2025-01-01-ab-002-ASK.md 2025-01-01-ab-003-SPEC.md 2025-01-01-ab-004-REVIEW.md; do
+  [[ -f "$d/.pistack/sessions/$f" ]] || fail "$f must survive while an ASK is abandoned"
+done
+
 # --- --slug は対象の slug だけを扱う（ASK だけのセッションも含む） ---
 d="$tmpd/slug-filter"
 mkdir -p "$d/.pistack/sessions" "$d/.pistack/retrospecives"
@@ -1748,5 +1769,9 @@ grep -qF '| SPEC / REVIEW があり、同じ slug に `done` でない ASK が�
   fail "SKILL.md must list the unfinished-ASK row for sessions with SPEC / REVIEW"
 grep -qF '`--slug <slug>`（繰り返し可）は、ディレクトリ実行（引数なしを含む）の対象を、その slug の SPEC / REVIEW / ASK / ARENA だけに絞る。' "$skill_doc" ||
   fail "SKILL.md must describe --slug"
+grep -qF '`abandoned`（序盤ゲートを打ち切った ASK）も `in-progress` も、status の無い ASK も `done` ではない。' "$skill_doc" ||
+  fail "SKILL.md must say an abandoned ASK is not done"
+grep -qF '解除するには、`finalize-ask.sh <ask> --status in-progress` で開き直してタスクメモから回答を終える' "$skill_doc" ||
+  fail "SKILL.md must describe how to release a session kept by an unfinished ASK"
 
 echo "test-cleanup-reviews: OK"

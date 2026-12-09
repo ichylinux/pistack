@@ -41,6 +41,8 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `session unresolved (see <report>)` は「同じセッションの REVIEW が未解決」の意味。SPEC / ASK も一緒に残る。そのセッションは `ichy-fix` で片付けるまで一切触らない。
    - `spec only; no REVIEW in session` は「SPEC だけでレビューされていないセッション」。未レビューの仕様を守るため残す。
    - `ASK not done (status=<status>)` は「`done` でない ASK が残るセッション」。SPEC / REVIEW があってもなくても同じ。対話が未完了なので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す。
+     - `abandoned`（序盤ゲートを打ち切った ASK）も `in-progress` も、status の無い ASK も `done` ではない。このセッションは cleanup のどの実行でも消えず、フラグでも消せない。`abandoned` はタスクメモ（`list-in-progress-asks.sh`）にも出ない。
+     - 解除するには、`finalize-ask.sh <ask> --status in-progress` で開き直してタスクメモから回答を終える（`--status done` は未回答の `Q-###` が残る間は拒否される）か、人が ASK を整理する（回答を記録して `done` にする、不要な ASK を消す）。cleanup は ASK の status を書き換えない。
    - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
    - `no RETRO for this session; run ichy-retrospective first` は「削除条件は満たしたが、slug が一致し、`session_date` か `sessions` の開始日が一致する RETRO が無い」。`ichy-retrospective` で保存してから再度掃除する。フラグでは消せない。
    - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
