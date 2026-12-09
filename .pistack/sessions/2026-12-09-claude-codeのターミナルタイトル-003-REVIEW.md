@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "git diff 820b149..0df75ff（hooks/pistack-title.mjs, scripts/hook-config.mjs, scripts/link.sh, test/tooling/test-hook-title.sh, test/tooling/test-link.sh, README.md, README.en.md, shared/hosts.md）と SPEC 002"
 scope: "全件。SPEC 002 と ASK 001 との整合、正しさ、安全性、テスト"
 severity: { critical: 1, high: 0, medium: 3, low: 2, info: 2 }
-status: fixed
+status: superseded
 supersedes: []
 ---
 
