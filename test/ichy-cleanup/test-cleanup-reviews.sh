@@ -1638,4 +1638,115 @@ out="$(cd "$d" && "$CR" "$d/.pistack/sessions/2025-03-03-flow-004-REVIEW.md" --a
 assert_contains "$out" "deleted 2 file(s); 0 left in $d/.pistack/sessions" "the later session is deleted with the shared RETRO"
 [[ -f "$retro_flow" ]] || fail "the shared RETRO must survive cleanup"
 
+# --- SPEC / REVIEW のあるセッションでも、done でない ASK があれば丸ごと残す ---
+# integration: SPEC + 解決済み REVIEW + in-progress ASK + 一致する RETRO
+d="$tmpd/ask-open-with-review"
+mkdir -p "$d/.pistack/sessions"
+mk_spec "$d" talk 001 implemented
+mk_seq "$d" talk 002 fixed R-001:high:fixed
+printf '%s\n' '---' 'status: in-progress' '---' >"$d/.pistack/sessions/2025-01-01-talk-003-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'KEEP   [SPEC][implemented' "the SPEC is kept while an ASK is not done"
+assert_contains "$out" 'KEEP   [REVIEW][fixed' "the REVIEW is kept while an ASK is not done"
+assert_contains "$out" 'KEEP   [ASK][in-progress' "the ASK is kept while it is not done"
+assert_not_contains "$out" 'DELETE [' "nothing is deleted while an ASK is not done"
+[[ "$(printf '%s\n' "$out" | grep -c 'ASK not done (status=in-progress)')" -eq 3 ]] ||
+  fail "every file of the session names the unfinished ASK"
+assert_contains "$out" 'nothing to delete' "--apply deletes nothing while an ASK is not done"
+for f in 2025-01-01-talk-001-SPEC.md 2025-01-01-talk-002-REVIEW.md 2025-01-01-talk-003-ASK.md; do
+  [[ -f "$d/.pistack/sessions/$f" ]] || fail "$f must survive while an ASK is not done"
+done
+
+# 同じ構成で --keep-latest と --keep-superseded を付けても1件も消さない
+out="$(cd "$d" && "$CR" .pistack --keep-latest --keep-superseded --apply)"
+assert_not_contains "$out" 'DELETE [' "history flags do not delete a session with an unfinished ASK"
+assert_contains "$out" 'ASK not done (status=in-progress)' "history flags keep the ASK reason"
+assert_contains "$out" 'nothing to delete' "history flags delete nothing"
+
+# ASK を done にすると従来どおり全部消える
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-talk-003-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'DELETE [ASK][done' "a done ASK is deleted with its session"
+assert_contains "$out" "deleted 3 file(s); 0 left in $d/.pistack/sessions" "the session is deleted once every ASK is done"
+
+# done と done でない ASK が混ざっていれば、両方の ASK を残す。status が無い ASK も done ではない
+d="$tmpd/ask-mixed-with-review"
+mkdir -p "$d/.pistack/sessions"
+mk_seq "$d" mix 001 fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-mix-002-ASK.md"
+printf '%s\n' '---' 'title: "t"' '---' >"$d/.pistack/sessions/2025-01-01-mix-003-ASK.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'KEEP   [ASK][done' "a done ASK is kept beside an unfinished one"
+assert_contains "$out" 'KEEP   [ASK][unknown' "an ASK without status is kept"
+assert_contains "$out" 'ASK not done (status=unknown)' "an ASK without status is not done"
+[[ -f "$d/.pistack/sessions/2025-01-01-mix-002-ASK.md" ]] || fail "the done ASK must survive beside an unfinished one"
+[[ -f "$d/.pistack/sessions/2025-01-01-mix-001-REVIEW.md" ]] || fail "the REVIEW must survive beside an unfinished ASK"
+
+# 未解決の REVIEW は ASK の理由より優先する
+d="$tmpd/ask-open-unresolved"
+mkdir -p "$d/.pistack/sessions"
+mk_spec "$d" busyask 001 implemented
+mk_seq "$d" busyask 002 open R-001:high:open
+printf '%s\n' '---' 'status: in-progress' '---' >"$d/.pistack/sessions/2025-01-01-busyask-003-ASK.md"
+out="$(cd "$d" && "$CR" .pistack)"
+assert_contains "$out" 'unresolved (status=open' "an unresolved REVIEW keeps its own reason"
+assert_contains "$out" 'session unresolved (see 2025-01-01-busyask-002-REVIEW.md)' "the session reason wins over the ASK"
+assert_not_contains "$out" 'ASK not done' "the ASK reason comes after the unresolved reason"
+
+# ARENA も同じ理由で残す
+d="$tmpd/ask-open-arena"
+mkdir -p "$d/.pistack/sessions"
+mk_seq "$d" arenask 001 fixed R-001:high:fixed
+printf '%s\n' '---' 'status: in-progress' '---' >"$d/.pistack/sessions/2025-01-01-arenask-002-ASK.md"
+printf '%s\n' '---' 'title: "t"' '---' >"$d/.pistack/sessions/2025-01-01-arenask-003-ARENA.md"
+out="$(cd "$d" && "$CR" .pistack --apply)"
+assert_contains "$out" 'KEEP   [ARENA]' "the ARENA is kept while an ASK is not done"
+[[ "$(printf '%s\n' "$out" | grep 'KEEP   \[ARENA\]' | grep -c 'ASK not done (status=in-progress)')" -eq 1 ]] ||
+  fail "the ARENA names the unfinished ASK"
+[[ -f "$d/.pistack/sessions/2025-01-01-arenask-003-ARENA.md" ]] || fail "the ARENA must survive while an ASK is not done"
+
+# --- --slug は対象の slug だけを扱う（ASK だけのセッションも含む） ---
+d="$tmpd/slug-filter"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/retrospecives"
+mk_seq "$d" alpha 001 fixed R-001:high:fixed
+mk_seq "$d" gamma 001 fixed R-001:high:fixed
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-01-alpha-002-ASK.md"
+printf '%s\n' '---' 'status: done' '---' >"$d/.pistack/sessions/2025-01-03-beta-001-ASK.md"
+printf '%s\n' '---' 'slug: "beta"' 'session_date: 2025-01-03' '---' >"$d/.pistack/retrospecives/2025-01-03-beta-RETRO.md"
+out="$(cd "$d" && "$CR" --slug alpha --slug beta)"
+assert_contains "$out" 'DELETE [REVIEW]' "--slug keeps the selected REVIEW in scope"
+assert_contains "$out" '2025-01-01-alpha-002-ASK.md' "--slug keeps the selected ASK in scope"
+assert_contains "$out" '2025-01-03-beta-001-ASK.md' "--slug covers an ASK-only session"
+assert_not_contains "$out" 'gamma' "an unselected slug is not printed"
+out="$(cd "$d" && "$CR" --slug alpha --slug beta --apply)"
+assert_contains "$out" "deleted 3 file(s); 0 left in $d/.pistack/sessions" "--slug deletes only the selected sessions"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-alpha-001-REVIEW.md" ]] || fail "--slug alpha should delete its REVIEW"
+[[ ! -e "$d/.pistack/sessions/2025-01-01-alpha-002-ASK.md" ]] || fail "--slug alpha should delete its ASK"
+[[ ! -e "$d/.pistack/sessions/2025-01-03-beta-001-ASK.md" ]] || fail "--slug beta should delete the ASK-only session"
+[[ -f "$d/.pistack/sessions/2025-01-01-gamma-001-REVIEW.md" ]] || fail "an unselected slug must survive"
+assert_not_contains "$out" 'gamma' "an unselected slug is not printed on --apply"
+
+# --slug は明示パスと併用できない。値が無い・空のときも拒否する
+gamma="$d/.pistack/sessions/2025-01-01-gamma-001-REVIEW.md"
+for case_name in missing empty explicit; do
+  set +e
+  case "$case_name" in
+    missing) (cd "$d" && "$CR" --slug) >/dev/null 2>"$tmpd/slug.err" ;;
+    empty) (cd "$d" && "$CR" --slug '') >/dev/null 2>"$tmpd/slug.err" ;;
+    explicit) (cd "$d" && "$CR" "$gamma" --slug gamma --apply) >/dev/null 2>"$tmpd/slug.err" ;;
+  esac
+  ec=$?
+  set -e
+  assert_status 1 "$ec" "--slug misuse should exit 1: $case_name"
+  [[ -s "$tmpd/slug.err" ]] || fail "--slug misuse should explain on stderr: $case_name"
+done
+[[ -f "$gamma" ]] || fail "a rejected --slug call deletes nothing"
+
+# --- SKILL.md の判定表と手順に、done でない ASK と --slug が書かれている（文書契約） ---
+skill_doc="$ROOT/skills/ichy-cleanup/SKILL.md"
+grep -qF '| SPEC / REVIEW があり、同じ slug に `done` でない ASK が残る | 残す |' "$skill_doc" ||
+  fail "SKILL.md must list the unfinished-ASK row for sessions with SPEC / REVIEW"
+grep -qF '`--slug <slug>`（繰り返し可）は、ディレクトリ実行（引数なしを含む）の対象を、その slug の SPEC / REVIEW / ASK / ARENA だけに絞る。' "$skill_doc" ||
+  fail "SKILL.md must describe --slug"
+
 echo "test-cleanup-reviews: OK"

@@ -2,7 +2,7 @@
 # Delete resolved ichy-review / ichy-execute sessions.
 #
 #   cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
-#                      [--keep-latest]
+#                      [--keep-latest] [--slug <slug>]...
 #
 # dir 省略時、および .pistack / .pistack/ / ./.pistack は <cwd>/.pistack/sessions。
 # ディレクトリは作らない。
@@ -14,6 +14,11 @@
 # `DELETE [ASK]` / `KEEP [ASK]` として一緒に扱う。ASK の内容は RETRO に移っている前提で、
 # --keep-latest / --keep-superseded では ASK を残さない（履歴のフラグは SPEC / REVIEW 用）。
 # 解決済みでないセッションの ASK は残す。
+# SPEC / REVIEW のあるセッションでも、同じ slug の ASK が1件でも done でなければ、
+# そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す（ASK not done）。
+# --keep-latest / --keep-superseded でも、そのセッションのファイルは消さない。
+# --slug <slug>（繰り返し可）は、ディレクトリ実行の対象をその slug だけに絞る。
+# 指定外の slug のファイルは出力にも出さない。明示パスとは併用できない。
 # SPEC / REVIEW が1件も無い slug（ASK だけ）も、すべての ASK が done ならセッションとして
 # 扱う。開始日は最古の ASK ファイル名日付になる。done でない ASK が1件でもあれば残す。
 # セッション = 同じ slug の SPEC / REVIEW / ASK の集合。SPEC / REVIEW が無いときは、
@@ -77,16 +82,19 @@ skip_if_held() { # <slug> <path> — held なら SKIP を出して 0
 usage() {
   cat >&2 <<'EOF'
 usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
-                          [--keep-latest]
+                          [--keep-latest] [--slug <slug>]...
   (no dir)              <cwd>/.pistack/sessions (also: .pistack, .pistack/, ./.pistack)
   --apply               actually delete (default: dry run)
   --keep-superseded     keep superseded SPEC/REVIEW files (default: delete them)
   --keep-latest         keep the newest file of each session (SPEC or REVIEW,
                         even when the session has no REVIEW)
+  --slug <slug>         only the session with this slug (repeatable; directory
+                        runs only, not with an explicit report path)
 
 ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
 ARENA files (YYYY-MM-DD-<slug>-<NNN>-ARENA.md) follow the same rule when the slug has a SPEC, REVIEW, or ASK; a lone ARENA is left alone.
 --keep-latest / --keep-superseded do not keep ASK files.
+A session is kept whole while any ASK of its slug is not status: done.
 A session is deleted only when ../retrospecives has a *-RETRO.md whose
 frontmatter slug matches and whose session_date, or the date of one of its
 `sessions` ids (<slug>/<date>/<NNN>), matches the session date. The session
@@ -99,12 +107,23 @@ target=""
 apply=0
 keep_superseded=0
 keep_latest=0
+slug_filter=""
+slug_filter_set=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply) apply=1 ;;
     --keep-superseded) keep_superseded=1 ;;
     --keep-latest) keep_latest=1 ;;
+    --slug)
+      if [[ $# -lt 2 || -z "$2" ]]; then
+        echo "--slug needs a non-empty slug" >&2
+        exit 1
+      fi
+      slug_filter="$slug_filter$2"$'\n'
+      slug_filter_set=1
+      shift
+      ;;
     -h | --help) usage; exit 0 ;;
     --*)
       echo "unknown option: $1" >&2
@@ -182,16 +201,27 @@ elif [[ -f "$target" ]]; then
     exit 1
   }
   explicit_slug="$(slug_of "$target")"
+  if ((slug_filter_set == 1)); then
+    echo "--slug cannot be combined with a report path: $target" >&2
+    exit 1
+  fi
 else
   echo "not found: $target" >&2
   exit 1
 fi
+
+# --slug が無ければすべての slug、あれば指定した slug だけを対象にする。
+slug_selected() { # <slug>
+  ((slug_filter_set == 0)) && return 0
+  printf '%s' "$slug_filter" | grep -qxF -- "$1"
+}
 
 files=()
 shopt -s nullglob
 for f in "$dir"/*-REVIEW.md "$dir"/*-SPEC.md; do
   if is_session_file_name "$f"; then
     if ((dir_mode == 1)) || [[ "$(slug_of "$f")" == "$explicit_slug" ]]; then
+      slug_selected "$(slug_of "$f")" || continue
       files+=("$f")
     fi
   elif ((dir_mode == 1)); then
@@ -225,6 +255,7 @@ for a in "$dir"/*-ASK.md "$dir"/*-ARENA.md; do
   if ((dir_mode == 0)) && [[ "$ask_slug" != "$explicit_slug" ]]; then
     continue
   fi
+  slug_selected "$ask_slug" || continue
   if printf '%s' "$session_slugs" | grep -qxF -- "$ask_slug"; then
     asks+=("$a")
     ask_slugs+=("$ask_slug")
@@ -287,6 +318,14 @@ while ((i < count)); do
 done
 
 file_total=$((count + ${#asks[@]} + ${#ask_only_files[@]}))
+
+# SPEC / REVIEW のあるセッションの ASK / ARENA の status。ASK の done 判定に使う。
+ask_statuses=()
+i=0
+while ((i < ${#asks[@]})); do
+  ask_statuses[i]="$(report_status "${asks[i]}")"
+  i=$((i + 1))
+done
 
 
 # RETRO のフロントマターから slug / session_date を読む。session_id は読まない。
@@ -405,11 +444,22 @@ retro_keep_reason="no RETRO for this session; run ichy-retrospective first"
 # SESSION_BLOCKER: 未解決 REVIEW のパス（あれば）
 # SESSION_SPEC_ONLY: REVIEW が無く、superseded でない SPEC が残る
 # SESSION_PENDING: 最新ファイルが superseded でない SPEC（未レビュー）
+# SESSION_ASK_NOT_DONE: 同じ slug の done でない ASK の status（空なら unknown）
 session_block() { # <slug>
   local target_slug="$1" j has_review=0 newest_i="" all_sup=1
   SESSION_BLOCKER=""
   SESSION_SPEC_ONLY=""
   SESSION_PENDING=""
+  SESSION_ASK_NOT_DONE=""
+  j=0
+  while ((j < ${#asks[@]})); do
+    if [[ "${ask_slugs[j]}" == "$target_slug" ]] && [[ "$(kind_tag "${asks[j]}")" == "ASK" ]] &&
+      [[ "${ask_statuses[j]}" != "done" ]]; then
+      SESSION_ASK_NOT_DONE="${ask_statuses[j]:-unknown}"
+      break
+    fi
+    j=$((j + 1))
+  done
   j=0
   while ((j < count)); do
     if [[ "${slugs[j]}" == "$target_slug" ]] && [[ "${kinds[j]}" == "REVIEW" ]]; then
@@ -489,6 +539,9 @@ while ((i < count)); do
     else
       reason="session has newer SPEC pending review (see ${pending_spec##*/})"
     fi
+  elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
+    # 対話が未完了の ASK があるセッションは、履歴のフラグに関係なく丸ごと残す
+    reason="ASK not done (status=$SESSION_ASK_NOT_DONE)"
   elif [[ "$st" == "superseded" ]] && ((keep_superseded)); then
     reason="superseded; kept by --keep-superseded"
   elif ((keep_latest)) && ((newest[i] == i)); then
@@ -523,7 +576,7 @@ while ((i < ${#asks[@]})); do
     i=$((i + 1))
     continue
   fi
-  st="$(report_status "$a")"
+  st="${ask_statuses[i]}"
   session_block "${ask_slugs[i]}"
   reason=""
   if [[ -n "$SESSION_BLOCKER" ]]; then
@@ -532,6 +585,8 @@ while ((i < ${#asks[@]})); do
     reason="spec only; no REVIEW in session"
   elif [[ -n "$SESSION_PENDING" ]]; then
     reason="session has newer SPEC pending review (see ${SESSION_PENDING##*/})"
+  elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
+    reason="ASK not done (status=$SESSION_ASK_NOT_DONE)"
   elif ! session_retro_matches "${ask_slugs[i]}"; then
     reason="$retro_keep_reason"
   fi
