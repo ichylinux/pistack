@@ -55,6 +55,7 @@
 | 子起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
 | 子起動時のエフォート | [ADR-004](effort.md#adr-004-置換できないときは何もしない) | 置換できないときは何もしない | accepted | effort.md |
 | 子起動時のエフォート | [ADR-005](effort.md#adr-005-親が選ぶエフォートの上限は-high) | 親が選ぶエフォートの上限は high | accepted | effort.md |
+| 子起動時のエフォート | [ADR-006](effort.md#adr-006-子の起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通）) | 子の起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通） | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |
@@ -115,6 +116,12 @@
 | ichy-setup のホスト別設定 | [ADR-005](setup.md#adr-005-汎用ロール-staff-を新設し、cleanup-を-staff-に移す) | 汎用ロール staff を新設し、cleanup を staff に移す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-006](setup.md#adr-006-staff-の入居条件は判断の所在であり、作業の軽重ではない) | staff の入居条件は判断の所在であり、作業の軽重ではない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-007](setup.md#adr-007-ロールを足すときはモデル値も同時に決め、実投入は-pdm-に任せる) | ロールを足すときはモデル値も同時に決め、実投入は PdM に任せる | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-008](setup.md#adr-008-難易度選択のプールを持てるのは子の4ロールで、pdm-は外す) | 難易度選択のプールを持てるのは子の4ロールで、pdm は外す | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-009](setup.md#adr-009-claude-code-のプールは難易度選択にだけ使い、arena-は起動しないまま) | Claude Code のプールは難易度選択にだけ使い、arena は起動しないまま | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-010](setup.md#adr-010-claude-code-のプールは-claude_pool-として-cursor_pool-と対称に作る) | Claude Code のプールは claude_pool として cursor_pool と対称に作る | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-011](setup.md#adr-011-プールがあるロールの単一値フィールドは、プールの先頭を返す) | プールがあるロールの単一値フィールドは、プールの先頭を返す | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-012](setup.md#adr-012-ichy-setup-はロールごとの1問で候補を複数選べるようにする) | ichy-setup はロールごとの1問で候補を複数選べるようにする | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-013](setup.md#adr-013-launch-の既定ホストを検出したホストにする) | launch の既定ホストを検出したホストにする | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-001](title.md#adr-001-io-は-nodefs-の-default-export-のプロパティ経由で呼ぶ) | IO は node:fs の default export のプロパティ経由で呼ぶ | accepted | title.md |
