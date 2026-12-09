@@ -1763,6 +1763,15 @@ for case_name in missing empty explicit; do
 done
 [[ -f "$gamma" ]] || fail "a rejected --slug call deletes nothing"
 
+# --slug の値に別のオプションは取らない（--slug --apply を apply なしの成功にしない）
+set +e
+(cd "$d" && "$CR" --slug --apply) >"$tmpd/slug.out" 2>"$tmpd/slug.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "--slug followed by an option should exit 1"
+grep -qF -- '--apply' "$tmpd/slug.err" || fail "--slug misuse should name the option on stderr"
+[[ -f "$gamma" ]] || fail "--slug --apply deletes nothing"
+
 # 指定外の slug が他の実行に保持されていても、その SKIP [busy] 行は出さない
 d="$tmpd/slug-busy"
 mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims"
@@ -1778,6 +1787,17 @@ assert_not_contains "$out" 'SKIP [busy]' "--slug does not print SKIP for an unse
 assert_not_contains "$out" 'theirs' "--slug does not print an unselected held slug"
 assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "--slug deletes the selected free session"
 [[ -f "$d/.pistack/sessions/2025-01-01-theirs-001-REVIEW.md" ]] || fail "the unselected held slug must survive"
+
+# 一致しない --slug は exit 0 で何も消さず、他 slug のパスを出さず、絞り込みの結果だと分かる文言にする
+set +e
+out="$(cd "$d" && "$CR" --slug nosuch --slug other --apply)"
+ec=$?
+set -e
+assert_status 0 "$ec" "an unmatched --slug exits 0"
+assert_contains "$out" "no session for --slug nosuch,other in $d/.pistack/sessions" "an unmatched --slug says the filter matched nothing"
+assert_not_contains "$out" 'theirs' "an unmatched --slug does not print other slugs"
+assert_not_contains "$out" 'no *-SPEC.md / *-REVIEW.md' "an unmatched --slug is not reported as an empty directory"
+[[ -f "$d/.pistack/sessions/2025-01-01-theirs-001-REVIEW.md" ]] || fail "an unmatched --slug deletes nothing"
 
 # --- SKILL.md の判定表と手順に、done でない ASK と --slug が書かれている（文書契約） ---
 skill_doc="$ROOT/skills/ichy-cleanup/SKILL.md"

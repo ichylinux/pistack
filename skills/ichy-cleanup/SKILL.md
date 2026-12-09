@@ -29,7 +29,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - 名前検証は新形式のみ。旧形式（例: `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md`）や新形式でない `*-REVIEW.md` / `*-SPEC.md` は探索・削除しない。名前が合わない `*-REVIEW.md` / `*-SPEC.md` は `ignoring ...` を stderr に出す。
    - **ASK ファイル（`*-ASK.md`）は、そのセッションを削除するときだけ対象になる。** 同じ slug の `YYYY-MM-DD-<slug>-<NNN>-ASK.md` をセッションの一部として扱い、SPEC / REVIEW と一緒に削除する。
    - **ARENA ファイル（`*-ARENA.md`）も ASK と同じ扱いにする。** 同じ slug の SPEC / REVIEW / ASK があるセッションの一部として、そのセッションの削除と同じ条件で削除する。ARENA だけの slug（同じ slug の SPEC / REVIEW / ASK が無い）は触らない（削除も KEEP の行も出さない）。ARENA は arena（`ichy-mode` の SKILL.md「arena」）が作る統合ノートと候補差分の記録である。ASK だけの slug（SPEC / REVIEW が無い）は、すべての ASK が `status: done` のときだけセッションとして扱う（開始日は最古の ASK ファイル名日付）。名前が新形式でない `*-ASK.md` は無視する。ASK を明示パスで渡すと `not a report name: ...` で exit 1（ASK からセッションを特定させない）。
-   - `--slug <slug>`（繰り返し可）は、ディレクトリ実行（引数なしを含む）の対象を、その slug の SPEC / REVIEW / ASK / ARENA だけに絞る。ASK だけのセッションも絞れる。指定外の slug のファイルは `DELETE` / `KEEP` / `SKIP` のどの行にも出さず、削除もしない。明示パスと併用すると exit 1。値が無い、または空の `--slug` も exit 1。複数タイトルのうち決まったタイトルだけを消すとき（ichy-mode の `振り返り`）に使う。
+   - `--slug <slug>`（繰り返し可）は、ディレクトリ実行（引数なしを含む）の対象を、その slug の SPEC / REVIEW / ASK / ARENA だけに絞る。ASK だけのセッションも絞れる。指定外の slug のファイルは `DELETE` / `KEEP` / `SKIP` のどの行にも出さず、削除もしない。明示パスと併用すると exit 1。値が無い、空、または `-` で始まる（`--slug --apply` のように別のオプションを取り込む）`--slug` も exit 1。1件も一致しないときは `no session for --slug <slug,...> in <dir>` を出して exit 0（何も消さない）。複数タイトルのうち決まったタイトルだけを消すとき（ichy-mode の `振り返り`）に使う。
    - 明示パスは `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md` か `YYYY-MM-DD-<slug>-<NNN>-SPEC.md` の形が必要。**渡したファイルの同じディレクトリ・同じ slug のセッション全体**を対象にする（そのファイルだけではない）。SPEC を渡しても REVIEW を渡しても同じ。旧形式や非新形式名を渡すと `not a report name: ...` で exit 1（読み取り専用の `list-findings.sh` と非対称だが意図的）。
 2. **ドライラン**
    ```bash

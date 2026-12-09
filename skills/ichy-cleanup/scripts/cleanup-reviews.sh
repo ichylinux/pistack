@@ -120,6 +120,10 @@ while [[ $# -gt 0 ]]; do
         echo "--slug needs a non-empty slug" >&2
         exit 1
       fi
+      if [[ "$2" == -* ]]; then
+        echo "--slug needs a slug, not an option: $2" >&2
+        exit 1
+      fi
       slug_filter="$slug_filter$2"$'\n'
       slug_filter_set=1
       shift
@@ -272,7 +276,11 @@ done
 shopt -u nullglob
 
 if ((${#files[@]} == 0 && ${#ask_only_files[@]} == 0)); then
-  echo "no *-SPEC.md / *-REVIEW.md in $dir"
+  if ((slug_filter_set == 1)); then
+    echo "no session for --slug $(printf '%s' "$slug_filter" | sed '/^$/d' | paste -sd, -) in $dir"
+  else
+    echo "no *-SPEC.md / *-REVIEW.md in $dir"
+  fi
   exit 0
 fi
 
