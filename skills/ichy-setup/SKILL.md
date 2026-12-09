@@ -43,8 +43,8 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、子起動は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
 - `fallback` は利用上限の代替列である。カンマ区切りの `<provider>/<model>` と `inherit` を、探索順に書く。未設定が既定で、未設定なら子の起動は現状のまま何もしない。値 `inherit` は列の1件なので、`get` は exit 0 で `inherit` を返す。空文字はそのキーを消す。`launch` の argv には入れない。置き場所と選出は HOSTS.md を見る。
 - 設定例（実在のモデル ID ではない）: `implementer_fallback=<provider>/<model>,inherit`
-- `pool` は、ロールごとの候補の列である。`implementer_pool` の先頭3件が arena の候補になり、`reviewer_pool` のうち親と別 provider のエントリが arena の judge になる（`ichy-mode` の SKILL.md「arena」）。arena 専用の行は作らない。置き場所と選出は HOSTS.md を見る。書式は `<provider>/<model>[@<effort>]` のカンマ区切りで、具体値だけを書く（`inherit` は不可）。effort は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` のいずれか。先頭エントリが一次になり、`provider` / `model` / `thinking` はそこから決まる（`@effort` が無ければ thinking は未設定）。pool が無いロールは単一値（`provider` / `model` / `thinking`）をそのまま使う。空文字は pool を消す。`unset` も pool を消す。
-- 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>@high, <provider>/<model>@medium`
+- `pool` / `cursor_pool` / `claude_pool` は、ロールごとの候補の列である（対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は持てない）。要素の書式（`provider/model[@effort]` か slug か）は、ホストごとに HOSTS.md のモデル節に従う。具体値だけを書く（`inherit` は不可）。先頭が一次（既定）になり、子を起動するたびに PdM が難易度でこの列から1件を選ぶ。列の無いロールは単一値をそのまま使う。列があるときは、単一値も先頭から決まる。要素の `@` の後ろの段は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` のいずれか（段が無ければ thinking は未設定）。空文字と `unset` は列を消す。置き場所、arena での使い方（候補は列の先頭3件）、judge の選び方、選出は HOSTS.md を見る。
+- 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>@high, <provider>/<model>@medium`、`implementer_claude_pool=<slug>, <slug>`
 - `inherit` は予約値（同名の model / slug は設定できない）。
 - 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。`techlead` も同じで、未設定なら `reviewer` にフォールバックせず親を継承する。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。
 
@@ -66,6 +66,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - 順序は `pdm` → `implementer` → `reviewer` → `techlead` → `staff`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（5ロールをまとめて聞かない）。
    - 質問の本文は3行以内: (a) そのロールが何をするか（`pdm`=ichy-mode 本体 / `implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review / `techlead`=ichy-retrospective / `staff`=ichy-cleanup）、(b) 現在値。
    - 続けて候補を**縦に1行1件**で並べる。**各行の先頭に番号**を置き（例: `*2. ` / ` 3. `）、1行に2件以上並べない（横に繋げない）。最後の番号を `親継承` にする。「変更しない」とは書かない（いまの設定を変えない、と読めて紛らわしいため）。
+   - 回答は1件以上の候補を選べる。番号をカンマで並べてよい（例: `2,3`）。並べた順が列の順で、先頭が一次になる。`親継承` は単独で選ぶ。`pdm` は単一選択（プールを持てないため、1件だけ選ぶ）。
    - いまの設定と同じ候補には、番号の前に `*` を付ける。1ロールにつき `*` は1行だけである。付かない行は桁を揃えるため空白1つで始める。現在値が未設定か `inherit` なら、最後の `親継承` に `*` を付ける。
    - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。
    - `provider` / `model` / `effort` を使うならその3項目、ホスト固有のモデル slug を使うなら slug を1つ聞く。slug を知らなければ1回だけ聞く。ホスト間で model id を写さない。
@@ -76,12 +77,19 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - effort は `off` / `minimal` / `low` / `medium` / `high`。`xhigh` と `max` は候補に出さず、選ばない。指定が無ければ現状維持（未設定なら親を継承）。
    - `--check` は provider / model の実在確認だけを行う。ホスト固有のモデル slug は対象外。
 5. **書き込む**（各ロールの回答直後でよい）
-   `親継承` を選んだら（`*` が付いていても選び直しとして同じ扱い）、継承したことを設定ファイルに残す。
+   `親継承` を選んだら（`*` が付いていても選び直しとして同じ扱い）、継承したことを設定ファイルに残し、同じロールのプールも空にする（プールが残ると先頭が一次として読まれ、親継承にならないため）。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set <role> --inherit
+   bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> ""
    ```
+   - 2つは別々に実行する（`--inherit` とプールのフラグは1回に併記できないため）。プールが無いロールでも2つ目は何もしないので、そのまま実行する。
    - `--inherit` は選択中のホストのセクションに親継承を記録する（フィールドは `HOSTS.md` のモデル節を見る）。値の指定（`--provider` など）とは併用できない。
    - `unset` は従来どおりキーを消す。継承の記録を残すのは `--inherit` だけ。
+   候補を2件以上選んだら、プール（列）として書く。どのフラグを使うかは、検出ホストのモデル節（HOSTS.md）に従う。1件なら単一値として書き、同じロールのプールを空にする（プールが残ると先頭が一次として読まれるため）。空にする指定と単一値の指定は、1回の実行にまとめる。
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> "<要素>, <要素>"
+   bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> "" --<単一値のフラグ> "<値>"
+   ```
    値を決めたとき、provider / model / effort は次を実行する。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set <role> \
@@ -119,13 +127,13 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `show [--host H]` | 検出したホスト、設定パス、ロール表、PdM 起動コマンド、各セクションのモデル slug を表示 |
 | `host` | 検出したホスト id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示（ホストはパスを変えない） |
-| `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1。`inherit` も未設定と同じ exit 1。`fallback` の `inherit` だけは exit 0 で `inherit` を返す） |
-| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--claude-model S] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]` | 値を書き込む。`--pool` は候補の列（空文字で解除）。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可）。`--fallback` は代替列で、空文字はそのキーを消す |
-| `unset <role> [--host H]` | そのロールのキーを消す（ホスト固有のモデル slug を含む） |
+| `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1。`inherit` も未設定と同じ exit 1。`fallback` の `inherit` だけは exit 0 で `inherit` を返す）。プール系のフィールド（`pool` と、ホスト固有の列）は列をそのまま返す（PdM が難易度で選ぶ元）。ホスト固有の単一値は、列があるとき列の先頭を返す |
+| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]` | 値を書き込む。プール系のフラグは候補の列（空文字で解除。`pdm` には exit 2 で拒否）。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可）。`--fallback` は代替列で、空文字はそのキーを消す |
+| `unset <role> [--host H]` | そのロールのキーを消す（ホスト固有のモデル slug と、`pool` / `cursor_pool` / `claude_pool` を含む） |
 | `launch <role> [--host H]` | そのホスト向けのモデル指定を表示（未設定なら `inherit`。詳細は `HOSTS.md`） |
 | `validate [--host H]` | 設定ファイルの全セクションを検証（不正なら exit 2） |
 
-フィールドは `provider` / `model` / `thinking` / `fallback` / `pool` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。どのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の確認対象不在。
+フィールドは `provider` / `model` / `thinking` / `fallback` / `pool` / `cursor_pool` / `claude_pool` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。どのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` `--check` 用の確認対象不在。
 
 ## ADR の翻訳設定
 

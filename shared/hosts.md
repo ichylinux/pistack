@@ -76,7 +76,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 ### pi（`dispatch.sh`）
 
 1. 明示 env: `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`
-2. `models.conf` の `[pi]`（`ichy-models.sh get <role> provider|model|thinking`）。ロールに `<role>_pool` があれば、provider / model / thinking はその先頭エントリ（`provider/model@effort`）から決まる。pool が無いロールは単一値を使う。
+2. `models.conf` の `[pi]`（`ichy-models.sh get <role> provider|model|thinking`）。ロールに `<role>_pool` があれば、provider / model / thinking はその先頭エントリ（`provider/model@effort`）から決まる。pool が無いロールは単一値を使う。PdM が列から選んだ1件は、この解決より前に明示 env（1）として渡す（「難易度でプールから選ぶ」）。
 3. 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`
 
 `provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。`inherit` は未設定と同じ扱いで argv に入れない。
@@ -86,20 +86,41 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 ### Cursor
 
 1. `ICHY_MODE_CURSOR_MODEL`
-2. `models.conf` の `[cursor] <role>_cursor_model`
+2. `models.conf` の `[cursor] <role>_cursor_pool` があれば、その先頭の slug。無ければ `[cursor] <role>_cursor_model`（pool の先頭が一次。「難易度でプールから選ぶ」）
 3. `model` を省き、親のモデルを継承
+
+PdM は子を起動するとき、`<role>_cursor_pool` の列から難易度で1件を選び、その slug を Task の `model` に渡す（この解決より前）。
 
 ### Claude Code
 
 1. `ICHY_MODE_CLAUDE_MODEL`
-2. `models.conf` の `[claude] <role>_claude_model`
+2. `models.conf` の `[claude] <role>_claude_pool` があれば、その先頭の slug。無ければ `[claude] <role>_claude_model`（pool の先頭が一次。「難易度でプールから選ぶ」）
 3. `model` を省き、親のモデルを継承
+
+PdM は子を起動するとき、`<role>_claude_pool` の列から難易度で1件を選び、その slug を `Agent` の `model` に渡す（この解決より前）。
 
 `ichy-models.sh launch <role> --host <host>` は、`pi` なら起動コマンド、`cursor` なら `cursor-model: <slug>`、`claude` なら `claude-model: <slug>`、未設定なら `inherit` を出す。
 
 検出ホストごとのフラグ: `pi` は `--provider` / `--model` / `--thinking`、`Cursor` は `--cursor-model`、`Claude Code` は `--claude-model`。1回の実行でフラグを1つだけ渡す（併記すると、選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違う slug は exit 2 になる）。
 
-`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking`、`[cursor]` は `cursor_model`、`[claude]` は `claude_model`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。`dispatch.sh` は `[pi]` だけを読む。読むロールはステップ対応表に従う。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。
+`models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`。`[pi]` は `provider` / `model` / `thinking` / `pool`、`[cursor]` は `cursor_model` / `cursor_pool`、`[claude]` は `claude_model` / `claude_pool`。`ichy-setup` はフラグ省略時と `--inherit` では検出ホストのセクションの値だけを変える。明示フラグはフィールドのセクションへ書く。`provider` / `model` / `thinking` を他ホスト上で書いたときは note を出す。ホスト固有の slug（`--cursor-model` / `--claude-model`）が選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）と違うセクションを指すときは exit 2 で拒否する。slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` + `--cursor-model`）。`--host` が別ホストなら exit 2。プールのフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける（拒否しない。`--pool` は pi 以外で note を出す。pdm には書けない）。`--inherit` は列を消さないので、親継承にするときは検出ホストのプールも `""` で空にする（ichy-setup 手順5）。`dispatch.sh` は `[pi]` だけを読む。読むロールはステップ対応表に従う。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。
+
+## 難易度でプールから選ぶ
+
+ロールの候補の列（プール）から、子を起動するたびに難易度で1件を選ぶ。対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は対象外（実行中に替えられない）。
+
+| ホスト | 列のフィールド | 列の中身 | 渡し方 |
+| --- | --- | --- | --- |
+| pi | `<role>_pool` | `provider/model[@effort]` | `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL`、エフォートは `ICHY_MODE_THINKING` |
+| Cursor | `<role>_cursor_pool` | slug の列 | 選んだ slug を Task の `model` |
+| Claude Code | `<role>_claude_pool` | slug の列 | 選んだ slug を `Agent` の `model` |
+
+- 列の読み方: `ichy-models.sh get <role> pool`（pi）、`get <role> cursor_pool` / `get <role> claude_pool` が列を決定論的に出す（未設定は exit 1）。列が無いロールは、今までどおり単一値（pi は `provider` / `model` / `thinking`、Cursor は `cursor_model`、Claude Code は `claude_model`）を使う。
+- 一次: 列の先頭が一次（既定）である。`get <role> cursor_model` / `claude_model` は、列があるとき先頭を返す。
+- 選び方: 難易度の判断は PdM が行う（スクリプトはしない）。列の中から1件を選ぶ。判断が付かないとき、または列を読めないときは先頭（保存値）。列の外のモデルは選ばない。判断の手順は ichy-mode の SKILL.md にある。
+- エフォート: 選んだ1件のあと、「子起動時のエフォート」と同じく、その起動だけ難易度でエフォートを替える（上限 `high`）。
+- ADR との関係: `docs/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、列の中から選ぶ場合に限って変わる。列の外のモデルは選ばない。正典の文言は PdM が `ichy-adr` で更新する。
+- arena との関係: arena の候補は、従来どおり列の先頭3件（pi は `implementer_pool`、Cursor は `implementer_cursor_pool`）。judge の選び方も変えない。Claude Code は arena を起動しない。
 
 ## arena
 
@@ -189,7 +210,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 ## 子起動時のエフォート
 
-保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。親がその起動の中身で選んだエフォートだけを、その起動に使う。モデルの族と provider は変えない。`models.conf` は書き換えない。判断の手順は ichy-mode の SKILL.md にある。ここは渡し方だけを書く。
+保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。親がその起動の中身で選んだエフォートだけを、その起動に使う。モデルをプールから選んだあとも同じである（「難易度でプールから選ぶ」）。列の中から選ぶ場合を除き、モデルの族と provider は変えない。`models.conf` は書き換えない。判断の手順は ichy-mode の SKILL.md にある。ここは渡し方だけを書く。
 
 ### pi
 

@@ -4,8 +4,8 @@
 #   ichy-models.sh show [--host pi|cursor|claude]
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
-#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback|pool> [--host H]
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]
+#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback|pool|cursor_pool|claude_pool> [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
@@ -41,13 +41,18 @@
 # entry is the primary: get, launch, and dispatch read provider / model /
 # thinking from it (thinking is unset when the entry has no @effort). A role
 # without a pool keeps reading the single provider / model / thinking values.
+# cursor_pool and claude_pool are the same kind of list on their hosts: Cursor
+# or Claude Code model slugs, one per entry. The first entry is the primary, so
+# get <role> cursor_model / claude_model print it while the pool exists. get
+# <role> pool|cursor_pool|claude_pool prints the stored list as is, so the
+# caller can choose an entry. pdm never has a pool.
 #
 # Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
 #       3 prerequisite missing (pi for --check)
 set -euo pipefail
 
 ROLES="pdm implementer reviewer techlead staff"
-FIELDS="provider model thinking cursor_model claude_model fallback pool cursor_pool"
+FIELDS="provider model thinking cursor_model claude_model fallback pool cursor_pool claude_pool"
 HOSTS="pi cursor claude"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 # A stored value that means "inherit the parent session".
@@ -170,7 +175,7 @@ is_inherit() { # <value>
 section_of_field() { # <field>
   case "$1" in
     cursor_model | cursor_pool) printf 'cursor\n' ;;
-    claude_model) printf 'claude\n' ;;
+    claude_model | claude_pool) printf 'claude\n' ;;
     *) printf 'pi\n' ;;
   esac
 }
@@ -185,7 +190,7 @@ place_of_key() { # <key> <current-section-or-empty>
   fi
   case "$key" in
     *_cursor_model | *_cursor_pool) printf 'cursor\n' ;;
-    *_claude_model) printf 'claude\n' ;;
+    *_claude_model | *_claude_pool) printf 'claude\n' ;;
     *) printf 'pi\n' ;;
   esac
 }
@@ -320,9 +325,9 @@ normalize_pool() { # <value>; prints the canonical list or returns 1
   printf '%s\n' "$out"
 }
 
-# cursor_pool: comma-separated Cursor model slugs, in order (the first is the
-# primary). Each piece is one check_token value; no empty pieces; spaces only
-# around commas are dropped.
+# cursor_pool / claude_pool: comma-separated model slugs, in order (the first is
+# the primary). Each piece is one check_token value other than inherit; no empty
+# pieces; spaces only around commas are dropped.
 normalize_slug_list() { # <value>; prints the canonical list or returns 1
   local raw="$1" piece out="" rest
   rest="$raw"
@@ -335,6 +340,8 @@ normalize_slug_list() { # <value>; prints the canonical list or returns 1
     fi
     piece="$(printf '%s' "$piece" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
     [[ -n "$piece" ]] || return 1
+    # inherit is a single-field marker, not a pool entry.
+    [[ "$piece" != "$INHERIT" ]] || return 1
     check_token "$piece" || return 1
     if [[ -n "$out" ]]; then out="$out,$piece"; else out="$piece"; fi
     [[ -n "$rest" ]] || break
@@ -367,14 +374,26 @@ pool_primary() { # <pool> <provider|model|thinking>
   esac
 }
 
+# The first entry of a slug list (cursor_pool / claude_pool). Prints it.
+slug_list_primary() { # <list>
+  printf '%s\n' "${1%%,*}"
+}
+
 # The value dispatch and launch use. With a pool, provider / model / thinking
-# come from its first entry; otherwise they are the stored single values.
+# come from its first entry; cursor_model / claude_model come from the first
+# slug of cursor_pool / claude_pool. Otherwise they are the stored single values.
 resolve_value() { # <role> <field>; fails when unset/empty
   local role="$1" field="$2" pool
   case "$field" in
     provider | model | thinking)
       if pool="$(read_value "$role" pool)"; then
         pool_primary "$pool" "$field" || return 1
+        return 0
+      fi
+      ;;
+    cursor_model | claude_model)
+      if pool="$(read_value "$role" "${field%_model}_pool")"; then
+        slug_list_primary "$pool"
         return 0
       fi
       ;;
@@ -545,7 +564,7 @@ launch_line() { # <role>
 }
 
 launch_line_if_safe() {
-  local role="$1" p m t c d fb pl
+  local role="$1" p m t c d fb pl cpl dpl
   p="$(resolve_value "$role" provider || true)"
   m="$(resolve_value "$role" model || true)"
   t="$(resolve_value "$role" thinking || true)"
@@ -553,6 +572,8 @@ launch_line_if_safe() {
   d="$(read_value "$role" claude_model || true)"
   fb="$(read_value "$role" fallback || true)"
   pl="$(read_value "$role" pool || true)"
+  cpl="$(read_value "$role" cursor_pool || true)"
+  dpl="$(read_value "$role" claude_pool || true)"
   if [[ -n "$p" ]] && ! is_inherit "$p"; then check_token "$p" || return 1; fi
   if [[ -n "$m" ]] && ! is_inherit "$m"; then check_token "$m" || return 1; fi
   if [[ -n "$t" ]] && ! is_inherit "$t"; then check_thinking "$t" || return 1; fi
@@ -560,6 +581,8 @@ launch_line_if_safe() {
   if [[ -n "$d" ]] && ! is_inherit "$d"; then check_token "$d" || return 1; fi
   if [[ -n "$fb" ]] && ! check_fallback "$fb"; then return 1; fi
   if [[ -n "$pl" ]] && ! check_pool "$pl"; then return 1; fi
+  if [[ -n "$cpl" ]] && ! normalize_slug_list "$cpl" >/dev/null; then return 1; fi
+  if [[ -n "$dpl" ]] && ! normalize_slug_list "$dpl" >/dev/null; then return 1; fi
   if [[ -n "$p" ]] && ! is_inherit "$p" && { [[ -z "$m" ]] || is_inherit "$m"; }; then return 1; fi
   launch_line "$role"
 }
@@ -588,14 +611,21 @@ show_pi_section() {
   done
 }
 
-show_slug_section() { # <section> <field> <env-name> <label>
-  local section="$1" field="$2" env_name="$3" label="$4" role value
+show_slug_section() { # <section> <field> <env-name> <label> [<pool-field>]
+  local section="$1" field="$2" env_name="$3" label="$4" pool_field="${5:-}" role value
   printf '\n[%s] %s（Task の model、%s）\n' "$section" "$field" "$label"
   for role in $ROLES; do
-    value="$(read_value "$role" "$field" || true)"
+    value="$(resolve_value "$role" "$field" || true)"
     printf '%s %s\n' "$role" "${value:--}"
   done
   printf '%s 優先順位: %s > %s > inherit parent\n' "$section" "$env_name" "$field"
+  if [[ -n "$pool_field" ]]; then
+    printf '%s pool（%s の候補の列。先頭が一次。未設定は -）\n' "$section" "$pool_field"
+    for role in $ROLES; do
+      value="$(read_value "$role" "$pool_field" || true)"
+      printf '%-12s %s\n' "$role" "${value:--}"
+    done
+  fi
 }
 
 # 検出ホストが slug を使うホストのときの PdM 案内。pi の --model 例を出さない。
@@ -630,19 +660,19 @@ cmd_show() {
   fi
   case "$HOST" in
     cursor)
-      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストで使う'
+      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストで使う' cursor_pool
       show_pi_section 'このホストでは使わない'
-      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストでは使わない'
+      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストでは使わない' claude_pool
       ;;
     claude)
-      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストで使う'
+      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストで使う' claude_pool
       show_pi_section 'このホストでは使わない'
-      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストでは使わない'
+      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストでは使わない' cursor_pool
       ;;
     *)
       show_pi_section 'dispatch.sh の子プロセス'
-      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストでは使わない'
-      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストでは使わない'
+      show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストでは使わない' cursor_pool
+      show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストでは使わない' claude_pool
       ;;
   esac
   # pi 以外は slug で PdM を起動するので、pi の --model 例を出さない。
@@ -670,7 +700,7 @@ cmd_launch() {
   role="$1"
   shift
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
-  host="${HOST_FLAG:-pi}"
+  host="$HOST"
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --host)
@@ -699,7 +729,7 @@ cmd_launch() {
     return 0
   fi
   if [[ "$host" == "claude" ]]; then
-    d="$(read_value "$role" claude_model || true)"
+    d="$(resolve_value "$role" claude_model || true)"
     if [[ -n "$d" ]]; then
       printf 'claude-model: %s\n' "$d"
     else
@@ -707,7 +737,7 @@ cmd_launch() {
     fi
     return 0
   fi
-  c="$(read_value "$role" cursor_model || true)"
+  c="$(resolve_value "$role" cursor_model || true)"
   if [[ -n "$c" ]]; then
     printf 'cursor-model: %s\n' "$c"
   else
@@ -737,8 +767,8 @@ cmd_get() {
     check_fallback "$value" || die "invalid ${role}_fallback: $value"
   elif [[ "$field" == "pool" ]]; then
     check_pool "$value" || die "invalid ${role}_pool: $value"
-  elif [[ "$field" == "cursor_pool" ]]; then
-    normalize_slug_list "$value" >/dev/null || die "invalid ${role}_cursor_pool: $value"
+  elif [[ "$field" == "cursor_pool" || "$field" == "claude_pool" ]]; then
+    normalize_slug_list "$value" >/dev/null || die "invalid ${role}_${field}: $value"
   else
     check_token "$value" || die "invalid ${role}_${field}: $value"
   fi
@@ -748,7 +778,8 @@ cmd_get() {
 cmd_set() {
   local role p_set m_set t_set c_set d_set f_set i_set p_val m_val t_val c_val d_val f_val check
   local cp_set=0 cp_val="" cp=""
-  local p m t c d f pl pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
+  local clp_set=0 clp_val="" clp=""
+  local p m t c d f pl cpl dpl pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
   local need_pi concrete_model concrete_fb pl_set pl_val pool_rest pool_entry pool_pm
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer|techlead|staff)"
@@ -819,6 +850,17 @@ cmd_set() {
         cp_set=1
         shift
         ;;
+      --claude-pool)
+        [[ $# -ge 2 ]] || die "--claude-pool needs a value"
+        clp_val="$2"
+        clp_set=1
+        shift 2
+        ;;
+      --claude-pool=*)
+        clp_val="${1#*=}"
+        clp_set=1
+        shift
+        ;;
       --cursor-model)
         [[ $# -ge 2 ]] || die "--cursor-model needs a value"
         c_val="$2"
@@ -881,10 +923,17 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $i_set -eq 1 || $cp_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --cursor-pool / --claude-model / --fallback / --pool / --inherit)"
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $i_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --cursor-pool / --claude-model / --claude-pool / --fallback / --pool / --inherit)"
+  # pdm cannot change mid-run, so it never has a pool (ichy-setup: the four child roles only).
+  if [[ "$role" == "pdm" && ( $pl_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 ) ]]; then
+    die "pdm has no pool (use --model / --cursor-model / --claude-model for the parent)"
+  fi
   if [[ $cp_set -eq 1 && -n "$cp_val" ]]; then
     cp="$(normalize_slug_list "$cp_val")" || die "invalid cursor pool: $cp_val"
+  fi
+  if [[ $clp_set -eq 1 && -n "$clp_val" ]]; then
+    clp="$(normalize_slug_list "$clp_val")" || die "invalid claude pool: $clp_val"
   fi
   if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 ) ]]; then
     die "--inherit cannot be combined with field options"
@@ -1048,6 +1097,7 @@ cmd_set() {
   if [[ $t_set -eq 1 ]]; then write_value "$role" thinking "$t"; fi
   if [[ $c_set -eq 1 ]]; then write_value "$role" cursor_model "$c"; fi
   if [[ $cp_set -eq 1 ]]; then write_value "$role" cursor_pool "$cp"; fi
+  if [[ $clp_set -eq 1 ]]; then write_value "$role" claude_pool "$clp"; fi
   if [[ $d_set -eq 1 ]]; then write_value "$role" claude_model "$d"; fi
   if [[ $f_set -eq 1 ]]; then write_value "$role" fallback "$f"; fi
   if [[ $i_set -eq 1 ]]; then
@@ -1070,8 +1120,10 @@ cmd_set() {
   d="$(read_value "$role" claude_model || true)"
   f="$(read_value "$role" fallback || true)"
   pl="$(read_value "$role" pool || true)"
-  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s fallback=%s pool=%s\n' \
-    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}" "${f:--}" "${pl:--}"
+  cpl="$(read_value "$role" cursor_pool || true)"
+  dpl="$(read_value "$role" claude_pool || true)"
+  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s fallback=%s pool=%s cursor_pool=%s claude_pool=%s\n' \
+    "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}" "${f:--}" "${pl:--}" "${cpl:--}" "${dpl:--}"
 }
 
 cmd_unset() {
@@ -1084,14 +1136,14 @@ cmd_unset() {
     printf 'no settings: %s\n' "$file"
     return 0
   fi
-  for field in provider model thinking cursor_model claude_model fallback pool; do
+  for field in provider model thinking cursor_model claude_model fallback pool cursor_pool claude_pool; do
     write_value "$role" "$field" ""
   done
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
 validate_file() { # <file>
-  local file role p m t c d fb pl errors
+  local file role p m t c d fb pl cpl dpl errors
   file="$1"
   if [[ ! -f "$file" ]]; then
     printf 'no config: %s\n' "$file"
@@ -1106,6 +1158,8 @@ validate_file() { # <file>
     d="$(read_value "$role" claude_model || true)"
     fb="$(read_value "$role" fallback || true)"
     pl="$(read_value "$role" pool || true)"
+    cpl="$(read_value "$role" cursor_pool || true)"
+    dpl="$(read_value "$role" claude_pool || true)"
     if [[ -n "$p" ]] && ! is_inherit "$p" && ! check_token "$p"; then
       printf 'invalid %s_provider: %s\n' "$role" "$p" >&2
       errors=$((errors + 1))
@@ -1132,6 +1186,14 @@ validate_file() { # <file>
     fi
     if [[ -n "$pl" ]] && ! check_pool "$pl"; then
       printf 'invalid %s_pool: %s\n' "$role" "$pl" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$cpl" ]] && ! normalize_slug_list "$cpl" >/dev/null; then
+      printf 'invalid %s_cursor_pool: %s\n' "$role" "$cpl" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ -n "$dpl" ]] && ! normalize_slug_list "$dpl" >/dev/null; then
+      printf 'invalid %s_claude_pool: %s\n' "$role" "$dpl" >&2
       errors=$((errors + 1))
     fi
     if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then
@@ -1173,7 +1235,6 @@ done
 set -- 
 if [[ ${#HOST_ARGS[@]} -gt 0 ]]; then set -- "${HOST_ARGS[@]}"; fi
 
-HOST_FLAG="${ICHY_SETUP_HOST:-}"
 HOST="$(detect_host)"
 is_host "$HOST" || die "unknown host: $HOST (expected: $HOSTS)"
 

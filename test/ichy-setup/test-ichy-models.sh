@@ -6,6 +6,9 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 S="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
+# 既定ホストは pi に固定する。検出は実行環境（Claude Code / Cursor）に依存するので、
+# 検出の確認は env -i で行う。
+export ICHY_SETUP_HOST=pi
 
 fail() {
   echo "test-ichy-models: FAIL: $*" >&2
