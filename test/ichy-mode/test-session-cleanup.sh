@@ -175,7 +175,7 @@ has_text "$steps" '返った RETRO の絶対パスが実在することを PdM �
 lacks_text "$steps" 'および `review-open` の再開でループに入ったあとは、その retro のあとファイルを残して終わる' '手順'
 has_text "$steps" '上のループ出口の `retro` を1回だけにし' '手順'
 has_text "$steps" '`retro` を2回起動しない' '手順'
-has_text "$steps" 'must-fix が残ったまま抜けるとき（最大3周、または前の周と ID が減らない）、または regression で止まるときは retro を起動せず cleanup しない' '手順'
+has_text "$steps" 'must-fix が残ったまま抜けるとき（`loop-next.sh` が `stop-max-rounds` または `stop-no-progress` を返す）、または regression で止まるときは retro を起動せず cleanup しない' '手順'
 has_text "$steps" 'question が残って止まるときも retro も cleanup もしない' '手順'
 has_text "$steps" '`ichy-retrospective` は must-fix、question、または regression が残るセッションを対象外としている' '手順'
 has_text "$steps" '理由は、決定が変わりうるので、蒸留が古くなる。' '手順'
