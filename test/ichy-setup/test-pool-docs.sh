@@ -38,7 +38,22 @@ has "$SETUP" '候補を2件以上確定したら、確定した順にプール�
 has "$SETUP" '| `candidates [--name N] [--provider P]` |' "ichy-setup's script table names candidates"
 has "$SETUP" '候補を数件に絞ること' "ichy-setup forbids a shortlist"
 has "$SETUP" 'effort を聞くこと' "ichy-setup forbids asking for effort"
-has "$SETUP" 'ユーザが書いていない `@<effort>` を要素に付けること' "ichy-setup forbids inventing an effort"
+has "$SETUP" 'プールの要素に `@<effort>` を付けること' "ichy-setup forbids an effort on a pool entry"
+# プールの要素の @ はモデル ID の一部。effort はプールに持たせない。実在しない要素は列を返すときに外れる
+for f in "$SETUP" "$MODE" "$HOSTS"; do
+  if grep -qF 'provider/model[@effort]' "$f" || grep -qF 'provider/model@effort' "$f"; then
+    fail "the old provider/model@effort pool format remains in ${f#"$ROOT"/}"
+  fi
+done
+has "$SETUP" '要素の `@` はモデル ID の一部である' "ichy-setup reads @ as part of the model id"
+has "$SETUP" 'プールは effort を持たない' "ichy-setup keeps effort out of the pool"
+has "$SETUP" '`pi --list-models` に無い要素は、列を返すときに外れる' "ichy-setup drops unlisted pool entries on read"
+has "$SETUP" '`pool` の要素は検証しない' "ichy-setup's --check does not check pool entries"
+has "$HOSTS" '`@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）' "hosts.md reads @ as part of the model id"
+has "$HOSTS" '`pi --list-models` に無い要素を外して返す' "hosts.md drops unlisted pool entries on read"
+has "$HOSTS" '保存された列をそのまま返す' "hosts.md keeps the stored pool without a model list"
+has "$HOSTS" '`set --check` は要素の実在で拒否しない' "hosts.md says --check does not refuse pool entries"
+has "$MODE" '`@` はモデル ID の一部である（エフォートは持たない）' "ichy-mode reads @ as part of the model id"
 has "$SETUP" '一覧 CLI が無いホストの slug を推測して並べること' "ichy-setup forbids invented slug lists"
 has "$SETUP" '番号をカンマで並べて、一度に複数の候補を確定すること' "ichy-setup forbids comma selection"
 # 手順5の単一値と親継承は残す

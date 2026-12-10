@@ -93,12 +93,14 @@ assert_eq "slug-x" "$(ICHY_SETUP_CONFIG="$cur" bash "$S" get implementer cursor_
 assert_eq "slug-x,slug-y" "$(ICHY_SETUP_CONFIG="$cur" bash "$S" get implementer cursor_pool)" \
   "get cursor_pool prints the list"
 
-# AC-004: pi provider / model / thinking still come from the pool's first entry.
+# AC-004: pi provider / model still come from the pool's first entry (an @ is
+# part of the model id; a pool has no thinking). No pi: the stored pool is used.
 pi="$tmpd/pi.conf"
 ICHY_SETUP_CONFIG="$pi" ICHY_SETUP_HOST=pi bash "$S" set implementer --pool 'alpha/m@high,beta/n' >/dev/null
-assert_eq "alpha" "$(ICHY_SETUP_CONFIG="$pi" bash "$S" get implementer provider)" "pi provider is the pool primary"
-assert_eq "m" "$(ICHY_SETUP_CONFIG="$pi" bash "$S" get implementer model)" "pi model is the pool primary"
-assert_eq "high" "$(ICHY_SETUP_CONFIG="$pi" bash "$S" get implementer thinking)" "pi thinking is the pool primary effort"
+assert_eq "alpha" "$(ICHY_PI="$tmpd/nope-pi" ICHY_SETUP_CONFIG="$pi" bash "$S" get implementer provider)" "pi provider is the pool primary"
+assert_eq "m@high" "$(ICHY_PI="$tmpd/nope-pi" ICHY_SETUP_CONFIG="$pi" bash "$S" get implementer model)" "pi model is the pool primary"
+run_status 1 "a pool gives no pi thinking" -- \
+  env ICHY_PI="$tmpd/nope-pi" ICHY_SETUP_CONFIG="$pi" bash "$S" get implementer thinking
 
 # AC-005: pdm never has a pool.
 pdm="$tmpd/pdm.conf"

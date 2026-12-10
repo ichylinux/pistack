@@ -135,13 +135,37 @@ slug: "setup"
 - 理由: Claude Code 上で誤った起動行が出るのを直すため。
 - 影響: 既定ホストに依存していた既存テストは、ホストを pi に固定する export を足して挙動を保った。
 
-## ADR-014 models.conf のモデル候補はロールごとのプール `<role>_pool` に統一し、一次モデルは先頭エントリで決める
+## ADR-014 models.conf のモデル候補はロールごとのプール `<role>_pool` に統一し、一次モデルは先頭エントリで決める（要素は provider/model だけ）
 
 - id: ADR-014
 - status: accepted
-- source: fixの収束 D-004
-- 背景: 第2段の並列実行に向けて、ロールごとに provider＋model＋effort を複数持てる設定が要る。当初は arena 専用の行を足す案だったが、ロールごとのプールと重なった。
-- 決定: `[pi]` に `<role>_pool=<provider>/<model>[@<effort>], ...` を置ける（`inherit` 不可、effort は既存の段）。プールがあるロールは先頭エントリが provider / model / thinking を決め、無いロールは従来の単一値を使う。arena 専用のキーは作らない。既存の単一値は読み続け、自動変換しない。
-- 理由: ロールごとのプールに統一すると models.conf が素直になる。単一値と pool を相互に書き換える案は二重管理になるため却下した。単一値の自動変換は利用者の設定を書き換えるため却下した。
-- 影響: `ichy-models.sh` に `set --pool` / `get pool` / `unset` / `show` / `validate` / `set --check` の対応が入った。`dispatch.sh` は `ichy-models.sh get` の結果を使うためロジックは据え置き。単一値だけの設定の出力は変更前と同じ（後方互換）。旧版の読み手は pool を無視する。`set` の `updated` 行は provider / model / effort に一次値を出さない（`pool=` の併記で読めるとして現状維持）。
+- source: fixの収束 D-004 プール要素の@付きモデルid D-001
+- 背景: 第2段の並列実行に向けて、ロールごとに複数のモデル候補を持てる設定が要る。当初は arena 専用の行を足す案だったが、ロールごとのプールと重なった。その後、要素を `provider/model[@effort]` と読む規則では、`pi --list-models` にある `cursor/claude-opus-5.5@300k` のような `@` を含む実モデル ID を保存できないことが分かった（`300k` が effort 語でないので exit 2）。
+- 決定: `[pi]` に `<role>_pool=<provider>/<model>, ...` を置ける（`inherit` 不可）。要素は最初の `/` で provider と model に分け、model は残り全部（`@` を含んでよい）とする。effort はプールに持たせず、effort 語の検証もしない。プールがあるロールは先頭の要素が provider / model を決め、thinking は決めない（`get <role> thinking` は exit 1）。無いロールは従来の単一値を使う。arena 専用のキーは作らない。既存の単一値と、`x@high` のような旧書式の要素は読み続け、書き換えも自動変換もしない。`arena.sh` の要素分解も同じ規則にそろえる。
+- 理由: ロールごとのプールに統一すると models.conf が素直になる。単一値と pool を相互に書き換える案は二重管理になるため却下した。自動変換は利用者の設定を書き換えるため却下した。effort は起動ごとに PdM が判断するとユーザが確定したので、プールに持たせない。最後の `@` の後ろが effort 語のときだけ effort とみなす案は、この決定と合わないので採らなかった。
+- 影響: `ichy-models.sh` に `set --pool` / `get pool` / `unset` / `show` / `validate` / `set --check` の対応が入った。`normalize_pool` / `pool_primary` / arena の要素分解が1つの規則にそろった。`dispatch.sh` はプールの先頭から provider / model を解決し、thinking を付けない。単一値だけの設定の出力は変わらない。旧版の読み手は pool を無視する。
+
+### 経緯
+
+当初は要素を `provider/model[@effort]` とし、先頭の要素が thinking も決めていた。`@` を含むモデル ID を保存できないため、effort をプールから外し、`@` をモデル ID の一部として読むよう改めた。
+
+## ADR-015 実在しないプール要素は、保存時に拒否せず、列を返す時点で外す
+
+- id: ADR-015
+- status: accepted
+- source: プール要素の@付きモデルid D-002
+- 背景: `@` をモデル ID として読むと、旧書式の `alpha/alpha-model@high` などは実在しないモデル ID になる。それをどこで扱うかが未定だった。
+- 決定: `get <role> pool`、プールから決まる `get <role> provider|model|thinking`、`launch`、それを使う `dispatch.sh` / `arena.sh` は、`pi --list-models` の一覧に組が無い要素を外して返す。順序は保つ。`set --check` はプール要素の実在を確認しない。保存値は書き換えない。
+- 理由: ユーザが、モデルを検出できない要素はエラーで止めず不明なモデルとして無視し、外すのは `ichy-models.sh` が列を返す時点にすると確定した。保存時に拒否すると、旧書式の要素を持つ既存の設定が書き換えを迫られるためである。
+- 影響: プールがあるロールは、起動ごとに一覧を読む。1プロセスで一覧を読むのは高々1回で、`cmd_get` / `cmd_launch` / `cmd_show` の前読みで守る。
+
+## ADR-016 使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する
+
+- id: ADR-016
+- status: accepted
+- source: プール要素の@付きモデルid D-004
+- 背景: 実在しない要素を外す（ADR-015）と、プールの全要素が外れる場合がある。ユーザの回答はこの場合を扱っていなかった。
+- 決定: `get <role> pool` は exit 1 とし、provider / model / thinking は単一値（無ければ親の継承）から解決する。
+- 理由: 既存の「列が無いロールは単一値を使う」規則にそろえ、空の列という3つ目の状態を作らないためである。
+- 影響: 一覧が exit 0 でヘッダだけを返すときも確認できた扱いになり、全要素が外れて警告なしに単一値または親へ落ちる。この振る舞いはテストで固定した。
 

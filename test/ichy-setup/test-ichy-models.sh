@@ -830,41 +830,154 @@ assert_contains "$(cat "$tmpd/fb-note.conf")" "reviewer_fallback=prov-a/model-b"
   "fallback is still stored from the claude host"
 
 # --- pool: ordered candidates per role (pi); the first entry is the primary ---
+# A pool entry is provider/model: an @ is part of the model id, never an effort.
+# Without pi (ICHY_PI points nowhere) the stored pool is used as is.
 pc="$tmpd/pool.conf"
-ICHY_SETUP_CONFIG="$pc" ICHY_SETUP_HOST=pi bash "$S" set implementer --pool 'alpha/alpha-model@high, beta/beta-model' >/dev/null
-assert_eq "alpha/alpha-model@high,beta/beta-model" \
-  "$(ICHY_SETUP_CONFIG="$pc" bash "$S" get implementer pool)" "pool roundtrip trims spaces"
-assert_contains "$(cat "$pc")" "implementer_pool=alpha/alpha-model@high,beta/beta-model" "pool is stored"
+nopi="$tmpd/nope-pi"
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" ICHY_SETUP_HOST=pi \
+  bash "$S" set implementer --pool 'alpha/alpha-model@high, cursor/claude-opus-5.5@300k , beta/beta-model' >/dev/null
+assert_eq "alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get implementer pool)" "pool roundtrip trims spaces and keeps @ in the model id"
+assert_contains "$(cat "$pc")" "implementer_pool=alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" "pool is stored"
 assert_contains "$(sed -n '/^\[pi\]/,/^\[cursor\]/p' "$pc")" "implementer_pool=" "pool lives in the pi section"
 
+# AC-002: an @ is part of the model id, so these are valid lists
+for good in 'alpha/m1@bogus' 'alpha/b@high@low' 'cursor/claude-opus-5.5@300k'; do
+  ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$tmpd/pool-good.conf" bash "$S" set implementer --pool "$good" >/dev/null ||
+    fail "a pool entry with @ in the model id is accepted: $good"
+  assert_eq "$good" "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$tmpd/pool-good.conf" bash "$S" get implementer pool)" \
+    "a pool entry with @ reads back as is: $good"
+done
 # AC-002: invalid lists are refused and leave the file unchanged
 before="$(cksum <"$pc")"
-for bad in 'alpha/m1@bogus' 'm1' 'alpha/m1,' ',alpha/m1' 'alpha/m1,,beta/m2' 'inherit' 'alpha/m1@' '/m1' 'alpha/' 'alpha/b@high@low' 'alpha/b@@high'; do
+for bad in 'm1' 'alpha/m1,' ',alpha/m1' 'alpha/m1,,beta/m2' 'inherit' '/m1' 'alpha/' 'alpha/m 1'; do
   set +e
-  ICHY_SETUP_CONFIG="$pc" bash "$S" set implementer --pool "$bad" >/dev/null 2>&1
+  ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set implementer --pool "$bad" >/dev/null 2>&1
   ec=$?
   set -e
   assert_status 2 "$ec" "invalid pool is refused: $bad"
 done
 assert_eq "$before" "$(cksum <"$pc")" "refused pools do not change the file"
 
-# AC-003: provider / model / thinking come from the first entry
-ICHY_SETUP_CONFIG="$pc" bash "$S" set reviewer --provider old --model old-model --thinking low >/dev/null
-ICHY_SETUP_CONFIG="$pc" bash "$S" set reviewer --provider old --model old-model --pool 'alpha/alpha-model, beta/beta-model@medium' >/dev/null 2>"$tmpd/pool-note.err"
+# AC-003: provider / model come from the first entry; a pool has no thinking
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set reviewer --provider old --model old-model --thinking low >/dev/null
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set reviewer --provider old --model old-model \
+  --pool 'cursor/claude-opus-5.5@300k, beta/beta-model' >/dev/null 2>"$tmpd/pool-note.err"
 assert_contains "$(cat "$tmpd/pool-note.err")" "reviewer has a pool" "setting single fields beside a pool notes that the pool wins"
-assert_eq "alpha" "$(ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer provider)" "primary provider is the first entry"
-assert_eq "alpha-model" "$(ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer model)" "primary model is the first entry"
+assert_eq "cursor" "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer provider)" "primary provider is the first entry"
+assert_eq "claude-opus-5.5@300k" "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer model)" \
+  "primary model keeps the @ part"
 set +e
-ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer thinking >/dev/null 2>&1
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer thinking >/dev/null 2>&1
 ec=$?
 set -e
-assert_status 1 "$ec" "a primary without @effort has no thinking"
-assert_eq "pi --provider alpha --model alpha-model" \
-  "$(ICHY_SETUP_CONFIG="$pc" bash "$S" launch reviewer)" "launch uses the primary entry"
-ICHY_SETUP_CONFIG="$pc" bash "$S" set staff --pool 'alpha/alpha-model@high' >/dev/null
-assert_eq "pi --provider alpha --model alpha-model --thinking high" \
-  "$(ICHY_SETUP_CONFIG="$pc" bash "$S" launch staff)" "launch passes the primary effort"
-assert_eq "high" "$(ICHY_SETUP_CONFIG="$pc" bash "$S" get staff thinking)" "primary effort is returned by get"
+assert_status 1 "$ec" "a pool carries no thinking"
+assert_eq "pi --provider cursor --model claude-opus-5.5@300k" \
+  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" launch reviewer)" "launch uses the primary entry"
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set staff --pool 'alpha/alpha-model@high' >/dev/null
+assert_eq "pi --provider alpha --model alpha-model@high" \
+  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" launch staff)" "an old @effort entry is read as a model id"
+set +e
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get staff thinking >/dev/null 2>&1
+ec=$?
+set -e
+assert_status 1 "$ec" "an old @effort entry gives no thinking"
+
+# AC-004: entries pi does not list are dropped when the pool is read
+cat >"$tmpd/bin/pi-list" <<'FAKE'
+#!/usr/bin/env bash
+[[ -n "${PI_LIST_CALLS:-}" ]] && printf 'x\n' >>"$PI_LIST_CALLS"
+if [[ "${1:-}" == "--list-models" ]]; then
+  printf 'provider model context max-out thinking images\n'
+  printf 'cursor claude-opus-5.5@300k 300K 64K yes yes\n'
+  printf 'beta beta-model 1M 1K yes no\n'
+  printf 'solo solo-model 1M 1K yes no\n'
+  exit 0
+fi
+exit 1
+FAKE
+chmod +x "$tmpd/bin/pi-list"
+pf="$tmpd/pool-filter.conf"
+printf '[pi]\nimplementer_pool=alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model\nimplementer_provider=single\nimplementer_model=single-model\n' >"$pf"
+assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool)" \
+  "get pool drops entries pi does not list and keeps the order"
+assert_eq "cursor" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer provider)" \
+  "the primary provider is the first listed entry"
+assert_eq "claude-opus-5.5@300k" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer model)" \
+  "the primary model is the first listed entry"
+: >"$tmpd/pi-list.calls"
+assert_eq "pi --provider cursor --model claude-opus-5.5@300k" \
+  "$(PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" launch implementer)" \
+  "launch uses the first listed entry"
+assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "launch reads the model list once"
+assert_contains "$(cat "$pf")" "implementer_pool=alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "reading the pool does not rewrite the stored value"
+# NFR-001: get and show also read the model list at most once per process
+for field in pool provider model; do
+  : >"$tmpd/pi-list.calls"
+  PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" \
+    bash "$S" get implementer "$field" >/dev/null
+  assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "get implementer $field reads the model list once"
+done
+: >"$tmpd/pi-list.calls"
+PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" \
+  bash "$S" show >"$tmpd/pool-show.out"
+assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "show reads the model list once"
+# show: the pi table uses the first listed entry; the pool row keeps the stored value
+assert_eq "cursor claude-opus-5.5@300k -" \
+  "$(awk '$1 == "implementer" { print $2, $3, $4; exit }' "$tmpd/pool-show.out")" \
+  "show prints the first listed entry as the primary"
+assert_contains "$(cat "$tmpd/pool-show.out")" \
+  "implementer  alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "show prints the stored pool as is"
+
+# a model list that is only a header drops every entry: the pool reads as unset
+cat >"$tmpd/bin/pi-header" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--list-models" ]]; then
+  printf 'provider model context max-out thinking images\n'
+  exit 0
+fi
+exit 1
+FAKE
+chmod +x "$tmpd/bin/pi-header"
+set +e
+ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool >/dev/null 2>&1
+ec=$?
+set -e
+assert_status 1 "$ec" "a header-only model list leaves no usable pool"
+assert_eq "single" "$(ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer provider)" \
+  "a header-only model list falls back to the single provider"
+assert_eq "single-model" "$(ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer model)" \
+  "a header-only model list falls back to the single model"
+
+# AC-005: a pool with no listed entry counts as no pool
+printf '[pi]\nimplementer_pool=alpha/gone,gamma/gone@300k\nimplementer_provider=solo\nimplementer_model=solo-model\nimplementer_thinking=low\n' >"$pf"
+set +e
+ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool >/dev/null 2>&1
+ec=$?
+set -e
+assert_status 1 "$ec" "a pool with no listed entry reads as unset"
+assert_eq "solo" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer provider)" \
+  "an empty usable pool falls back to the single provider"
+assert_eq "solo-model" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer model)" \
+  "an empty usable pool falls back to the single model"
+assert_eq "low" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer thinking)" \
+  "an empty usable pool falls back to the single thinking"
+
+# AC-006: a failing pi --list-models keeps the stored pool
+cat >"$tmpd/bin/pi-fail" <<'FAKE'
+#!/usr/bin/env bash
+exit 1
+FAKE
+chmod +x "$tmpd/bin/pi-fail"
+assert_eq "alpha/gone,gamma/gone@300k" \
+  "$(ICHY_PI="$tmpd/bin/pi-fail" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool)" \
+  "a failing model list returns the stored pool"
+assert_eq "alpha/gone,gamma/gone@300k" \
+  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool)" \
+  "a missing pi returns the stored pool"
 
 # AC-005: a hand-written invalid pool line is reported by validate
 sed -i.bak '/^\[pi\]/a techlead_pool=bad' "$pc"
@@ -874,12 +987,17 @@ ec=$?
 set -e
 assert_status 2 "$ec" "validate rejects a hand-written invalid pool"
 assert_contains "$(cat "$tmpd/pool-val.err")" "invalid techlead_pool: bad" "validate names the bad pool"
+set +e
+ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pc" bash "$S" get techlead pool >/dev/null 2>"$tmpd/pool-get-bad.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "get rejects a hand-written invalid pool"
 sed -i.bak '/^techlead_pool=bad$/d' "$pc"
 
 # AC-006: unset clears the pool
 ICHY_SETUP_CONFIG="$pc" bash "$S" unset implementer >/dev/null
 set +e
-ICHY_SETUP_CONFIG="$pc" bash "$S" get implementer pool >/dev/null 2>&1
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get implementer pool >/dev/null 2>&1
 ec=$?
 set -e
 assert_status 1 "$ec" "unset clears the pool"
@@ -892,19 +1010,20 @@ assert_contains "$(cat "$tmpd/pool-cursor.err")" "pool is not used on the cursor
 assert_contains "$(cat "$tmpd/pool-note.conf")" "reviewer_pool=alpha/alpha-model@low" \
   "pool is still stored from the cursor host"
 
-# --check: every pool entry must be listed by pi
+# --check does not refuse pool entries pi does not list (they are dropped on read)
 ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/pool-check.conf" \
-  bash "$S" set implementer --pool 'alpha/alpha-model@high, beta/beta-model' --check >/dev/null ||
-  fail "--check accepts a pool whose entries are all listed"
+  bash "$S" set implementer --pool 'alpha/alpha-model, alpha/no-such@300k' --check >/dev/null ||
+  fail "--check accepts a pool with an unlisted entry"
+assert_contains "$(cat "$tmpd/pool-check.conf")" "implementer_pool=alpha/alpha-model,alpha/no-such@300k" \
+  "--check stores the pool as given"
+ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$tmpd/pool-check2.conf" \
+  bash "$S" set implementer --pool 'alpha/no-such' --check >/dev/null ||
+  fail "--check with only a pool needs no pi"
 set +e
 ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/pool-check.conf" \
-  bash "$S" set implementer --pool 'alpha/alpha-model@high, alpha/no-such' --check >/dev/null 2>"$tmpd/pool-check.err"
+  bash "$S" set implementer --provider alpha --model no-such --check >/dev/null 2>&1
 ec=$?
 set -e
-assert_status 2 "$ec" "--check rejects an unlisted pool entry"
-assert_contains "$(cat "$tmpd/pool-check.err")" "model not found" "--check names the missing pool entry"
-assert_eq "alpha/alpha-model@high,beta/beta-model" \
-  "$(ICHY_SETUP_CONFIG="$tmpd/pool-check.conf" bash "$S" get implementer pool)" \
-  "a failed pool --check does not overwrite the stored pool"
+assert_status 2 "$ec" "--check still rejects an unlisted single model beside a pool"
 
 echo "test-ichy-models: OK"

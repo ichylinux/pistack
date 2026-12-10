@@ -43,8 +43,8 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、子起動は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
 - `fallback` は利用上限の代替列である。カンマ区切りの `<provider>/<model>` と `inherit` を、探索順に書く。未設定が既定で、未設定なら子の起動は現状のまま何もしない。値 `inherit` は列の1件なので、`get` は exit 0 で `inherit` を返す。空文字はそのキーを消す。`launch` の argv には入れない。置き場所と選出は HOSTS.md を見る。
 - 設定例（実在のモデル ID ではない）: `implementer_fallback=<provider>/<model>,inherit`
-- `pool` / `cursor_pool` / `claude_pool` は、ロールごとの候補の列である（対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は持てない）。要素の書式（`provider/model[@effort]` か slug か）は、ホストごとに HOSTS.md のモデル節に従う。具体値だけを書く（`inherit` は不可）。先頭が一次（既定）になり、子を起動するたびに PdM が難易度でこの列から1件を選ぶ。列の無いロールは単一値をそのまま使う。列があるときは、単一値も先頭から決まる。要素の `@` の後ろの段は `off` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` のいずれか（段が無ければ thinking は未設定）。空文字と `unset` は列を消す。置き場所、arena での使い方（候補は列の先頭3件）、judge の選び方、選出は HOSTS.md を見る。
-- 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>@high, <provider>/<model>@medium`、`implementer_claude_pool=<slug>, <slug>`
+- `pool` / `cursor_pool` / `claude_pool` は、ロールごとの候補の列である（対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は持てない）。要素の書式（`provider/model` か slug か）は、ホストごとに HOSTS.md のモデル節に従う。具体値だけを書く（`inherit` は不可）。先頭が一次（既定）になり、子を起動するたびに PdM が難易度でこの列から1件を選ぶ。列の無いロールは単一値をそのまま使う。列があるときは、単一値も先頭から決まる。`provider/model` の要素の `@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。プールは effort を持たない（列があるロールの thinking は未設定で、起動ごとに PdM が決める）。`pi --list-models` に無い要素は、列を返すときに外れる（保存値は書き換えない）。空文字と `unset` は列を消す。置き場所、arena での使い方（候補は列の先頭3件）、judge の選び方、選出は HOSTS.md を見る。
+- 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>, <provider>/<model>`、`implementer_claude_pool=<slug>, <slug>`
 - `inherit` は予約値（同名の model / slug は設定できない）。
 - 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。`techlead` も同じで、未設定なら `reviewer` にフォールバックせず親を継承する。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。
 
@@ -68,7 +68,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - 候補の行はコードブロック（```` ```text ````）に入れる。裸で書くとマークダウンの番号付きリストとして描画され、番号が振り直されて `*` の行が崩れる。番号は**縦に1行1件**（例: `*2. ` / ` 3. `）。1行に2件以上並べない。「変更しない」とは書かない（いまの設定を変えない、と読めて紛らわしいため）。
    - いまの設定と同じ候補には、番号の前に `*` を付ける。1ロールの1段につき `*` は1行だけである。付かない行は桁を揃えるため空白1つで始める。現在値が未設定か `inherit` なら、`親継承` の行に `*` を付ける。プールがあるときは、N件目の段の現在値を既存プールのN番目の要素とする。その要素が無いときは `ここで終える` に `*` を付ける。
    - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。ホスト間で model id を写さない。
-   - effort は聞かない。ユーザが確定する値に `@<effort>` を書いたときだけ、その要素に付ける。
+   - effort は聞かない。プールの要素に `@<effort>` を付けない（要素の `@` はモデル ID の一部として読まれる）。単一値は、ユーザが確定する値に `@<effort>` を書いたときだけ `--thinking` に渡す。
    - 候補は1件ずつ確定する。番号をカンマで並べない。どちらの聞き方かは `HOSTS.md` のモデル節に従う。
    - 一覧 CLI があるホストでは2段で確定する。モデル名は `candidates` が作り、スキルは作り直さない。
      1. 第1段は `candidates` のモデル名を全件、番号付きで出す。最後の番号を `親継承` にする。1件だけ選ぶ。現在のモデル ID が、そのモデル名の `candidates --name` に含まれる行へ `*` を付ける。
@@ -81,7 +81,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - 一覧 CLI があるホストの候補は `candidates` の出力を全件使う。数件に絞らない。全件を出す。モデル名の作り直しはしない。
    - 一覧 CLI が無いホストでは、ユーザが書いた slug を1件ずつ使う。一覧は出さない。
    - どのホストに一覧 CLI があるかは `HOSTS.md` のモデル節に従う。
-   - effort は聞かない。ユーザが確定する値に `@<effort>` を明示したときだけ、その要素に付ける。明示が無ければ要素に `@<effort>` を付けない。明示された段は、設定節が許す段だけを付ける。
+   - effort は聞かない。プールの要素には `@<effort>` を付けない。単一値は、ユーザが確定する値に `@<effort>` を明示したときだけ `--thinking` に渡す。明示が無ければ `--thinking` を付けない。明示された段は、設定節が許す段だけを付ける。
    - `--check` は provider / model の実在確認だけを行う。ホスト固有のモデル slug は対象外。
 5. **書き込む**（各ロールの回答直後でよい）
    `親継承` を選んだら（`*` が付いていても選び直しとして同じ扱い）、継承したことを設定ファイルに残し、同じロールのプールも空にする（プールが残ると先頭が一次として読まれ、親継承にならないため）。
@@ -102,7 +102,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    bash <skill-dir>/scripts/ichy-models.sh set <role> \
      --provider "<provider>" --model "<model>" --check
    ```
-   利用上限の代替列を書くときは、次を実行する。実在しないモデル ID は推測で書かない。プールの例に `@<effort>` は、ユーザが書いたときだけ入る。
+   利用上限の代替列を書くときは、次を実行する。実在しないモデル ID は推測で書かない。プールの要素に `@<effort>` は付けない。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set <role> --fallback "<provider>/<model>,inherit"
    bash <skill-dir>/scripts/ichy-models.sh set <role> --pool "<provider>/<model>, <provider>/<model>"
@@ -141,7 +141,7 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `validate [--host H]` | 設定ファイルの全セクションを検証（不正なら exit 2） |
 | `candidates [--name N] [--provider P]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider は同じ行）。`--provider` はその provider の実モデル ID。`--name` はそのモデル名の実候補（provider とモデル ID）。一覧 CLI が無いホスト、一覧コマンドの不在、一覧コマンドの失敗は exit 3。出どころは `HOSTS.md` のモデル節に従う |
 
-フィールドは `provider` / `model` / `thinking` / `fallback` / `pool` / `cursor_pool` / `claude_pool` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。どのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・一覧 CLI の無いホスト）。
+フィールドは `provider` / `model` / `thinking` / `fallback` / `pool` / `cursor_pool` / `claude_pool` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。どのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない。`pool` の要素は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・一覧 CLI の無いホスト）。
 
 ## ADR の翻訳設定
 
@@ -172,7 +172,7 @@ bash <skill-dir>/scripts/adr-config.sh show --root <repo>
 - 別ホストのセクションの値を暗黙に変える（slug フラグが検出ホストと違うセクションを指すと exit 2。書き込み先を意図するときは `HOSTS.md` のモデル節に従って明示する）。
 - 1メッセージで複数ロールをまとめて聞く（1問1ロールで進める）。
 - 候補を数件に絞ること。一覧 CLI があるホストでは `candidates` の全件を出す。
-- effort を聞くこと。ユーザが書いていない `@<effort>` を要素に付けること。
+- effort を聞くこと。プールの要素に `@<effort>` を付けること。
 - 一覧 CLI が無いホストの slug を推測して並べること。
 - 番号をカンマで並べて、一度に複数の候補を確定すること（1件ずつ確定する）。
 - いまの設定に `*` を付けずに候補を並べる（どれが現在値か分からなくなる）。

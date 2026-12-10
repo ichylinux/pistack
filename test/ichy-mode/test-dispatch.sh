@@ -30,6 +30,12 @@ mkdir -p "$tmpd/bin" "$tmpd/work"
 
 cat >"$tmpd/bin/pi" <<'FAKE'
 #!/usr/bin/env bash
+# The model list ichy-models.sh reads for a pool: FAKE_PI_LIST, else a failure.
+if [[ "${1:-}" == "--list-models" ]]; then
+  [[ -n "${FAKE_PI_LIST:-}" ]] || exit 1
+  cat "$FAKE_PI_LIST"
+  exit 0
+fi
 printf '%s\n' "$@" >"$FAKE_PI_ARGS"
 pwd >"$FAKE_PI_PWD"
 prev=""
@@ -1028,15 +1034,26 @@ if [[ "${ICHY_MODE_REAL_PI_TEST:-0}" == "1" ]]; then
 fi
 
 # --- a role pool: its first entry is the primary (AC-008) ---
-printf 'reviewer_pool=pool-a/pool-model@high, pool-b/other-model\nreviewer_provider=single-provider\nreviewer_model=single-model\n' >"$tmpd/pool.conf"
+# An @ is part of the model id; a pool carries no thinking.
+printf 'reviewer_pool=pool-a/pool-model@300k, pool-b/other-model\nreviewer_provider=single-provider\nreviewer_model=single-model\nreviewer_thinking=low\n' >"$tmpd/pool.conf"
 (
-  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING PI_PROVIDER PI_MODEL PI_REASONING_LEVEL FAKE_PI_LIST
   ICHY_SETUP_CONFIG="$tmpd/pool.conf" \
     bash "$D" review --title "Pool" --task "x" --dry-run
 ) >"$tmpd/pool-out.txt" 2>"$tmpd/pool-err.txt"
 assert_contains "$(cat "$tmpd/pool-out.txt")" 'provider=pool-a' "pool primary provider is used"
-assert_contains "$(cat "$tmpd/pool-out.txt")" 'model=pool-model' "pool primary model is used"
-assert_contains "$(cat "$tmpd/pool-out.txt")" 'thinking=high' "pool primary effort is used"
+assert_contains "$(cat "$tmpd/pool-out.txt")" 'model=pool-model@300k' "pool primary model keeps the @ part"
+grep -qx 'thinking=' "$tmpd/pool-out.txt" || fail "a pool gives no thinking"
 assert_not_contains "$(cat "$tmpd/pool-out.txt")" 'single-model' "single values are ignored once a pool exists"
+
+# Entries the model list does not have are skipped; the first listed one is the primary.
+printf 'provider model context\npool-b other-model 1M\n' >"$tmpd/pool-list.txt"
+(
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+  FAKE_PI_LIST="$tmpd/pool-list.txt" ICHY_SETUP_CONFIG="$tmpd/pool.conf" \
+    bash "$D" review --title "Pool" --task "x" --dry-run
+) >"$tmpd/pool-out2.txt" 2>"$tmpd/pool-err2.txt"
+assert_contains "$(cat "$tmpd/pool-out2.txt")" 'provider=pool-b' "an unlisted first entry is skipped (provider)"
+assert_contains "$(cat "$tmpd/pool-out2.txt")" 'model=other-model' "an unlisted first entry is skipped (model)"
 
 echo "test-dispatch: OK"

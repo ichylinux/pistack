@@ -30,6 +30,13 @@ export ICHY_AWAIT_TIMEOUT=120
 # .pistack 配下のファイルは候補差分に入らないことを確かめるために作る。
 cat >"$tmpd/pi" <<'STUB'
 #!/usr/bin/env bash
+# The model list ichy-models.sh reads for a pool (not recorded). gone/impl-x is not listed.
+if [[ "${1:-}" == "--list-models" ]]; then
+  printf 'provider model context\n'
+  printf '%s\n' 'openai impl-a 1M' 'anthropic impl-b@300k 300K' 'google impl-c 1M' 'xai impl-d 1M' \
+    'openai rev-same 1M' 'anthropic rev-other@1m 1M' 'openai only 1M' 'openai a 1M' 'openai b 1M' 'anthropic b 1M' 'openai x 1M'
+  exit 0
+fi
 printf 'cwd=%s provider=%s model=%s thinking=%s\n' "$PWD" "${ICHY_MODE_PROVIDER:-}" "${ICHY_MODE_MODEL:-}" "${ICHY_MODE_THINKING:-}" >>"$STUB_LOG"
 if [[ -n "${ICHY_MODE_MODEL:-}" ]]; then
   echo "change by ${ICHY_MODE_MODEL}" >"$PWD/cand-${ICHY_MODE_MODEL}.txt"
@@ -54,11 +61,12 @@ export ICHY_PI="$tmpd/pi"
 export STUB_LOG="$tmpd/pi.log"
 : >"$STUB_LOG"
 
-# 設定: implementer_pool は4件、reviewer_pool は親（openai）と同じ provider が先頭
+# 設定: implementer_pool は5件（うち gone/impl-x は一覧に無いので外れる）、
+# reviewer_pool は親（openai）と同じ provider が先頭。@ はモデル ID の一部。
 cat >"$ICHY_SETUP_CONFIG" <<'CFG'
 [pi]
-implementer_pool=openai/impl-a@high,anthropic/impl-b@medium,google/impl-c,xai/impl-d@low
-reviewer_pool=openai/rev-same@high,anthropic/rev-other@high
+implementer_pool=openai/impl-a,gone/impl-x,anthropic/impl-b@300k,google/impl-c,xai/impl-d
+reviewer_pool=openai/rev-same,anthropic/rev-other@1m
 CFG
 
 # 一時 git リポジトリ（HEAD あり、.pistack/sessions あり）
@@ -77,7 +85,7 @@ echo "# review" >"$REVIEW"
 
 # AC-004: 先頭3件を順に出す
 got="$(PI_PROVIDER=openai bash "$ARENA" candidates)"
-want="$(printf '%s\n%s\n%s' 'openai/impl-a@high' 'anthropic/impl-b@medium' 'google/impl-c')"
+want="$(printf '%s\n%s\n%s' 'openai/impl-a' 'anthropic/impl-b@300k' 'google/impl-c')"
 [[ "$got" == "$want" ]] || fail "candidates should be the first 3 entries in order: $got"
 
 # AC-004: 2件未満は exit 1
@@ -90,7 +98,7 @@ set -e
 
 # AC-005: 親と別 provider の reviewer を選ぶ。全部同じなら exit 3
 judge="$(PI_PROVIDER=openai bash "$ARENA" pick-judge)"
-[[ "$judge" == "$(printf 'provider=anthropic\nmodel=rev-other\nthinking=high')" ]] \
+[[ "$judge" == "$(printf 'provider=anthropic\nmodel=rev-other@1m\nthinking=')" ]] \
   || fail "pick-judge should choose the other provider: $judge"
 printf '[pi]\nreviewer_pool=openai/a,openai/b\n' >"$tmpd/same.conf"
 set +e
@@ -168,8 +176,8 @@ PI_PROVIDER=openai bash "$ARENA" fanout --run "$run" --arena "$ARENA_FILE" --spe
 grep -qx "$run/c1.out status=0" "$tmpd/fanout.out" || fail "fanout candidate 1 status: $(cat "$tmpd/fanout.out")"
 grep -qx "$run/c3.out status=0" "$tmpd/fanout.out" || fail "fanout candidate 3 status"
 for want in \
-  "cwd=$run/wt/1 provider=openai model=impl-a thinking=high" \
-  "cwd=$run/wt/2 provider=anthropic model=impl-b thinking=medium" \
+  "cwd=$run/wt/1 provider=openai model=impl-a thinking=" \
+  "cwd=$run/wt/2 provider=anthropic model=impl-b@300k thinking=" \
   "cwd=$run/wt/3 provider=google model=impl-c thinking="; do
   grep -qxF "$want" "$STUB_LOG" || fail "fanout record missing: $want"
 done
@@ -181,15 +189,15 @@ grep -q '^dispatch: model execute ichy-execute implementer_pool #1$' "$run/c1.ou
 collect_out="$(PI_PROVIDER=openai bash "$ARENA" collect --run "$run")"
 [[ "$collect_out" == *"c1 files=1"* ]] || fail "collect output: $collect_out"
 grep -q 'cand-impl-a.txt' "$run/c1.patch" || fail "patch 1 should contain the new file"
-grep -q 'cand-impl-b.txt' "$run/c2.patch" || fail "patch 2 should contain its file"
+grep -q 'cand-impl-b@300k.txt' "$run/c2.patch" || fail "patch 2 should contain its file"
 grep -q '\.pistack' "$run/c1.patch" && fail "patch must not contain .pistack files"
 
 # judge / graft も記録に残る（judge は別 provider、graft は implementer の一次）
 PI_PROVIDER=openai bash "$ARENA" judge --run "$run" --arena "$ARENA_FILE" --title "arena test" >/dev/null
-grep -q 'provider=anthropic model=rev-other thinking=high' "$STUB_LOG" || fail "judge should use the other provider"
+grep -q 'provider=anthropic model=rev-other@1m thinking=' "$STUB_LOG" || fail "judge should use the other provider"
 PI_PROVIDER=openai bash "$ARENA" graft --run "$run" --arena "$ARENA_FILE" --spec "$SPEC" --title "arena test" \
   >/dev/null 2>"$tmpd/graft.err"
-grep -q '^dispatch: model execute ichy-execute openai/impl-a high$' "$tmpd/graft.err" \
+grep -q '^dispatch: model execute ichy-execute openai/impl-a$' "$tmpd/graft.err" \
   || fail "graft should use the implementer primary: $(cat "$tmpd/graft.err")"
 last="$(tail -n 1 "$STUB_LOG")"
 [[ "$last" == "cwd=$repo provider= model= thinking=" ]] \
@@ -198,7 +206,7 @@ last="$(tail -n 1 "$STUB_LOG")"
 # AC-008: finish は候補の diff stat と patch を ARENA に書き、worktree とブランチを消す
 PI_PROVIDER=openai bash "$ARENA" finish --run "$run" --arena "$ARENA_FILE" >/dev/null
 grep -q '^status: finished$' "$ARENA_FILE" || fail "ARENA status should be finished"
-grep -q '^### c1（openai/impl-a@high）$' "$ARENA_FILE" || fail "ARENA should list candidate 1"
+grep -q '^### c1（openai/impl-a）$' "$ARENA_FILE" || fail "ARENA should list candidate 1"
 grep -q 'cand-impl-a.txt' "$ARENA_FILE" || fail "ARENA should record the candidate diff"
 [[ "$(git -C "$repo" worktree list | grep -c "$run/wt/" || true)" -eq 0 ]] || fail "candidate worktrees should be removed"
 [[ -z "$(git -C "$repo" branch --list 'arena/*')" ]] || fail "arena branches should be removed"
@@ -234,7 +242,7 @@ ARENA_F="$(bash "$NEW_ARENA" --session "$REVIEW")"
 prepF="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo")"
 runF="$(printf '%s\n' "$prepF" | sed -n 's/^run=//p')"
 set +e
-STUB_FAIL_MODEL=impl-b PI_PROVIDER=openai bash "$ARENA" fanout --run "$runF" --arena "$ARENA_F" --spec "$SPEC" \
+STUB_FAIL_MODEL=impl-b@300k PI_PROVIDER=openai bash "$ARENA" fanout --run "$runF" --arena "$ARENA_F" --spec "$SPEC" \
   >"$tmpd/fanoutF.out" 2>"$tmpd/fanoutF.err"
 ecF=$?
 set -e

@@ -76,7 +76,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 ### pi（`dispatch.sh`）
 
 1. 明示 env: `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`
-2. `models.conf` の `[pi]`（`ichy-models.sh get <role> provider|model|thinking`）。ロールに `<role>_pool` があれば、provider / model / thinking はその先頭エントリ（`provider/model@effort`）から決まる。pool が無いロールは単一値を使う。PdM が列から選んだ1件は、この解決より前に明示 env（1）として渡す（「難易度でプールから選ぶ」）。
+2. `models.conf` の `[pi]`（`ichy-models.sh get <role> provider|model|thinking`）。ロールに `<role>_pool` があれば、provider / model はその先頭エントリ（`provider/model`）から決まり、thinking は決まらない（プールは effort を持たない）。pool が無いロールは単一値を使う。PdM が列から選んだ1件は、この解決より前に明示 env（1）として渡す（「難易度でプールから選ぶ」）。
 3. 親の `PI_PROVIDER` / `PI_MODEL` / `PI_REASONING_LEVEL`
 
 `provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。`inherit` は未設定と同じ扱いで argv に入れない。
@@ -115,11 +115,12 @@ Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧�
 
 | ホスト | 列のフィールド | 列の中身 | 渡し方 |
 | --- | --- | --- | --- |
-| pi | `<role>_pool` | `provider/model[@effort]` | `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL`、エフォートは `ICHY_MODE_THINKING` |
+| pi | `<role>_pool` | `provider/model`（`@` はモデル ID の一部） | `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL`、エフォートは `ICHY_MODE_THINKING` |
 | Cursor | `<role>_cursor_pool` | slug の列 | 選んだ slug を Task の `model` |
 | Claude Code | `<role>_claude_pool` | slug の列 | 選んだ slug を `Agent` の `model` |
 
-- 列の読み方: `ichy-models.sh get <role> pool`（pi）、`get <role> cursor_pool` / `get <role> claude_pool` が列を決定論的に出す（未設定は exit 1）。列が無いロールは、今までどおり単一値（pi は `provider` / `model` / `thinking`、Cursor は `cursor_model`、Claude Code は `claude_model`）を使う。
+- 列の読み方: `ichy-models.sh get <role> pool`（pi）、`get <role> cursor_pool` / `get <role> claude_pool` が列を決定論的に出す（未設定は exit 1）。
+- pi の列の要素: 要素は `provider/model` である。model は最初の `/` の後ろ全部で、`@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。プールは effort を持たない。既存の `x@high` のような要素も、`@high` まで含めてモデル ID として読む。`get <role> pool` と、プールから決まる `get <role> provider` / `model`、`launch` は、`pi --list-models` に無い要素を外して返す（順序は保つ。`set --check` は要素の実在で拒否しない）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は、列が無いものとして扱う。列が無いロールは、今までどおり単一値（pi は `provider` / `model` / `thinking`、Cursor は `cursor_model`、Claude Code は `claude_model`）を使う。
 - 一次: 列の先頭が一次（既定）である。`get <role> cursor_model` / `claude_model` は、列があるとき先頭を返す。
 - 選び方: 難易度の判断は PdM が行う（スクリプトはしない）。列の中から1件を選ぶ。判断が付かないとき、または列を読めないときは先頭（保存値）。列の外のモデルは選ばない。判断の手順は ichy-mode の SKILL.md にある。
 - エフォート: 選んだ1件のあと、「子起動時のエフォート」と同じく、その起動だけ難易度でエフォートを替える（上限 `high`）。
