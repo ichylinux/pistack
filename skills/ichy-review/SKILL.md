@@ -112,7 +112,7 @@ stdout は `no open session`、`resume` の1行、`choose` と続く行、また
 - `draft`、`implementing`、`blocked`、`ready` は、SPEC を文書としてレビューする。
 - `implemented` は、SPEC と、その「実装メモ」に書いてあるパスをレビューする。作業ツリーが綺麗でも、空のレビューにしない。
 
-`resume` のとき、同じ slug の ASK が `status: done` なら、序盤ゲートはやり直さない。`status: in-progress` なら、その ASK を続ける。別の ASK は作らない。同じ slug とは、再開行の slug と `*-ASK.md` のファイル名の slug が一致することである。
+`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、序盤ゲートはやり直さない。`status: in-progress` なら、その ASK を続ける。別の ASK は作らない。同じ slug とは、再開行の slug と `*-ASK.md` のファイル名の slug が一致することである。
 
 `busy` は、未完了が1件以上あり、そのすべてを他の実行が保持しているときである。1行目は `busy` だけである。続く各行は `busy`、状態、slug、再開ファイルの絶対パス、`host:owner` をタブでつないだものである。`host` は claim のホスト名、`owner` は claim のセッション ID である。名前は `HOSTS.md` の「セッション ID」に従う。レビューを始めない。`no open session` ではない。一部だけが保持されているときは、保持されていないセッションだけを、これまでどおり `resume` と `choose` の対象にする。
 

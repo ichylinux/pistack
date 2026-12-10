@@ -154,4 +154,34 @@ assert_file_contains "$ask" "status: in-progress" "empty record must stay open"
 expect_exit 0 bash "$FA" "$ask" --status abandoned
 assert_file_contains "$ask" "status: abandoned" "empty record can be abandoned"
 
+# --- ready: 実装を待つ記録。done と同じく未回答・質問なしを拒否し、閉じた記録として追記を拒否する ---
+d="$tmpd/ready"
+mkdir -p "$d/tmp"
+ask="$(cd "$d" && bash "$NA" "Ready")"
+expect_exit 1 bash "$FA" "$ask" --status ready
+assert_file_contains "$ask" "status: in-progress" "ready must be refused without question blocks"
+bash "$AA" "$ask" --question "対象は?" --answer "" >/dev/null
+expect_exit 1 bash "$FA" "$ask" --status ready
+assert_file_contains "$ask" "status: in-progress" "ready must be refused while a Q is unanswered"
+err="$(bash "$FA" "$ask" --status ready 2>&1 >/dev/null || true)"
+assert_contains "$err" "cannot close with ready: unanswered Q-001" "the refusal names ready and the open Q"
+bash "$AA" "$ask" --question "対象は?" --answer "差分のみ" >/dev/null
+out="$(bash "$FA" "$ask" --status ready)"
+[[ "$out" == "status: ready" ]] || fail "ready prints the new status (got $out)"
+assert_file_contains "$ask" "status: ready" "ready closes a fully answered record"
+[[ "$(count_file "$ask" 'status: ')" -eq 1 ]] || fail "status line must stay unique after ready"
+check_out="$(bash "$FA" "$ask" --check)"
+assert_contains "$check_out" "status: ready" "--check reports ready"
+before="$(cd "$d" && cksum "$ask")"
+expect_exit 1 bash "$AA" "$ask" --question "late" --answer "late answer"
+[[ "$(cd "$d" && cksum "$ask")" == "$before" ]] || fail "append to a ready record must not touch the file"
+expect_exit 0 bash "$FA" "$ask" --status in-progress
+out="$(bash "$AA" "$ask" --question "期限は?" --answer "来週")"
+[[ "$out" == "Q-002" ]] || fail "a reopened ready record accepts a new Q (got $out)"
+expect_exit 0 bash "$FA" "$ask" --status ready
+expect_exit 0 bash "$FA" "$ask" --status done
+assert_file_contains "$ask" "status: done" "a ready record can be closed with done"
+usage_out="$(bash "$FA" --help 2>&1)"
+assert_contains "$usage_out" "in-progress|ready|done|abandoned" "usage lists ready"
+
 echo "test-ask-record: OK"

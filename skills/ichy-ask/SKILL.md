@@ -55,8 +55,11 @@ description: Interview the user to collect answers — ask questions only, save 
    - 追記が失敗したら、成功したかのように次の質問へ進まない（未作成・未記録として報告し、復旧してから続ける）。
 5. **終わる**
    - 聞くべきことが尽きた、またはユーザが「もういい」「以上」と言ったら止める。
-   - `status` はスクリプトで更新する（手でフロントマターを編集しない）。全部回答済みなら `done`、打ち切り・回答不足なら `abandoned`（`in-progress` のまま放置しない）。
+   - `status` はスクリプトで更新する（手でフロントマターを編集しない）。全部回答済みなら `ready` か `done`、打ち切り・回答不足なら `abandoned`（`in-progress` のまま放置しない）。
+   - `ready` は、ヒアリングを終え、実装を待つ ASK である。回答に、このプロジェクトで実装すべき内容があり、まだ SPEC が無いなら `ready` にする。実装すべき内容が無ければ `done` にする。どちらにするかは PdM（または ichy-ask を実行する者）が回答の内容で判断する。pistack を実行しているアプリとして対応すべきことが明らかでなければ、ユーザに1問だけ確認する。
+   - `ready` の ASK は、`ichy-execute` がその ASK から SPEC を作ったときに `done` にする。SPEC の無い `ready` の ASK は、`ichy-mode` の依頼なしの一覧にタスクメモとして出る。
      ```bash
+     bash <skill-dir>/scripts/finalize-ask.sh "<ASK パス>" --status ready     # 実装を待つ。未回答が1件でもあると失敗する
      bash <skill-dir>/scripts/finalize-ask.sh "<ASK パス>" --status done      # 未回答が1件でもあると失敗する
      bash <skill-dir>/scripts/finalize-ask.sh "<ASK パス>" --status abandoned # 打ち切り・回答不足
      ```
@@ -79,16 +82,16 @@ description: Interview the user to collect answers — ask questions only, save 
 ## ASK ファイル
 
 - 追記と確定はスクリプト: `append-ask-answer.sh`（`Q-###` の穴埋め・追加）、`finalize-ask.sh`（`--status` / `--check`）。手書きだと、チャットにしか残っていない回答を検出できない。
-- フロントマター: `title` / `slug` / `number` / `date` / `interviewer` / `status`（`in-progress` → `done` / `abandoned`）。
+- フロントマター: `title` / `slug` / `number` / `date` / `interviewer` / `status`（`in-progress` → `ready` / `done` / `abandoned`、`ready` → `done`）。`ready` / `done` / `abandoned` は閉じた記録で、`append-ask-answer.sh` は追記を拒否する。開き直すときは `finalize-ask.sh --status in-progress`。
 - 本文: `## 目的` / `## 前提` / `## 質問と回答`（`Q-###` ブロック）/ `## わかったこと` / `## 未解決・追加で聞きたいこと` / `## 次のアクション`。
 - 既存の ASK を続きから埋めるときは、同じパスに追記する（新規作成しない）。話題が変わったら新しいタイトルで作る。
-- `ichy-cleanup` は、セッションを削除するとき同じ slug の ASK も一緒に削除する（内容は `ichy-retrospective` の RETRO に移っている前提）。SPEC / REVIEW が無い ASK だけのセッションも、すべての ASK が `status: done` で RETRO が保存されていれば cleanup が削除する。
+- `ichy-cleanup` は、セッションを削除するとき同じ slug の ASK も一緒に削除する（内容は `ichy-retrospective` の RETRO に移っている前提）。SPEC / REVIEW が無い ASK だけのセッションも、すべての ASK が `status: done` で RETRO が保存されていれば cleanup が削除する。`ready` は `done` ではないので、`ready` の ASK だけのセッションは振り返りにも cleanup の削除にも出ない。
 
 ## 停止条件
 
 次のいずれかで止まり、理由と次を返す。
 
-- 聞くべきことに答えが出た（`status: done`）。
+- 聞くべきことに答えが出た（実装を待つなら `status: ready`、それ以外は `status: done`）。
 - ユーザが打ち切った（`status: abandoned`、未回答を列挙）。
 - ユーザが答えを持っていない（「未解決」に残し、誰に聞くべきかを書く）。
 
@@ -96,7 +99,7 @@ description: Interview the user to collect answers — ask questions only, save 
 
 ```text
 ASK: /abs/path/to/YYYY-MM-DD-<slug>-<NNN>-ASK.md
-状態: in-progress | done | abandoned
+状態: in-progress | ready | done | abandoned
 質問: n（回答済み n / 未回答 n）
 要点: Q-001 <一行> / Q-002 <一行> / Q-003 <一行>（最大3件）
 未解決: なし / <追加で聞きたいこと>
@@ -107,7 +110,7 @@ ASK 本文や回答全文をチャットに貼らない。求められたとき�
 
 ## 引き継ぎ
 
-- 回答を仕様にしたいなら `ichy-execute` に ASK のパスを渡す（SPEC の「未解決の質問」と重複させない）。
+- 回答を仕様にしたいなら `ichy-execute` に ASK のパスを渡す（SPEC の「未解決の質問」と重複させない）。その ASK は `ready` で閉じておく。`ichy-execute` は、その ASK から SPEC を作ったあとで `done` にする。
 - 回答がレビュー判断に効くなら `ichy-review` に ASK のパスを渡す。
 - 判断が割れている論点は、ASK の「未解決」に選択肢とトレードオフを書いて返す。勝手に決めない。
 

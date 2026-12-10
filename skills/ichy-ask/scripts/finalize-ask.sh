@@ -2,12 +2,14 @@
 # Check or close an ASK record.
 #
 #   finalize-ask.sh <ask-file> --check
-#   finalize-ask.sh <ask-file> --status <in-progress|done|abandoned>
+#   finalize-ask.sh <ask-file> --status <in-progress|ready|done|abandoned>
 #
 # --check prints the status and the question counts, and exits 1 while a question
 # has no answer (so a summarised-but-unwritten interview is visible).
-# --status done refuses while an unanswered Q remains, so "answered only in the
-# chat" cannot be closed silently. --status in-progress reopens a closed record.
+# --status done and --status ready refuse while an unanswered Q remains, so
+# "answered only in the chat" cannot be closed silently. ready marks an interview
+# that is finished and waits for implementation (ichy-execute turns it into done
+# when it writes the SPEC). --status in-progress reopens a closed record.
 #
 # Exit: 0 ok (check: all answered) / 1 refusal or unanswered questions /
 #       2 usage error.
@@ -18,10 +20,11 @@ usage() {
 Check or change the status of an ASK record.
 
   finalize-ask.sh <ask-file> --check
-  finalize-ask.sh <ask-file> --status <in-progress|done|abandoned>
+  finalize-ask.sh <ask-file> --status <in-progress|ready|done|abandoned>
 
 --check prints status/questions/answered/unanswered and exits 1 while a question
-has no answer. --status done is refused while an unanswered Q remains.
+has no answer. --status done and --status ready are refused while an unanswered
+Q remains.
 EOF
 }
 
@@ -72,7 +75,7 @@ done
 case "$mode" in
   status)
     case "$status" in
-      in-progress | done | abandoned) ;;
+      in-progress | ready | done | abandoned) ;;
       *) die_usage ;;
     esac
     ;;
@@ -148,12 +151,12 @@ if [[ "$mode" == "check" ]]; then
   exit 0
 fi
 
-if [[ "$status" == "done" ]]; then
+if [[ "$status" == "done" || "$status" == "ready" ]]; then
   if [[ "$total" -lt 1 ]]; then
-    die "cannot close with done: no question blocks in $base"
+    die "cannot close with $status: no question blocks in $base"
   fi
   if [[ "$unanswered" -gt 0 ]]; then
-    die "cannot close with done: unanswered $unanswered_ids (record the answer, or use --status abandoned)"
+    die "cannot close with $status: unanswered $unanswered_ids (record the answer, or use --status abandoned)"
   fi
 fi
 

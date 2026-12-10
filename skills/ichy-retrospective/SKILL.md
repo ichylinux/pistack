@@ -24,7 +24,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 ## 入力
 
-- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッション、および解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない。SPEC / REVIEW が解決済みで `done` でない ASK が残るため KEEP になるセッションも対象である（ASK は削除だけを止める）。SPEC / REVIEW が1件も無い slug は、すべての ASK が `status: done` のときだけセッションとして対象になる。
+- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッション、および解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない。SPEC / REVIEW が解決済みで `done` でない ASK が残るため KEEP になるセッションも対象である（ASK は削除だけを止める）。SPEC / REVIEW が1件も無い slug は、すべての ASK が `status: done` のときだけセッションとして対象になる。`ready`（ヒアリングを終え、実装を待つ ASK）は `done` ではないので、`ready` の ASK だけの slug は対象にならない。
 - 作業ディレクトリ（既定はカレント）。
 - `--force`（同じセッションの RETRO の作り直し。別セッションの RETRO には効かない）。
 - 判断があるときの ASK。回答を要件・受け入れ基準に反映済みなら、その範囲で蒸留する。
@@ -81,7 +81,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | 未解決の REVIEW が残る（must-fix の open、`question`、または `regression`） | 対象外 | 決定が変わりうるので、蒸留が古くなる。`regression` は fix 由来の回帰で、人が判断するまで止まっている |
 | REVIEW が無く SPEC だけ | 対象外 | 仕様が未確定で、片付ける段階ではない |
 | SPEC / REVIEW が無く、すべての ASK が `status: done` | 対象 | PdM がインラインで終えた小さな依頼も蒸留する。開始日は最古の ASK ファイル名日付 |
-| SPEC / REVIEW が無く、`done` でない ASK が残る | 対象外 | 未完了の対話を蒸留すると古くなる |
+| SPEC / REVIEW が無く、`done` でない ASK が残る（`ready` を含む） | 対象外 | 未完了の対話を蒸留すると古くなる。`ready` の ASK はまだ実装していない |
 | SPEC / REVIEW が解決済みで、`done` でない ASK が残る（cleanup は `ASK not done` で KEEP） | 対象 | 削除を止めるのは ASK だけで、蒸留は止めない。ASK は確度を書いて材料に含める |
 | 解決済み REVIEW の後に未レビュー SPEC がある | 対象外 | 仕様がまだ動く |
 | 同じタイトルの既存 RETRO がこのセッションを記録している（`sessions` / `session_id` が一致する、同じ開始日で記録済みの開始 SPEC / REVIEW が残っている、または旧 RETRO の `sources` が交差する） | スキップ（1セッションだけの RETRO は `--force` で作り直す。2セッション以上は `--force` でも作り直さない） | 過去の蒸留を黙って失わない |
@@ -89,7 +89,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | 同じタイトルの RETRO が日付違いで2本以上ある | 最古の1本へ統合してから処理 | 旧版の分割を1本にする。統合後は他のファイルを残さない |
 | 同じタイトルの RETRO が無い（`ichy-adr` が評価して消した後を含む） | 新規作成 | そのセッションの開始日で作る |
 | ASK が `status: done` | 材料に含める | 決定の理由が ASK に残る |
-| ASK が `status: abandoned` / `in-progress` | 材料に含める（確度を書く） | 未確定の決定を確定として書かない |
+| ASK が `status: abandoned` / `in-progress` / `ready` | 材料に含める（確度を書く） | 未確定の決定を確定として書かない |
 
 - RETRO の名前と `session_date` は、その RETRO が記録したセッションのうち最古の開始日（そのセッションの SPEC がある日付で、その日の SPEC / REVIEW のうち最小 `NNN` のファイルの日付。ASK は材料であり、開始日・タイトル・NNN を決めない。SPEC / REVIEW が1件も無いセッションだけ、最古の ASK 日付とその日の最小 NNN の ASK で開始点を決める）と slug で決まる。`session_id` はその最古のセッションの値で、`sessions` は記録した全セッションの値である。同 slug でセッション開始日が違っても同じ RETRO に追記する。別の日付で始まった同 slug のセッションを上書きしない。その日付に SPEC が無い、より後の REVIEW は直前のセッションの続きであり、開始日を動かさない。開始ファイルが残ったまま開始点が下がっても、同じ日付でより小さい NNN が後から足されたときだけ、記録済みの `session_id` を正として同じセッションとみなす（`session_date` も初回の値のまま）。開始ファイルを消した残りは別セッションであり、追記になる。ファイル一覧を残すと、cleanup で消えるファイルへの参照になる。
 - 新しい RETRO にセッションのファイルパスもファイル名も書かない。`sources` も書かない。

@@ -382,6 +382,26 @@ printf '%s\n' "$an_out" | awk -F'\t' '$1 == "ASK" && $2 == "pend" && $3 ~ /pend-
   fail "the in-progress ASK should follow its TARGET"
 printf '%s\n' "$an_out" | grep -qF 'onlyask' && fail "an ASK-only session with an in-progress ASK must not be listed"
 printf '%s\n' "$an_out" | grep -qF 'stillopen' && fail "an unresolved session must not be listed even with an in-progress ASK"
+# ready の ASK（実装を待つ記録）だけの slug は、終わったセッションではないので出さない
+mk_simple "$ans/2025-07-11-waiting-001-ASK.md" ready
+mk_simple "$ans/2025-07-11-waiting-002-ASK.md" done
+write_matching_retro "$ans" 2025-07-11 waiting
+ready_out="$("$LST" "$ans")"
+printf '%s\n' "$ready_out" | grep -qF 'waiting' && fail "an ASK-only session with a ready ASK must not be listed"
+ready_clean="$("$CR" "$ans")"
+[[ "$ready_clean" == *'2025-07-11-waiting-001-ASK.md  <- ASK not done (status=ready)'* ]] ||
+  fail "cleanup should keep the ready ASK-only session"
+rm -f "$ans"/2025-07-11-waiting-*-ASK.md "$an/.pistack/retrospecives/2025-07-11-waiting-RETRO.md"
+# SPEC と解決済み REVIEW がある slug の ready の ASK は done ではないので、TARGET と ASK 行に出る
+mk_simple "$ans/2025-07-12-readyspec-001-ASK.md" ready
+mk_simple "$ans/2025-07-12-readyspec-002-SPEC.md" implemented
+mk_review "$ans/2025-07-12-readyspec-003-REVIEW.md" fixed fixed
+rs_out="$("$LST" "$ans")"
+printf '%s\n' "$rs_out" | awk -F'\t' '$1 == "TARGET" && $2 == "readyspec" { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "a resolved session with a ready ASK should be a TARGET"
+printf '%s\n' "$rs_out" | awk -F'\t' '$1 == "ASK" && $2 == "readyspec" && $3 ~ /readyspec-001-ASK[.]md$/ { found = 1 } END { exit(found ? 0 : 1) }' ||
+  fail "the ready ASK should follow its TARGET"
+rm -f "$ans"/2025-07-12-readyspec-*
 # RETRO があっても ASK not done のまま残り、TARGET に出続ける（変更前の DELETE 行と同じ集合）
 write_matching_retro "$ans" 2025-07-07 pend
 an_after="$("$LST" "$ans")"
