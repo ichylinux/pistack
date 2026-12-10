@@ -379,9 +379,10 @@ claim は `<cwd>/.pistack/claims/<slug>.claim` にある。1つの slug につ�
 
 ```bash
 bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>
+bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイトル>"
 ```
 
-`<skill-dir>` は `ichy-mode` のディレクトリである。失敗したら stdout は `busy` で、終了コードは 0 ではない。子を起動しない。奪って続けるのは `acquire --steal` か、`ICHY_SESSION_STEAL` が `1` のときだけである。そのとき claim は自分のものに置き換わる。
+`<skill-dir>` は `ichy-mode` のディレクトリである。再開行、`choose` の行、ASK の行のように slug が出力に書かれているときは `--slug` にその slug を渡す。新しいタイトルで始めるときは `--title` にレビュータイトルを渡し、slug を手で作らない。slug だけが要るとき（同じ slug の ASK や cleanup の `--slug` を探すとき）は `bash <ichy-cleanup-dir>/scripts/session-slug.sh "<レビュータイトル>"` の1行の出力を使う。作成スクリプトのファイル名と claim の名前は、この slug と同じである。失敗したら stdout は `busy` で、終了コードは 0 ではない。子を起動しない。奪って続けるのは `acquire --steal` か、`ICHY_SESSION_STEAL` が `1` のときだけである。そのとき claim は自分のものに置き換わる。
 
 子のプロセスを起動する直前（「委譲の一言」のあと）に `session-claim.sh heartbeat --slug <slug> --child-running 1`、子が戻った直後に `--child-running 0` を実行する。正常終了、エラー、および EXIT / INT / TERM では `session-claim.sh release --slug <slug>` で解放する。1つのシェルで包むときは `session-claim.sh run --slug <slug> -- <command>` が、取得から EXIT / INT / TERM での解放までを行う。`cleanup` ステップを子に渡す直前に、slug を持っているときだけ `session-claim.sh release --slug <slug>` を実行し、そのステップの間は claim を持たない。`振り返り` は slug を持たないので release しない。削除対象は完了済みセッションなので、作業中の保護は不要。このステップでは heartbeat しない。子が戻ったあと、その slug は取り直さない。
 
