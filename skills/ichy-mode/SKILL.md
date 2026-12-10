@@ -254,6 +254,7 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
 候補は `<cwd>/.pistack/sessions/` の `*-ASK.md` である。
 `title` がレビュータイトルと同じで、`status` が `done` または `ready` のものを使う。
 複数あるときは `number` が最大のものを使う。
+この ASK は `bash <ichy-ask-dir>/scripts/find-ask.sh --title "<レビュータイトル>" --status done,ready` の1行（`<status>` TAB `<number>` TAB `<絶対パス>`）で決める。タイトルが同じとは、タイトルから作った slug とファイル名の slug が一致することである（大小文字や記号だけの違いは同じタイトルである）。exit 1 なら該当は無い。PdM はフロントマターを読んで比べない。
 その絶対パスを `判断:` に書き、子を起動する。一文は手順で最初の子を起動する直前の1回に出す。この段では出さない。
 序盤ゲートは PdM がインラインで実行する。
 `ichy-ask` を子のサブエージェントにしない。
@@ -273,7 +274,7 @@ PdM はコードを編集しない。REVIEW と SPEC は書かない。
    - 禁止。コミット、破壊的変更、範囲外。
 3. `指摘に対応して` では、状態が question の既存指摘を一覧に入れる。直すと振る舞いが変わる open の指摘も入れる。
 4. 一覧が空なら、ASK ファイルを作らない（ASK の行を選んだときは、この段を使わず、下の「ASK の行を選んだとき」に従う）。タスクの `判断:` は `なし` とする。決まっている事実は `前提:` に書く。事実が無ければ `前提: なし` とする。その後に子を起動する。一文は手順で最初の子を起動する直前の1回に出す。この段では出さない。
-5. 一覧が空でなければ、最初の質問より前に ASK を作る。同じ slug で `status: in-progress` の ASK があるときは、新しいファイルは作らず、その ASK に続きを書く。`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パスである。プロジェクトルートで実行する。`ichy-ask` のディレクトリへ移動しない。
+5. 一覧が空でなければ、最初の質問より前に ASK を作る。同じ slug で `status: in-progress` の ASK があるときは、新しいファイルは作らず、その ASK に続きを書く。その ASK は `bash <ichy-ask-dir>/scripts/find-ask.sh --title "<レビュータイトル>" --status in-progress` の1行の絶対パスである（複数あるときは `number` が最大のもの）。exit 1 なら新しく作る。`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パスである。プロジェクトルートで実行する。`ichy-ask` のディレクトリへ移動しない。
    - `bash <ichy-ask-dir>/scripts/new-ask-file.sh "<レビュータイトル>"` を、最初の質問より前に実行する。失敗したら質問を始めない。
    - 一覧は、ASK の `## 未解決・追加で聞きたいこと` に書いてから、チャットに1回だけ出して聞く。
    - 1問ずつ聞く。ユーザが「まとめて聞いて」と言ったときだけ、まとめて聞く。
@@ -370,7 +371,7 @@ stdout は `no open session`、`resume` の1行、`choose` と続く行、また
 - `implemented` は、レビューに入り、そのあと fix のループに入る。この再開でループ出口の `retro` を起動するのは、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼のときだけである。その3依頼は、RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。question が残って止まるときも retro も cleanup もしない。
 
 ASK が無い resume と、題名の無い `続き` でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。
-`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、序盤ゲートはやり直さない。この再開でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。`status: in-progress` なら、その ASK を続ける。別の ASK は作らない。同じ slug とは、再開行の slug と `*-ASK.md` のファイル名の slug が一致することである。
+`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、序盤ゲートはやり直さない。この再開でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。`status: in-progress` なら、その ASK を続ける。別の ASK は作らない。同じ slug とは、再開行の slug と `*-ASK.md` のファイル名の slug が一致することである。その ASK は `bash <ichy-ask-dir>/scripts/find-ask.sh --slug <slug> --status done,ready` と `find-ask.sh --slug <slug> --status in-progress` の出力で決める（どちらも `number` が最大の1件）。
 
 `busy` は、未完了が1件以上あり、そのすべてを他の実行が保持しているときである。1行目は `busy` だけである。続く各行は `busy`、状態、slug、再開ファイルの絶対パス、`host:owner` をタブでつないだものである。`host` は claim のホスト名、`owner` は claim のセッション ID である。子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）。`no open session` ではない。一部だけが保持されているときは、保持されていないセッションだけを、これまでどおり `resume` と `choose` の対象にする。ASK の行は、保持の有無にかかわらず一覧に出す。選んだときは「選択肢の提示」の `busy` の規則に従う。
 
