@@ -569,10 +569,13 @@ trap on_signal INT TERM
 # child is gone. A TERM from the parent can be lost (it may arrive before the
 # subshell installs its handlers, or TERM may be ignored on entry); with a
 # single `sleep $timeout_s` that kept dispatch waiting for the full timeout.
+# The clock is the SECONDS builtin, not `date`: a TERM that kills this subshell
+# while `$(date +%s)` runs leaves date writing to a closed pipe, and some date
+# implementations then print "write error: Broken pipe" to dispatch's stderr.
 (
-  deadline=$(( $(date +%s) + timeout_s ))
+  deadline=$(( SECONDS + timeout_s ))
   while kill -0 "$child" 2>/dev/null; do
-    if [[ "$(date +%s)" -ge "$deadline" ]]; then
+    if [[ "$SECONDS" -ge "$deadline" ]]; then
       break
     fi
     sleep 1
