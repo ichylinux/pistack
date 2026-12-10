@@ -243,7 +243,7 @@ has_text "$choices" '表の番号は、ASK の行が0件のときの番号であ
 has_text "$choices" 'ASK の行が k 件あるとき、表の番号（`振り返り` を含む）はすべて k だけ後ろにずれる。' 'ASK 番号のずれ'
 has_text "$choices" '依頼は `実装して` で、題名はその ASK の `title` である。' 'ASK 選んだときの依頼'
 has_text "$choices" '同じ slug の `status: in-progress` の ASK の続きから進め' 'ASK 序盤ゲートの続き'
-has_text "$choices" 'ASK の行を選んだときは、`busy` と `choose` を含むどの状態でも、その slug を `session-claim.sh acquire --slug <slug>` で取得できたときだけ序盤ゲートを始める。' 'ASK claim 全状態'
+has_text "$choices" 'ASK の行を選んだときは、`busy` と `choose` を含むどの状態でも、その slug を `session-claim.sh acquire --slug <slug>` で取得できたときだけ序盤ゲートを始める（`status: ready` の行では `execute` を起動する）。' 'ASK claim 全状態'
 has_text "$choices" '`--steal` は付けない。' 'ASK busy 奪わない'
 has_text "$choices" '`choose` で ASK の行を選んだときは、`choose` の停止（子を起動しない、序盤ゲートを始めない）の対象にしない。' 'ASK choose 例外'
 has_text "$choices" '番号以外の自由記述は、セッション行の slug か絶対パスに一致するときだけその行を選ぶ。ASK の行は自由記述では選ばず、番号で選ぶ。' 'choose 自由記述と ASK の行'
