@@ -444,6 +444,19 @@ if command -v pgrep >/dev/null 2>&1; then
   fi
 fi
 
+# --- a lost TERM to the watcher does not hold dispatch until --timeout -----
+# TERM ignored on entry is inherited by the watcher, so the parent's
+# `kill -TERM "$watcher"` is a no-op. The watcher must still end by itself
+# once the child is gone (it used to sleep the full --timeout).
+set +e
+start=$SECONDS
+(trap '' TERM; exec bash "$D" review --title t --task "x" --timeout 40) >/dev/null 2>"$tmpd/e-lost"; ec=$?
+took=$((SECONDS - start))
+set -e
+assert_status 0 "$ec" "lost watcher TERM still exits 0"
+[[ "$took" -lt 10 ]] || fail "lost watcher TERM held dispatch for ${took}s"
+if grep -q "timed out" "$tmpd/e-lost"; then fail "lost watcher TERM reported a timeout"; fi
+
 # --- timeout kills the child's subprocesses too (setsid group kill) --------
 if command -v pgrep >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1; then
   set +e

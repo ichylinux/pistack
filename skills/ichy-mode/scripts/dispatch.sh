@@ -565,12 +565,19 @@ on_signal() {
 }
 trap on_signal INT TERM
 
+# The watcher polls instead of one long sleep, so it ends on its own once the
+# child is gone. A TERM from the parent can be lost (it may arrive before the
+# subshell installs its handlers, or TERM may be ignored on entry); with a
+# single `sleep $timeout_s` that kept dispatch waiting for the full timeout.
 (
-  sleeper=""
-  trap 'if [[ -n "$sleeper" ]]; then kill "$sleeper" 2>/dev/null; fi; exit 0' TERM INT
-  sleep "$timeout_s" &
-  sleeper=$!
-  wait "$sleeper" || exit 0
+  deadline=$(( $(date +%s) + timeout_s ))
+  while kill -0 "$child" 2>/dev/null; do
+    if [[ "$(date +%s)" -ge "$deadline" ]]; then
+      break
+    fi
+    sleep 1
+  done
+  kill -0 "$child" 2>/dev/null || exit 0
   : >"$marker"
   terminate_child TERM
   n=0
