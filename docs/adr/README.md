@@ -176,7 +176,9 @@
 | ichy-setup のホスト別設定 | [ADR-011](setup.md#adr-011-プールがあるロールの単一値フィールドは、プールの先頭を返す) | プールがあるロールの単一値フィールドは、プールの先頭を返す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-012](setup.md#adr-012-ichy-setup-はロールごとの1問で候補を複数選べるようにする) | ichy-setup はロールごとの1問で候補を複数選べるようにする | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-013](setup.md#adr-013-launch-の既定ホストを検出したホストにする) | launch の既定ホストを検出したホストにする | accepted | setup.md |
-| ichy-setup のホスト別設定 | [ADR-014](setup.md#adr-014-modelsconf-のモデル候補はロールごとのプール-role_pool-に統一し、一次モデルは先頭エントリで決める) | models.conf のモデル候補はロールごとのプール `<role>_pool` に統一し、一次モデルは先頭エントリで決める | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-014](setup.md#adr-014-modelsconf-のモデル候補はロールごとのプール-role_pool-に統一し、一次モデルは先頭エントリで決める（要素は-providermodel-だけ）) | models.conf のモデル候補はロールごとのプール `<role>_pool` に統一し、一次モデルは先頭エントリで決める（要素は provider/model だけ） | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-015](setup.md#adr-015-実在しないプール要素は、保存時に拒否せず、列を返す時点で外す) | 実在しないプール要素は、保存時に拒否せず、列を返す時点で外す | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-016](setup.md#adr-016-使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する) | 使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-001](title.md#adr-001-io-は-nodefs-の-default-export-のプロパティ経由で呼ぶ) | IO は node:fs の default export のプロパティ経由で呼ぶ | accepted | title.md |
