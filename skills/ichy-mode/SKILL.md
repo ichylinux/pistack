@@ -278,11 +278,11 @@ PdM はコードを編集しない。REVIEW と SPEC は書かない。
    - 各回答は、その場で `bash <ichy-ask-dir>/scripts/append-ask-answer.sh` により記録する。番号で答えられたときは、選んだ選択肢の名前を回答として書く。
    - 範囲、振る舞い、受け入れ基準、検証のいずれかを変える追加だけ、一覧に足してから序盤ゲートを出る。それ以外の追加はメモにし、新しい質問にしない。
 6. execute、review、fix は、ASK を閉じるまで起動しない。閉じる status は、ゲートのあとに `execute` が SPEC を作るかどうかで決める。
-   - `実装して` と `仕様だけ先に`（実装に進むゲート）は、`bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready` が exit 0 になるまで待つ。`ready` は、ヒアリングを終え、実装を待つ ASK である。`execute` がその ASK から SPEC を作ったときに `done` にする。
-   - `レビューして直して` と `指摘に対応して` は SPEC を作らないので、`bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status done` が exit 0 になるまで待つ。
-   - 実装すべき内容があるかどうかは、PdM がゲートの回答の内容で判断する。pistack を実行しているアプリとして対応すべきことが明らかでなければ、ユーザに1問だけ確認する。
+   - 閉じ方は、PdM がゲートの回答の内容で判断する。回答に、このあと `execute` が SPEC にして実装する内容があれば `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready`、無ければ `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status done` を実行し、exit 0 になるまで待つ。`ready` は、ヒアリングを終え、実装を待つ ASK である。`execute` がその ASK から SPEC を作ったときに `done` にする。
+   - `実装して` と `仕様だけ先に`（実装に進むゲート）は、通常 `ready` である。`レビューして直して` と `指摘に対応して` は SPEC を作らないので、通常 `done` である。依頼の経路ではなく、回答の内容が決める。
+   - どちらにするかが明らかでないとき（pistack を実行しているアプリとして対応すべきことが明らかでないとき）は、ユーザに1問だけ確認する。
    - ユーザが序盤ゲートを打ち切ったら、`bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status abandoned` を実行する。子を起動しない。席を外せる一言も出さない。未回答の項目を報告する。
-   - ユーザに質問を戻すのは、この打ち切りだけである。
+   - ユーザに質問を戻すのは、この打ち切りと、上の閉じ方の確認だけである。
 7. 「任せる」と「現状維持」は回答である。記録する。未回答のまま残さない。
 8. ASK を作ったあとの子には、`判断:` にその ASK の絶対パスを渡す。`仕様だけ先に` のあとの `実装して` も、同じ ASK を渡す。序盤ゲートはやり直さない。
 
