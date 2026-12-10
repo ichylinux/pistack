@@ -69,6 +69,23 @@ printf 'u2\n' >>"$repo/u.txt"
 verify
 [[ "$ec" -eq 1 && "$out" == $'main=changed\nchanged=untracked' ]] || fail "a rewritten untracked file is detected ($ec $out)"
 
+bash "$ARENA" snapshot --run "$run" >/dev/null
+
+# .pistack/ の未追跡ファイル（claim の heartbeat、利用上限の状態ファイル）の作成や書き換えは改変ではない
+mkdir -p "$repo/.pistack/claims"
+printf 'heartbeat_at=1\nchild_running=1\n' >"$repo/.pistack/claims/foo.claim"
+bash "$ARENA" snapshot --run "$run" >/dev/null
+printf 'heartbeat_at=2\nchild_running=0\n' >"$repo/.pistack/claims/foo.claim"
+printf 'failed X\n' >"$repo/.pistack/claims/fallback-foo-fix-1.state"
+verify
+[[ "$ec" -eq 0 && "$out" == "main=unchanged" ]] || fail "changes under .pistack/ are not a change of the main tree ($ec $out)"
+
+# .pistack/ の外の未追跡ファイルは、従来どおり改変として検出する
+printf 'x\n' >"$repo/outside.txt"
+verify
+[[ "$ec" -eq 1 && "$out" == *"main=changed"* ]] || fail "an untracked file outside .pistack/ is still detected ($ec $out)"
+rm -f "$repo/outside.txt"
+
 grep -qF 'arena.sh snapshot --run <dir>' "$HOSTS" || fail "HOSTS.md C4 must call arena.sh snapshot"
 grep -qF 'arena.sh verify-main --run <dir>' "$HOSTS" || fail "HOSTS.md C5 must call arena.sh verify-main"
 

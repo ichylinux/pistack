@@ -545,12 +545,14 @@ hash_stdin() {
 }
 
 # main_state <repo>: three lines, porcelain=<hash> diff=<hash> untracked=<hash>
+# .pistack/ is excluded from all three, as in the candidate patches: the claim
+# heartbeat and the fallback state files change there while candidates run.
 main_state() {
   local repo="$1" f
-  printf 'porcelain=%s\n' "$(git -C "$repo" status --porcelain=v1 -uall | hash_stdin)"
-  printf 'diff=%s\n' "$(git -C "$repo" diff HEAD | hash_stdin)"
+  printf 'porcelain=%s\n' "$(git -C "$repo" status --porcelain=v1 -uall -- . ':(exclude).pistack' | hash_stdin)"
+  printf 'diff=%s\n' "$(git -C "$repo" diff HEAD -- . ':(exclude).pistack' | hash_stdin)"
   printf 'untracked=%s\n' "$(
-    git -C "$repo" ls-files -o --exclude-standard -z | while IFS= read -r -d '' f; do
+    git -C "$repo" ls-files -o --exclude-standard -z -- . ':(exclude).pistack' | while IFS= read -r -d '' f; do
       printf '%s\n' "$f"
       if [[ -f "$repo/$f" && ! -L "$repo/$f" ]]; then
         hash_stdin <"$repo/$f"
