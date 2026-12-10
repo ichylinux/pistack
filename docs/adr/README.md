@@ -147,6 +147,10 @@
 | レビューレポートの探索と旧形式 | [ADR-004](review-reports.md#adr-004-ソースのコメントにレビュー-id-を残さない) | ソースのコメントにレビュー ID を残さない | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-005](review-reports.md#adr-005-回帰か新規かはレビュアーが分類し、回帰を-状態-regression-と書く) | 回帰か新規かはレビュアーが分類し、回帰を `状態: regression` と書く | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-006](review-reports.md#adr-006-regression-は数の対象外の打ち切りマーカーとし、片付け側では未解決として扱う) | regression は数の対象外の打ち切りマーカーとし、片付け側では未解決として扱う | accepted | review-reports.md |
+| レビューレポートの探索と旧形式 | [ADR-007](review-reports.md#adr-007-重要度を-critical--high--medium-の3段にし、low--info-を新しいレポートに書かない) | 重要度を critical / high / medium の3段にし、low / info を新しいレポートに書かない | accepted | review-reports.md |
+| レビューレポートの探索と旧形式 | [ADR-008](review-reports.md#adr-008-指摘には具体的な失敗シナリオを必須にする) | 指摘には具体的な失敗シナリオを必須にする | accepted | review-reports.md |
+| レビューレポートの探索と旧形式 | [ADR-009](review-reports.md#adr-009-テスト観点の「必ず1件以上出す」をやめ、シナリオ基準に揃える) | テスト観点の「必ず1件以上出す」をやめ、シナリオ基準に揃える | accepted | review-reports.md |
+| レビューレポートの探索と旧形式 | [ADR-010](review-reports.md#adr-010-読み取り側スクリプトの判定は変えず、旧レポートの-low--info-を後方互換で読む) | 読み取り側スクリプトの判定は変えず、旧レポートの low / info を後方互換で読む | accepted | review-reports.md |
 | セッションの排他（claim） | [ADR-001](session-claim.md#adr-001-並列対策の範囲は「再開先の選択・採番の衝突防止・排他」のすべてとする) | 並列対策の範囲は「再開先の選択・採番の衝突防止・排他」のすべてとする | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-002](session-claim.md#adr-002-生存判定は-pid-を近道に、heartbeat-ttl-30分を基本にし、子の実行中は失効しても自動で奪わない) | 生存判定は pid を近道に、heartbeat TTL 30分を基本にし、子の実行中は失効しても自動で奪わない | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-003](session-claim.md#adr-003-未完了がすべて他端末に握られているときは-busy-で止まり、子を起動しない) | 未完了がすべて他端末に握られているときは busy で止まり、子を起動しない | accepted | session-claim.md |
