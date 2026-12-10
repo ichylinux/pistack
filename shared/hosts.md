@@ -4,7 +4,13 @@ pistack のスキルは3つのホストで動く。呼び出し記法・子の�
 
 ## ホスト判定（この順で1つに決める）
 
-`ichy-models.sh detect_host` と同じ順序で、上から見て最初に一致したものを使う。
+判定は次のコマンドの1行の出力（`pi` / `cursor` / `claude`）である。PdM は子を起動する前に1回だけ実行し、その値で分岐する。env を自分で読んで表を手で評価しない。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
+
+```bash
+bash <ichy-setup-dir>/scripts/ichy-models.sh host
+```
+
+下の表は、このコマンド（内部の `detect_host`）が見る順序の説明である。上から見て最初に一致したものが出る。
 
 | 順序 | 信号 | 結果 |
 | --- | --- | --- |
