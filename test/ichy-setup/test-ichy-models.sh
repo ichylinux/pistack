@@ -913,6 +913,44 @@ assert_eq "pi --provider cursor --model claude-opus-5.5@300k" \
 assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "launch reads the model list once"
 assert_contains "$(cat "$pf")" "implementer_pool=alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
   "reading the pool does not rewrite the stored value"
+# NFR-001: get and show also read the model list at most once per process
+for field in pool provider model; do
+  : >"$tmpd/pi-list.calls"
+  PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" \
+    bash "$S" get implementer "$field" >/dev/null
+  assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "get implementer $field reads the model list once"
+done
+: >"$tmpd/pi-list.calls"
+PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" \
+  bash "$S" show >"$tmpd/pool-show.out"
+assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "show reads the model list once"
+# show: the pi table uses the first listed entry; the pool row keeps the stored value
+assert_eq "cursor claude-opus-5.5@300k -" \
+  "$(awk '$1 == "implementer" { print $2, $3, $4; exit }' "$tmpd/pool-show.out")" \
+  "show prints the first listed entry as the primary"
+assert_contains "$(cat "$tmpd/pool-show.out")" \
+  "implementer  alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "show prints the stored pool as is"
+
+# a model list that is only a header drops every entry: the pool reads as unset
+cat >"$tmpd/bin/pi-header" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--list-models" ]]; then
+  printf 'provider model context max-out thinking images\n'
+  exit 0
+fi
+exit 1
+FAKE
+chmod +x "$tmpd/bin/pi-header"
+set +e
+ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool >/dev/null 2>&1
+ec=$?
+set -e
+assert_status 1 "$ec" "a header-only model list leaves no usable pool"
+assert_eq "single" "$(ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer provider)" \
+  "a header-only model list falls back to the single provider"
+assert_eq "single-model" "$(ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer model)" \
+  "a header-only model list falls back to the single model"
 
 # AC-005: a pool with no listed entry counts as no pool
 printf '[pi]\nimplementer_pool=alpha/gone,gamma/gone@300k\nimplementer_provider=solo\nimplementer_model=solo-model\nimplementer_thinking=low\n' >"$pf"
