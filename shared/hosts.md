@@ -81,7 +81,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 `provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。`inherit` は未設定と同じ扱いで argv に入れない。
 
-候補は `pi --list-models` で確認する。`ichy-models.sh set ... --check` は `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名と `--name` の実候補の2段で1件ずつ確定する。
+候補は `pi --list-models` で確認する。`ichy-models.sh set ... --check` は `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。`--annotate` を `--name` と一緒に渡すと、3列目に家族と種類を出す（`.`→`-`、先頭の `claude-` を除き、`:fast`/`:slow`/`@<n>k` を種類として分ける）。候補は減らない。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名を複数選び、選んだモデル名ごとに `--name` の実候補も複数選ぶ2段でプールを作る。同じモデル名を別の provider から選んでよい。
 
 ### Cursor
 

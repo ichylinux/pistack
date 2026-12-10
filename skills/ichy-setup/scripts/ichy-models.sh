@@ -9,7 +9,7 @@
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
-#   ichy-models.sh candidates [--name N] [--provider P] [--host H]
+#   ichy-models.sh candidates [--name N] [--provider P] [--annotate] [--host H]
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute, ichy-fix) /
 #        reviewer (ichy-review) / techlead (ichy-retrospective) / staff (ichy-cleanup)
@@ -55,7 +55,12 @@
 # candidates is pi only. It reads `pi --list-models` (line 1 is the header) and
 # prints model names, not invented ids. One name is one line, with the providers
 # that offer it on that same line. --provider prints that provider's real model
-# ids. --name prints each real candidate as provider and model id. Cursor and
+# ids. --name prints each real candidate as provider and model id. --annotate
+# adds a third column to --name: the family of the id (lowercased, the last
+# path segment, a leading ~ and claude- removed, . turned into -, and the
+# :fast/:slow/:free/:tee and @<n>k suffixes taken out) plus those suffixes.
+# That makes two spellings of one model visible without dropping a candidate.
+# Cursor and
 # Claude Code have no list CLI, so candidates exits 3 there. A missing pi, or a
 # failing `pi --list-models`, also exits 3.
 # The model name is the model id with a leading ~ removed, the segment after the
@@ -215,9 +220,11 @@ place_of_key() { # <key> <current-section-or-empty>
 
 # Values come from a shell-like file but are never sourced. Restrict them to a
 # safe token set so a hand-edited config cannot smuggle in an argv option.
+# A leading - stays out. ~ is allowed: `pi --list-models` lists real ids such as
+# ~z-ai/glm-flash-latest, and a candidate must be storable.
 check_token() { # <value>
   case "$1" in
-    -* | *[!A-Za-z0-9._:/@+-]*) return 1 ;;
+    -* | *[!A-Za-z0-9._:/@+~-]*) return 1 ;;
   esac
   return 0
 }
@@ -1272,7 +1279,7 @@ cmd_validate() {
 }
 
 cmd_candidates() {
-  local provider="" name="" name_lc="" pi_bin list_out mode rows
+  local provider="" name="" name_lc="" annotate=0 pi_bin list_out mode rows
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --provider)
@@ -1293,11 +1300,18 @@ cmd_candidates() {
         name="${1#*=}"
         shift
         ;;
+      --annotate)
+        annotate=1
+        shift
+        ;;
       *)
         die "unknown argument: $1"
         ;;
     esac
   done
+  if [[ "$annotate" == "1" && -z "$name" ]]; then
+    die "--annotate needs --name"
+  fi
   if [[ -n "$provider" ]]; then valid_token "provider" "$provider"; fi
   if [[ -n "$name" ]]; then
     valid_token "name" "$name"
@@ -1328,7 +1342,28 @@ cmd_candidates() {
     mode="names"
   fi
 
-  rows="$(awk -v want_name="$name_lc" -v want_prov="$provider" -v mode="$mode" '
+  rows="$(awk -v want_name="$name_lc" -v want_prov="$provider" -v mode="$mode" -v annotate="$annotate" '
+    function model_family(raw,    s, n, parts, ctx, sp, tags) {
+      s = raw
+      if (substr(s, 1, 1) == "~") s = substr(s, 2)
+      n = split(s, parts, "/")
+      s = parts[n]
+      s = tolower(s)
+      tags = ""
+      if (match(s, /:(fast|slow|free|tee)$/)) {
+        sp = substr(s, RSTART + 1)
+        s = substr(s, 1, RSTART - 1)
+      }
+      if (match(s, /@[0-9]+[km]$/)) {
+        ctx = substr(s, RSTART + 1)
+        s = substr(s, 1, RSTART - 1)
+      }
+      if (ctx != "") tags = ctx
+      if (sp != "") tags = (tags == "") ? sp : tags ", " sp
+      sub(/^claude-/, "", s)
+      gsub(/\./, "-", s)
+      return (tags == "") ? s : s ", " tags
+    }
     function model_name(raw,    s, n, i, parts, token, prefix, letters, ch) {
       s = raw
       if (substr(s, 1, 1) == "~") s = substr(s, 2)
@@ -1363,8 +1398,10 @@ cmd_candidates() {
       name = model_name($2)
       if (name == "") next
       if (want_name != "" && name != want_name) next
-      if (mode == "pairs") print $1 "\t" $2
-      else print name "\t" $1
+      if (mode == "pairs") {
+        if (annotate == "1") print $1 "\t" $2 "\t" model_family($2)
+        else print $1 "\t" $2
+      } else print name "\t" $1
     }
   ' <<<"$list_out")"
   [[ -n "$rows" ]] || return 0

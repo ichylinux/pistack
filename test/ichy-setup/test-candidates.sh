@@ -93,6 +93,40 @@ assert_eq "$expected" "$normloc" "output is locale independent"
 eq="$(ICHY_PI="$tmpd/pi" bash "$S" candidates --name=opus --provider=commandcode --host pi)"
 assert_eq $'commandcode\tclaude-opus-4-8' "$eq" "--opt=value forms match the spaced forms"
 
+# AC-007: --annotate は家族と種類を3列目に出す。候補は減らさない
+cat >"$tmpd/pi3" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--list-models" ]]; then
+  printf 'provider model context\n'
+  printf 'cursor composer 1\n'
+  printf 'cursor composer-2.5:slow 1\n'
+  printf 'cursor composer-2-5:fast 1\n'
+  printf 'cursor claude-opus-4.7@300k:slow 1\n'
+  printf 'commandcode claude-opus-4-7 1\n'
+  printf 'openrouter x-ai/grok-4.5 1\n'
+  exit 0
+fi
+exit 1
+FAKE
+chmod +x "$tmpd/pi3"
+ann="$(ICHY_PI="$tmpd/pi3" bash "$S" candidates --name composer --annotate --host pi)"
+expected=$'cursor\tcomposer\tcomposer\ncursor\tcomposer-2-5:fast\tcomposer-2-5, fast\ncursor\tcomposer-2.5:slow\tcomposer-2-5, slow'
+assert_eq "$expected" "$ann" "--annotate adds the family and its tags"
+plain="$(ICHY_PI="$tmpd/pi3" bash "$S" candidates --name composer --host pi)"
+expected=$'cursor\tcomposer\ncursor\tcomposer-2-5:fast\ncursor\tcomposer-2.5:slow'
+assert_eq "$expected" "$plain" "--annotate is optional and changes no candidate"
+op="$(ICHY_PI="$tmpd/pi3" bash "$S" candidates --name opus --annotate --host pi)"
+expected=$'commandcode\tclaude-opus-4-7\topus-4-7\ncursor\tclaude-opus-4.7@300k:slow\topus-4-7, 300k, slow'
+assert_eq "$expected" "$op" "--annotate folds dots, claude-, @ctx and :speed"
+gk="$(ICHY_PI="$tmpd/pi3" bash "$S" candidates --name grok --annotate --host pi)"
+assert_eq $'openrouter\tx-ai/grok-4.5\tgrok-4-5' "$gk" "--annotate keeps the last path segment only"
+set +e
+ICHY_PI="$tmpd/pi3" bash "$S" candidates --annotate --host pi >"$tmpd/out" 2>"$tmpd/err"
+ec=$?
+set -e
+assert_status 2 "$ec" "--annotate without --name exits 2"
+grep -qF -- '--annotate needs --name' "$tmpd/err" || fail "--annotate without --name should say why"
+
 # AC-004: cursor and claude have no list CLI and do not run pi
 for host in cursor claude; do
   marker="$tmpd/mark-$host"

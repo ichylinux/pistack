@@ -16,11 +16,12 @@ has() { # <file> <fixed string> <msg>
   grep -qF -- "$2" "$1" || fail "$3 (missing in ${1#"$ROOT"/}: $2)"
 }
 
-# AC-007..AC-010: 候補は1件ずつ確定し、確定した順のプールになる。数件に絞らない。
-has "$SETUP" '1件ずつ確定する' "ichy-setup confirms one candidate at a time"
+# AC-007..AC-010: 候補は第1段と第2段の両方でカンマ区切りの複数選択ができ、選んだ順がプールになる。数件に絞らない。
+has "$SETUP" '第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる' "ichy-setup lets the user pick several at both steps"
+has "$SETUP" '選んだ順がプールの順である' "ichy-setup keeps the picked order as the pool order"
 has "$SETUP" 'candidates` のモデル名を全件' "ichy-setup lists every model name"
 has "$SETUP" 'candidates --name' "ichy-setup lists the real candidates of one name"
-has "$SETUP" 'ここで終える' "ichy-setup can stop after the first confirmed entry"
+has "$SETUP" 'candidates --name "<選んだモデル名>" --annotate' "ichy-setup annotates the second step"
 has "$SETUP" '`pdm` は単一選択のまま、1件確定したところで終わる' "ichy-setup stops pdm after one entry"
 has "$SETUP" 'slug を推測して並べない' "ichy-setup does not invent slugs"
 has "$SETUP" 'どちらの聞き方かは `HOSTS.md` のモデル節に従う' "ichy-setup points the asking style at hosts.md"
@@ -31,11 +32,11 @@ if grep -qF '候補を数件に絞って提示する。全件を貼らない' "$
   fail "old shortlist instruction remains in ichy-setup"
 fi
 has "$SETUP" 'candidates` の出力を全件使う' "ichy-setup uses the full candidates output"
-has "$SETUP" 'slug を1件ずつ使う' "cursor and claude take one slug at a time"
+has "$SETUP" 'ユーザが書いた slug をそのまま使う' "cursor and claude take the slugs the user wrote"
 has "$SETUP" 'effort は聞かない' "ichy-setup does not ask for effort"
 has "$SETUP" 'ユーザが確定する値に `@<effort>` を明示したときだけ' "effort is stored only when the user wrote it"
 has "$SETUP" '候補を2件以上確定したら、確定した順にプール（列）として書く' "ichy-setup writes a pool in confirmation order"
-has "$SETUP" '| `candidates [--name N] [--provider P]` |' "ichy-setup's script table names candidates"
+has "$SETUP" '| `candidates [--name N] [--provider P] [--annotate]` |' "ichy-setup's script table names candidates"
 has "$SETUP" '候補を数件に絞ること' "ichy-setup forbids a shortlist"
 has "$SETUP" 'effort を聞くこと' "ichy-setup forbids asking for effort"
 has "$SETUP" 'プールの要素に `@<effort>` を付けること' "ichy-setup forbids an effort on a pool entry"
@@ -55,7 +56,9 @@ has "$HOSTS" '保存された列をそのまま返す' "hosts.md keeps the store
 has "$HOSTS" '`set --check` は要素の実在で拒否しない' "hosts.md says --check does not refuse pool entries"
 has "$MODE" '`@` はモデル ID の一部である（エフォートは持たない）' "ichy-mode reads @ as part of the model id"
 has "$SETUP" '一覧 CLI が無いホストの slug を推測して並べること' "ichy-setup forbids invented slug lists"
-has "$SETUP" '番号をカンマで並べて、一度に複数の候補を確定すること' "ichy-setup forbids comma selection"
+has "$SETUP" '`pdm` で番号をカンマで並べて複数選ぶこと' "ichy-setup keeps pdm to one pick"
+has "$SETUP" '同じモデル ID を別の provider から選んでよい' "ichy-setup allows one model id from several providers"
+has "$SETUP" '完全に同じ `provider/モデルID` の重複だけを取り除く' "ichy-setup drops only exact duplicates"
 # 手順5の単一値と親継承は残す
 has "$SETUP" '1件なら単一値として書き、同じロールのプールを空にする' "ichy-setup writes a single value for one candidate"
 has "$SETUP" '--<プールのフラグ> "<要素>, <要素>"' "ichy-setup writes pools through the host's pool flag"
@@ -92,8 +95,9 @@ has "$HOSTS" 'ichy-models.sh candidates' "hosts.md names the candidates command"
 has "$HOSTS" 'その provider の実モデル ID' "hosts.md describes --provider"
 has "$HOSTS" 'そのモデル名の実候補' "hosts.md describes --name"
 has "$HOSTS" '一覧 CLI が無い' "hosts.md says cursor and claude have no list CLI"
-has "$HOSTS" 'ichy-setup は pi で、`candidates` のモデル名と `--name` の実候補の2段で1件ずつ確定する' "hosts.md says pi asks in two steps"
-has "$SETUP" 'N件目の段の現在値を既存プールのN番目の要素とする' "ichy-setup fixes the current value of the Nth step"
+has "$HOSTS" 'ichy-setup は pi で、`candidates` のモデル名を複数選び' "hosts.md says pi asks in two steps"
+has "$HOSTS" '同じモデル名を別の provider から選んでよい' "hosts.md allows one model id from several providers"
+has "$SETUP" '現在のプール（無ければ単一値）の各要素のモデル名を含む行に `*` を付ける' "ichy-setup stars every current pool entry"
 has "$SETUP" '同じ要素について聞き直すのは1回だけである' "ichy-setup limits re-asking to once per element"
 
 echo "test-pool-docs: OK"

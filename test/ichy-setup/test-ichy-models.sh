@@ -54,6 +54,14 @@ assert_eq "$tmpd/xdg/pistack/models.conf" "$out" "path uses XDG_CONFIG_HOME"
 out="$(unset ICHY_SETUP_CONFIG XDG_CONFIG_HOME; HOME="$tmpd/home" bash "$S" path)"
 assert_eq "$tmpd/home/.config/pistack/models.conf" "$out" "path defaults to ~/.config"
 
+# pool には `pi --list-models` が出す ~ 始まりの実IDを書ける（candidate を保存できる）
+ICHY_SETUP_CONFIG="$tmpd/tilde.conf" bash "$S" set implementer --pool 'openrouter/~z-ai/glm-flash-latest' >/dev/null \
+  || fail "a pool entry with a leading ~ must be storable"
+assert_eq 'openrouter/~z-ai/glm-flash-latest' \
+  "$(ICHY_SETUP_CONFIG="$tmpd/tilde.conf" bash "$S" get implementer pool)" \
+  "the ~ entry round-trips through the pool"
+
+
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 assert_eq "$tmpd/models.conf" "$(bash "$S" path)" "path honors ICHY_SETUP_CONFIG"
 
