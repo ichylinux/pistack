@@ -20,7 +20,9 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 2. **レポートファイルを作る**
    ```bash
    bash <skill-dir>/scripts/new-review-file.sh "<レビュータイトル>"
+   bash <skill-dir>/scripts/new-review-file.sh "<レビュータイトル>" --supersede-previous   # 再レビュー
    ```
+   - 再レビュー（同タイトルの前回レポートがある）では `--supersede-previous` を付ける。スクリプトが前回レポート（同じ slug の superseded でない最新 REVIEW。NNN の順）を `superseded` にし、新しいレポートの `supersedes` に書く。stderr の `supersede: <前回の絶対パス>` が前回レポートであり、「再レビューの分類」で読む `## 対応ログ` もそのファイルである。`fix-log: yes` なら対応ログに記入がある。前回に `status:` 行が無いと exit 1 で何も作らない。
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
    - 出力されたパスを控える。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
    - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大40文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/sessions/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
@@ -123,7 +125,7 @@ claim は `<cwd>/.pistack/claims/<slug>.claim` にある。寿命は `heartbeat_
 
 ## 再レビューと引き継ぎ
 
-- 同じ題材を再レビューするときは新しい番号でファイルを作り、旧ファイルの `status` を `superseded`、新ファイルの `supersedes` に旧ファイル名を書く。`new-review-file.sh` は `supersedes` を書かず、旧レポートの `status` も変えない（旧レポートの `status` と新レポートの `supersedes` は自分で更新する）。
+- 同じ題材を再レビューするときは `new-review-file.sh "<レビュータイトル>" --supersede-previous` で新しい番号のファイルを作る。旧ファイルの `status` を `superseded`、新ファイルの `supersedes` に旧ファイル名を書くのはスクリプトである。手で書き換えない。フラグを付けないとき、`new-review-file.sh` は `supersedes` を書かず、旧レポートの `status` も変えない。
 - 別エージェントはレポートを読んで対応する。指摘本文は書き換えず、`## 対応ログ` に追記し、該当指摘の `状態` を `open` → `fixed` / `wontfix` / `question` に更新する。`regression` は ichy-fix が状態を変えない。人が判断して新しいレビューを作るまで、そのまま残す。
 - 依頼が「前回のレビューの対応確認」なら、既存レポートを読み、各 `R-###` の状態を検証して新しいレポートに結果を書く。
 - セッション（同じタイトル）の REVIEW がすべて解決済みになったら `ichy-cleanup` で `<cwd>/.pistack/sessions/` を掃除する。REVIEW と SPEC がまとめて削除され、未解決の REVIEW が残るセッションと、`superseded` 以外の SPEC を含むセッション（SPEC のみで未レビューのもの、解決済み REVIEW より後に作られたもの）は削除対象にならない。SPEC がすべて `superseded` の SPEC のみセッションは削除対象になる。

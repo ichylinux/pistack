@@ -395,7 +395,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 | --- | --- | --- |
 | レビューして | `review` | 終了する。残件と重要度を返す。序盤ゲートは走らない |
 | 指摘に対応して（既存レポート） | 序盤ゲート → レポート特定 → `fix` | `fix` が返ったら終了する。周回しない。question で止めない |
-| レビューして直して | 序盤ゲート → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | `list-findings.sh --must-fix` と `--regression` が両方空で抜けたら同タイトルで `retro` を1回だけ起動する。RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。初回レビューで既に空で `fix` を0回のときも起動する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。空でなければ最大3周。旧レポートが `superseded` か確認する。question で止めない。question が残って止まるときも retro も cleanup もしない |
+| レビューして直して | 序盤ゲート → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | `list-findings.sh --must-fix` と `--regression` が両方空で抜けたら同タイトルで `retro` を1回だけ起動する。RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。初回レビューで既に空で `fix` を0回のときも起動する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。空でなければ最大3周。旧レポートが `superseded` か確認する（`latest-session-file.sh` が新しいレポートを返す）。question で止めない。question が残って止まるときも retro も cleanup もしない |
 | 実装して（新機能・初回実装） | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 序盤ゲートを終えてから子を起動する。question で止めない。`list-findings.sh --must-fix` と `--regression` が両方空で抜けたら同タイトルで `retro` を1回だけ起動する。RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。初回レビューで既に空で `fix` を0回のときも起動する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。question が残って止まるときも retro も cleanup もしない。最大3周 |
 | セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 実装完了を依頼されたときだけ。ループ出口の `retro` を1回だけにし、`retro` を2回起動しない。最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空なら、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを `retro` に渡す。入力レポートもそのパスである。RETRO の保存を確認してから cleanup する。削除はそのタイトルのセッションだけである。`retro` が失敗したら cleanup しない。件数は再確認しない。must-fix が残るとき、または regression があるときは cleanup しない。最大3周 |
 | 仕様だけ先に | 序盤ゲート → `execute`（仕様のみ）→ `review` | 実装の `execute` は同じ ASK を `判断:` に渡す。序盤ゲートはやり直さない。SPEC のパスも引き継ぐ |
@@ -456,7 +456,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 
 - このプロセスは非対話である。`判断:` の行があるとき、子は question で止めない。値が ASK の絶対パスならその回答で閉じる。値が `なし` なら `現状維持` で閉じる。
 - `判断:` の行が無いときだけ、ユーザに聞きたいことを1つにまとめ、実行を止めて最終メッセージに question として返す。
-- 再レビューでは「前回のレポート `<path>` の各 R-### が解消したかを確認し、同タイトルで新しいレポートを作る」と明示する。
+- 再レビューでは「前回のレポート `<path>` の各 R-### が解消したかを確認し、同タイトルで新しいレポートを `new-review-file.sh --supersede-previous` で作る」と明示する。前回レポートが `superseded` になったかは、`latest-session-file.sh --slug <slug>` が新しいレポートを返すことで確かめる。
 - `fix` にはレポートのパスを必ず渡す。渡さないと子が別レポートを選ぶことがある。
 - ループ出口の `retro` では、対象と入力レポートに、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを書く。「ユーザは削除を承認済み」とは書かない。`--force` は書かない。
 - `実装して`、`レビューして直して`、およびセッション完了の `cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。`--force` は書かない。ドライランでユーザに戻らない。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。cleanup の `対象` はそのセッションの SPEC または REVIEW の絶対パスである。そのタイトルのセッションだけが削除対象になる。他タイトルと未解決セッションは消さない。RETRO は残す。`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない。`--force` は書かない。
