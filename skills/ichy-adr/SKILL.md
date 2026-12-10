@@ -1,17 +1,17 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, 正典にまとめて, 決定をドキュメントに). Only decisions whose background and reason explain why are written; a RETRO is deleted once it has been evaluated, including when every decision is judged unclear. It is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). Only decisions whose background and reason explain why are written; a RETRO is deleted once it has been evaluated, including when every decision is judged unclear. It is not a role of ichy-mode.
 ---
 
 # ichy-adr
 
-RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保存先は `docs/adr`。1ジャンル1ファイルに複数の ADR を置く。1つの RETRO が複数のジャンルに触れてよく、複数の RETRO が同じジャンルに触れてよい。
+RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は `docs/adr`。1ジャンル1ファイルに複数の ADR を置く。1つの RETRO が複数のジャンルに触れてよく、複数の RETRO が同じジャンルに触れてよい。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
 ## 原則
 
-- **正典は `docs/adr`。** `.pistack/` には書かない。索引は `docs/adr/README.md`。スクリプトがジャンル、ADR、見出し、状態、所在を自動更新する。ADR 列は、その ADR の見出しアンカーへの Markdown リンクである。所在列は相対パスのままである。手で編集しない。
+- **ADR の置き場所は `docs/adr`。** `.pistack/` には書かない。索引は `docs/adr/README.md`。スクリプトがジャンル、ADR、見出し、状態、所在を自動更新する。ADR 列は、その ADR の見出しアンカーへの Markdown リンクである。所在列は相対パスのままである。手で編集しない。
 - **ジャンル名は既存を最優先で再利用する。** 新しいジャンルは最後の手段で、スクリプトには `--new-genre` を渡す。既存ジャンルへの追記に `--new-genre` は渡さない。
 - **同じ規範はインプレースで書き換える。** 同じ ADR id を再度渡すと、その節だけを置き換える。superseded 連鎖は既定にしない。
 - **経緯は、二転三転が判断材料になるときだけ残す。** 残すときは `--history`。`--history` は `### 経緯` の全文置換である。過去の経緯も残すときは、既存の経緯を含めて渡す。後の書き換えで経緯フラグを省くと、既存の `### 経緯` は残る。消すときだけ `--clear-history`。
@@ -20,14 +20,14 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 - **消えるファイルを参照しない。** `--source` はパスにしない。RETRO の slug と `D-###` を空白区切りで書く。`source must not be a path` はスラッシュを拒否する。
 - **明確な決定だけを書く。** 背景と理由が「なぜその対応をしたか」を説明している決定だけを ADR にする。背景か理由が空の決定、理由が決定の言い換えだけの決定は書かない。
 - **評価の終わった RETRO は消す。** 明確が0件で丸ごと見送った RETRO も消す。評価が終わっていない RETRO は消さない。
-- **設定が無いときは正典だけを更新する。** 翻訳版は作らず、正典の索引に翻訳版へのリンクも足さない。
-- **設定があるときは、記録と違うジャンルファイルだけを訳す。** 正典の sha256 が `<repo>/.pistack/adr-translation.state` と一致し、翻訳版の同名ファイルがあるものは訳さない。全ファイルを毎回訳さない。翻訳版の冒頭にも末尾にも、正典の注記は付けない。
+- **設定が無いときは ADR だけを更新する。** 翻訳版は作らず、ADR の索引に翻訳版へのリンクも足さない。
+- **設定があるときは、記録と違うジャンルファイルだけを訳す。** 原本の sha256 が `<repo>/.pistack/adr-translation.state` と一致し、翻訳版の同名ファイルがあるものは訳さない。全ファイルを毎回訳さない。翻訳版の冒頭にも末尾にも、原本の注記は付けない。
 - コミット・プッシュはしない（依頼があったときだけ）。
 
 ## 入力
 
 - RETRO。既定は `<cwd>/.pistack/retrospecives/` の `YYYY-MM-DD-<slug>-RETRO.md`。パスを渡されたときはそのファイルだけ。
-- 正典ディレクトリ。既定は `<cwd>/docs/adr`。テストや試し書きは、このパスを一時ディレクトリにする。
+- ADR ディレクトリ。既定は `<cwd>/docs/adr`。テストや試し書きは、このパスを一時ディレクトリにする。
 - 判断があるときの ASK。回答はジャンルの再利用、インプレース、経緯、分割のしかたに既に反映されている。聞き直さない。
 
 ## 手順
@@ -42,8 +42,8 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    ```bash
    bash <skill-dir>/scripts/list-retros.sh
    ```
-   - 正典ディレクトリが無いときはジャンルは0件。ディレクトリは作らない。
-   - RETRO が0件なら正典を作らず、`0 retros` と報告して終わる。
+   - ADR ディレクトリが無いときはジャンルは0件。ディレクトリは作らない。
+   - RETRO が0件なら ADR を作らず、`0 retros` と報告して終わる。
 2. **決定を読む**
    ```bash
    bash <skill-dir>/scripts/parse-retro.sh <RETRO>
@@ -86,9 +86,9 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr
    ```
 7. **評価の終わった RETRO を消す**
-   - 手順2で全決定を評価し終え、`明確` の決定がすべて正典へ書けたとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
+   - 手順2で全決定を評価し終え、`明確` の決定がすべて ADR へ書けたとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
    - 各決定の `--source` は、RETRO の slug と `D-###` を空白区切りで渡す。`delete-retro.sh` は、ジャンルファイル（フラットファイルと分割後の part）の `- source:` が `<slug> <id>` を含むか、`--skipped` に渡した id であるときだけ消す。索引の行は根拠にしない。
-   - `--skipped` には、手順2で `不明確` と判定した `D-###` を空白区切りで渡す。不明確が無いときは渡さない。不明確な決定は正典に書かず、RETRO ごと片付ける。
+   - `--skipped` には、手順2で `不明確` と判定した `D-###` を空白区切りで渡す。不明確が無いときは渡さない。不明確な決定は ADR に書かず、RETRO ごと片付ける。
    - parse 失敗、symlink、id 重複、slug が無い、決定が0件、今回の `apply-adr.sh` の失敗、`--skipped` に RETRO へ無い id があるときは消さない。
    - 今回の `apply-adr.sh` が1つでも失敗したファイルは成功ではない。そのファイルは `delete-retro.sh` に渡さない。失敗で source が欠けたファイルは、渡しても消えない。
    - 入力に入っていない RETRO は消さない。
@@ -99,21 +99,21 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。不明確な id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。列挙が失敗したときは何も消さない。
    - `retrospecives` ディレクトリ自体は消さない。`git rm` はしない。
 8. **翻訳版を同期する**
-   - 設定が無いときは、この手順を行わない。正典の更新と索引は従来どおりである。
-   - 正典ディレクトリが無いときも、この手順を行わない。
+   - 設定が無いときは、この手順を行わない。ADR の更新と索引は従来どおりである。
+   - ADR ディレクトリが無いときも、この手順を行わない。
    - 設定の読み取りは兄弟スキル `ichy-setup` の `adr-config.sh` に依存する。`<skill-dir>/../ichy-setup` が無い配布では翻訳設定は読めない。
    - 設定の有無は次で読む。出力が `absent` なら設定が無い。3行は `canonical_lang`、`translation_lang`、`translation_dir` である。
    ```bash
    bash <skill-dir>/../ichy-setup/scripts/adr-config.sh show --root <cwd>
    ```
-   - 対象一覧にあるファイルだけを訳す。各行は正典 `docs/adr` からの相対パスである。空ならジャンルファイルは訳さない。
+   - 対象一覧にあるファイルだけを訳す。各行は `docs/adr` からの相対パスである。空ならジャンルファイルは訳さない。
    ```bash
    bash <skill-dir>/scripts/list-translation-targets.sh --docs <cwd>/docs/adr --root <cwd>
    ```
    - 訳すのはこのスキルの実行者である。スクリプトは本文を翻訳しない。
-   - 正典ファイルを読み、`translation_dir` の同じ相対パスへ書く。親ディレクトリが無ければ `0755` で作る。ファイルは `0644` にする。symlink には書かない。
+   - 原本のファイルを読み、`translation_dir` の同じ相対パスへ書く。親ディレクトリが無ければ `0755` で作る。ファイルは `0644` にする。symlink には書かない。
    - ADR id、`- id:`、`- status:` の値、`- source:`、`slug:`、見出しの段は変えない。ジャンルの表示名、`#` の題、見出しの文言、背景・決定・理由・影響・経緯の本文は `translation_lang` にする。フィールド名の「背景」「決定」「理由」「影響」「経緯」は訳してよい。
-   - 正典の注記は付けない。冒頭にも末尾にも書かない。
+   - 原本の注記は付けない。冒頭にも末尾にも書かない。
    - 1ファイル書き終えるたびに、その相対パスを記録する。翻訳版ファイルが無いパスは記録しない。
    ```bash
    bash <skill-dir>/scripts/record-translation.sh --docs <cwd>/docs/adr --root <cwd> --file <相対パス>
@@ -122,7 +122,7 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
    ```bash
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/<translation_dir> --root <cwd> --labels en
    ```
-   - そのあと正典の索引を再生成し、翻訳版 README へのリンクを残す。
+   - そのあと ADR の索引を再生成し、翻訳版 README へのリンクを残す。
    ```bash
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr --root <cwd>
    ```
@@ -141,17 +141,17 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 | 背景か理由が空、または決定の言い換えで、なぜかが読めない | `不明確`。書かない。補完しない |
 | `明確` が0件 | 丸ごと見送る。`apply-adr.sh` を呼ばない。RETRO は消す |
 | 1ファイルでは単位が追えない | `split-genre.sh`。件数と行数では決めない |
-| RETRO が0件 | 正典を作らない。何も消さない |
+| RETRO が0件 | ADR を作らない。何も消さない |
 | 評価の終わった RETRO（`明確` が0件の丸ごと見送りを含む） | そのファイルだけを消す |
 | parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、`--skipped` に RETRO へ無い id | そのファイルは消さない |
-| 設定が無い | 翻訳しない。正典の索引に翻訳版リンクを足さない |
+| 設定が無い | 翻訳しない。ADR の索引に翻訳版リンクを足さない |
 | 設定があり、ハッシュが一致し翻訳版がある | そのファイルは訳さない |
-| 設定があり、翻訳版が無い、または正典のバイト列が記録と違う | そのファイルだけ訳す |
-| 翻訳版の本文 | 実行者が訳す。正典の注記は付けない |
+| 設定があり、翻訳版が無い、または原本のバイト列が記録と違う | そのファイルだけ訳す |
+| 翻訳版の本文 | 実行者が訳す。原本の注記は付けない |
 
 - ジャンルの並びは slug のバイト順、同じジャンル内は ADR 番号順。
 - 新規ディレクトリは `0755`、書いたファイルは `0644`。既存ディレクトリのモードは変えない。
-- symlink の正典ディレクトリ、ジャンル、RETRO は `refusing symlink` で拒否する。
+- symlink の ADR ディレクトリ、ジャンル、RETRO は `refusing symlink` で拒否する。
 
 ## やらないこと
 
@@ -161,13 +161,13 @@ RETRO の決定を、将来参照する正典の ADR にまとめ上げる。保
 - ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
 - 根拠の無い決定の補完。依頼なしのコミット・プッシュ。
 - この作業の試し書きで、リポジトリの `docs/adr` に実データの ADR を置くこと。
-- 設定が無いときの翻訳。翻訳版への正典の注記。内容が変わっていないジャンルファイルの再翻訳。
-- 翻訳本文をスクリプトで作ること。正典から消えたジャンルの翻訳版ファイルを削除すること。
+- 設定が無いときの翻訳。翻訳版への原本の注記。内容が変わっていないジャンルファイルの再翻訳。
+- 翻訳本文をスクリプトで作ること。原本から消えたジャンルの翻訳版ファイルを削除すること。
 
 ## 要約（12行以内）
 
 ```text
-正典: /abs/path/to/docs/adr/README.md
+ADR: /abs/path/to/docs/adr/README.md
 状態: updated | unchanged | 0 retros
 入力: RETRO n / 決定 n（明確 n / 不明確 n）
 ジャンル: n（新規 n / 再利用 n）
@@ -175,16 +175,16 @@ ADR: 追加 n / 書き換え n
 分割: なし / <genre>
 翻訳: なし | <n>
 未解決: なし
-次: 索引を読んで正典を確認
+次: 索引を読んで ADR を確認
 ```
 
-- 設定が無いとき、または正典を作らないときは `翻訳: なし`。設定があるときは、この実行で訳して記録したファイル数を `<n>` にする。
+- 設定が無いとき、または ADR を作らないときは `翻訳: なし`。設定があるときは、この実行で訳して記録したファイル数を `<n>` にする。
 
-- 正典本文は貼らない。求められたときだけ該当節を出す。
-- 入力が0件のときは `正典:` を書かず、状態を `0 retros` にする。
+- ADR 本文は貼らない。求められたときだけ該当節を出す。
+- 入力が0件のときは `ADR:` を書かず、状態を `0 retros` にする。
 
 ## 引き継ぎ
 
-- 正典を読むのは、依頼の判断に要るときだけにする。報告のためだけに読み直さない。
-- セッション終了時の RETRO が、PdM の既に見ている正典と矛盾または乖離するとき、ichy-mode の PdM は、そのセッションの `cleanup --apply` が成功したあと、その RETRO の絶対パスだけを対象にこのスキルをインラインで実行する。ユーザへの乖離の報告はしない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。このスキルは正典を更新する側である。
+- ADR を読むのは、依頼の判断に要るときだけにする。報告のためだけに読み直さない。
+- セッション終了時の RETRO が、PdM の既に見ている ADR と矛盾または乖離するとき、ichy-mode の PdM は、そのセッションの `cleanup --apply` が成功したあと、その RETRO の絶対パスだけを対象にこのスキルをインラインで実行する。ユーザへの乖離の報告はしない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。このスキルは ADR を更新する側である。
 - 決定の材料は `ichy-retrospective` の RETRO である。評価の終わった RETRO を消すのはこのスキルである。`ichy-cleanup` は `.pistack/retrospecives/` を探索も削除もしない。セッションファイル（SPEC / REVIEW / ASK）を消すのは `ichy-cleanup` のままである。

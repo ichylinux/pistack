@@ -157,8 +157,8 @@ bash <skill-dir>/scripts/adr-config.sh set --root <repo> \
 bash <skill-dir>/scripts/adr-config.sh show --root <repo>
 ```
 
-- 言語コードは空でなく、英小文字の短いトークンである。正典と翻訳で同じ言語は拒否する。`ja` と `en` がいま使う値である。
-- 保存先は正典ディレクトリ `docs/adr` の直下にある別ディレクトリだけである。`docs/adr/en` は許す。絶対パス、`..`、空、`docs/adr` そのもの、その祖先、より深いパス、正典の外、`.git` と `.pistack` の配下は拒否する。
+- 言語コードは空でなく、英小文字の短いトークンである。原本と翻訳で同じ言語は拒否する。`ja` と `en` がいま使う値である。
+- 保存先は ADR ディレクトリ `docs/adr` の直下にある別ディレクトリだけである。`docs/adr/en` は許す。絶対パス、`..`、空、`docs/adr` そのもの、その祖先、より深いパス、`docs/adr` の外、`.git` と `.pistack` の配下は拒否する。
 - `set` は3つを同時に渡す。`unset` は3キーだけ消し、他の行は残す。
 - `path` は設定ファイルのパスを出す。ファイルが無くても作らない。
 - `get` のフィールドは `canonical_lang`、`translation_lang`、`translation_dir` である。未設定は exit 1。

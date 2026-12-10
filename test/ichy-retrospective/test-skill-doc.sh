@@ -54,7 +54,7 @@ need '`session_date` も初回の値のまま' 'the fixed session date'
 need '`--force` は、そのセッションだけを記録した RETRO の再蒸留にだけ効く' 'the --force scope'
 need '既知の限界' 'the legacy sources limitation'
 
-# 理由が書けない決定は D-### にしない（ichy-adr は理由の無い決定を正典に書かない）
+# 理由が書けない決定は D-### にしない（ichy-adr は理由の無い決定を ADR に書かない）
 need '理由がセッションから書けない決定は `D-###` にしない' 'the reasonless decision rule'
 need '理由が書けない決定を `D-###` にすること' 'the reasonless decision prohibition'
 forbid '書けない項目は空欄で残す。' 'the old blank-field rule for every item'

@@ -124,7 +124,7 @@ Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧�
 - 一次: 列の先頭が一次（既定）である。`get <role> cursor_model` / `claude_model` は、列があるとき先頭を返す。
 - 選び方: 難易度の判断は PdM が行う（スクリプトはしない）。列の中から1件を選ぶ。判断が付かないとき、または列を読めないときは先頭（保存値）。列の外のモデルは選ばない。判断の手順は ichy-mode の SKILL.md にある。
 - エフォート: 選んだ1件のあと、「子起動時のエフォート」と同じく、その起動だけ難易度でエフォートを替える（上限 `high`）。
-- ADR との関係: `docs/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、列の中から選ぶ場合に限って変わる。列の外のモデルは選ばない。正典の文言は PdM が `ichy-adr` で更新する。
+- ADR との関係: `docs/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、列の中から選ぶ場合に限って変わる。列の外のモデルは選ばない。ADR の文言は PdM が `ichy-adr` で更新する。
 - arena との関係: arena の候補は、従来どおり列の先頭3件（pi は `implementer_pool`、Cursor は `implementer_cursor_pool`）。judge の選び方も変えない。Claude Code は arena を起動しない。
 
 ## arena
