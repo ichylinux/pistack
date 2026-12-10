@@ -233,7 +233,7 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
    - `振り返り` もこのループを持たない。名指しなしの `retro` が返した RETRO の保存を確認したら、ユーザに確認せず、今回 RETRO を作成または追記したタイトルだけ `cleanup --apply` する。ドライランでユーザに戻らない。タイトルの決め方と cleanup 子への渡し方は「サブエージェントへのタスク文」に従う。
 6. **報告する**（12行以内）
    - 結論（各役割1〜2行の結果）を先に、そのあと実行した役割と順序、モデルの1行、レポートの絶対パス、残タスク、他の未完了、範囲外、次の判断。ユーザが先に知りたいのは結果である。
-   - `振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。`ASK not done` のタイトルは、ASK を `done` にするか整理するまで消えないと書く。
+   - `振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。skipped のタイトルは `RETRO:` 行の `status=skipped` の `slug=` から取る。`ASK not done` のタイトルは、cleanup 子に `cleanup-reviews.sh --porcelain` の `KEEP` 行（`KEEP` TAB `<slug>` TAB `<kind>` TAB `<絶対パス>` TAB `<理由>`）を返させ、理由が `ASK not done` の行の slug 列から取る。ファイル名から slug を切り出さない。skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。`ASK not done` のタイトルは、ASK を `done` にするか整理するまで消えないと書く。
    - パッチ・指摘本文・子の要約の丸写しはしない。
 
 ## 序盤ゲート
@@ -464,7 +464,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 - ループ出口の `retro` では、対象と入力レポートに、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを書く。「ユーザは削除を承認済み」とは書かない。`--force` は書かない。
 - `実装して`、`レビューして直して`、およびセッション完了の `cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。`--force` は書かない。ドライランでユーザに戻らない。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。cleanup の `対象` はそのセッションの SPEC または REVIEW の絶対パスである。そのタイトルのセッションだけが削除対象になる。他タイトルと未解決セッションは消さない。RETRO は残す。`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない。`--force` は書かない。
 - `振り返り` の `retro` では、`レビュータイトル` は `振り返り`、`対象` は `名指しなし（list-retro-targets.sh の TARGET 行）`、`入力レポート` は n/a とする。slug は取得しない。`返すもの` には、`RETRO:` 行ごとにその状態（created / appended / skipped / failed）を添えると書く。
-- `振り返り` の `cleanup --apply` のタイトルは、`retro` が created または appended として返し、PdM が実在を確認した RETRO の frontmatter `slug` である。1件も無ければ cleanup を起動しない。`対象` は `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）` とし、タスク文に「ユーザは削除を承認済み」と明記する。子は slug ごとに `--slug <slug>` を付けて `cleanup-reviews.sh --apply --slug <slug> ...` を1回実行する。引数なしの `cleanup-reviews.sh --apply` は使わない。削除対象はそのタイトルだけである。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。ドライランでユーザに戻らない。`--force` は書かない。
+- `振り返り` の `cleanup --apply` のタイトルは、`retro` が created または appended として返し、PdM が実在を確認した RETRO の frontmatter `slug` である。1件も無ければ cleanup を起動しない。`対象` は `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）` とし、タスク文に「ユーザは削除を承認済み」と明記する。子は slug ごとに `--slug <slug>` を付けて `cleanup-reviews.sh --apply --slug <slug> ...` を1回実行する。引数なしの `cleanup-reviews.sh --apply` は使わない。削除対象はそのタイトルだけである。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。ドライランでユーザに戻らない。`--force` は書かない。 この slug は手で読まない。`retro` が返した `RETRO:` 行（`new-retro-file.sh --porcelain` の行）を stdin に渡して `bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended` を実行し、その stdout の slug（1行1件）だけを使う（`<ichy-retrospective-dir>` は `skills/ichy-retrospective` の絶対パス）。このコマンドが RETRO の実在とフロントマターの `slug` を確かめ、skipped を外す。exit 1 なら cleanup を起動しない。
 - cleanup 子のタスク文の制約には、`scripts/commit-mode.sh` が `none` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う、と書く。この削除コミットは PdM のコミットではない。PdM 自身はコミットしない。自分でやるときも、コミットとプッシュはしない。
 
 ## 利用上限

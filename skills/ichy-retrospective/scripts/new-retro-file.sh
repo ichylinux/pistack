@@ -1,7 +1,16 @@
 #!/usr/bin/env bash
 # Create or extend the RETRO record of one title (slug) and print its absolute path.
 #
-#   new-retro-file.sh <YYYY-MM-DD-<slug>-<NNN>-SPEC.md|...-REVIEW.md> [--force]
+#   new-retro-file.sh <YYYY-MM-DD-<slug>-<NNN>-SPEC.md|...-REVIEW.md> [--force] [--porcelain]
+#
+# --porcelain replaces the path on stdout with one machine-readable line:
+#   status=<created|appended|skipped> TAB slug=<slug> TAB path=<absolute path>
+#   TAB next_decision=D-NNN
+# (--force that rewrites a recorded session is created). next_decision is the
+# number to give the first decision written now: the largest ### D-### under
+# ## 決定と理由 outside code fences and comments, plus one. An untouched
+# template block (### D-001 <決定の一行>) does not count. An append also prints
+# next-decision: D-NNN on stderr, with or without --porcelain.
 #
 # One title = one RETRO. Sessions of the same slug share one file:
 # <first-session-date>-<slug>-RETRO.md. A session starts on the date of the SPEC
@@ -61,7 +70,7 @@ usage() {
   cat >&2 <<'EOF'
 Create or extend the RETRO record of one title and print its absolute path.
 
-  new-retro-file.sh <session file> [--force]
+  new-retro-file.sh <session file> [--force] [--porcelain]
 
   <session file>  YYYY-MM-DD-<slug>-<NNN>-SPEC.md or -REVIEW.md
                   (or -ASK.md when the slug has no SPEC and no REVIEW)
@@ -88,11 +97,16 @@ EOF
 }
 
 force=0
+porcelain=0
 target=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --force)
       force=1
+      shift
+      ;;
+    --porcelain)
+      porcelain=1
       shift
       ;;
     -h | --help)
@@ -114,6 +128,37 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# 決定と理由の、コードフェンスとコメントの外の ### D-### の最大 + 1（手つかずの雛形は数えない）
+next_decision() { # <retro>
+  awk '
+    BEGIN { max = 0; region = "" }
+    {
+      sub(/\r$/, "")
+      if (region == "comment") { if ($0 ~ /-->/) region = ""; next }
+      if (region == "fence") { if ($0 ~ /^[ \t]*(`{3,}|~{3,})/) region = ""; next }
+      if ($0 ~ /^[ \t]*(`{3,}|~{3,})/) { region = "fence"; next }
+      if ($0 ~ /<!--/) { if ($0 !~ /-->/) region = "comment"; next }
+      if ($0 ~ /^## /) { in_dec = ($0 ~ /^## 決定と理由[ \t]*$/); next }
+      if (in_dec && $0 ~ /^### D-[0-9]+/) {
+        if ($0 ~ /^### D-[0-9]+[ \t]+<決定の一行>[ \t]*$/) next
+        n = $0
+        sub(/^### D-/, "", n)
+        sub(/[^0-9].*$/, "", n)
+        if (n + 0 > max) max = n + 0
+      }
+    }
+    END { printf "D-%03d\n", max + 1 }
+  ' "$1"
+}
+
+print_result() { # <created|appended|skipped> <retro>
+  if ((porcelain == 1)); then
+    printf 'status=%s\tslug=%s\tpath=%s\tnext_decision=%s\n' "$1" "$slug" "$2" "$(next_decision "$2")"
+  else
+    printf '%s\n' "$2"
+  fi
+}
 
 [[ -n "$target" ]] || { usage; exit 2; }
 [[ -f "$target" ]] || {
@@ -774,7 +819,8 @@ if [[ -n "$slug_retros" ]]; then
       rm -f -- "$base_retro"
     fi
     printf 'append: %s\n' "$dest" >&2
-    printf '%s\n' "$dest"
+    printf 'next-decision: %s\n' "$(next_decision "$dest")" >&2
+    print_result appended "$dest"
     exit 0
   fi
 fi
@@ -830,7 +876,7 @@ if [[ -e "$retro" ]]; then
   fi
   if ((force == 0)); then
     printf 'skip (exists): %s\n' "$retro" >&2
-    printf '%s\n' "$retro"
+    print_result skipped "$retro"
     exit 0
   fi
 fi
@@ -954,4 +1000,4 @@ today="$(date +%Y-%m-%d)"
 } >"$retro"
 
 chmod 600 "$retro"
-printf '%s\n' "$retro"
+print_result created "$retro"

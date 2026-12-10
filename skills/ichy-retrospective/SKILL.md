@@ -50,11 +50,12 @@ description: Distill a finished ichy session into a retrospective — decisions 
    - 本文にセッションのファイルパスとファイル名を書かない。消えたファイルを開かないと意味が通らない文にしない。
 4. **保存する**
    ```bash
-   bash <skill-dir>/scripts/new-retro-file.sh "<セッションのファイル>" [--force]
+   bash <skill-dir>/scripts/new-retro-file.sh "<セッションのファイル>" --porcelain [--force]
    ```
-   - stdout が RETRO の絶対パス。テンプレートを蒸留結果で埋める（雛形の見出しは残す）。
+   - `--porcelain` を付けると、stdout は `status=<created|appended|skipped>` TAB `slug=<slug>` TAB `path=<RETRO の絶対パス>` TAB `next_decision=D-###` の1行である。状態は stderr から推論せず、この `status=` を使う。この1行は、要約の `RETRO:` 行にそのまま写す（下の「要約」）。
+   - `path=` が RETRO の絶対パス（`--porcelain` が無ければ stdout がそのパス）。テンプレートを蒸留結果で埋める（雛形の見出しは残す）。
    - `skip (exists): <path>` が stderr に出たら、このセッションは既に記録済みである。既存 RETRO を残してそのセッションを飛ばす。`--force` は依頼があったときだけ使う。
-   - `append: <path>` が stderr に出たら、同じタイトルの既存 RETRO に今回のセッションを追記する。既存の行は消さない、書き換えない。各節の末尾に今回のセッションの分を足す。決定は `## 決定と理由` の末尾に、既存の最大の `D-###` の次の番号から振る（`ichy-adr` は番号の重複を拒否する）。スクリプトは `sessions` と「対象セッション」の `- 追記したセッションの開始日:` を書く。
+   - `append: <path>` が stderr に出たら、同じタイトルの既存 RETRO に今回のセッションを追記する。既存の行は消さない、書き換えない。各節の末尾に今回のセッションの分を足す。決定は `## 決定と理由` の末尾に、既存の最大の `D-###` の次の番号から振る（`ichy-adr` は番号の重複を拒否する）。その番号は手で数えず、stderr の `next-decision: D-###`（`--porcelain` では `next_decision=`）を使う。スクリプトは `## 決定と理由` のコードフェンスとコメントの外の `### D-###` だけを数える。スクリプトは `sessions` と「対象セッション」の `- 追記したセッションの開始日:` を書く。
    - `merge: <from> -> <into>` が stderr に出たら、日付違いで分かれていた同タイトルの RETRO を、スクリプトが最古の1本へ統合した印である。節ごとに古い順で本文をつなぎ、後ろの決定の番号を振り直し（同じファイルの `決定と理由` の中の `D-###` の参照も振り直す。雛形のままの決定は持ち込まない）、他のファイルを消している。後ろのファイルの節の外の本文と、節の無いファイルの本文は、統合先の節の外の末尾に残す。コードフェンスの中は見出しとして扱わず、そのまま残す。統合後は上の `skip (exists)` か `append` に従う。
    - `--force` は、RETRO が記録しているセッションがこのセッション1つだけのときに限り作り直す。2セッション以上を記録した RETRO は `refusing to overwrite a merged RETRO` で失敗し、内容は変わらない。前のセッションの蒸留を失わないためである。分割した RETRO があるときは統合してから拒否する（統合の結果は残る）。
    - 記録済みかどうかは、既存 RETRO の `sessions`（無ければ `session_id`。値は `<slug>/<開始日>/<最小 NNN>`）が一致するか、同じ開始日でより小さい NNN の SPEC / REVIEW がまだ残っているかで決める（SPEC / REVIEW が無いセッションでは ASK）。`session_id` の無い旧 RETRO では `sources` が交差するかで決める。どちらも成り立たないときは同じタイトルの後続セッションとして追記する。新しい RETRO に `sources` は書かない。
@@ -110,7 +111,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 ## 要約（12行以内）
 
 ```text
-RETRO: /abs/path/to/retrospecives/YYYY-MM-DD-<slug>-RETRO.md
+RETRO: status=<created|appended|skipped> TAB slug=<slug> TAB path=/abs/path/to/retrospecives/YYYY-MM-DD-<slug>-RETRO.md TAB next_decision=D-###
 状態: created | appended | skipped | failed | 0 sessions
 対象: <slug>（SPEC n / REVIEW n / ASK n）
 決定: D-### n
@@ -120,6 +121,7 @@ RETRO: /abs/path/to/retrospecives/YYYY-MM-DD-<slug>-RETRO.md
 PR: <url>（`pr` で作ったときだけ）
 ```
 
+- `RETRO:` 行の `RETRO: ` の後ろは、`new-retro-file.sh --porcelain` の stdout の1行をそのまま写す（タブも残す。書き換えない）。保存に失敗したセッションは `RETRO: status=failed` TAB `slug=<slug>` とする。
 - 複数セッションを蒸留したときは、`RETRO:` 行をセッションごとに繰り返す（全体で12行以内）。同じタイトルのセッションは同じパスになる。
 - RETRO 本文やセッション本文を貼らない。求められたときだけ該当節を出す。
 
