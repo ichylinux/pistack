@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Build the numbered list shown when no request is given, and resolve an answer.
 #
-#   request-menu.sh build   [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
-#   request-menu.sh resolve --answer "<answer>" [same options]
+#   request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
+#   request-menu.sh resolve --answer "<answer>" --from <file>
 #
 # build runs pick-resume-session.sh, list-in-progress-asks.sh, and
 # list-retro-targets.sh with no argument (<cwd>/.pistack/sessions) and does not
 # decide anything they decide. --pick-out, --asks-out, and --retro-out read a
-# saved stdout of that script instead of running it.
+# saved stdout of that script instead of running it. --save <file> also writes
+# the build stdout to <file>.
 #
 # build stdout: the first line is state=<no open session|resume|choose|busy>.
 # Each next line is one numbered row:
@@ -20,14 +21,18 @@
 # slug and path are empty when a row has none. With no row, the second line is
 # prompt=free-text.
 #
-# resolve builds the same list and prints one line for the answer:
+# resolve reads the list that build saved with --save (--from <file>) and does
+# not build it again, so the numbers are the ones that were shown. It prints one
+# line for the answer:
 #   kind=<kind> TAB slug=<slug> TAB path=<path>
 # A number selects that row. The exact text 振り返り is kind=retro. In the
 # choose state, other text selects the session row whose slug or path equals it
 # (ASK rows are chosen by number only); no match prints reprompt and exits 1.
 # In the other states, other text is the user's own request:
 # kind=free-text with an empty slug and path. A number with no row prints
-# reprompt and exits 1. Exit 2 on a usage error, 3 when an input script fails.
+# reprompt and exits 1. Exit 2 on a usage error (including resolve without
+# --from, or a --from file that does not exist), 3 when an input script fails
+# or the --from file is not a saved list.
 set -euo pipefail
 
 HERE="${BASH_SOURCE[0]%/*}"
@@ -36,8 +41,8 @@ RETRO="$HERE/../../ichy-retrospective/scripts"
 
 usage() {
   cat >&2 <<'USAGE'
-usage: request-menu.sh build   [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
-       request-menu.sh resolve --answer "<answer>" [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
+usage: request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
+       request-menu.sh resolve --answer "<answer>" --from <file>
 USAGE
 }
 
@@ -54,15 +59,20 @@ asks_out=""
 retro_out=""
 answer=""
 has_answer=0
+save=""
+from=""
+has_input=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --pick-out | --asks-out | --retro-out | --answer)
+    --pick-out | --asks-out | --retro-out | --answer | --save | --from)
       [[ $# -ge 2 ]] || { usage; exit 2; }
       case "$1" in
-        --pick-out) pick_out="$2" ;;
-        --asks-out) asks_out="$2" ;;
-        --retro-out) retro_out="$2" ;;
+        --pick-out) pick_out="$2"; has_input=1 ;;
+        --asks-out) asks_out="$2"; has_input=1 ;;
+        --retro-out) retro_out="$2"; has_input=1 ;;
         --answer) answer="$2"; has_answer=1 ;;
+        --save) save="$2" ;;
+        --from) from="$2" ;;
       esac
       shift 2
       ;;
@@ -72,13 +82,51 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
-if [[ "$cmd" == "resolve" && "$has_answer" -ne 1 ]]; then
+if [[ "$cmd" == "resolve" ]]; then
+  if [[ "$has_answer" -ne 1 || -z "$from" || -n "$save" || "$has_input" -eq 1 ]]; then
+    usage
+    exit 2
+  fi
+  if [[ ! -f "$from" ]]; then
+    echo "request-menu: no saved list: $from (run request-menu.sh build --save <file> first)" >&2
+    exit 2
+  fi
+fi
+if [[ "$cmd" == "build" && ( "$has_answer" -eq 1 || -n "$from" ) ]]; then
   usage
   exit 2
 fi
-if [[ "$cmd" == "build" && "$has_answer" -eq 1 ]]; then
-  usage
-  exit 2
+
+# 行の内部表現は US（\x1f）区切り。タブは空欄が詰まるので使わない。
+US=$'\x1f'
+rows=()
+add_row() { # <kind> <label> <slug> <path>
+  rows+=("$1$US$2$US$3$US$4")
+}
+
+# resolve: 保存した一覧だけを読む。入力を作り直さない。
+if [[ "$cmd" == "resolve" ]]; then
+  saved="$(cat "$from")" || { echo "request-menu: cannot read $from" >&2; exit 3; }
+  first="${saved%%$'\n'*}"
+  state="${first#state=}"
+  case "$first" in
+    "state=no open session" | state=resume | state=choose | state=busy) ;;
+    *)
+      echo "request-menu: not a saved list: $from" >&2
+      exit 3
+      ;;
+  esac
+  i=0
+  while IFS= read -r line; do
+    [[ -n "$line" && "$line" != "prompt=free-text" ]] || continue
+    IFS="$US" read -r n k label s p <<<"${line//$'\t'/$US}"
+    i=$((i + 1))
+    if [[ "$n" != "$i" || -z "$k" ]]; then
+      echo "request-menu: not a saved list: $from" >&2
+      exit 3
+    fi
+    add_row "$k" "$label" "$s" "$p"
+  done < <(printf '%s\n' "$saved" | sed '1d')
 fi
 
 read_input() { # <saved file or empty> <script>
@@ -89,75 +137,75 @@ read_input() { # <saved file or empty> <script>
   bash "$2" || { echo "request-menu: ${2##*/} failed" >&2; exit 3; }
 }
 
-pick="$(read_input "$pick_out" "$CLEANUP/pick-resume-session.sh")"
-asks="$(read_input "$asks_out" "$CLEANUP/list-in-progress-asks.sh")"
-retro="$(read_input "$retro_out" "$RETRO/list-retro-targets.sh")"
-
-first="${pick%%$'\n'*}"
-state="${first%%$'\t'*}"
-case "$state" in
-  "no open session" | resume | choose | busy) ;;
-  *)
-    echo "request-menu: unknown pick-resume-session.sh output: $first" >&2
-    exit 3
-    ;;
-esac
-
-# 行の内部表現は US（\x1f）区切り。タブは空欄が詰まるので使わない。
-US=$'\x1f'
-rows=()
-add_row() { # <kind> <label> <slug> <path>
-  rows+=("$1$US$2$US$3$US$4")
-}
-
-ask_slug() {
-  local base="${1##*/}"
-  if [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-ASK\.md$ ]]; then
-    printf '%s\n' "${BASH_REMATCH[1]}"
-  fi
-}
-
-if [[ -n "$asks" ]]; then
-  while IFS=$'\t' read -r a_date a_title a_path; do
-    [[ -n "$a_path" ]] || continue
-    add_row ask "タスクメモ「${a_title}」（${a_date}）" "$(ask_slug "$a_path")" "$a_path"
-  done <<<"$asks"
-fi
-
-case "$state" in
-  resume)
-    IFS=$'\t' read -r _ r_state r_slug r_path <<<"$first"
-    add_row resume "続き" "$r_slug" "$r_path"
-    add_row implement "実装して" "" ""
-    add_row spec-only "仕様だけ先に" "" ""
-    ;;
-  choose)
-    while IFS=$'\t' read -r c_state c_slug c_path c_mark; do
-      [[ -n "$c_path" ]] || continue
-      add_row session "$c_state $c_slug $c_mark" "$c_slug" "$c_path"
-    done < <(printf '%s\n' "$pick" | sed '1d')
-    ;;
-  busy)
-    add_row other-request "別の依頼を書く" "" ""
-    add_row wait "保持中の実行が終わってから、もう一度依頼する" "" ""
-    ;;
-esac
-
-if printf '%s\n' "$retro" | grep -q '^TARGET'$'\t'; then
-  add_row retro "振り返り" "" ""
-fi
-
 if [[ "$cmd" == "build" ]]; then
-  printf 'state=%s\n' "$state"
-  if [[ ${#rows[@]} -eq 0 ]]; then
-    printf 'prompt=free-text\n'
-    exit 0
+  pick="$(read_input "$pick_out" "$CLEANUP/pick-resume-session.sh")"
+  asks="$(read_input "$asks_out" "$CLEANUP/list-in-progress-asks.sh")"
+  retro="$(read_input "$retro_out" "$RETRO/list-retro-targets.sh")"
+
+  first="${pick%%$'\n'*}"
+  state="${first%%$'\t'*}"
+  case "$state" in
+    "no open session" | resume | choose | busy) ;;
+    *)
+      echo "request-menu: unknown pick-resume-session.sh output: $first" >&2
+      exit 3
+      ;;
+  esac
+
+  ask_slug() {
+    local base="${1##*/}"
+    if [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-ASK\.md$ ]]; then
+      printf '%s\n' "${BASH_REMATCH[1]}"
+    fi
+  }
+
+  if [[ -n "$asks" ]]; then
+    while IFS=$'\t' read -r a_date a_title a_path; do
+      [[ -n "$a_path" ]] || continue
+      add_row ask "タスクメモ「${a_title}」（${a_date}）" "$(ask_slug "$a_path")" "$a_path"
+    done <<<"$asks"
   fi
-  i=0
-  for row in "${rows[@]}"; do
-    i=$((i + 1))
-    printf '%s\t%s\n' "$i" "${row//$US/$'\t'}"
-  done
+
+  case "$state" in
+    resume)
+      IFS=$'\t' read -r _ r_state r_slug r_path <<<"$first"
+      add_row resume "続き" "$r_slug" "$r_path"
+      add_row implement "実装して" "" ""
+      add_row spec-only "仕様だけ先に" "" ""
+      ;;
+    choose)
+      while IFS=$'\t' read -r c_state c_slug c_path c_mark; do
+        [[ -n "$c_path" ]] || continue
+        add_row session "$c_state $c_slug $c_mark" "$c_slug" "$c_path"
+      done < <(printf '%s\n' "$pick" | sed '1d')
+      ;;
+    busy)
+      add_row other-request "別の依頼を書く" "" ""
+      add_row wait "保持中の実行が終わってから、もう一度依頼する" "" ""
+      ;;
+  esac
+
+  if printf '%s\n' "$retro" | grep -q '^TARGET'$'\t'; then
+    add_row retro "振り返り" "" ""
+  fi
+
+  print_list() {
+    printf 'state=%s\n' "$state"
+    if [[ ${#rows[@]} -eq 0 ]]; then
+      printf 'prompt=free-text\n'
+      return 0
+    fi
+    local i=0 row
+    for row in "${rows[@]}"; do
+      i=$((i + 1))
+      printf '%s\t%s\n' "$i" "${row//$US/$'\t'}"
+    done
+  }
+  out="$(print_list)"
+  if [[ -n "$save" ]]; then
+    printf '%s\n' "$out" >"$save" || { echo "request-menu: cannot write $save" >&2; exit 3; }
+  fi
+  printf '%s\n' "$out"
   exit 0
 fi
 

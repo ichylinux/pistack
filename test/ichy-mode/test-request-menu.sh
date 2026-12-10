@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # request-menu.sh build の番号と resolve の対応を、ASK 0/1/2件 × 振り返り 0/1件 × 4状態で固定する。
+# resolve は build --save が保存した一覧だけを読み、入力が変わっても提示した番号で解決する。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,6 +28,12 @@ printf 'TARGET\tdone\t%s/2026-11-01-done-001-SPEC.md\nASK\tdone\t%s/2026-11-01-d
 menu() { # <cmd> <state> <k> <r> [args...]
   local cmd="$1" st="$2" k="$3" r="$4"
   shift 4
+  if [[ "$cmd" == "resolve" ]]; then
+    bash "$RM" build --pick-out "$tmpd/pick-$st" --asks-out "$tmpd/asks-$k" --retro-out "$tmpd/retro-$r" \
+      --save "$tmpd/saved" >/dev/null
+    bash "$RM" resolve "$@" --from "$tmpd/saved"
+    return
+  fi
   bash "$RM" "$cmd" --pick-out "$tmpd/pick-$st" --asks-out "$tmpd/asks-$k" --retro-out "$tmpd/retro-$r" "$@"
 }
 kinds() { menu build "$@" | sed '1d' | cut -f1,2 | tr '\t\n' ':,'; }
@@ -104,6 +111,42 @@ out="$(menu resolve none 0 0 --answer "ログイン画面を直して")"
 out="$(menu resolve busy 0 1 --answer 2)"
 [[ "$out" == $'kind=wait\tslug=\tpath=' ]] || fail "busy 2 is wait ($out)"
 
+# build --save は stdout と同じ一覧を保存する
+out="$(bash "$RM" build --pick-out "$tmpd/pick-resume" --asks-out "$tmpd/asks-1" --retro-out "$tmpd/retro-1" --save "$tmpd/shown")"
+[[ "$out" == "$(cat "$tmpd/shown")" ]] || fail "build --save writes the shown list"
+# 提示したあとで ASK が閉じても（k=1 → k=0）、resolve は提示した一覧で解決する
+: >"$tmpd/asks-1"
+out="$(bash "$RM" resolve --answer 4 --from "$tmpd/shown")"
+[[ "$out" == $'kind=spec-only\tslug=\tpath=' ]] || fail "4 stays spec-only after the inputs change ($out)"
+out="$(bash "$RM" resolve --answer 1 --from "$tmpd/shown")"
+[[ "$out" == $'kind=ask\tslug=依頼なし一覧\tpath='"$S/2026-12-09-依頼なし一覧-001-ASK.md" ]] || fail "1 stays the shown ASK row ($out)"
+printf '2026-12-09\t依頼なし一覧\t%s/2026-12-09-依頼なし一覧-001-ASK.md\n' "$S" >"$tmpd/asks-1"
+# 行の無い一覧を保存したときは、番号は出し直し、自由記述は依頼
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --save "$tmpd/empty" >/dev/null
+set +e
+out="$(bash "$RM" resolve --answer 1 --from "$tmpd/empty")"
+ec=$?
+set -e
+[[ "$ec" -eq 1 && "$out" == reprompt ]] || fail "a number on an empty saved list reprompts ($ec $out)"
+out="$(bash "$RM" resolve --answer "x を直して" --from "$tmpd/empty")"
+[[ "$out" == $'kind=free-text\tslug=\tpath=' ]] || fail "free text on an empty saved list ($out)"
+# 保存ファイルが無い、--from が無い、入力オプションを resolve に渡す: usage エラー
+set +e
+bash "$RM" resolve --answer 1 --from "$tmpd/no-such-file" >/dev/null 2>&1
+ec1=$?
+bash "$RM" resolve --answer 1 >/dev/null 2>&1
+ec2=$?
+bash "$RM" resolve --answer 1 --from "$tmpd/shown" --asks-out "$tmpd/asks-0" >/dev/null 2>&1
+ec3=$?
+printf 'not a list\n' >"$tmpd/bad"
+bash "$RM" resolve --answer 1 --from "$tmpd/bad" >/dev/null 2>&1
+ec4=$?
+set -e
+[[ "$ec1" -eq 2 ]] || fail "a missing saved list exits 2 ($ec1)"
+[[ "$ec2" -eq 2 ]] || fail "resolve without --from exits 2 ($ec2)"
+[[ "$ec3" -eq 2 ]] || fail "resolve does not take input options ($ec3)"
+[[ "$ec4" -eq 3 ]] || fail "a file that is not a saved list exits 3 ($ec4)"
+
 # 実スクリプトでの統合: 未完了なし・ASK 1件
 w="$tmpd/real"
 mkdir -p "$w/.pistack/sessions"
@@ -117,9 +160,15 @@ date: 2026-12-09
 status: in-progress
 ---
 ASK
-out="$(cd "$w" && bash "$RM" build)"
+out="$(cd "$w" && bash "$RM" build --save "$tmpd/real-shown")"
 [[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）\tmemo\t'"$w/.pistack/sessions/2026-12-09-memo-001-ASK.md" ]] ||
   fail "integration build ($out)"
+# 一覧を出したあとで ASK が done になっても、1 は提示した ASK の行のまま
+sed -i.bak 's/^status: in-progress$/status: done/' "$w/.pistack/sessions/2026-12-09-memo-001-ASK.md"
+rm -f "$w/.pistack/sessions/2026-12-09-memo-001-ASK.md.bak"
+out="$(cd "$w" && bash "$RM" resolve --answer 1 --from "$tmpd/real-shown")"
+[[ "$out" == $'kind=ask\tslug=memo\tpath='"$w/.pistack/sessions/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "integration resolve reads the shown list ($out)"
 
 set +e
 bash "$RM" nope >/dev/null 2>&1
@@ -130,6 +179,7 @@ set -e
 [[ "$ec1" -eq 2 && "$ec2" -eq 2 ]] || fail "usage errors exit 2"
 
 grep -qF 'request-menu.sh build' "$MODE" || fail "ichy-mode SKILL.md must build the list with request-menu.sh"
-grep -qF 'request-menu.sh resolve --answer' "$MODE" || fail "ichy-mode SKILL.md must resolve answers with request-menu.sh"
+grep -qF 'request-menu.sh build --save' "$MODE" || fail "ichy-mode SKILL.md must save the shown list"
+grep -qE 'request-menu\.sh resolve --answer "[^"]*" --from' "$MODE" || fail "ichy-mode SKILL.md must resolve answers from the saved list"
 
 echo "test-request-menu: OK"
