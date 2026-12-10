@@ -61,13 +61,14 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 4. **ADR を書く**
    ```bash
    bash <skill-dir>/scripts/apply-adr.sh --docs <cwd>/docs/adr \
-     --genre <slug> --adr ADR-00N --heading "<見出し>" \
+     --genre <slug> --adr <next | ADR-00N> --heading "<見出し>" \
      --background "<背景>" --decision "<決定>" --reason "<理由>" --impact "<影響>" \
      [--title "<ジャンルの表示名>"] [--status accepted] [--source "<slug> D-00N"] \
-     [--history "<経緯>"] [--new-genre] [--part <part>]
+     [--history "<経緯>"] [--new-genre] [--part <part>] [--replace]
+   bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/docs/adr --ids <slug>   # ADR-NNN<TAB>見出し<TAB>part（フラットは -）
    ```
    - 渡すのは手順2で `明確` と判定した決定だけである。`不明確` の決定は渡さない。
-   - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。同じ規範は既存の id を再利用する。再利用がインプレース書き換えである。
+   - 新しい規範は `--adr next` で書く。番号は手で数えない。スクリプトが、そのジャンルの全 part をまたいだ最大番号の次を `ADR-` と3桁以上で付け、stdout に `adr=ADR-0NN` TAB `<ジャンルファイル>` を出す。同じ規範は既存の id を再利用し、`--replace` を付ける。再利用がインプレース書き換えである。インプレースの対象は `list-genres.sh --ids <slug>` の id と見出しから選ぶ。`--replace` の無い既存 id は `adr already exists` で失敗し、ファイルを変えない。`--replace` で無い id を渡すと `adr not found` で失敗する。
    - `--status` を省いた更新は、今の状態を保つ。新規の既定は `accepted`。
    - `--source` を省いた更新は、今の source を保つ。値に `/` を入れない。
    - ファイルとディレクトリが同じ slug で同居しているときは `ambiguous genre path` で止まり、手で解消するまで書かない。`apply-adr.sh` と `split-genre.sh` は書く前に検査し、索引の更新に失敗したときはジャンルファイルも索引も変えない。同居を手で解消したあと、`render-index.sh` を再実行する。
