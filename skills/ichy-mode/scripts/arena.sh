@@ -14,6 +14,13 @@
 #   arena.sh judge   --run <dir> --arena <file> --title <t>
 #   arena.sh graft   --run <dir> --arena <file> --spec <file> --title <t> [--judgement <...>]
 #   arena.sh finish  --run <dir> --arena <file>   record diffs in the ARENA file, delete worktrees and branches
+#   arena.sh snapshot    --run <dir>        record the main work tree state in <run>/main.snapshot
+#   arena.sh verify-main --run <dir>        compare it again: exit 0 main=unchanged, exit 1 main=changed
+#
+# snapshot / verify-main: the state is git status --porcelain=v1 -uall, the hash of
+# git diff HEAD, and the hash of the untracked files' contents, of the main work
+# tree. verify-main prints main=changed and one changed=<porcelain|diff|untracked>
+# line per item that differs; a missing snapshot is an error (exit 1).
 #
 # Pool: `ichy-models.sh get implementer pool` gives the candidates (provider/model, an @ is
 # part of the model id; entries pi does not list are already dropped; first 3). At least two entries are needed. Judge: the first `reviewer` pool entry whose
@@ -38,7 +45,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,27p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # pool_entries <role>: prints the pool entries, one per line (none when unset)
@@ -528,6 +535,61 @@ cmd_finish() {
   echo "arena: finished"
 }
 
+# hash_stdin: sha256 of stdin, hex only
+hash_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{ print $1 }'
+  else
+    shasum -a 256 | awk '{ print $1 }'
+  fi
+}
+
+# main_state <repo>: three lines, porcelain=<hash> diff=<hash> untracked=<hash>
+main_state() {
+  local repo="$1" f
+  printf 'porcelain=%s\n' "$(git -C "$repo" status --porcelain=v1 -uall | hash_stdin)"
+  printf 'diff=%s\n' "$(git -C "$repo" diff HEAD | hash_stdin)"
+  printf 'untracked=%s\n' "$(
+    git -C "$repo" ls-files -o --exclude-standard -z | while IFS= read -r -d '' f; do
+      printf '%s\n' "$f"
+      if [[ -f "$repo/$f" && ! -L "$repo/$f" ]]; then
+        hash_stdin <"$repo/$f"
+      fi
+    done | hash_stdin
+  )"
+}
+
+cmd_snapshot() {
+  parse_opts run -- "$@"
+  need_arg --run "${OPT_run:-}"
+  local repo
+  repo="$(state_read "$OPT_run" repo)"
+  main_state "$repo" >"$OPT_run/main.snapshot"
+  echo "main=recorded"
+}
+
+cmd_verify_main() {
+  parse_opts run -- "$@"
+  need_arg --run "${OPT_run:-}"
+  local repo now key old cur changed=0
+  repo="$(state_read "$OPT_run" repo)"
+  [[ -f "$OPT_run/main.snapshot" ]] || die "no snapshot in $OPT_run (run arena.sh snapshot first)"
+  now="$(main_state "$repo")"
+  for key in porcelain diff untracked; do
+    old="$(sed -n "s/^$key=//p" "$OPT_run/main.snapshot")"
+    cur="$(printf '%s\n' "$now" | sed -n "s/^$key=//p")"
+    if [[ "$old" != "$cur" ]]; then
+      [[ "$changed" -eq 1 ]] || echo "main=changed"
+      changed=1
+      echo "changed=$key"
+    fi
+  done
+  if [[ "$changed" -eq 1 ]]; then
+    exit 1
+  fi
+  echo "main=unchanged"
+}
+
 main() {
   [[ $# -ge 1 ]] || { usage; exit 1; }
   local cmd="$1"
@@ -544,6 +606,8 @@ main() {
     judge) cmd_judge "$@" ;;
     graft) cmd_graft "$@" ;;
     finish) cmd_finish "$@" ;;
+    snapshot) cmd_snapshot "$@" ;;
+    verify-main) cmd_verify_main "$@" ;;
     -h | --help) usage; exit 0 ;;
     *) echo "arena: unknown command: $cmd" >&2; usage; exit 1 ;;
   esac
