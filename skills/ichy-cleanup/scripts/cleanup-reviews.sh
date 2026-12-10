@@ -21,6 +21,7 @@
 # 指定外の slug のファイルは出力にも出さない。明示パスとは併用できない。
 # SPEC / REVIEW が1件も無い slug（ASK だけ）も、すべての ASK が done ならセッションとして
 # 扱う。開始日は最古の ASK ファイル名日付になる。done でない ASK が1件でもあれば残す。
+# ready（ヒアリングを終え、実装を待つ ASK）も done ではない。ready の ASK だけの slug は残す。
 # セッション = 同じ slug の SPEC / REVIEW / ASK の集合。SPEC / REVIEW が無いときは、
 # すべての ASK が done なら ASK だけで 1 セッションになる。
 # 削除条件は「REVIEW が1件以上あり、その REVIEW がすべて解決済み」。
@@ -94,7 +95,8 @@ usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
 ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
 ARENA files (YYYY-MM-DD-<slug>-<NNN>-ARENA.md) follow the same rule when the slug has a SPEC, REVIEW, or ASK; a lone ARENA is left alone.
 --keep-latest / --keep-superseded do not keep ASK files.
-A session is kept whole while any ASK of its slug is not status: done.
+A session is kept whole while any ASK of its slug is not status: done
+(status: ready, an interview waiting for implementation, is not done).
 A session is deleted only when ../retrospecives has a *-RETRO.md whose
 frontmatter slug matches and whose session_date, or the date of one of its
 `sessions` ids (<slug>/<date>/<NNN>), matches the session date. The session

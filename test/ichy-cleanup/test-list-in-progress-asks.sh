@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# list-in-progress-asks.sh: status が in-progress の ASK だけを、新しい順に「日付 TAB タイトル TAB 絶対パス」で出す。
+# list-in-progress-asks.sh: status が in-progress の ASK と、SPEC の無い ready の ASK を、新しい順に「日付 TAB タイトル TAB 絶対パス」で出す。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -108,6 +108,26 @@ expect_eq "$got" "" "AC-004: no sessions dir gives empty output"
 write_ask "$tmpd/none/sessions" "2026-12-01-x-001-ASK.md" 2026-12-01 "done only" done
 got="$("$LA" "$tmpd/none/sessions")"
 expect_eq "$got" "" "AC-004: no in-progress ASK gives empty output"
+
+# --- ready: SPEC の無い ready は in-progress と同じ形・同じ並びで出す。SPEC があれば出さない ---
+R="$tmpd/r/sessions"
+write_ask "$R" "2026-12-09-実装待ち-001-ASK.md" 2026-12-09 "実装待ちのタスク" ready
+write_ask "$R" "2026-12-08-聞き途中-001-ASK.md" 2026-12-08 "聞き途中のタスク" in-progress
+write_ask "$R" "2026-12-10-仕様済み-001-ASK.md" 2026-12-10 "仕様を作ったタスク" ready
+printf -- '---\nstatus: draft\n---\n' >"$R/2026-12-10-仕様済み-002-SPEC.md"
+write_ask "$R" "2026-12-07-レビューだけ-001-ASK.md" 2026-12-07 "REVIEWだけのタスク" ready
+printf -- '---\nstatus: open\n---\n' >"$R/2026-12-07-レビューだけ-002-REVIEW.md"
+write_ask "$R" "2026-12-09-同日-002-ASK.md" 2026-12-09 "同日の実装待ち" ready
+write_ask "$R" "2026-12-06-終わり-001-ASK.md" 2026-12-06 "終わったタスク" done
+# 別の slug の SPEC は ready を外さない（slug が前方一致するだけの SPEC も含む）
+printf -- '---\nstatus: draft\n---\n' >"$R/2026-12-09-実装待ち2-001-SPEC.md"
+got="$("$LA" "$R")"
+want="$(printf '%s\t%s\t%s\n' \
+  2026-12-09 "同日の実装待ち" "$R/2026-12-09-同日-002-ASK.md" \
+  2026-12-09 "実装待ちのタスク" "$R/2026-12-09-実装待ち-001-ASK.md" \
+  2026-12-08 "聞き途中のタスク" "$R/2026-12-08-聞き途中-001-ASK.md" \
+  2026-12-07 "REVIEWだけのタスク" "$R/2026-12-07-レビューだけ-001-ASK.md")"
+expect_eq "$got" "$want" "ready without a SPEC is listed like in-progress; ready with a SPEC and done are not"
 
 # --- 引数の誤り ---
 set +e

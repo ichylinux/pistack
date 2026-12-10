@@ -129,7 +129,7 @@ current_status="$(
   ' "$file"
 )"
 case "$current_status" in
-  done | abandoned)
+  ready | done | abandoned)
     die "record is closed (status: $current_status); reopen it with finalize-ask.sh --status in-progress"
     ;;
 esac

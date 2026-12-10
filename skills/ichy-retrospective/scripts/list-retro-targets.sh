@@ -24,7 +24,8 @@
 # checks that reason only after the unresolved, spec-only, and pending-SPEC
 # reasons, so the session is resolved and only its ASK keeps it from deletion.
 # An ASK-only session whose ASK is not done never appears (its KEEP rows are ASK
-# rows, not SPEC / REVIEW rows).
+# rows, not SPEC / REVIEW rows). status: ready (an interview waiting for
+# implementation) is not done, so an ASK-only ready session never appears either.
 # Git tracking is not a deletion condition, so it is not a KEEP reason.
 # No argument, and .pistack / .pistack/ / ./.pistack, mean <cwd>/.pistack/sessions.
 # The directory is not created.

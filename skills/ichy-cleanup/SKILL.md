@@ -13,7 +13,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 **解決済み REVIEW の後に作られた SPEC も消さない。** セッションの最新ファイル（`NNN` の数値順 → 同一 `NNN` なら日付 → SPEC 優先）が `superseded` でない SPEC なら、その SPEC はまだレビューされていないのでセッションごと残す（`newer SPEC pending review`）。日付が逆転していても `NNN` が大きい SPEC を新しいとみなす。ただし `--keep-latest` 指定時は、最新1件（= その SPEC）だけを残す通常動作にする。
 
-**SPEC / REVIEW が1件も無い ASK だけの slug も、すべての ASK が `status: done` ならセッションとして扱う。** 開始日は最古の ASK ファイル名日付になり、RETRO の `session_date` と一致すれば削除する。`done` でない ASK が1件でも残る間は残す（理由は `ASK not done (status=...)`）。明示パスに ASK は渡せない。
+**SPEC / REVIEW が1件も無い ASK だけの slug も、すべての ASK が `status: done` ならセッションとして扱う。** 開始日は最古の ASK ファイル名日付になり、RETRO の `session_date` と一致すれば削除する。`done` でない ASK が1件でも残る間は残す（理由は `ASK not done (status=...)`）。`ready`（ヒアリングを終え、実装を待つ ASK）も `done` ではないので、`ready` の ASK だけの slug は振り返りの対象にも削除の対象にもならない。明示パスに ASK は渡せない。
 
 **SPEC / REVIEW のあるセッションでも、同じ slug の ASK が1件でも `status: done` でなければ、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す。** 理由は ASK だけのセッションと同じ `ASK not done (status=...)`（status が無い ASK は `unknown`）。対話が未完了のまま蒸留も削除もしない。この理由は、閉じていないフェンス、未解決の REVIEW、spec only、未レビューの新しい SPEC より後で、`--keep-superseded`、`--keep-latest`、RETRO が無いことより前に見る。したがって `--keep-latest` / `--keep-superseded` を付けても、そのセッションのファイルは1件も消さない。
 
@@ -41,7 +41,8 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `session unresolved (see <report>)` は「同じセッションの REVIEW が未解決」の意味。SPEC / ASK も一緒に残る。そのセッションは `ichy-fix` で片付けるまで一切触らない。
    - `spec only; no REVIEW in session` は「SPEC だけでレビューされていないセッション」。未レビューの仕様を守るため残す。
    - `ASK not done (status=<status>)` は「`done` でない ASK が残るセッション」。SPEC / REVIEW があってもなくても同じ。対話が未完了なので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す。
-     - `abandoned`（序盤ゲートを打ち切った ASK）も `in-progress` も、status の無い ASK も `done` ではない。このセッションは cleanup のどの実行でも消えず、フラグでも消せない。`abandoned` はタスクメモ（`list-in-progress-asks.sh`）にも出ない。
+     - `abandoned`（序盤ゲートを打ち切った ASK）も `in-progress` も `ready`（ヒアリングを終え、実装を待つ ASK）も、status の無い ASK も `done` ではない。このセッションは cleanup のどの実行でも消えず、フラグでも消せない。`abandoned` はタスクメモ（`list-in-progress-asks.sh`）にも出ない。SPEC の無い `ready` はタスクメモに出る。
+     - `ready` の ASK は、`ichy-execute` がその ASK から SPEC を作ったときに `done` になる。
      - 解除するには、`finalize-ask.sh <ask> --status in-progress` で開き直してタスクメモから回答を終える（`--status done` は未回答の `Q-###` が残る間は拒否される）か、人が ASK を整理する（回答を記録して `done` にする、不要な ASK を消す）。cleanup は ASK の status を書き換えない。
    - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
    - `no RETRO for this session; run ichy-retrospective first` は「削除条件は満たしたが、slug が一致し、`session_date` か `sessions` の開始日が一致する RETRO が無い」。`ichy-retrospective` で保存してから再度掃除する。フラグでは消せない。

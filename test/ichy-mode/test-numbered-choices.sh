@@ -232,7 +232,8 @@ lacks_text "$(cat shared/hosts.md)" '番号付き箇条書き' 'shared/hosts.md'
 
 # --- タスクメモ（ASK の行）：先頭、全状態、番号のずれ、選んだときの動作 ---
 has_text "$choices" 'タスクメモ（ASK の行）は、依頼が無いときの一覧の先頭に置く。' 'ASK 先頭'
-has_text "$choices" '`status` が `in-progress` のものだけである。' 'ASK status'
+has_text "$choices" '`status` が `in-progress` のものと、`ready`（ヒアリングを終え、実装を待つ ASK）で同じ slug の SPEC が無いものである。' 'ASK status'
+lacks_text "$choices" '`status` が `in-progress` のものだけである。' 'ASK status'
 has_text "$choices" '`done` と `abandoned` は出さない。' 'ASK status'
 has_text "$choices" 'SPEC と REVIEW を持つセッションの ASK も含める。' 'ASK SPEC/REVIEW'
 has_text "$choices" 'bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh' 'ASK 列挙スクリプト'
@@ -249,7 +250,7 @@ has_text "$choices" '番号以外の自由記述は、セッション行の slug
 has_text "$choices" '件数に上限は設けず、全件出す。' 'ASK 上限'
 has_text "$pick_sec" '`choose` と `busy` では取得しない。ただし ASK の行を選んだときは、どの状態でもその slug を取得する' 'claim の ASK 例外'
 has_text "$gate" 'ASK の行（タスクメモ）を選んだとき（「選択肢の提示」）は、一覧が空かどうかにかかわらず、その ASK に続きを書く。' '序盤ゲート ASK の行（一覧が空）'
-has_text "$gate" 'finalize-ask.sh "<ASK の絶対パス>" --status done` を実行して exit 0 を確かめ、`判断:` にその ASK の絶対パスを渡して子を起動する' '序盤ゲート ASK の行（全問回答済み）'
+has_text "$gate" 'finalize-ask.sh "<ASK の絶対パス>" --status ready` を実行して exit 0 を確かめ、`判断:` にその ASK の絶対パスを渡して子を起動する' '序盤ゲート ASK の行（全問回答済み）'
 has_text "$gate" '（ASK の行を選んだときは、この段を使わず、下の「ASK の行を選んだとき」に従う）' '序盤ゲート 手順4'
 has_text "$pick_sec" 'ASK の行は、保持の有無にかかわらず一覧に出す。' 'ASK busy 一覧'
 has_text "$pick_sec" 'この停止の対象ではなく「選択肢の提示」の規則に従う。' 'ASK choose 停止'

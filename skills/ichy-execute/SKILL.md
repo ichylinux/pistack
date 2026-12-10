@@ -47,6 +47,10 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
    - 命名は `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`。`slug` はタイトルの正規化で**最大40文字（超過分は切り捨て）**（`new-review-file.sh` と同じ上限・同じ規則）。`NNN` は同 slug の SPEC と REVIEW を合わせた最大 + 1（001 始まり、日付が変わっても継続）。同タイトルのセッションでは `001-SPEC` → `002-REVIEW` → `003-REVIEW` のように実施順が並ぶ。採番は保存先ディレクトリ内で閉じるので、`--dir` / `$SPEC_DIR` を既定と変えると REVIEW とは別系列になる。
    - 同じ slug の直前の SPEC があれば `supersedes` に入り、`number` は共有連番の次の値になる。旧 SPEC は `status: superseded` になる（`--no-touch-old` で旧版を保持）。REVIEW の `status` には触れない。旧 SPEC に `status:` 行が無いと supersede できないため、スクリプトは新 SPEC を作らずに exit 1 で止まる。
    - 自分でファイル名を組み立てない。スクリプトを使う。
+   - `判断:` の値が ASK の絶対パスで、その ASK の `status` が `ready`（ヒアリングを終え、実装を待つ ASK）なら、SPEC を作ったあとで `done` にする。`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パス（このスキルのディレクトリから見て `../ichy-ask`）である。`ready` 以外の ASK の status は変えない。`今回の範囲: 仕様のみ` でも同じである。
+     ```bash
+     bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status done
+     ```
 4. **SPEC を埋める**
    - フロントマターの `status` を `draft` のまま、本文の各節を埋める。書けない項目は空欄で残す（捏造しない）。
    - 未解決の質問は「スコープ・振る舞い・受け入れ基準が変わるか」で **blocking / non-blocking** に分類する。判断があるときは blocking にしない。

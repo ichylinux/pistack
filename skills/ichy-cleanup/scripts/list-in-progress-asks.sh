@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# status: in-progress の ASK（タスクメモ）を新しい順に1件1行で出す。ichy-mode の依頼なし一覧が使う。
+# タスクメモの ASK を新しい順に1件1行で出す。ichy-mode の依頼なし一覧が使う。
+# タスクメモは status: in-progress の ASK と、status: ready（ヒアリングを終え、実装を待つ）で
+# 同じ slug の SPEC が無い ASK である。
 #
 #   list-in-progress-asks.sh [dir]
 #
 # dir の決め方は list-open-sessions.sh と同じ。ディレクトリは作らない。
-# 直下の *-ASK.md だけを見る（非再帰）。SPEC と REVIEW は見ない。SPEC / REVIEW を持つ
-# セッションの ASK も含める。status が in-progress 以外（done / abandoned など）は出さない。
+# 直下の *-ASK.md だけを見る（非再帰）。in-progress は SPEC / REVIEW を持つセッションの ASK も
+# 含める。ready は、同じディレクトリにファイル名の slug が同じ *-SPEC.md があれば出さない
+# （REVIEW だけでは外さない）。done / abandoned などそれ以外の status は出さない。
 #
 # stdout はヘッダなし。1件1行、新しい順（date の降順、同じ日付なら NNN の降順）:
 #   <date> TAB <title> TAB <絶対パス>
@@ -60,6 +63,18 @@ fm_value() {
   ' "$1"
 }
 
+# has_spec <slug>: 同じディレクトリに、ファイル名の slug が一致する *-SPEC.md があれば 0。
+spec_name_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-SPEC\.md$'
+has_spec() {
+  local s base
+  for s in "$abs_dir"/*-SPEC.md; do
+    base="${s##*/}"
+    [[ "$base" =~ $spec_name_re ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$1" ]] && return 0
+  done
+  return 1
+}
+
 rows=""
 shopt -s nullglob
 for f in "$abs_dir"/*-ASK.md; do
@@ -71,7 +86,11 @@ for f in "$abs_dir"/*-ASK.md; do
   seq="${BASH_REMATCH[3]}"
 
   status="$(fm_value "$f" status)"
-  [[ "$status" == "in-progress" ]] || continue
+  case "$status" in
+    in-progress) ;;
+    ready) has_spec "$name_slug" && continue ;;
+    *) continue ;;
+  esac
 
   date="$(fm_value "$f" date)"
   [[ "$date" =~ $date_re ]] || date="$name_date"
