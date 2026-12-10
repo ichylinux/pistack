@@ -81,7 +81,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 `provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。`inherit` は未設定と同じ扱いで argv に入れない。
 
-候補は `pi --list-models` で確認する。`ichy-models.sh set ... --check` は `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。
+候補は `pi --list-models` で確認する。`ichy-models.sh set ... --check` は `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名と `--name` の実候補の2段で1件ずつ確定する。
 
 ### Cursor
 
@@ -91,6 +91,8 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 PdM は子を起動するとき、`<role>_cursor_pool` の列から難易度で1件を選び、その slug を Task の `model` に渡す（この解決より前）。
 
+Cursor には一覧 CLI が無い。`ichy-models.sh candidates` は一覧を出さず前提不足（exit 3）で止まる。slug は1件ずつユーザが確定する。推測で slug を作らない。
+
 ### Claude Code
 
 1. `ICHY_MODE_CLAUDE_MODEL`
@@ -98,6 +100,8 @@ PdM は子を起動するとき、`<role>_cursor_pool` の列から難易度で1
 3. `model` を省き、親のモデルを継承
 
 PdM は子を起動するとき、`<role>_claude_pool` の列から難易度で1件を選び、その slug を `Agent` の `model` に渡す（この解決より前）。
+
+Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧を出さず前提不足（exit 3）で止まる。slug は1件ずつユーザが確定する。推測で slug を作らない。
 
 `ichy-models.sh launch <role> --host <host>` は、`pi` なら起動コマンド、`cursor` なら `cursor-model: <slug>`、`claude` なら `claude-model: <slug>`、未設定なら `inherit` を出す。
 

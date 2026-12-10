@@ -9,6 +9,7 @@
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
+#   ichy-models.sh candidates [--name N] [--provider P] [--host H]
 #
 # Roles: pdm (ichy-mode) / implementer (ichy-execute, ichy-fix) /
 #        reviewer (ichy-review) / techlead (ichy-retrospective) / staff (ichy-cleanup)
@@ -47,8 +48,21 @@
 # <role> pool|cursor_pool|claude_pool prints the stored list as is, so the
 # caller can choose an entry. pdm never has a pool.
 #
+# candidates is pi only. It reads `pi --list-models` (line 1 is the header) and
+# prints model names, not invented ids. One name is one line, with the providers
+# that offer it on that same line. --provider prints that provider's real model
+# ids. --name prints each real candidate as provider and model id. Cursor and
+# Claude Code have no list CLI, so candidates exits 3 there. A missing pi, or a
+# failing `pi --list-models`, also exits 3.
+# The model name is the model id with a leading ~ removed, the segment after the
+# last /, lowercased, and cut at the first @ or :. The name is the first
+# hyphen-separated piece, unless that piece is "claude" and the next piece
+# contains a letter, in which case the next piece is the name. A trailing
+# numeric suffix (digits and dots) is removed only while the remainder still
+# has at least three letters.
+#
 # Exit: 0 ok / 1 unset (get) / 2 usage or validation error /
-#       3 prerequisite missing (pi for --check)
+#       3 prerequisite missing (pi for --check or candidates; no list CLI)
 set -euo pipefail
 
 ROLES="pdm implementer reviewer techlead staff"
@@ -1213,6 +1227,122 @@ cmd_validate() {
   validate_file "$(config_path)"
 }
 
+cmd_candidates() {
+  local provider="" name="" name_lc="" pi_bin list_out mode rows
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --provider)
+        [[ $# -ge 2 ]] || die "--provider needs a value"
+        provider="$2"
+        shift 2
+        ;;
+      --provider=*)
+        provider="${1#*=}"
+        shift
+        ;;
+      --name)
+        [[ $# -ge 2 ]] || die "--name needs a value"
+        name="$2"
+        shift 2
+        ;;
+      --name=*)
+        name="${1#*=}"
+        shift
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  if [[ -n "$provider" ]]; then valid_token "provider" "$provider"; fi
+  if [[ -n "$name" ]]; then
+    valid_token "name" "$name"
+    name_lc="$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')"
+  fi
+
+  if [[ "$HOST" != "pi" ]]; then
+    printf 'ichy-models: no model list CLI for %s\n' "$HOST" >&2
+    exit 3
+  fi
+
+  pi_bin="${ICHY_PI:-pi}"
+  if ! command -v "$pi_bin" >/dev/null 2>&1; then
+    printf 'ichy-models: pi not found for candidates (set ICHY_PI)\n' >&2
+    exit 3
+  fi
+
+  if ! list_out="$("$pi_bin" --list-models 2>/dev/null)"; then
+    printf 'ichy-models: pi --list-models failed\n' >&2
+    exit 3
+  fi
+
+  if [[ -n "$name_lc" ]]; then
+    mode="pairs"
+  elif [[ -n "$provider" ]]; then
+    mode="ids"
+  else
+    mode="names"
+  fi
+
+  rows="$(awk -v want_name="$name_lc" -v want_prov="$provider" -v mode="$mode" '
+    function model_name(raw,    s, n, i, parts, token, prefix, letters, ch) {
+      s = raw
+      if (substr(s, 1, 1) == "~") s = substr(s, 2)
+      n = split(s, parts, "/")
+      s = parts[n]
+      s = tolower(s)
+      n = index(s, "@")
+      i = index(s, ":")
+      if (n > 0 && (i == 0 || n < i)) s = substr(s, 1, n - 1)
+      else if (i > 0) s = substr(s, 1, i - 1)
+      n = split(s, parts, "-")
+      if (n < 1 || parts[1] == "") return ""
+      token = parts[1]
+      if (token == "claude" && n >= 2 && parts[2] ~ /[a-z]/) token = parts[2]
+      while (match(token, /[0-9]+(\.[0-9]+)*$/)) {
+        prefix = substr(token, 1, RSTART - 1)
+        letters = 0
+        for (i = 1; i <= length(prefix); i++) {
+          ch = substr(prefix, i, 1)
+          if (ch >= "a" && ch <= "z") letters++
+        }
+        if (letters < 3) break
+        token = prefix
+      }
+      return token
+    }
+    NR == 1 { next }
+    NF < 2 { next }
+    {
+      if (want_prov != "" && $1 != want_prov) next
+      if (mode == "ids") { print $2; next }
+      name = model_name($2)
+      if (name == "") next
+      if (want_name != "" && name != want_name) next
+      if (mode == "pairs") print $1 "\t" $2
+      else print name "\t" $1
+    }
+  ' <<<"$list_out")"
+  [[ -n "$rows" ]] || return 0
+
+  if [[ "$mode" == "ids" ]]; then
+    printf '%s\n' "$rows" | LC_ALL=C sort -u
+  elif [[ "$mode" == "pairs" ]]; then
+    printf '%s\n' "$rows" | LC_ALL=C sort -u -t $'\t' -k1,1 -k2,2
+  else
+    printf '%s\n' "$rows" | LC_ALL=C sort -u -t $'\t' -k1,1 -k2,2 | awk -F '\t' '
+      $1 != prev {
+        if (prev != "") print prev "\t" list
+        prev = $1
+        list = $2
+        next
+      }
+      { list = list "," $2 }
+      END { if (prev != "") print prev "\t" list }
+    '
+  fi
+}
+
 # --host <pi|cursor> may appear anywhere; it only overrides detection.
 HOST_ARGS=()
 while [[ $# -gt 0 ]]; do
@@ -1249,6 +1379,7 @@ case "$cmd" in
   unset) cmd_unset "$@" ;;
   launch) cmd_launch "$@" ;;
   validate) cmd_validate ;;
+  candidates) cmd_candidates "$@" ;;
   -h | --help)
     usage
     exit 0
