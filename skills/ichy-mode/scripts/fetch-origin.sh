@@ -9,6 +9,9 @@
 #   fetch-origin: session-cached
 #   fetch-origin: fast-forward
 #   fetch-origin: checkout
+#   fetch-origin: merge
+# commit-mode が pr のとき（クラウド環境）は、既定ブランチ以外の作業ブランチに留まり、
+# 先端をそのブランチへ取り込む（fast-forward できれば fast-forward、できなければマージコミット）。
 # 先端が HEAD の祖先であるときは、未コミットがあっても作業ツリーも index もローカルブランチの ref も動かさない。
 # 中止の stderr は1行。中止のときは作業ツリーもローカルブランチの ref も動かさない。
 # Exit: 0 成功 / 1 中止 / 2 引数誤り
@@ -21,6 +24,7 @@ Fetch origin and align the work tree to origin/HEAD.
   fetch-origin.sh
 
 Run from the project root. No arguments.
+When commit-mode is pr, stay on the current branch and merge the tip into it.
 Exit: 0 aligned / 1 stop / 2 usage
 EOF
 }
@@ -129,6 +133,22 @@ untracked_pistack_would_overwrite() {
   return 1
 }
 
+# commit-mode を、このスクリプトから見たリポジトリの scripts/commit-mode.sh で決める。
+# 無いときは none とする。exit 0 以外は止める。
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+resolve_commit_mode() {
+  local cm="$script_dir/../../../scripts/commit-mode.sh" out
+  if [[ ! -f "$cm" ]]; then
+    printf 'none'
+    return 0
+  fi
+  out="$(bash "$cm" 2>/dev/null)" || return 1
+  case "$out" in
+    pr | none) printf '%s' "$out" ;;
+    *) return 1 ;;
+  esac
+}
+
 # エージェントセッションごとに fetch は初回だけ。マーカーは $TMPDIR に置く。
 repo_root=""
 agent_session_key=""
@@ -209,6 +229,8 @@ fi
 
 repo_root="$(git rev-parse --show-toplevel)"
 repo_root="$(cd "$repo_root" && pwd -P)"
+
+commit_mode="$(resolve_commit_mode)" || die "commit-mode failed"
 
 agent_session_key="$(origin_agent_session_key)"
 if [[ -n "$agent_session_key" && "${ICHY_ORIGIN_FORCE_FETCH:-}" != "1" ]]; then
@@ -332,6 +354,46 @@ fi
 # ブランチに載っていないコミットは、checkout するとどのブランチからも辿れなくなる。
 if [[ -z "$branch" ]]; then
   die "detached HEAD"
+fi
+
+# クラウド環境（commit-mode が pr）では、作業ブランチに留まって先端を取り込む。
+# 既定ブランチの ref は動かさない。衝突したら取り込みを取り消して止める。
+if [[ "$commit_mode" == "pr" ]]; then
+  refuse_ignored_overwrite
+  if [[ -z "$head" ]] || git merge-base --is-ancestor "$head" "$tip" >/dev/null 2>&1; then
+    if ! git merge --quiet --ff-only "$tip" >/dev/null 2>&1; then
+      if untracked_pistack_would_overwrite; then
+        die "untracked file would be overwritten"
+      fi
+      die "merge failed"
+    fi
+    finish "fast-forward"
+  fi
+  if ! git merge --quiet --no-ff --no-edit \
+    -m "Merge origin/$def into $branch" "$tip" >/dev/null 2>&1; then
+    conflicted=0
+    if [[ -f "$(git rev-parse --path-format=absolute --git-path MERGE_HEAD)" ]]; then
+      conflicted=1
+      git merge --abort >/dev/null 2>&1 || true
+    fi
+    now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+    [[ "$now" == "$head" ]] || die "merge failed"
+    if [[ "$conflicted" -eq 1 ]]; then
+      die "merge conflict"
+    fi
+    if untracked_pistack_would_overwrite; then
+      die "untracked file would be overwritten"
+    fi
+    die "merge failed"
+  fi
+  now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+  now_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  [[ "$now_branch" == "$branch" ]] || die "merge failed"
+  git merge-base --is-ancestor "$tip" "$now" >/dev/null 2>&1 || die "merge failed"
+  git merge-base --is-ancestor "$head" "$now" >/dev/null 2>&1 || die "merge failed"
+  origin_sync_mark_success
+  printf '%s\n' "fetch-origin: merge"
+  exit 0
 fi
 
 # 他の worktree が既定ブランチを持っているときは、ref も作業ツリーも動かさない。

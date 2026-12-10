@@ -4,7 +4,13 @@ pistack のスキルは3つのホストで動く。呼び出し記法・子の�
 
 ## ホスト判定（この順で1つに決める）
 
-`ichy-models.sh detect_host` と同じ順序で、上から見て最初に一致したものを使う。
+判定は次のコマンドの1行の出力（`pi` / `cursor` / `claude`）である。PdM は子を起動する前に1回だけ実行し、その値で分岐する。env を自分で読んで表を手で評価しない。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
+
+```bash
+bash <ichy-setup-dir>/scripts/ichy-models.sh host
+```
+
+下の表は、このコマンド（内部の `detect_host`）が見る順序の説明である。上から見て最初に一致したものが出る。
 
 | 順序 | 信号 | 結果 |
 | --- | --- | --- |
@@ -150,8 +156,8 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 - C0（手順 0）: `arena.sh pick-judge --parent <親 slug>`。出力の `model=` が judge の slug。exit 3 なら止める。
 - C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug>`。
 - C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `ichy-retrospective`、`model`: `ichy-models.sh get techlead cursor_model` の値。未設定なら省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md の絶対パス> before anything else.`。
-- C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `ichy-execute`、`model`: その行の slug、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「サブエージェントを起動しない」。起動の前に、主作業ツリーの `git status --porcelain` と `git diff HEAD | sha256sum` を控える（すでに変更済みのファイルへの書き込みも検出するため）。
-- C5（手順 4 の判定と 5）: 全候補の Task が戻るまで待つ（全件の完了通知を受けるまで collect しない）。戻ったあと `git status --porcelain` と `git diff HEAD | sha256sum` が両方とも控えと同じか確認する。違えば候補が主作業ツリーに書いたので、`collect` と `finish` だけ行って回帰で人に返して止める。失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いときである。1件でも失敗の戻りなら、SKILL.md の手順 4 のとおり 6 と 7 を行わず、`collect` と `finish` で止める。全部戻ったら `arena.sh collect --run <dir>`。
+- C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `ichy-execute`、`model`: その行の slug、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「サブエージェントを起動しない」。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
+- C5（手順 4 の判定と 5）: 全候補の Task が戻るまで待つ（全件の完了通知を受けるまで collect しない）。戻ったあと `bash <skill-dir>/scripts/arena.sh verify-main --run <dir>` を実行する。exit 0（`main=unchanged`）のときだけ先へ進む。exit 1（`main=changed` と変わった項目）なら候補が主作業ツリーに書いたので、`collect` と `finish` だけ行って回帰で人に返して止める。PdM は自分で比べない。失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いときである。1件でも失敗の戻りなら、SKILL.md の手順 4 のとおり 6 と 7 を行わず、`collect` と `finish` で止める。全部戻ったら `arena.sh collect --run <dir>`。
 - C6（手順 6）: `arena.sh task judge --run <dir> --arena <ARENA> --title <タイトル>` の出力を、Task（`subagent_type`: `ichy-review`、`model`: C0 の `model=`、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-review の SKILL.md の絶対パス> before anything else.`。
 - C7（手順 7）: `arena.sh task graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル> --judgement <なし または ASK の絶対パス>` の出力を、Task（`subagent_type`: `ichy-execute`、`model`: `ichy-models.sh get implementer cursor_model` の値。未設定なら省く、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`。作業ディレクトリは主作業ツリー。
 - 候補・judge・graft の prompt には「サブエージェントを起動しない」と書く。`run_in_background: true` は候補の Task だけである。
@@ -282,10 +288,10 @@ bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|s
   --failed-provider "<失敗した起動の provider>" --failed-model "<失敗した起動の model>" \
   --resolved-provider "<親の provider>" --resolved-model "<親の model>" \
   --effort "<失敗した起動に渡した段>" \
-  --exclude "<既に起動した provider/model または inherit>"
+  --state "<cwd>/.pistack/claims/fallback-<slug>-<ステップ>.state"
 ```
 
-`--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model である。ロールの model が具体値ならそれを使い、provider も具体値ならそれを使う（未設定または inherit なら空）。ロールの model が未設定または inherit なら `--resolved-*` を使う。解決した provider と model が失敗モデルと両方一致するなら停止する。`--effort` は失敗した起動に渡した段で、空なら空にする。`--exclude` は、失敗したモデルと、この起動列で既に起動した代替を繰り返す。スクリプトは回数を覚えない。
+`--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model である。ロールの model が具体値ならそれを使い、provider も具体値ならそれを使う（未設定または inherit なら空）。ロールの model が未設定または inherit なら `--resolved-*` を使う。解決した provider と model が失敗モデルと両方一致するなら停止する。`--effort` は失敗した起動に渡した段で、空なら空にする。`--state` は、その起動列ごとに1つのファイルである。起動列とは、1つのステップの子を最初に起動してから、その子が成功して戻るか止まるまでの再起動の列である。ループの周が変われば、同じ slug の `fix` でも別の起動列である。スクリプトが、失敗したモデルと、この起動列で既に選んだ代替（`inherit` を含む）をそのファイルに追記し、次の `select` で自動で除外する。PdM はこれまでの起動を覚えて `--exclude` に並べない（`--exclude` は互換のために残る）。stdout の最後の行 `attempt=<n>` が、その起動列で選んだ代替の数である。前の起動列の除外と `attempt` を持ち越さないため、PdM はステップの子を最初に起動する前に `bash <skill-dir>/scripts/quota-fallback.sh clear --state "<同じファイル>"` を実行し、そのステップを終えたら（成功、停止、失敗のどれでも）もう一度実行する。省かない。`clear` はファイルが無くても `state=cleared` で exit 0 である。
 
 stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` を命令の前置で付ける。後続の子へ export しない。`models.conf` は書き換えない。stdout が `inherit` のときは、provider と model の明示 env をその1回に付けない。thinking は、失敗した起動に渡した段を維持する。候補が対応しない段のときだけ、stdout の thinking は丸めた段である。難易度は選び直さない。
 

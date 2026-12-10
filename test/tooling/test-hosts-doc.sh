@@ -134,6 +134,15 @@ doc_order="$(signal_order "$DOC" '## ホスト判定' '## ')"
 impl_order="$(signal_order "$MODELS" 'detect_host() {' '}')"
 [[ "$doc_order" == "$impl_order" ]] || fail "host detection order differs from detect_host: doc=[$(printf '%s' "$doc_order" | tr '\n' ' ')] impl=[$(printf '%s' "$impl_order" | tr '\n' ' ')]"
 
+# 判定の正本はコマンド: HOSTS.md の判定節と ichy-mode の子の起動が ichy-models.sh host を要求する。
+host_section="$(awk 'index($0, "## ホスト判定") == 1 { f = 1; next } f && /^## / { exit } f' "$DOC")"
+[[ "$host_section" == *'bash <ichy-setup-dir>/scripts/ichy-models.sh host'* ]] ||
+  fail "shared/hosts.md must make ichy-models.sh host the host detection"
+[[ "$host_section" == *'env を自分で読んで表を手で評価しない'* ]] ||
+  fail "shared/hosts.md must not let the table be evaluated by hand"
+grep -qF 'ichy-models.sh host` を1回実行し' "$ROOT/skills/ichy-mode/SKILL.md" ||
+  fail "ichy-mode SKILL.md must run ichy-models.sh host once before launching a child"
+
 # 実装の挙動: 上書き、PI_* > CLAUDECODE、Cursor env、素の env のフォールバック。
 host_of() { # <env assignments...>
   env -i PATH="$PATH" HOME="$HOME" "$@" bash "$MODELS" host
@@ -142,6 +151,7 @@ host_of() { # <env assignments...>
 [[ "$(host_of ICHY_SETUP_HOST=cursor PI_CODING_AGENT=1)" == "cursor" ]] || fail "ICHY_SETUP_HOST must win over PI_*"
 [[ "$(host_of PI_CODING_AGENT=1 CLAUDECODE=1)" == "pi" ]] || fail "PI_* must win over CLAUDECODE"
 [[ "$(host_of CLAUDECODE=1 TERM_PROGRAM=Cursor)" == "claude" ]] || fail "CLAUDECODE must win over Cursor env"
+[[ "$(host_of CLAUDECODE=1 TERM_PROGRAM=cursor)" == "claude" ]] || fail "CLAUDECODE must win over a lower-case Cursor TERM_PROGRAM"
 [[ "$(host_of TERM_PROGRAM=Cursor)" == "cursor" ]] || fail "TERM_PROGRAM=Cursor must be detected"
 [[ "$(host_of TERM_PROGRAM=cursor)" == "cursor" ]] || fail "TERM_PROGRAM=cursor must be detected case-insensitively"
 [[ "$(host_of CURSOR_TRACE_ID=trace)" == "cursor" ]] || fail "CURSOR_TRACE_ID must be detected"

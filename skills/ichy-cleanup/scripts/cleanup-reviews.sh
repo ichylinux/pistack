@@ -2,7 +2,12 @@
 # Delete resolved ichy-review / ichy-execute sessions.
 #
 #   cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
-#                      [--keep-latest] [--slug <slug>]...
+#                      [--keep-latest] [--slug <slug>]... [--porcelain]
+#
+# --porcelain prints each file as one tab-separated line instead:
+#   <DELETE|KEEP|SKIP> TAB <slug> TAB <kind> TAB <absolute path> TAB <reason>
+# (kind is SPEC, REVIEW, ASK, or ARENA; reason is empty for DELETE; a SKIP
+# reason is host:owner). The summary lines go to stderr.
 #
 # dir 省略時、および .pistack / .pistack/ / ./.pistack は <cwd>/.pistack/sessions。
 # ディレクトリは作らない。
@@ -64,6 +69,10 @@ set -euo pipefail
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
 source "${BASH_SOURCE[0]%/*}/claim.sh"
 
+porcelain_row() { # <DELETE|KEEP|SKIP> <slug> <kind> <path> <reason>
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5"
+}
+
 # kind_tag <path>: ASK または ARENA（ファイル名の種別。表示用）
 kind_tag() {
   local k="${1##*-}"
@@ -73,6 +82,10 @@ skip_if_held() { # <slug> <path> — held なら SKIP を出して 0
   local slug="$1" f="$2"
   claim_classify "$(claim_file_for_sessions "$dir" "$slug")"
   if [[ "$CLAIM_STATE" == "held" ]]; then
+    if ((porcelain)); then
+      porcelain_row SKIP "$slug" "$(kind_tag "$f")" "$f" "$CLAIM_HOST:$CLAIM_OWNER"
+      return 0
+    fi
     printf 'SKIP [busy] %s  <- %s:%s\n' "$f" "$CLAIM_HOST" "$CLAIM_OWNER"
     return 0
   fi
@@ -83,7 +96,7 @@ skip_if_held() { # <slug> <path> — held なら SKIP を出して 0
 usage() {
   cat >&2 <<'EOF'
 usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
-                          [--keep-latest] [--slug <slug>]...
+                          [--keep-latest] [--slug <slug>]... [--porcelain]
   (no dir)              <cwd>/.pistack/sessions (also: .pistack, .pistack/, ./.pistack)
   --apply               actually delete (default: dry run)
   --keep-superseded     keep superseded SPEC/REVIEW files (default: delete them)
@@ -107,6 +120,7 @@ EOF
 
 target=""
 apply=0
+porcelain=0
 keep_superseded=0
 keep_latest=0
 slug_filter=""
@@ -115,6 +129,7 @@ slug_filter_set=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply) apply=1 ;;
+    --porcelain) porcelain=1 ;;
     --keep-superseded) keep_superseded=1 ;;
     --keep-latest) keep_latest=1 ;;
     --slug)
@@ -560,7 +575,10 @@ while ((i < count)); do
     reason="$retro_keep_reason"
   fi
 
-  if [[ -z "$reason" ]]; then
+  if ((porcelain)); then
+    [[ -n "$reason" ]] || deletable+=("$f")
+    porcelain_row "$([[ -z "$reason" ]] && echo DELETE || echo KEEP)" "${slugs[i]}" "$kind" "$f" "$reason"
+  elif [[ -z "$reason" ]]; then
     deletable+=("$f")
     if [[ "$kind" == "REVIEW" ]]; then
       printf 'DELETE [%s][%-10s] open %s/%-3s %s\n' "$kind" "$st" "$open" "$total" "$f"
@@ -600,7 +618,10 @@ while ((i < ${#asks[@]})); do
   elif ! session_retro_matches "${ask_slugs[i]}"; then
     reason="$retro_keep_reason"
   fi
-  if [[ -z "$reason" ]]; then
+  if ((porcelain)); then
+    [[ -n "$reason" ]] || deletable+=("$a")
+    porcelain_row "$([[ -z "$reason" ]] && echo DELETE || echo KEEP)" "${ask_slugs[i]}" "$(kind_tag "$a")" "$a" "$reason"
+  elif [[ -z "$reason" ]]; then
     deletable+=("$a")
     printf 'DELETE [%s][%-10s] %s\n' "$(kind_tag "$a")" "$st" "$a"
   else
@@ -641,7 +662,10 @@ if [[ -n "$ask_only_slugs" ]]; then
         continue
       fi
       st="$(report_status "$a")"
-      if [[ -z "$reason" ]]; then
+      if ((porcelain)); then
+        [[ -n "$reason" ]] || deletable+=("$a")
+        porcelain_row "$([[ -z "$reason" ]] && echo DELETE || echo KEEP)" "$ask_only_slug" "$(kind_tag "$a")" "$a" "$reason"
+      elif [[ -z "$reason" ]]; then
         deletable+=("$a")
         printf 'DELETE [%s][%-10s] %s\n' "$(kind_tag "$a")" "$st" "$a"
       else
@@ -650,6 +674,11 @@ if [[ -n "$ask_only_slugs" ]]; then
       i=$((i + 1))
     done
   done <<<"$ask_only_slugs"
+fi
+
+if ((porcelain)); then
+  # 要約行は stderr に出し、stdout は行だけにする
+  exec 3>&1 1>&2
 fi
 
 if ((${#deletable[@]} == 0)); then

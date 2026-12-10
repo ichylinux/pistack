@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create an empty review report with a deterministic name and print its path.
 #
-#   new-review-file.sh "<review title>"
+#   new-review-file.sh "<review title>" [--supersede-previous]
 #
 # Naming: <YYYY-MM-DD>-<slug>-<NNN>-REVIEW.md
 # One title = one review/fix session. NNN is that session's own sequence and is
@@ -16,14 +16,33 @@
 # A timeout exits non-zero and creates no file.
 # Legacy names in that directory do not affect the sequence.
 # Run it from the project root; do not cd elsewhere.
+#
+# --supersede-previous (a re-review): the previous report is the newest REVIEW
+# of the same slug whose status is not superseded, by session-classify.sh
+# is_newer (NNN order, not mtime). Its front matter status becomes superseded
+# and the new report's supersedes lists its file name. stderr gets
+# "supersede: <absolute path of the previous report>" and "fix-log: yes" when
+# its ## 対応ログ has an entry, or "fix-log: no". With no previous report,
+# stderr gets "supersede: none". When the previous report has no status line
+# in its front matter, the script exits 1 and creates nothing. Without the
+# flag, no other report is changed and supersedes stays [].
 set -euo pipefail
 
-if [[ $# -lt 1 || -z "${*// /}" ]]; then
-  echo "usage: $(basename "$0") <review title>" >&2
+supersede_previous=0
+title_args=()
+for arg in "$@"; do
+  if [[ "$arg" == "--supersede-previous" ]]; then
+    supersede_previous=1
+  else
+    title_args+=("$arg")
+  fi
+done
+title="${title_args[*]:-}"
+if [[ -z "${title// /}" ]]; then
+  echo "usage: $(basename "$0") <review title> [--supersede-previous]" >&2
   exit 1
 fi
 
-title="$*"
 date_str="$(date +%Y-%m-%d)"
 
 slug="$(
@@ -117,8 +136,10 @@ if [[ "$dir_created" -eq 1 ]]; then
 fi
 
 source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/number-lock.sh"
+source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/session-classify.sh"
 number_lock_hold "$dir" "$slug" "new-review-file" || exit 1
 max=0
+prev=""
 shopt -s nullglob
 # 採番は SPEC / REVIEW / ASK で共有する（SPEC 001 の後の REVIEW は 002）。
 for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md "$dir"/*-ASK.md "$dir"/*-ARENA.md; do
@@ -127,12 +148,19 @@ for existing in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md "$dir"/*-ASK.md "$dir"/*-ARE
   [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-(SPEC|REVIEW|ASK|ARENA)\.md$ ]] || continue
   [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
   seq_n="${BASH_REMATCH[2]}"
+  kind_n="${BASH_REMATCH[3]}"
   if [[ ! "$seq_n" =~ ^[0-9]{1,15}$ ]]; then
     echo "new-review-file: sequence out of range: $base" >&2
     exit 1
   fi
   n=$((10#$seq_n))
   ((n > max)) && max=$n
+  if [[ "$supersede_previous" -eq 1 && "$kind_n" == "REVIEW" ]]; then
+    [[ "$(report_status "$existing")" == "superseded" ]] && continue
+    if [[ -z "$prev" ]] || is_newer "$existing" "$prev"; then
+      prev="$existing"
+    fi
+  fi
 done
 printf -v seq '%03d' $((max + 1))
 candidate="$dir/$date_str-$slug-$seq-REVIEW.md"
@@ -140,6 +168,24 @@ while [[ -e "$candidate" ]]; do
   printf -v seq '%03d' $((10#$seq + 1))
   candidate="$dir/$date_str-$slug-$seq-REVIEW.md"
 done
+
+supersedes="[]"
+if [[ -n "$prev" ]]; then
+  if [[ -L "$prev" ]]; then
+    echo "new-review-file: refusing to update a symlink: ${prev##*/}" >&2
+    exit 1
+  fi
+  if ! awk '
+    NR == 1 && /^---\r?$/ { in_fm = 1; next }
+    in_fm && /^---\r?$/ { exit }
+    in_fm && /^status:/ { found = 1; exit }
+    END { exit(found ? 0 : 1) }
+  ' "$prev"; then
+    echo "new-review-file: previous report has no status line: ${prev##*/}" >&2
+    exit 1
+  fi
+  supersedes="[\"$(yaml_escape "${prev##*/}")\"]"
+fi
 
 reviewer="$(fold_ws "${REVIEWER:-${PI_AGENT_NAME:-agent}}")"
 
@@ -158,7 +204,7 @@ target: TBD
 scope: TBD
 severity: { critical: 0, high: 0, medium: 0 }
 status: open
-supersedes: []
+supersedes: $supersedes
 ---
 
 # REVIEW: $title
@@ -188,6 +234,7 @@ supersedes: []
 ### R-001 [high] 指摘タイトル
 - 観点: correctness
 - 分類: （再レビューのみ: 回帰（fix 由来） / 新規（fix と無関係））
+- 前回: （再レビューのみ: 前回レポートで同じ欠陥の R-###。別の欠陥には書かない）
 - 場所: path/to/file:123
 - 問題:
 - 失敗シナリオ: （入力や状態 → 誤った結果 / クラッシュ / 規約違反）
@@ -219,4 +266,33 @@ supersedes: []
 EOF
 
 chmod 600 "$candidate"
+
+if [[ -n "$prev" ]]; then
+  old_tmp="$prev.ichy-tmp.$$"
+  awk '
+    NR == 1 && /^---\r?$/ { in_fm = 1; print; next }
+    in_fm && /^---\r?$/ { in_fm = 0; print; next }
+    in_fm && done == 0 && /^status:/ { print "status: superseded"; done = 1; next }
+    { print }
+  ' "$prev" >"$old_tmp"
+  cat "$old_tmp" >"$prev"
+  rm -f "$old_tmp"
+  printf 'supersede: %s\n' "$prev" >&2
+  # 対応ログに、コメントの外の記入が1行でもあるか
+  if awk '
+    /^## 対応ログ/ { in_log = 1; next }
+    in_log && /^## / { in_log = 0 }
+    !in_log { next }
+    region == "comment" { if ($0 ~ /-->/) region = ""; next }
+    /<!--/ { if ($0 !~ /-->/) region = "comment"; next }
+    /[^ \t\r]/ { found = 1; exit }
+    END { exit(found ? 0 : 1) }
+  ' "$prev"; then
+    printf 'fix-log: yes\n' >&2
+  else
+    printf 'fix-log: no\n' >&2
+  fi
+elif [[ "$supersede_previous" -eq 1 ]]; then
+  printf 'supersede: none\n' >&2
+fi
 printf '%s\n' "$candidate"
