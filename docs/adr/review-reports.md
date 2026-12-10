@@ -65,3 +65,43 @@ slug: "review-reports"
 - 理由: regression は人が判断するまで止めるための印であり、fix が数を減らす対象ではない。数から外す一方で、完了の誤判定は retro / cleanup 側の明示的な条件で防ぐ。
 - 影響: 状態の列に「対応状況」と「原因」の2つの軸が混ざる。list-findings.sh、session-classify.sh、各 SKILL.md の状態表とテストが変わった。既存の `--open` / `--must-fix` / `--all` の出力は変わらない。
 
+## ADR-007 重要度を critical / high / medium の3段にし、low / info を新しいレポートに書かない
+
+- id: ADR-007
+- status: accepted
+- source: レビュアーの指摘を対処すべきものに絞る D-001
+- 背景: ichy-review が任意の改善（low）や参考情報（info）まで R-### として出していた。それらは対処されないまま open で残り、セッションに溜まって RETRO の未解決に流れ込むだけになっていた。
+- 決定: 重要度は critical / high / medium の3段だけとする。low / info は新しいレポートに書かず、参考欄も作らない。new-review-file.sh の雛形の severity も3段にする。
+- 理由: ユーザが「書かない」を選んだ（候補は 書かない / 参考欄に分ける / 閉じた状態で残す）。レビュアーに、本当に対処すべき指摘だけを出させるため。
+- 影響: skills/ichy-review/SKILL.md の重要度表と雛形が3段になった。ichy-fix / ichy-cleanup / ichy-retrospective / ichy-mode の SKILL.md には「low / info は旧レポートにだけ現れる」と注記した。
+
+## ADR-008 指摘には具体的な失敗シナリオを必須にする
+
+- id: ADR-008
+- status: accepted
+- source: レビュアーの指摘を対処すべきものに絞る D-002
+- 背景: 「こうした方が良い」程度の気づきも指摘として出ていた。
+- 決定: 入力や状態 → 誤った結果・クラッシュ・規約違反の具体的なシナリオを示せるものだけを指摘にする。指摘ブロックの必須項目に `- 失敗シナリオ:` を置く（SKILL.md と雛形の両方）。
+- 理由: ユーザが「失敗シナリオ必須」を選んだ（もう一方の候補は重要度の再定義だけ）。重要度を絞るだけでは、提案レベルの指摘が medium に繰り上がって出続けうるため、載せる基準そのものを決めた。
+- 影響: list-findings.sh の `--strict` に `失敗シナリオ` の欠落警告は足していない。レビュアーが実際にシナリオの無い指摘を書かなくなるかはモデルの振る舞いで、自動テストでは判定できない。
+
+## ADR-009 テスト観点の「必ず1件以上出す」をやめ、シナリオ基準に揃える
+
+- id: ADR-009
+- status: accepted
+- source: レビュアーの指摘を対処すべきものに絞る D-003
+- 背景: 「テストと UAT」に、観点 tests の指摘を必ず1件以上出す規則があった。
+- 決定: 変更した振る舞いや異常系にテストが無く、バグがすり抜ける具体的なシナリオを示せるときだけテストの指摘にする。
+- 理由: ユーザが「シナリオ基準に揃える」を選んだ。ADR-008 の基準と矛盾する、件数ありきの指摘を出させないため。
+- 影響: テストの指摘が0件のレポートが正当になる。
+
+## ADR-010 読み取り側スクリプトの判定は変えず、旧レポートの low / info を後方互換で読む
+
+- id: ADR-010
+- status: accepted
+- source: レビュアーの指摘を対処すべきものに絞る D-004
+- 背景: 既存の REVIEW レポートには low / info の指摘が含まれる。
+- 決定: list-findings.sh / session-classify.sh / list-open-sessions.sh / list-retro-targets.sh は変更しない。旧レポートの low / info は従来どおり must-fix 以外として読む（`--must-fix` に出ず、`--open` には出る）。既存レポートの書き換え・移行もしない。
+- 理由: 読み取り側で low / info を拒否・警告する案は旧レポートを壊すので採らなかった。
+- 影響: cleanup / retrospective / mode の判定は変わらない。この後方互換は旧レポートを使う integration テストで固定した。ichy-mode の ADR-018（low / info の持ち越し）は旧レポートにだけ当てはまる。
+
