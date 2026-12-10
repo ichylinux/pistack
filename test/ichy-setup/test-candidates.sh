@@ -76,13 +76,14 @@ if [[ "${1:-}" == "--list-models" ]]; then
   printf 'c llama3.1.2-70b:free 1\n'
   printf 'd ab12 1\n'
   printf 'e claude-sonnet-4-5@high 1\n'
+  printf 'g ~opus-4 1\n'
   printf 'f\n'
   exit 0
 fi
 exit 1
 FAKE
 chmod +x "$tmpd/pi2"
-expected=$'ab12\td\nclaude\ta\ngpt\tb\nllama\tc\nsonnet\te'
+expected=$'ab12\td\nclaude\ta\ngpt\tb\nllama\tc\nopus\tg\nsonnet\te'
 norm="$(ICHY_PI="$tmpd/pi2" bash "$S" candidates --host pi)"
 assert_eq "$expected" "$norm" "normalization branches"
 loc=en_US.UTF-8
