@@ -30,6 +30,7 @@ has "$ask" '`ready` の ASK は、`ichy-execute` がその ASK から SPEC を�
 has "$ask" '`in-progress` → `ready` / `done` / `abandoned`、`ready` → `done`'
 has "$ask" '状態: in-progress | ready | done | abandoned'
 lacks "$ask" '`status`（`in-progress` → `done` / `abandoned`）'
+has "$ask" '`ichy-execute` は、その ASK から SPEC を作ったあとで `done` にする。'
 
 mode=skills/ichy-mode/SKILL.md
 has "$mode" '`ready`（ヒアリングを終え、実装を待つ ASK）で同じ slug の SPEC が無いものである。'
@@ -47,12 +48,14 @@ has "$mode" '`status: ready` の ASK の行を選んだときは、続きを書�
 lacks "$mode" '6. execute、review、fix は、ASK の `status` が `done` になるまで起動しない。'
 
 exe=skills/ichy-execute/SKILL.md
-has "$exe" 'その ASK の `status` が `ready`（ヒアリングを終え、実装を待つ ASK）なら、SPEC を作ったあとで `done` にする。'
+has "$exe" 'SPEC の元にした ASK（`判断:` の値、または依頼に書かれた ASK のパス）の `status` が `ready`（ヒアリングを終え、実装を待つ ASK）なら、SPEC を作ったあとで `done` にする。'
+lacks "$exe" '`判断:` の値が ASK の絶対パスで、その ASK の `status` が `ready`'
 has "$exe" 'bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status done'
 has "$exe" '`ready` 以外の ASK の status は変えない。'
 
 has skills/ichy-cleanup/SKILL.md '`ready` の ASK だけの slug は振り返りの対象にも削除の対象にもならない。'
 has skills/ichy-cleanup/SKILL.md '`ready` の ASK は、`ichy-execute` がその ASK から SPEC を作ったときに `done` になる。'
+has skills/ichy-cleanup/SKILL.md '同じ slug の SPEC がある `ready` の ASK は、`finalize-ask.sh <ask> --status done` で閉じる（開き直してタスクメモから進めない）。'
 has skills/ichy-retrospective/SKILL.md '`ready` の ASK だけの slug は対象にならない。'
 has skills/ichy-retrospective/SKILL.md '| ASK が `status: abandoned` / `in-progress` / `ready` |'
 has skills/ichy-review/SKILL.md '`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、序盤ゲートはやり直さない。'
