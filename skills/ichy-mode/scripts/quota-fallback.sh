@@ -6,9 +6,17 @@
 #       [--failed-provider <p>] [--failed-model <m>]
 #       [--resolved-provider <p>] [--resolved-model <m>]
 #       [--effort <level>]
-#       [--exclude <provider/model|inherit>]...
+#       [--exclude <provider/model|inherit>]... [--state <file>]
 #       [--models-store <path>] [--cursor-list <path>] [--list-models <path>]
 #
+# --state <file> keeps the exclusions of one launch sequence (one child step)
+# so the caller does not repeat them: every select records the failed
+# provider/model in the file, and the chosen provider/model or inherit when
+# it exits 0, and excludes everything the file already holds. With --state,
+# an exit 0 prints one more line, attempt=<n>, the number of fallbacks chosen
+# in that file so far. The file and its directory are created when missing.
+# Lines are "failed" or "chosen", a tab, and provider/model or inherit.
+# --exclude still works and adds to the file's list.
 # match reads stdin when --file is omitted. Exit 0 when the text contains a
 # terminal usage-limit pattern, else 1. Patterns are case-sensitive substrings
 # and live only in this file. Temporary throttling is not a pattern.
@@ -326,6 +334,7 @@ cmd_select() {
   local role="" failed_provider="" failed_model="" resolved_provider="" resolved_model=""
   local effort="" models_store="" cursor_list="" list_path=""
   local -a excludes=()
+  local state_file=""
   local script_dir models_sh fallback rest entry prov model ex
   local facts failed_price="" cand_price cand_levels thinking tmp_dir=""
   local list_ready=0 have_failed_price=0 get_ec
@@ -396,6 +405,16 @@ cmd_select() {
         excludes+=("${1#*=}")
         shift
         ;;
+      --state)
+        [[ $# -ge 2 && -n "$2" ]] || die "--state needs a value"
+        state_file="$2"
+        shift 2
+        ;;
+      --state=*)
+        state_file="${1#*=}"
+        [[ -n "$state_file" ]] || die "--state needs a value"
+        shift
+        ;;
       --models-store)
         [[ $# -ge 2 ]] || die "--models-store needs a value"
         models_store="$2"
@@ -451,6 +470,26 @@ cmd_select() {
   fi
   if [[ -n "$resolved_model" ]] && ! check_token "$resolved_model"; then
     die "invalid resolved model"
+  fi
+  if [[ -n "$state_file" ]]; then
+    if [[ -L "$state_file" ]]; then
+      die "refusing symlink state: $state_file"
+    fi
+    if [[ -e "$state_file" && ! -f "$state_file" ]]; then
+      die "state is not a file: $state_file"
+    fi
+    if [[ -f "$state_file" ]]; then
+      local st_kind st_item
+      while IFS=$'\t' read -r st_kind st_item || [[ -n "$st_kind" ]]; do
+        [[ -n "$st_kind" ]] || continue
+        case "$st_kind" in
+          failed | chosen) ;;
+          *) die "invalid state line in $state_file" ;;
+        esac
+        [[ -n "$st_item" ]] || die "invalid state line in $state_file"
+        excludes+=("$st_item")
+      done <"$state_file"
+    fi
   fi
   for ex in ${excludes[@]+"${excludes[@]}"}; do
     if [[ "$ex" == "inherit" ]]; then
@@ -521,6 +560,24 @@ cmd_select() {
     failed_model="$resolved_model"
   fi
 
+  state_add() { # <failed|chosen> <item>
+    [[ -n "$state_file" ]] || return 0
+    local parent
+    parent="$(dirname "$state_file")"
+    [[ -d "$parent" ]] || mkdir -p "$parent"
+    printf '%s\t%s\n' "$1" "$2" >>"$state_file"
+  }
+  state_attempt() {
+    [[ -n "$state_file" ]] || return 0
+    printf 'attempt=%s\n' "$(awk -F'\t' '$1 == "chosen" { n++ } END { print n + 0 }' "$state_file")"
+  }
+  if [[ -n "$state_file" && -n "$failed_provider" && -n "$failed_model" ]]; then
+    excludes+=("$failed_provider/$failed_model")
+    if ! grep -qxF "failed"$'\t'"$failed_provider/$failed_model" "$state_file" 2>/dev/null; then
+      state_add failed "$failed_provider/$failed_model"
+    fi
+  fi
+
   is_excluded() {
     local item="$1" one
     for one in ${excludes[@]+"${excludes[@]}"}; do
@@ -542,7 +599,9 @@ cmd_select() {
     if same_resolved_failed || is_excluded "inherit"; then
       stop_select
     fi
+    state_add chosen inherit
     printf 'inherit\n'
+    state_attempt
     exit 0
   }
 
@@ -613,7 +672,9 @@ cmd_select() {
         stop_select
       fi
       if ! is_excluded "inherit"; then
+        state_add chosen inherit
         printf 'inherit\n'
+        state_attempt
         exit 0
       fi
     else
@@ -648,9 +709,11 @@ cmd_select() {
           if [[ -n "$thinking" ]] && ! is_level "$thinking"; then
             die "unsafe effort"
           fi
+          state_add chosen "$prov/$model"
           printf 'provider=%s\n' "$prov"
           printf 'model=%s\n' "$model"
           printf 'thinking=%s\n' "$thinking"
+          state_attempt
           exit 0
         fi
       fi

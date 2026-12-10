@@ -288,10 +288,10 @@ bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|s
   --failed-provider "<失敗した起動の provider>" --failed-model "<失敗した起動の model>" \
   --resolved-provider "<親の provider>" --resolved-model "<親の model>" \
   --effort "<失敗した起動に渡した段>" \
-  --exclude "<既に起動した provider/model または inherit>"
+  --state "<cwd>/.pistack/claims/fallback-<slug>-<ステップ>.state"
 ```
 
-`--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model である。ロールの model が具体値ならそれを使い、provider も具体値ならそれを使う（未設定または inherit なら空）。ロールの model が未設定または inherit なら `--resolved-*` を使う。解決した provider と model が失敗モデルと両方一致するなら停止する。`--effort` は失敗した起動に渡した段で、空なら空にする。`--exclude` は、失敗したモデルと、この起動列で既に起動した代替を繰り返す。スクリプトは回数を覚えない。
+`--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model である。ロールの model が具体値ならそれを使い、provider も具体値ならそれを使う（未設定または inherit なら空）。ロールの model が未設定または inherit なら `--resolved-*` を使う。解決した provider と model が失敗モデルと両方一致するなら停止する。`--effort` は失敗した起動に渡した段で、空なら空にする。`--state` は、その起動列（同じ slug の同じステップの子）ごとに1つのファイルである。スクリプトが、失敗したモデルと、この起動列で既に選んだ代替（`inherit` を含む）をそのファイルに追記し、次の `select` で自動で除外する。PdM はこれまでの起動を覚えて `--exclude` に並べない（`--exclude` は互換のために残る）。stdout の最後の行 `attempt=<n>` が、その起動列で選んだ代替の数である。ステップを終えたら、そのファイルは消してよい。
 
 stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` を命令の前置で付ける。後続の子へ export しない。`models.conf` は書き換えない。stdout が `inherit` のときは、provider と model の明示 env をその1回に付けない。thinking は、失敗した起動に渡した段を維持する。候補が対応しない段のときだけ、stdout の thinking は丸めた段である。難易度は選び直さない。
 
