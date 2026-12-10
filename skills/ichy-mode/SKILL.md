@@ -86,7 +86,9 @@ PdM がユーザに選択肢付きで聞く場面は、すべてこの節の形�
 - 選択肢に既定を付けない。番号の無い答えを既定の行として扱わない。
 - 番号で答えられたときは、回答として選んだ選択肢の名前を記録する（番号だけを残さない）。
 
-依頼が無いときの一覧は、origin の取得と `pick-resume-session.sh` の結果で決める。状態は `no open session` / `resume` / `choose` / `busy` のどれか1つである。未コミットの変更は、`.pistack/` を除いた `git status --short` の行（ステージ済み、未ステージ、未追跡）で判定する。この判定は、`no open session` で自由記述の `レビューして` を受けたときの対象決定にだけ使う。一覧の出し分けには使わない。
+依頼が無いときの一覧は、origin の取得のあと、プロジェクトルートで `bash <skill-dir>/scripts/request-menu.sh build` を1回実行して作る。このコマンドが `pick-resume-session.sh`、`list-in-progress-asks.sh`、`list-retro-targets.sh` を引数なしで実行し、番号を振る。stdout の1行目は `state=<no open session|resume|choose|busy>` で、続く各行は `<番号>` TAB `<kind>` TAB `<表示名>` TAB `<slug>` TAB `<絶対パス>` である（kind は `ask` / `resume` / `implement` / `spec-only` / `session` / `other-request` / `wait` / `retro`）。行が無いときは2行目が `prompt=free-text` で、依頼を文章で書くよう1行だけ出す。PdM は行の番号と表示名をそのまま番号付き箇条書きにし、番号を数え直さない。ユーザの答えは `bash <skill-dir>/scripts/request-menu.sh resolve --answer "<答え>"` で解決する。stdout は `kind=<kind>` TAB `slug=<slug>` TAB `path=<絶対パス>` の1行で、その kind の依頼として扱う（`free-text` はユーザが書いた依頼である）。exit 1 と `reprompt` のときは、同じ一覧を出し直す。下の表と例は、このコマンドが作る一覧の説明である。
+
+状態は `pick-resume-session.sh` の結果で決まる。状態は `no open session` / `resume` / `choose` / `busy` のどれか1つである。未コミットの変更は、`.pistack/` を除いた `git status --short` の行（ステージ済み、未ステージ、未追跡）で判定する。この判定は、`no open session` で自由記述の `レビューして` を受けたときの対象決定にだけ使う。一覧の出し分けには使わない。
 
 | 状態 | 一覧（この順、番号付き） |
 | --- | --- |
@@ -102,12 +104,12 @@ PdM がユーザに選択肢付きで聞く場面は、すべてこの節の形�
 - 一覧は `bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh` の出力を使う。引数は無し（`<cwd>/.pistack/sessions`）。出力は新しい順、1件1行で、`日付` TAB `タイトル` TAB `絶対パス` である。
 - 各行は `タスクメモ「<タイトル>」（<日付>）` の形で、タイトルと日付を書く。番号は ASK の行から `1.` を振る。
 - ASK の行は、`no open session`、`resume`、`choose`、`busy` のすべての状態で出す。0件のときは足さない。件数に上限は設けず、全件出す。
-- 表の番号は、ASK の行が0件のときの番号である。ASK の行が k 件あるとき、表の番号（`振り返り` を含む）はすべて k だけ後ろにずれる。表の番号自体は書き換えない。
+- 表の番号は、ASK の行が0件のときの番号である。ASK の行が k 件あるとき、表の番号（`振り返り` を含む）はすべて k だけ後ろにずれる。このずれは `request-menu.sh build` の番号に入っている。ユーザの番号は、表の番号ではなく `request-menu.sh resolve` で読む。
 - ASK の行を選んだときは、依頼は `実装して` で、題名はその ASK の `title` である。序盤ゲートは同じ slug の `status: in-progress` の ASK の続きから進め（「序盤ゲート」の5）、`execute` → `review` → `fix` → `retro` → `cleanup` の通常の流れに入る。`status: ready` の ASK なら、質問をせず、その ASK の絶対パスを `判断:` に渡して `execute` から同じ流れに入る。
 - ASK の行を選んだときは、`busy` と `choose` を含むどの状態でも、その slug を `session-claim.sh acquire --slug <slug>` で取得できたときだけ序盤ゲートを始める（`status: ready` の行では `execute` を起動する）。`--steal` は付けない。取得できなければ `busy` と同じく止める。
 - `choose` で ASK の行を選んだときは、`choose` の停止（子を起動しない、序盤ゲートを始めない）の対象にしない。取得は上の規則に従い、そのあと `実装して` の続きに入る。セッション行の番号の答えは、これまでどおりその行の続きに入る。
 
-`choose` の一覧への答えは、番号が選ぶ行のパスである。末尾の `振り返り` の番号はパスではなく、その依頼である。番号以外の自由記述は、セッション行の slug か絶対パスに一致するときだけその行を選ぶ。ASK の行は自由記述では選ばず、番号で選ぶ。同じ slug のセッション行と ASK の行が並ぶことがあるため、この区別が要る。自由記述が `振り返り` と完全一致するときは依頼を優先する。自由記述が `振り返り` のときは、行の再選択にせずその依頼として受ける。一致しないときは、同じ一覧を出し直す。新しい依頼は、ユーザが依頼を書き直す。
+`choose` の一覧への答えは、番号が選ぶ行のパスである（解決は `request-menu.sh resolve` が行う）。末尾の `振り返り` の番号はパスではなく、その依頼である。番号以外の自由記述は、セッション行の slug か絶対パスに一致するときだけその行を選ぶ。ASK の行は自由記述では選ばず、番号で選ぶ。同じ slug のセッション行と ASK の行が並ぶことがあるため、この区別が要る。自由記述が `振り返り` と完全一致するときは依頼を優先する。自由記述が `振り返り` のときは、行の再選択にせずその依頼として受ける。一致しないときは、同じ一覧を出し直す。新しい依頼は、ユーザが依頼を書き直す。
 
 ```text
 依頼が指定されていません。番号で答えてください（自由記述も可）。
