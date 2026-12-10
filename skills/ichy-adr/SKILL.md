@@ -70,16 +70,17 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 4. **ADR を書く**
    ```bash
    bash <skill-dir>/scripts/apply-adr.sh --docs <cwd>/docs/adr \
-     --genre <slug> --adr ADR-00N --heading "<見出し>" \
+     --genre <slug> --adr <next | ADR-00N> --heading "<見出し>" \
      --background "<背景>" --decision "<決定>" --reason "<理由>" --impact "<影響>" \
      [--title "<ジャンルの表示名>"] [--status accepted] [--source "<slug> D-00N"] \
-     [--history "<経緯>"] [--new-genre] [--part <part>] \
+     [--history "<経緯>"] [--new-genre] [--part <part>] [--replace] \
      [--supersedes "ADR-001 ADR-002"]
+   bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/docs/adr --ids <slug>   # ADR-NNN<TAB>見出し<TAB>part（フラットは -）
    ```
    - 渡すのは手順2で `明確` かつ `横断` と判定した決定だけである。`不明確` と `局所` の決定は渡さない。
-   - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。
-   - 過去の ADR の判断を覆すときは、新しい id を振り、`--supersedes` に旧 id を渡す。インプレースで判断を差し替えない。
-   - 同じ id のインプレース書き換えは、誤記・訳語の修正・影響の補足だけに使う。既存 id の再利用は、規範そのものを変えない場合に限る。
+   - 新しい規範は `--adr next` で書く。番号は手で数えない。スクリプトが、そのジャンルの全 part をまたいだ最大番号の次を `ADR-` と3桁以上で付け、stdout に `adr=ADR-0NN` TAB `<ジャンルファイル>` を出す。同じ規範は既存の id を再利用し、`--replace` を付ける。再利用がインプレース書き換えである。インプレースの対象は `list-genres.sh --ids <slug>` の id と見出しから選ぶ。`--replace` の無い既存 id は `adr already exists` で失敗し、ファイルを変えない。`--replace` で無い id を渡すと `adr not found` で失敗する。
+   - 過去の ADR の判断を覆すときは、`--adr next` で新しい id を振り、`--supersedes` に旧 id を渡す。インプレースで判断を差し替えない。
+   - `--replace` によるインプレース書き換えは、誤記・訳語の修正・影響の補足だけに使う。既存 id の再利用は、規範そのものを変えない場合に限る。
    - `--supersedes` は同じファイル内の id だけを取る。別 part の id は `adr is in another part`、存在しない id は `superseded adr not in file`、`- status:` の無い節は `superseded adr has no status` で失敗し、何も書かない。`--new-genre` と同時には渡さない。`--adr` と同じ id は渡さない。
    - 同じ `--supersedes` を2回実行しても、`- superseded-by:` は増えない。状態は `superseded` のまま。
    - `--status` を省いた更新は、今の状態を保つ。新規の既定は `accepted`。

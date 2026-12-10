@@ -16,11 +16,13 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    - 明示の対象が、未完了セッションより先に勝つ。明示とは、パス、PR、ファイルの指定、または未完了セッションのフロントマター `title` ではないタイトルである。題名の無い依頼（`レビューして`、`続き`、`レビューして直して`、`指摘に対応して`、`実装して`）は再開する。新しい題名は新しい作業である。
    - 対象の指定が無いときは、最初に未完了セッションを探す。下の「未完了セッション」に従う。`resume` の絶対パスがその作業である。未完了が1件なら、ファイルが追跡されていても、作業ツリーが綺麗でも、そのセッションを使う。複数のうち `resume` は、未コミットの差分を持つセッションがそれだけである。より新しい綺麗なセッションには切り替えない。`choose` ではレビューを始めない。`busy` ではレビューを始めない。未コミットの変更には進まない。`判断:` の行が無いときだけ質問し、行があるときは尋ねず、推測せず、その行を返して終わる。
    - 出力が `no open session` のときだけ、未コミットの変更を既定の対象にする: `git status --short`、`git diff`（未ステージ）、`git diff --cached`（ステージ済）、未追跡ファイルは直接読む。`git diff` だけでは未追跡ファイルが出ない点に注意。`.pistack/` 配下はレポートの出力先なので既定の対象から除く（明示指定されたときだけ読む）。
-   - セッションが引用しない変更は、要約に範囲外と書く。レビュー対象にしない。
+   - セッションが引用しない変更は、要約に範囲外と書く。レビュー対象にしない。どのパスが範囲外かは `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` で決める（`<ichy-cleanup-dir>` は `skills/ichy-cleanup` の絶対パス）。`in` TAB `<パス>` の行がセッションの変更で、`out` TAB `<パス>` の行が範囲外である。`git diff` の全体を対象と見なさない。
 2. **レポートファイルを作る**
    ```bash
    bash <skill-dir>/scripts/new-review-file.sh "<レビュータイトル>"
+   bash <skill-dir>/scripts/new-review-file.sh "<レビュータイトル>" --supersede-previous   # 再レビュー
    ```
+   - 再レビュー（同タイトルの前回レポートがある）では `--supersede-previous` を付ける。スクリプトが前回レポート（同じ slug の superseded でない最新 REVIEW。NNN の順）を `superseded` にし、新しいレポートの `supersedes` に書く。stderr の `supersede: <前回の絶対パス>` が前回レポートであり、「再レビューの分類」で読む `## 対応ログ` もそのファイルである。`fix-log: yes` なら対応ログに記入がある。前回に `status:` 行が無いと exit 1 で何も作らない。
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
    - 出力されたパスを控える。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
    - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大40文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/sessions/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
@@ -35,7 +37,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    - 文書・設計なら: 目的との整合、抜け、矛盾、曖昧さ、実現可能性、影響範囲。
    - テストは「あるか」ではなく「足りるか」を見る。人による UAT を既定の検証手段にしない（下記「テストと UAT」）。
 4. **レポートを埋める**
-   - フロントマターの `target`, `scope`, `severity` カウント, `status` を更新する。
+   - フロントマターの `target`, `scope` を更新する。`severity` カウントと `status` は手で数えない。指摘を書き終えたら `bash <ichy-fix-dir>/scripts/list-findings.sh <report> --sync-frontmatter` を実行し、ブロックの見出しと状態から計算した値を書かせる（`<ichy-fix-dir>` は `skills/ichy-fix` の絶対パス）。stdout の `critical=` / `high=` / `medium=` と `status=` を要約の件数と判定に使う。下の `status` の規則は、このコマンドが計算する規則である。
    - 指摘は `### R-001 [high] タイトル` 形式で1件1ブロック、`R-001` から連番。重要度順に並べる。各ブロックに `- 観点:` / `- 場所:` / `- 問題:` / `- 失敗シナリオ:` / `- 根拠:` / `- 修正案:` / `- 確認方法:` / `- 状態:` を置く。`- 失敗シナリオ:` は必須で、空にしない（雛形は `new-review-file.sh` の HTML コメント内）。再レビュー（同タイトルの前回レポートがあり、その間に fix が入った）では、さらに `- 分類:` を置く（下の「再レビューの分類」）。
    - 指摘がなければ「指摘事項: なし」と明記し、`status: ok` にする。
    - フロントマターの `status`（レポート全体）: `open`＝指摘の未対応あり / `ok`＝指摘なし / `partial`＝ichy-fix 対応途中 / `fixed`＝open 指摘なし（対応完了）/ `superseded`＝新レポートに置換。各指摘の `状態`（open / fixed / wontfix / question / regression）とは別。回帰（fix 由来）の指摘が1件でもあれば、レポート全体の `status` は `partial` にする。
@@ -68,6 +70,8 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 - 回帰の指摘は `- 状態: regression` と書く。`regression` は ichy-fix が直さず、ichy-mode が周を止める印になる（数の対象外）。
 - 新規の指摘は、通常どおり `- 状態: open` と書く。
 - 初回レビューは分類行を書かない。
+
+再レビューでは、前回レポートの指摘と同じ欠陥がまだ成立するとき、新しいレポートのそのブロックに `- 前回: R-###`（前回レポートでの ID）を置く。番号は振り直すので、前回と同じ番号になるとは限らない。前回と別の欠陥には書かない。番号の文字列が同じでも、同じ欠陥でなければ書かない。初回レビューは書かない。ichy-mode の `loop-next.sh` は、この行だけで前の周と同じ指摘が残るかを照合する。
 
 ## テストと UAT
 
@@ -121,7 +125,7 @@ claim は `<cwd>/.pistack/claims/<slug>.claim` にある。寿命は `heartbeat_
 
 ## 再レビューと引き継ぎ
 
-- 同じ題材を再レビューするときは新しい番号でファイルを作り、旧ファイルの `status` を `superseded`、新ファイルの `supersedes` に旧ファイル名を書く。`new-review-file.sh` は `supersedes` を書かず、旧レポートの `status` も変えない（旧レポートの `status` と新レポートの `supersedes` は自分で更新する）。
+- 同じ題材を再レビューするときは `new-review-file.sh "<レビュータイトル>" --supersede-previous` で新しい番号のファイルを作る。旧ファイルの `status` を `superseded`、新ファイルの `supersedes` に旧ファイル名を書くのはスクリプトである。手で書き換えない。フラグを付けないとき、`new-review-file.sh` は `supersedes` を書かず、旧レポートの `status` も変えない。
 - 別エージェントはレポートを読んで対応する。指摘本文は書き換えず、`## 対応ログ` に追記し、該当指摘の `状態` を `open` → `fixed` / `wontfix` / `question` に更新する。`regression` は ichy-fix が状態を変えない。人が判断して新しいレビューを作るまで、そのまま残す。
 - 依頼が「前回のレビューの対応確認」なら、既存レポートを読み、各 `R-###` の状態を検証して新しいレポートに結果を書く。
 - セッション（同じタイトル）の REVIEW がすべて解決済みになったら `ichy-cleanup` で `<cwd>/.pistack/sessions/` を掃除する。REVIEW と SPEC がまとめて削除され、未解決の REVIEW が残るセッションと、`superseded` 以外の SPEC を含むセッション（SPEC のみで未レビューのもの、解決済み REVIEW より後に作られたもの）は削除対象にならない。SPEC がすべて `superseded` の SPEC のみセッションは削除対象になる。

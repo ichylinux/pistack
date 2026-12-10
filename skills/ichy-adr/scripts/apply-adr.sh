@@ -5,8 +5,15 @@
 #     --background <text> --decision <text> --reason <text> --impact <text> \
 #     [--title <genre title>] [--status <status>] [--source <label>] \
 #     [--history <text>] [--clear-history] [--new-genre] [--part <part>] \
-#     [--supersedes "ADR-001 ADR-002"]
+#     [--replace] [--supersedes "ADR-001 ADR-002"]
 #
+# --adr next picks the id: the largest ADR id across every part of the genre
+# (or the flat file) plus one, three digits or more; ADR-001 for a new genre.
+# It then prints "adr=<id>" TAB "<absolute genre file>" instead of the path.
+# An explicit id that already exists in the genre needs --replace, or the
+# script exits 1 with "adr already exists" and changes nothing. --replace with
+# an id that does not exist exits 1 with "adr not found". --replace with
+# --adr next is a usage error.
 # A genre that does not exist yet requires --new-genre. Reusing an existing
 # genre must not pass --new-genre. --new-genre with --part is a usage error.
 # A new genre is always a flat file. The same ADR id is rewritten in place.
@@ -35,9 +42,10 @@ Write one ADR into a genre file and rebuild the index.
     --background <text> --decision <text> --reason <text> --impact <text> \
     [--title <genre title>] [--status <status>] [--source <label>] \
     [--history <text>] [--clear-history] [--new-genre] [--part <part>] \
-    [--supersedes "ADR-001 ADR-002"]
+    [--replace] [--supersedes "ADR-001 ADR-002"]
 
-A new genre requires --new-genre. The same ADR id is rewritten in place.
+A new genre requires --new-genre. --adr next numbers a new ADR and prints
+adr=<id><TAB><genre file>. Rewriting an existing id in place needs --replace.
 --supersedes marks the listed ADRs in the same file as superseded.
 --source must not be a path. Prints the absolute path of the genre file.
 EOF
@@ -57,6 +65,7 @@ source=""
 history=""
 clear_history=0
 new_genre=0
+replace=0
 part=""
 supersedes=" "
 have_background=0
@@ -146,6 +155,10 @@ while [[ $# -gt 0 ]]; do
       new_genre=1
       shift
       ;;
+    --replace)
+      replace=1
+      shift
+      ;;
     --part)
       [[ $# -ge 2 ]] || { echo "apply-adr: --part needs a value" >&2; exit 2; }
       part="$2"
@@ -231,7 +244,16 @@ guard_body() {
 
 one_line heading "$heading"
 one_line adr "$adr"
-[[ "$adr" =~ ^ADR-[0-9]{3,}$ ]] || { echo "apply-adr: bad adr id: $adr" >&2; exit 2; }
+adr_next=0
+if [[ "$adr" == "next" ]]; then
+  adr_next=1
+  if [[ "$replace" -eq 1 ]]; then
+    echo "apply-adr: --replace cannot be combined with --adr next" >&2
+    exit 2
+  fi
+else
+  [[ "$adr" =~ ^ADR-[0-9]{3,}$ ]] || { echo "apply-adr: bad adr id: $adr" >&2; exit 2; }
+fi
 valid_segment "$genre" || { echo "apply-adr: bad genre: $genre" >&2; exit 2; }
 if [[ -n "$part" ]]; then
   valid_segment "$part" || { echo "apply-adr: bad part: $part" >&2; exit 2; }
@@ -320,6 +342,35 @@ if [[ -e "$target" && ! -f "$target" ]]; then
   exit 1
 fi
 
+# ジャンルの全ファイル（フラットファイル、または分割後の全 part）の ADR id の最大番号
+genre_max_adr() {
+  local files=() f base max=0 n
+  if [[ "$flat_exists" -eq 1 ]]; then
+    files=("$flat")
+  elif [[ "$dir_exists" -eq 1 ]]; then
+    for f in "$dirp"/*.md; do
+      [[ -f "$f" ]] || continue
+      base="$(basename "$f")"
+      is_index_basename "$base" && continue
+      files+=("$f")
+    done
+  fi
+  [[ ${#files[@]} -gt 0 ]] || { printf '0\n'; return 0; }
+  while IFS= read -r n; do
+    [[ -n "$n" ]] || continue
+    n=$((10#$n))
+    ((n > max)) && max=$n
+  done < <(awk '
+    /^[ \t]*(```|~~~)/ { fence = !fence; next }
+    !fence && /^## ADR-[0-9]+([ \t]|$)/ { id = $2; sub(/^ADR-/, "", id); print id }
+  ' "${files[@]}")
+  printf '%s\n' "$max"
+}
+if [[ "$adr_next" -eq 1 ]]; then
+  next_n=$(( $(genre_max_adr) + 1 ))
+  printf -v adr 'ADR-%03d' "$next_n"
+fi
+
 section_exists() {
   awk -v id="$2" '
     BEGIN { found = 0 }
@@ -399,10 +450,23 @@ if [[ -n "$part" && -d "$dirp" ]]; then
   fi
 fi
 
+adr_exists_here=0
+if [[ -f "$target" ]] && section_exists "$target" "$adr"; then
+  adr_exists_here=1
+fi
+if [[ "$adr_exists_here" -eq 1 && "$replace" -eq 0 ]]; then
+  echo "apply-adr: adr already exists: $adr (pass --replace to rewrite it in place)" >&2
+  exit 1
+fi
+if [[ "$adr_exists_here" -eq 0 && "$replace" -eq 1 ]]; then
+  echo "apply-adr: adr not found: $adr" >&2
+  exit 1
+fi
+
 old_status=""
 old_source=""
 old_history=""
-if [[ -f "$target" ]] && section_exists "$target" "$adr"; then
+if [[ "$adr_exists_here" -eq 1 ]]; then
   old_status="$(section_field "$target" "$adr" status)"
   old_source="$(section_field "$target" "$adr" source)"
   old_history="$(section_history "$target" "$adr")"
@@ -727,4 +791,8 @@ if [[ -n "$bak" ]]; then
   bak=""
 fi
 target_dir="$(cd "$(dirname "$target")" && pwd)"
-printf '%s\n' "$target_dir/$(basename "$target")"
+if [[ "$adr_next" -eq 1 ]]; then
+  printf 'adr=%s\t%s\n' "$adr" "$target_dir/$(basename "$target")"
+else
+  printf '%s\n' "$target_dir/$(basename "$target")"
+fi

@@ -118,12 +118,12 @@ expected_genres="$(
 [[ "$genres" == "$expected_genres" ]] || fail "list-genres: [$genres]"
 
 # インプレース。経緯は省くと残り、--clear-history で消える
-apply_ok --docs "$docs" --genre alpha --adr ADR-001 --heading 'first heading' \
+apply_ok --replace --docs "$docs" --genre alpha --adr ADR-001 --heading 'first heading' \
   --background 'bg-1' --decision 'OLDDEC' --reason 'why-1' --impact 'impact-1' \
   --history "$(printf '%s\n' '昔は物理削除だった。' 'その後に論理削除へ変えた。')" >/dev/null
 grep -qF '### 経緯' "$docs/alpha.md" || fail "history section missing"
 grep -qF '昔は物理削除だった。' "$docs/alpha.md" || fail "history body missing"
-apply_ok --docs "$docs" --genre alpha --adr ADR-001 --heading 'rewritten heading' \
+apply_ok --replace --docs "$docs" --genre alpha --adr ADR-001 --heading 'rewritten heading' \
   --background 'bg-1b' --decision 'NEWDEC' --reason 'why-1b' --impact 'impact-1b' \
   --status revised >/dev/null
 count="$(grep -c '^## ADR-001 ' "$docs/alpha.md")"
@@ -139,7 +139,7 @@ if grep -qF 'superseded' "$docs/alpha.md" "$docs/README.md"; then
 fi
 rows="$(index_rows "$docs/README.md")"
 printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-001\trewritten heading\trevised\talpha.md' || fail "status was not updated: [$rows]"
-apply_ok --docs "$docs" --genre alpha --adr ADR-001 --heading 'rewritten heading' \
+apply_ok --replace --docs "$docs" --genre alpha --adr ADR-001 --heading 'rewritten heading' \
   --background 'bg-1b' --decision 'NEWDEC' --reason 'why-1b' --impact 'impact-1b' \
   --clear-history >/dev/null
 if grep -qF '### 経緯' "$docs/alpha.md"; then
@@ -158,11 +158,11 @@ set -e
 grep -q 'history flags conflict' "$tmp/conflict.err" || fail "conflict message"
 
 # --history は全文置換。省いたときだけ既存の経緯が残る
-apply_ok --docs "$docs" --genre alpha --adr ADR-002 --heading 'second heading' \
+apply_ok --replace --docs "$docs" --genre alpha --adr ADR-002 --heading 'second heading' \
   --background 'bg-2' --decision 'two' --reason 'why-2' --impact 'impact-2' \
   --history '第一の経緯' >/dev/null
 grep -qF '第一の経緯' "$docs/alpha.md" || fail "first history missing"
-apply_ok --docs "$docs" --genre alpha --adr ADR-002 --heading 'second heading' \
+apply_ok --replace --docs "$docs" --genre alpha --adr ADR-002 --heading 'second heading' \
   --background 'bg-2' --decision 'two' --reason 'why-2' --impact 'impact-2' \
   --history '第二の経緯' >/dev/null
 grep -qF '第二の経緯' "$docs/alpha.md" || fail "replacement history missing"
@@ -264,7 +264,7 @@ cmp -s "$docs/store/hot.md" "$tmp/hot.before" || fail "cross-part changed hot"
 cmp -s "$docs/store/cold.md" "$tmp/cold.before" || fail "cross-part changed cold"
 cmp -s "$docs/README.md" "$tmp/index.before" || fail "cross-part changed index"
 
-apply_ok --docs "$docs" --genre store --part hot --adr ADR-001 --heading 'hot one' \
+apply_ok --replace --docs "$docs" --genre store --part hot --adr ADR-001 --heading 'hot one' \
   --background b --decision 'keep-1-new' --reason r --impact i >/dev/null
 grep -qF 'keep-1-new' "$docs/store/hot.md" || fail "part rewrite missed"
 grep -qF 'keep-3' "$docs/store/hot.md" || fail "part rewrite dropped the sibling"
@@ -555,7 +555,7 @@ apply_ok --docs "$title_docs" --genre store \
   --background b --decision d --reason r --impact i >/dev/null
 printf '%s\n' 'hot ADR-001' 'cold ADR-002' >"$tmp/title.map"
 bash "$SPLIT" --docs "$title_docs" --genre store --map "$tmp/title.map" >/dev/null
-apply_ok --docs "$title_docs" --genre store --part hot --title 'New Store' \
+apply_ok --replace --docs "$title_docs" --genre store --part hot --title 'New Store' \
   --adr ADR-001 --heading 'hot one' \
   --background b --decision 'renamed' --reason r --impact i >/dev/null
 titles="$(grep -h '^genre:' "$title_docs"/store/*.md | sort -u)"
@@ -624,7 +624,7 @@ printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-002\tnew rule\taccepted\talpha.md'
 # 同じ --supersedes を2回実行しても superseded-by は増えない
 apply_ok --docs "$sup_docs" --genre alpha --adr ADR-002 --heading 'new rule' \
   --background b2 --decision NEWRULE --reason r2 --impact i2 \
-  --source 'sup-b D-001' --supersedes 'ADR-001' >/dev/null
+  --source 'sup-b D-001' --supersedes 'ADR-001' --replace >/dev/null
 [[ "$(grep -c '^- superseded-by:' "$sup_docs/alpha.md")" -eq 1 ]] || fail "rerun duplicated superseded-by"
 [[ "$(grep -c '^- status: superseded$' "$sup_docs/alpha.md")" -eq 1 ]] || fail "rerun duplicated the superseded status"
 
