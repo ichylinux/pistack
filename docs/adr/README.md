@@ -112,6 +112,7 @@
 | セッション進行と retro / cleanup | [ADR-036](ichy-mode.md#adr-036-ask-の行は番号でだけ選ぶ。同じ-slug-の行はまとめない) | ASK の行は番号でだけ選ぶ。同じ slug の行はまとめない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-037](ichy-mode.md#adr-037-回答済みのタスクメモを選んだら、その-ask-を-done-にして-判断-に渡す) | 回答済みのタスクメモを選んだら、その ASK を done にして `判断:` に渡す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-038](ichy-mode.md#adr-038-振り返り-で-skipped-になったタイトルと-ask-not-done-で残ったタイトルは消さず、報告の残タスクに挙げる) | `振り返り` で skipped になったタイトルと `ASK not done` で残ったタイトルは消さず、報告の残タスクに挙げる | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-039](ichy-mode.md#adr-039-依頼なし一覧の番号付けと回答解決は-request-menush-に任せ、pdm-は-print--resolve-の出力だけを使う) | 依頼なし一覧の番号付けと回答解決は `request-menu.sh` に任せ、PdM は print / resolve の出力だけを使う | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |

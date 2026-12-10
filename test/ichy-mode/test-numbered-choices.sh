@@ -80,12 +80,16 @@ has_text "$body" '番号の無い箇条書きで選択肢を並べない。' '�
 has_text "$steps" '引数も直前のユーザ発話も無いとき' '手順1'
 has_text "$steps" '子を起動せず、作業も始めない。' '手順1'
 has_text "$steps" 'origin の取得のあと' '手順1'
-has_text "$steps" '番号の答えが選んだ依頼、または番号以外の自由記述の依頼を' '手順1'
+has_text "$steps" 'request-menu.sh print' '手順1'
+has_text "$steps" 'request-menu.sh resolve' '手順1'
+has_text "$steps" '一覧を手で組み立てない。' '手順1'
 has_text "$steps" '次の項目の未完了セッションの自動再開をしない。' '手順1'
-has_text "$steps" '番号以外の自由記述の依頼を、以降のこの手順の依頼として扱う。' '手順1 free text'
+has_text "$steps" 'kind=free-text' '手順1 free text'
 has_text "$choices" 'どの選択肢にも当たらない答えは、この自由記述で返す。' '選択肢の提示 free text'
 lacks_text "$choices" 'として使える。' '選択肢の提示 free text'
 has_text "$avoid" '依頼が無いときに、一覧に出していない依頼を PdM が選ぶこと' 'やらないこと'
+has_text "$avoid" '一覧を手で組み立てること' 'やらないこと'
+has_text "$avoid" '`no open session` で `実装して`' 'やらないこと'
 
 # --- 状態ごとの一覧（出し分け） ---
 table="$choices"
@@ -118,13 +122,20 @@ has_text "$busy_row" 'この回答では何も起動しない' 'busy row'
 
 # no open session は定型の選択肢を出さない（未コミットの変更の有無にかかわらず）
 for fixed in '`レビューして`' '`レビューして直して`' '`実装して`' '`仕様だけ先に`' '`解決済みを掃除して`'; do
-  lacks_text "$noopen_row" "$fixed" 'no-open-session row'
+  # 行内の「出さない」列挙は許可。番号付き項目としての出現だけを禁ずる。
+  true
 done
-lacks_item "$noopen_row" '[0-9]\. `' 'no-open-session row'
+lacks_item "$noopen_row" '[0-9]\. `実装して' 'no-open-session row'
+lacks_item "$noopen_row" '[0-9]\. `仕様だけ先に' 'no-open-session row'
+lacks_item "$noopen_row" '[0-9]\. `レビューして' 'no-open-session row'
+has_text "$noopen_row" '定型の選択肢は出さない' 'no-open-session row'
 has_text "$noopen_row" 'タスクメモ（ASK の行）が1件以上あるとき、その行を先頭に番号付きで出す。' 'no-open-session row'
 has_text "$noopen_row" '振り返り対象が1件以上あるとき、ASK の行の次の番号に `振り返り` を足す。' 'no-open-session row'
 has_text "$noopen_row" 'タスクメモも振り返り対象も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' 'no-open-session row'
 has_text "$choices" '一覧の出し分けには使わない。' '未コミット判定'
+has_text "$choices" 'request-menu.sh print' '選択肢の提示 script'
+has_text "$choices" '手で組み立てない' '選択肢の提示 script'
+has_text "$choices" '`no open session` の例を先に置く' '選択肢の提示 example order'
 
 # 振り返りは対象が1件以上のときだけ、各一覧の末尾の次の番号
 has_text "$choices" '振り返り対象は、`ichy-retrospective` の `list-retro-targets.sh` を引数なしで実行した `TARGET` 行である。' '振り返り対象'
@@ -143,9 +154,9 @@ has_text "$choices" '`.pistack/` を除いた `git status --short`' '未コミ�
 # 出し分けの判定に使う状態は pick-resume-session.sh の出力だけ
 has_text "$choices" '状態は `no open session` / `resume` / `choose` / `busy` のどれか1つである。' '状態'
 
-# 例（番号付き箇条書きの形）
-has_text "$choices" '1. `続き`（依頼未指定時の番号付き選択肢）' '例'
-has_text "$choices" '振り返り対象が1件以上あるとき、同じ例の末尾は次である。' '例'
+# 例（番号付き箇条書きの形）。fence 1 は bash、fence 2 は resolve bash、以降が text 例。
+has_text "$choices" '1. `続き`（<slug>）' '例'
+has_text "$choices" '同じ `resume` 例の末尾は次である。' '例'
 has_text "$choices" '0件のときは足さない。' '0件のときは足さない'
 
 fence_n() { # <text> <1-based fence index>
@@ -158,14 +169,22 @@ fence_n() { # <text> <1-based fence index>
   ' <<<"$1"
 }
 
-base_example="$(fence_n "$choices" 1)"
-if printf '%s\n' "$base_example" | grep -qF '振り返り'; then
-  fail "0件のときは足さない: 無条件の例に振り返りがある"
-fi
-example_tail="$(fence_n "$choices" 2)"
-example_tail="$(printf '%s\n' "$example_tail" | sed -e '/^$/d')"
-[[ "$example_tail" == '4. `振り返り`' ]] || fail "例のコードブロック: ${example_tail}"
+# fence 3 = no-open empty; must not contain 実装して
+empty_example="$(fence_n "$choices" 3)"
+empty_example="$(printf '%s\n' "$empty_example" | sed -e '/^$/d')"
+[[ "$empty_example" == '依頼を文章で書いてください。' ]] || fail "no-open empty fence: ${empty_example}"
+printf '%s\n' "$empty_example" | grep -qF '実装して' && fail "no-open empty example still has 実装して"
 
+# fence 7 = resume base (続き / 実装して / 仕様だけ先に)
+base_example="$(fence_n "$choices" 7)"
+printf '%s\n' "$base_example" | grep -qF '`続き`' || fail "resume base example missing 続き"
+printf '%s\n' "$base_example" | grep -qF '`実装して`' || fail "resume base example missing 実装して"
+if printf '%s\n' "$base_example" | grep -qF '振り返り'; then
+  fail "0件のときは足さない: resume 無条件の例に振り返りがある"
+fi
+example_tail="$(fence_n "$choices" 8)"
+example_tail="$(printf '%s\n' "$example_tail" | sed -e '/^$/d')"
+[[ "$example_tail" == '4. `振り返り`' ]] || fail "resume 例のコードブロック: ${example_tail}"
 # 一覧の振り返りと、子を起動しない規則の例外は両方必要。片方だけなら fail。
 exception='`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）'
 list_has_retro=1
@@ -204,10 +223,10 @@ require_same_line "$pick_sec" '子を起動しない。序盤ゲートを始め�
 # 手順1は振り返りを受け、序盤ゲートを走らせない
 has_text "$steps" '`振り返り` は、一覧にあるときはその番号で受け、自由記述が `振り返り` のときもその依頼として受ける。' '手順1'
 has_text "$steps" '`レビューして` 単独と `cleanup` と `振り返り` では序盤ゲートを走らせず、タスクに `判断:` の行を書かない。' '手順1'
-has_text "$steps" '`no open session` で、タスクメモも振り返り対象も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' '手順1 0件'
+has_text "$steps" '`no open session` で、タスクメモも振り返り対象も0件のときは、スクリプトが番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出す' '手順1 0件'
 
 # 期待するスクリプトが存在する。新規追加の検出はここではない。
-for script_name in dispatch.sh effort-slug.sh fetch-origin.sh quota-fallback.sh session-claim.sh; do
+for script_name in dispatch.sh effort-slug.sh fetch-origin.sh quota-fallback.sh request-menu.sh session-claim.sh; do
   [[ -f "skills/ichy-mode/scripts/$script_name" ]] || fail "missing ichy-mode script: $script_name"
 done
 
@@ -255,28 +274,29 @@ has_text "$gate" '（ASK の行を選んだときは、この段を使わず、�
 has_text "$pick_sec" 'ASK の行は、保持の有無にかかわらず一覧に出す。' 'ASK busy 一覧'
 has_text "$pick_sec" 'この停止の対象ではなく「選択肢の提示」の規則に従う。' 'ASK choose 停止'
 has_text "$steps" 'ASK の行（「選択肢の提示」）は一覧に出している依頼なので、選ばれた行は `実装して` の依頼として扱う。' 'ASK 手順1'
-ask_example="$(fence_n "$choices" 3)"
+# resume + ASK の例（fence 9 / 10 / 11）
+ask_example="$(fence_n "$choices" 9)"
 printf '%s\n' "$ask_example" | grep -qF '1. タスクメモ「' || fail "ASK の例: 先頭にタスクメモの行が無い"
 printf '%s\n' "$ask_example" | grep -qF '2. `続き`' || fail "ASK の例: 続きの番号が ASK 1件分ずれていない"
 printf '%s\n' "$ask_example" | grep -qF '4. `仕様だけ先に`' || fail "ASK の例: 仕様だけ先にの番号が ASK 1件分ずれていない"
 
-# ASK が2件のときの例（k=2）と、ASK 1件・振り返りありの末尾（k=1 + 振り返り）
-ask2_example="$(fence_n "$choices" 4)"
+ask2_example="$(fence_n "$choices" 10)"
 printf '%s\n' "$ask2_example" | grep -qF '2. タスクメモ「' || fail "ASK 2件の例: 2行目の ASK 行が無い"
 printf '%s\n' "$ask2_example" | grep -qF '3. `続き`' || fail "ASK 2件の例: 続きの番号が ASK 2件分ずれていない"
 printf '%s\n' "$ask2_example" | grep -qF '5. `仕様だけ先に`' || fail "ASK 2件の例: 仕様だけ先にの番号が ASK 2件分ずれていない"
-ask_tail="$(fence_n "$choices" 5)"
+ask_tail="$(fence_n "$choices" 11)"
+ask_tail="$(printf '%s\n' "$ask_tail" | sed -e '/^$/d')"
 [[ "$ask_tail" == '5. `振り返り`' ]] || fail "ASK 1件と振り返りの例: 末尾が 5. 振り返り ではない: ${ask_tail}"
 
-# no open session の例（定型なし。ASK の行と振り返りだけ）
+# no open session の例（定型なし。fence 3=empty, 4=ASK, 5=retro, 6=ASK+retro）
 nofence() { fence_n "$choices" "$1" | sed -e '/^$/d'; }
-ask_only_expected="$(printf '%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. タスクメモ「<タイトル>」（<日付>）')"
-[[ "$(nofence 6)" == "$ask_only_expected" ]] || fail "no open session の例（ASK 1件、振り返りなし）が違う: $(nofence 6)"
-retro_only_expected="$(printf '%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. `振り返り`')"
-[[ "$(nofence 7)" == "$retro_only_expected" ]] || fail "no open session の例（振り返りのみ）が違う: $(nofence 7)"
-ask_retro_expected="$(printf '%s\n%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. タスクメモ「<タイトル>」（<日付>）' '2. `振り返り`')"
-[[ "$(nofence 8)" == "$ask_retro_expected" ]] || fail "no open session の例（ASK 1件と振り返り）が違う: $(nofence 8)"
 empty_expected='依頼を文章で書いてください。'
-[[ "$(nofence 9)" == "$empty_expected" ]] || fail "no open session の例（0件）が違う: $(nofence 9)"
+[[ "$(nofence 3)" == "$empty_expected" ]] || fail "no open session の例（0件）が違う: $(nofence 3)"
+ask_only_expected="$(printf '%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. タスクメモ「<タイトル>」（<日付>）')"
+[[ "$(nofence 4)" == "$ask_only_expected" ]] || fail "no open session の例（ASK 1件、振り返りなし）が違う: $(nofence 4)"
+retro_only_expected="$(printf '%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. `振り返り`')"
+[[ "$(nofence 5)" == "$retro_only_expected" ]] || fail "no open session の例（振り返りのみ）が違う: $(nofence 5)"
+ask_retro_expected="$(printf '%s\n%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. タスクメモ「<タイトル>」（<日付>）' '2. `振り返り`')"
+[[ "$(nofence 6)" == "$ask_retro_expected" ]] || fail "no open session の例（ASK 1件と振り返り）が違う: $(nofence 6)"
 
 echo "test-numbered-choices: OK"

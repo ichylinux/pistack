@@ -401,3 +401,13 @@ slug: "ichy-mode"
 - 理由: 削除範囲はユーザ判断どおりに保ち、選んでも状態が変わらない選択肢が出続ける理由を利用者に見えるようにするため。
 - 影響: 報告の手順に2文足し、文書契約テストで固定した。
 
+## ADR-039 依頼なし一覧の番号付けと回答解決は `request-menu.sh` に任せ、PdM は print / resolve の出力だけを使う
+
+- id: ADR-039
+- status: accepted
+- source: 依頼なし一覧の定型選択肢を外す D-002 / 決定的判断のツール化レビュー R-003
+- 背景: ADR-030 で `no open session` に定型の5選択肢を出さないと決めたが、一覧の組み立ては SKILL.md の文章と例のまま PdM の推論に任せていた。無印の `resume` 例（`実装して` / `仕様だけ先に`）が先頭にあったため、着手可能なセッションが無いときでも定型がチャットに出ることがあった。番号のずれで `振り返り` を誤選し、確認なしの cleanup に入る経路も残っていた（R-003）。
+- 決定: `skills/ichy-mode/scripts/request-menu.sh` を新設する。`build` は既存の `pick-resume-session.sh` / `list-in-progress-asks.sh` / `list-retro-targets.sh` を呼び、判定を作り直さない。`print` の stdout をチャットにそのまま出す。回答は `resolve --answer` で解決する。PdM は一覧を手で組み立てない。`no open session` では `implement` / `spec-only` 行を出さない。SKILL.md の例は `no open session` を先に置き、`resume` 例には状態を明示する。
+- 理由: 文書だけの契約では、実機で定型が再出現する。番号付けと解決をスクリプトに置けば、ADR-030 の出し分けが実行時にも守られる。
+- 影響: `skills/ichy-mode/SKILL.md` の「選択肢の提示」と手順1、やらないこと。`test/ichy-mode/test-request-menu.sh` と `test-numbered-choices.sh`。
+
