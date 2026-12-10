@@ -37,16 +37,20 @@
 # model: model=inherit does not satisfy that, and set/validate reject it.
 # fallback is the exception: inherit is one list entry, so get prints it and
 # exits 0. An unset fallback still exits 1. launch never puts fallback in argv.
-# pool is the per-role candidate list on the pi host: provider/model[@effort],
-# comma-separated, concrete entries only. When a role has a pool, its first
-# entry is the primary: get, launch, and dispatch read provider / model /
-# thinking from it (thinking is unset when the entry has no @effort). A role
+# pool is the per-role candidate list on the pi host: provider/model,
+# comma-separated, concrete entries only. The model is everything after the
+# first /, so an @ is part of the model id; a pool carries no effort. get
+# <role> pool, get provider / model / thinking, and launch drop the entries
+# `pi --list-models` does not list (order kept); without pi or with a failing
+# list they use the stored pool as is. The first entry left is the primary:
+# provider / model come from it and thinking is unset. A pool with no entry
+# left counts as no pool. set --check does not check pool entries. A role
 # without a pool keeps reading the single provider / model / thinking values.
 # cursor_pool and claude_pool are the same kind of list on their hosts: Cursor
 # or Claude Code model slugs, one per entry. The first entry is the primary, so
 # get <role> cursor_model / claude_model print it while the pool exists. get
-# <role> pool|cursor_pool|claude_pool prints the stored list as is, so the
-# caller can choose an entry. pdm never has a pool.
+# <role> cursor_pool|claude_pool prints the stored list as is, so the caller
+# can choose an entry. pdm never has a pool.
 #
 # candidates is pi only. It reads `pi --list-models` (line 1 is the header) and
 # prints model names, not invented ids. One name is one line, with the providers
@@ -293,12 +297,13 @@ fallback_is_inherit_only() { # <value>
   return 0
 }
 
-# pool is provider/model or provider/model@effort, comma-separated, in order.
-# Spaces around commas are accepted. An empty piece, an entry without a model
-# part, more than one @, and an effort outside THINKING_LEVELS are invalid. inherit is not a
-# pool entry (it has no provider part).
+# pool is provider/model, comma-separated, in order. The provider is the part
+# before the first /, and the model is everything after it: an @ is part of the
+# model id, never an effort. Spaces around commas are accepted. An empty piece,
+# an entry without a provider or model part, and inherit (it has no provider
+# part) are invalid.
 normalize_pool() { # <value>; prints the canonical list or returns 1
-  local raw="$1" rest entry out="" prov_model effort
+  local raw="$1" rest entry out=""
   rest="$raw"
   while true; do
     entry="${rest%%,*}"
@@ -316,19 +321,10 @@ normalize_pool() { # <value>; prints the canonical list or returns 1
       entry="${entry%?}"
     done
     [[ -n "$entry" ]] || return 1
-    prov_model="$entry"
-    if [[ "$entry" == *@* ]]; then
-      prov_model="${entry%@*}"
-      effort="${entry##*@}"
-      [[ -n "$effort" ]] || return 1
-      is_thinking "$effort" || return 1
-    fi
-    # Only one @ separates the effort; a second one would leak into the model.
-    [[ "$prov_model" != *@* ]] || return 1
-    [[ "$prov_model" == */* ]] || return 1
-    [[ -n "${prov_model%%/*}" && -n "${prov_model#*/}" ]] || return 1
-    check_token "${prov_model%%/*}" || return 1
-    check_token "${prov_model#*/}" || return 1
+    [[ "$entry" == */* ]] || return 1
+    [[ -n "${entry%%/*}" && -n "${entry#*/}" ]] || return 1
+    check_token "${entry%%/*}" || return 1
+    check_token "${entry#*/}" || return 1
     if [[ -n "$out" ]]; then
       out="$out,$entry"
     else
@@ -367,25 +363,69 @@ check_pool() { # <value>
   normalize_pool "$1" >/dev/null
 }
 
-# The first pool entry is the pi primary. Prints provider, model, or thinking.
-# thinking fails when the entry has no @effort.
+# The first pool entry is the pi primary. Prints provider or model. A pool
+# carries no effort, so thinking always fails.
 pool_primary() { # <pool> <provider|model|thinking>
-  local first prov_model effort=""
+  local first
   first="${1%%,*}"
-  prov_model="$first"
-  if [[ "$first" == *@* ]]; then
-    prov_model="${first%@*}"
-    effort="${first##*@}"
-  fi
   case "$2" in
-    provider) printf '%s\n' "${prov_model%%/*}" ;;
-    model) printf '%s\n' "${prov_model#*/}" ;;
-    thinking)
-      [[ -n "$effort" ]] || return 1
-      printf '%s\n' "$effort"
-      ;;
+    provider) printf '%s\n' "${first%%/*}" ;;
+    model) printf '%s\n' "${first#*/}" ;;
     *) return 1 ;;
   esac
+}
+
+# The pi model list, read once per process. Fails when pi is missing or
+# `pi --list-models` fails: the pool cannot be checked then.
+MODEL_LIST=""
+MODEL_LIST_STATE="" # "", ok, or none
+read_model_list() {
+  local pi_bin
+  if [[ -z "$MODEL_LIST_STATE" ]]; then
+    MODEL_LIST_STATE=none
+    pi_bin="${ICHY_PI:-pi}"
+    if command -v "$pi_bin" >/dev/null 2>&1 &&
+      MODEL_LIST="$("$pi_bin" --list-models 2>/dev/null)"; then
+      MODEL_LIST_STATE=ok
+    fi
+  fi
+  [[ "$MODEL_LIST_STATE" == ok ]]
+}
+
+# Read the model list in this shell when any role has a pool, so the command
+# substitutions that resolve values share one `pi --list-models` call.
+prime_model_list() {
+  local role
+  for role in $ROLES; do
+    if read_value "$role" pool >/dev/null; then
+      read_model_list || true
+      return 0
+    fi
+  done
+}
+
+# The pool entries pi lists, in the stored order. Without a model list the
+# stored pool is printed as is. Fails when no entry is left.
+usable_pool() { # <pool>
+  local out
+  if ! read_model_list; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  out="$(normalize_pool "$1")" || return 1
+  out="$(printf '%s\n' "$MODEL_LIST" | awk -v pool="$out" '
+    NR > 1 { have[$1 "/" $2] = 1 }
+    END {
+      n = split(pool, e, ",")
+      out = ""
+      for (i = 1; i <= n; i++) {
+        if (e[i] in have) out = (out == "" ? e[i] : out "," e[i])
+      }
+      if (out == "") exit 1
+      print out
+    }
+  ')" || return 1
+  printf '%s\n' "$out"
 }
 
 # The first entry of a slug list (cursor_pool / claude_pool). Prints it.
@@ -393,16 +433,31 @@ slug_list_primary() { # <list>
   printf '%s\n' "${1%%,*}"
 }
 
-# The value dispatch and launch use. With a pool, provider / model / thinking
-# come from its first entry; cursor_model / claude_model come from the first
-# slug of cursor_pool / claude_pool. Otherwise they are the stored single values.
+# The value dispatch and launch use. With a pool, provider / model come from
+# its first usable entry and thinking is unset; a pool with no usable entry
+# counts as no pool. cursor_model / claude_model come from the first slug of
+# cursor_pool / claude_pool. Otherwise they are the stored single values.
 resolve_value() { # <role> <field>; fails when unset/empty
   local role="$1" field="$2" pool
   case "$field" in
+    pool)
+      pool="$(read_value "$role" pool)" || return 1
+      # An invalid stored pool is printed as is, so get reports it.
+      if ! check_pool "$pool"; then
+        printf '%s\n' "$pool"
+        return 0
+      fi
+      usable_pool "$pool"
+      return
+      ;;
     provider | model | thinking)
       if pool="$(read_value "$role" pool)"; then
-        pool_primary "$pool" "$field" || return 1
-        return 0
+        # An invalid stored pool keeps its raw first entry, so the caller's
+        # token check reports it. A valid pool with no usable entry is no pool.
+        if ! check_pool "$pool" || pool="$(usable_pool "$pool")"; then
+          pool_primary "$pool" "$field" || return 1
+          return 0
+        fi
       fi
       ;;
     cursor_model | claude_model)
@@ -672,6 +727,7 @@ cmd_show() {
   else
     printf 'status: missing (unset roles inherit the parent session)\n'
   fi
+  prime_model_list
   case "$HOST" in
     cursor)
       show_slug_section cursor cursor_model ICHY_MODE_CURSOR_MODEL 'このホストで使う' cursor_pool
@@ -735,6 +791,7 @@ cmd_launch() {
     pi | cursor | claude) ;;
     *) die "unknown host: $host (expected: pi cursor claude)" ;;
   esac
+  if read_value "$role" pool >/dev/null; then read_model_list || true; fi
   if ! line="$(launch_line_if_safe "$role")"; then
     die "invalid stored value for $role"
   fi
@@ -767,6 +824,11 @@ cmd_get() {
   [[ "$field" == "effort" ]] && field="thinking"
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
   is_field "$field" || die "unknown field: $field (expected: $FIELDS)"
+  case "$field" in
+    pool | provider | model | thinking)
+      if read_value "$role" pool >/dev/null; then read_model_list || true; fi
+      ;;
+  esac
   if ! value="$(resolve_value "$role" "$field")"; then
     exit 1
   fi
@@ -794,7 +856,7 @@ cmd_set() {
   local cp_set=0 cp_val="" cp=""
   local clp_set=0 clp_val="" clp=""
   local p m t c d f pl cpl dpl pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
-  local need_pi concrete_model concrete_fb pl_set pl_val pool_rest pool_entry pool_pm
+  local need_pi concrete_model concrete_fb pl_set pl_val
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer|techlead|staff)"
   role="$1"
@@ -1018,11 +1080,13 @@ cmd_set() {
       concrete_fb=1
     fi
     need_pi=0
-    if [[ "$concrete_model" -eq 1 || "$concrete_fb" -eq 1 || -n "$pl" ]]; then
+    # Pool entries are not checked: an unlisted entry is skipped when the
+    # pool is read, so a pool alone satisfies --check.
+    if [[ "$concrete_model" -eq 1 || "$concrete_fb" -eq 1 ]]; then
       need_pi=1
     fi
     if [[ "$need_pi" -eq 0 ]]; then
-      if [[ -z "$m" ]] && ! fallback_is_inherit_only "$f"; then
+      if [[ -z "$m" && -z "$pl" ]] && ! fallback_is_inherit_only "$f"; then
         die "--check needs a model"
       fi
     else
@@ -1065,26 +1129,6 @@ cmd_set() {
             fi
           fi
           [[ -n "$fb_rest" ]] || break
-        done
-      fi
-      if [[ -n "$pl" ]]; then
-        pool_rest="$pl"
-        while true; do
-          pool_entry="${pool_rest%%,*}"
-          if [[ "$pool_rest" == *","* ]]; then
-            pool_rest="${pool_rest#*,}"
-          else
-            pool_rest=""
-          fi
-          pool_pm="${pool_entry%@*}"
-          if ! "$pi_bin" --list-models 2>/dev/null |
-            awk -v p="${pool_pm%%/*}" -v m="${pool_pm#*/}" '
-              NR > 1 && $1 == p && $2 == m { found = 1 }
-              END { exit(found ? 0 : 1) }
-            '; then
-            die "model not found in pi --list-models: $pool_pm"
-          fi
-          [[ -n "$pool_rest" ]] || break
         done
       fi
     fi

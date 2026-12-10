@@ -30,7 +30,7 @@
 #
 # Model (first match wins): ICHY_MODE_PROVIDER / ICHY_MODE_MODEL /
 # ICHY_MODE_THINKING, then the ichy-setup role config (execute/fix=implementer,
-# a role pool's first entry counts as its provider/model/thinking,
+# a role pool's first usable entry counts as its provider/model (no thinking),
 # review=reviewer, cleanup=staff, retro=techlead), then the parent's PI_PROVIDER / PI_MODEL /
 # PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv (words split, globs not
 # expanded); ICHY_PI overrides pi.

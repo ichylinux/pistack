@@ -15,8 +15,8 @@
 #   arena.sh graft   --run <dir> --arena <file> --spec <file> --title <t> [--judgement <...>]
 #   arena.sh finish  --run <dir> --arena <file>   record diffs in the ARENA file, delete worktrees and branches
 #
-# Pool: `ichy-models.sh get implementer pool` gives the candidates (provider/model[@effort],
-# first 3). At least two entries are needed. Judge: the first `reviewer` pool entry whose
+# Pool: `ichy-models.sh get implementer pool` gives the candidates (provider/model, an @ is
+# part of the model id; entries pi does not list are already dropped; first 3). At least two entries are needed. Judge: the first `reviewer` pool entry whose
 # provider differs from PI_PROVIDER. None means exit 3 (arena does not run).
 # Each step is one dispatch.sh call. frame / judge / graft run in the foreground; fanout
 # starts candidates with `dispatch.sh --async` and waits for all of them.
@@ -53,15 +53,10 @@ pool_entries() {
 }
 
 # entry_parts <entry>: prints provider, model, thinking on three lines.
-# Same split as ichy-models.sh: the effort follows the single @.
+# Same split as ichy-models.sh: the model is everything after the first /
+# (an @ is part of the model id), and a pool entry carries no thinking.
 entry_parts() {
-  local entry="$1" prov_model effort=""
-  prov_model="$entry"
-  if [[ "$entry" == *@* ]]; then
-    prov_model="${entry%@*}"
-    effort="${entry##*@}"
-  fi
-  printf '%s\n%s\n%s\n' "${prov_model%%/*}" "${prov_model#*/}" "$effort"
+  printf '%s\n%s\n\n' "${1%%/*}" "${1#*/}"
 }
 
 # arena_host: the host that decides where the pool comes from and how the judge
