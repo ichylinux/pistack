@@ -46,8 +46,8 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    - 書き換えてよいのは次の3つだけ。**指摘本文（タイトル・問題・根拠・修正案）は編集しない。**
      - 各ブロックの `- 状態: open` を `fixed`、`wontfix`、`question` のいずれかに変える。判断があるときは question にしない。
      - `## 対応ログ` への追記（日付 / ID / 何をしたか / 検証コマンドと結果 / 触ったファイル）
-     - フロントマターの `status`
-   - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。`superseded` は変更しない。
+     - フロントマターの `status`（`--sync-frontmatter` が同時に書く `severity` カウントを含む）
+   - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。regression が1件でもあれば `partial`。`superseded` は変更しない。手で決めず、各ブロックの `状態` を書き換えたあと `bash <skill-dir>/scripts/list-findings.sh <report.md> --sync-frontmatter` を実行して、この規則の `status` と `severity` カウントを書かせる。stdout の `open=` を要約の残 open 件数に使う。
    - `wontfix` は理由が明確なときだけ。理由を対応ログに必ず書く。
    - レポートは `<cwd>/.pistack/sessions/` に残す。スキルは git add しない。試験用の `new-review-file.sh` 生成物は作業後に削除する（自動選択の対象のため）。
 6. **要約を返す**

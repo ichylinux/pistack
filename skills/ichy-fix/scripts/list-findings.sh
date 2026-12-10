@@ -2,6 +2,8 @@
 # List findings in an ichy-review report.
 #
 #   list-findings.sh [report.md|dir] [--open|--all|--must-fix|--regression|--question] [--strict] [--include-closed]
+#   list-findings.sh <report.md> --summary
+#   list-findings.sh <report.md> --sync-frontmatter
 #
 # --must-fix lists open findings whose severity is not low or info.
 # --regression lists findings whose state is regression (any severity). A
@@ -9,6 +11,15 @@
 # the counts never include it.
 # --question lists findings whose state is question (any severity). A question
 # is not open either: --open and --must-fix never include it.
+# --summary prints one line computed from the finding blocks:
+#   critical=<n> high=<n> medium=<n> open=<n> question=<n> regression=<n> status=<s>
+# (tab-separated). Severity counts are every block by its heading. open is the
+# open rows of any severity. status is the value the rules give: ok when there
+# are no findings; partial when a regression exists; fixed when nothing is
+# open or question; open when nothing is fixed, wontfix, or question; partial
+# otherwise. --sync-frontmatter writes the severity counts and that status into
+# the front matter (a superseded status is kept) and prints the same line. It
+# needs a report file with a status line in its front matter, or exits 1.
 # An empty stdout means those severities are the only open rows, or none are open.
 #
 # Directory: newest *-REVIEW.md by mtime among non-superseded reports
@@ -32,7 +43,7 @@ strict=0
 include_closed=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --open | --all | --must-fix | --regression | --question) mode="$1" ;;
+    --open | --all | --must-fix | --regression | --question | --summary | --sync-frontmatter) mode="$1" ;;
     --strict) strict=1 ;;
     --include-closed) include_closed=1 ;;
     *)
@@ -145,7 +156,9 @@ if [[ -n "$target" ]]; then
   fi
 fi
 
+orig_target_is_file=0
 if [[ -f "$target" ]]; then
+  orig_target_is_file=1
   : # 単一レポート指定: そのまま解析する
 else
   candidates=()
@@ -180,6 +193,110 @@ fi
   echo "not found: $target" >&2
   exit 1
 }
+
+summary_line() { # <report>
+  awk '
+    BEGIN { region = "normal"; id = "" }
+    function norm(s) {
+      sub(/\r$/, "", s)
+      gsub(/[*`_]/, "", s)
+      sub(/^[ \t]+/, "", s)
+      sub(/[ \t]+$/, "", s)
+      return tolower(s)
+    }
+    function flush() {
+      if (id == "") return
+      total++
+      sev_count[tolower(sev)]++
+      if (state == "regression") regression++
+      else if (state == "question") question++
+      else if (state == "fixed" || state == "wontfix") closed++
+      else open++
+      id = ""
+    }
+    {
+      sub(/\r$/, "")
+      if (region == "comment") { if ($0 ~ /-->/) region = "normal"; next }
+      if (region == "fence") { if ($0 ~ /^[ \t]*(`{3,}|~{3,})/) region = "normal"; next }
+      if ($0 ~ /<!--/) { region = "comment"; if ($0 ~ /-->/) region = "normal"; next }
+      if ($0 ~ /^[ \t]*(`{3,}|~{3,})/) { region = "fence"; next }
+      if ($0 ~ /^### R-[0-9]+ \[/) {
+        flush()
+        id = $0; sub(/^### /, "", id); sub(/[ \t].*/, "", id)
+        sev = $0; sub(/^### [^[]*\[/, "", sev); sub(/\].*/, "", sev)
+        state = ""
+        next
+      }
+      if ($0 ~ /^## /) { flush(); next }
+      if ($0 ~ /^[ \t]*- 状態:/) {
+        state = $0; sub(/^[ \t]*- 状態:[ \t]*/, "", state)
+        state = norm(state)
+        next
+      }
+    }
+    END {
+      flush()
+      if (total == 0) st = "ok"
+      else if (regression > 0) st = "partial"
+      else if (open + question == 0) st = "fixed"
+      else if (closed + question == 0) st = "open"
+      else st = "partial"
+      printf "critical=%d\thigh=%d\tmedium=%d\topen=%d\tquestion=%d\tregression=%d\tstatus=%s\n", \
+        sev_count["critical"], sev_count["high"], sev_count["medium"], open, question, regression, st
+      extra = ""
+      if (sev_count["low"] > 0) extra = extra ", low: " sev_count["low"]
+      if (sev_count["info"] > 0) extra = extra ", info: " sev_count["info"]
+      printf "severity: { critical: %d, high: %d, medium: %d%s }\n", \
+        sev_count["critical"], sev_count["high"], sev_count["medium"], extra > "/dev/stderr"
+    }
+  ' "$1"
+}
+
+if [[ "$mode" == "--summary" || "$mode" == "--sync-frontmatter" ]]; then
+  if [[ "$mode" == "--sync-frontmatter" && "$orig_target_is_file" -ne 1 ]]; then
+    echo "list-findings: --sync-frontmatter needs a report file" >&2
+    exit 1
+  fi
+  sev_err="$(mktemp)"
+  line="$(summary_line "$target" 2>"$sev_err")"
+  sev_line="$(cat "$sev_err")"
+  rm -f "$sev_err"
+  if [[ "$mode" == "--sync-frontmatter" ]]; then
+    want="${line##*status=}"
+    if [[ -L "$target" ]]; then
+      echo "list-findings: refusing to update a symlink: $target" >&2
+      exit 1
+    fi
+    if ! awk '
+      NR == 1 && /^---\r?$/ { in_fm = 1; next }
+      in_fm && /^---\r?$/ { exit }
+      in_fm && /^status:/ { found = 1; exit }
+      END { exit(found ? 0 : 1) }
+    ' "$target"; then
+      echo "list-findings: no status line in the front matter: $target" >&2
+      exit 1
+    fi
+    tmp_out="$target.ichy-tmp.$$"
+    awk -v want="$want" -v sev="$sev_line" '
+      NR == 1 && /^---\r?$/ { in_fm = 1; print; next }
+      in_fm && /^---\r?$/ {
+        if (!saw_sev) print sev
+        in_fm = 0; print; next
+      }
+      in_fm && /^severity:/ { print sev; saw_sev = 1; next }
+      in_fm && /^status:/ {
+        cur = $0; sub(/\r$/, "", cur); sub(/^status:[ \t]*/, "", cur); gsub(/"/, "", cur)
+        if (tolower(cur) == "superseded") print; else print "status: " want
+        next
+      }
+      { print }
+    ' "$target" >"$tmp_out"
+    cat "$tmp_out" >"$target"
+    rm -f "$tmp_out"
+  fi
+  printf '%s\n' "$line"
+  exit 0
+fi
 
 awk -v mode="$mode" -v strict="$strict" '
 # region: normal | comment | fence — 見出し・項目は normal のみ評価
