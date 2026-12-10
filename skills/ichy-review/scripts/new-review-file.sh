@@ -156,7 +156,7 @@ date: $date_str
 reviewer: "$(yaml_escape "$reviewer")"
 target: TBD
 scope: TBD
-severity: { critical: 0, high: 0, medium: 0, low: 0, info: 0 }
+severity: { critical: 0, high: 0, medium: 0 }
 status: open
 supersedes: []
 ---
@@ -176,7 +176,9 @@ supersedes: []
 ## 指摘事項
 
 <!--
-1件1ブロック。ID は R-001 から連番。重要度は critical / high / medium / low / info。
+1件1ブロック。ID は R-001 から連番。重要度は critical / high / medium の3段だけ（low / info は書かない）。
+指摘にするのは、入力や状態 → 誤った結果・クラッシュ・規約違反の具体的な失敗シナリオを示せるものだけ。
+「こうした方が良い」だけのものは書かない。失敗シナリオは必須で、空にしない。
 観点は correctness / edge-cases / errors / security / performance / readability / tests / consistency。
 再レビューの指摘は分類（回帰（fix 由来） / 新規（fix と無関係））を書き、回帰は状態 regression にする。初回は分類を書かない。
 該当なしの場合は「なし」と明記し、フロントマターの status を ok にする。
@@ -188,6 +190,7 @@ supersedes: []
 - 分類: （再レビューのみ: 回帰（fix 由来） / 新規（fix と無関係））
 - 場所: path/to/file:123
 - 問題:
+- 失敗シナリオ: （入力や状態 → 誤った結果 / クラッシュ / 規約違反）
 - 根拠:
 - 修正案:
 - 確認方法:
