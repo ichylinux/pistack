@@ -8,14 +8,14 @@
 | ADR の運用 | [ADR-002](adr.md#adr-002-ジャンルが濃くなったときの分割は、閾値を設けず実行時の判断にする) | ジャンルが濃くなったときの分割は、閾値を設けず実行時の判断にする | accepted | adr.md |
 | ADR の運用 | [ADR-003](adr.md#adr-003-ジャンル名は既存を最優先で再利用し、新規は最後の手段にする) | ジャンル名は既存を最優先で再利用し、新規は最後の手段にする | accepted | adr.md |
 | ADR の運用 | [ADR-004](adr.md#adr-004-索引-readmemd-を作り、ジャンル×adr-の一覧・状態・所在を自動更新する) | 索引 README.md を作り、ジャンル×ADR の一覧・状態・所在を自動更新する | accepted | adr.md |
-| ADR の運用 | [ADR-005](adr.md#adr-005-後の-retro-が決定を覆したら、該当-adr-をインプレースで書き換える) | 後の RETRO が決定を覆したら、該当 ADR をインプレースで書き換える | accepted | adr.md |
+| ADR の運用 | [ADR-005](adr.md#adr-005-後の-retro-が決定を覆したら、該当-adr-をインプレースで書き換える) | 後の RETRO が決定を覆したら、該当 ADR をインプレースで書き換える | superseded | adr.md |
 | ADR の運用 | [ADR-006](adr.md#adr-006-ichy-mode-に新しい役割は足さず、乖離に気づいたら-cleanup-のあと-ichy-adr-を実行する) | ichy-mode に新しい役割は足さず、乖離に気づいたら cleanup のあと ichy-adr を実行する | accepted | adr.md |
 | ADR の運用 | [ADR-007](adr.md#adr-007-adr-の書き込みは-fail-closed。書く前に検査し、失敗したら何も確定しない) | ADR の書き込みは fail-closed。書く前に検査し、失敗したら何も確定しない | accepted | adr.md |
 | ADR の運用 | [ADR-008](adr.md#adr-008-adr-列のフラグメントは-github-slugger-互換の規則で作る) | ADR 列のフラグメントは GitHub slugger 互換の規則で作る | accepted | adr.md |
 | ADR の運用 | [ADR-009](adr.md#adr-009-リンク宛先はパス部分だけ最小限にパーセントエンコードし、フラグメントはエンコードしない) | リンク宛先はパス部分だけ最小限にパーセントエンコードし、フラグメントはエンコードしない | accepted | adr.md |
 | ADR の運用 | [ADR-010](adr.md#adr-010-見出し走査の正規化を-adr-判定と-slug-消費で揃える) | 見出し走査の正規化を ADR 判定と slug 消費で揃える | accepted | adr.md |
 | ADR の運用 | [ADR-011](adr.md#adr-011-評価の終わった-retro-は-ichy-adr-が消す) | 評価の終わった RETRO は ichy-adr が消す | accepted | adr.md |
-| ADR の運用 | [ADR-012](adr.md#adr-012-明確な決定だけを-adr-に書き、評価の終わった-retro-は消す) | 明確な決定だけを ADR に書き、評価の終わった RETRO は消す | accepted | adr.md |
+| ADR の運用 | [ADR-012](adr.md#adr-012-明確な決定だけを-adr-に書き、評価の終わった-retro-は消す) | 明確な決定だけを ADR に書き、評価の終わった RETRO は消す | superseded | adr.md |
 | ADR の運用 | [ADR-013](adr.md#adr-013-削除は-apply-の成功ごとではなく、評価の終わったあとの-delete-retrosh-で行う) | 削除は apply の成功ごとではなく、評価の終わったあとの delete-retro.sh で行う | accepted | adr.md |
 | ADR の運用 | [ADR-014](adr.md#adr-014-入力に入っていないファイルと、列挙に失敗したときは消さない) | 入力に入っていないファイルと、列挙に失敗したときは消さない | accepted | adr.md |
 | ADR の運用 | [ADR-015](adr.md#adr-015-今回の-apply-失敗が列挙に残るときは、引数なしの削除を使わない) | 今回の apply 失敗が列挙に残るときは、引数なしの削除を使わない | accepted | adr.md |
@@ -27,6 +27,8 @@
 | ADR の運用 | [ADR-021](adr.md#adr-021-翻訳版の保存先は-docsadr-の直下1段だけを許し、原本と同じ翻訳言語を拒否する) | 翻訳版の保存先は `docs/adr` の直下1段だけを許し、原本と同じ翻訳言語を拒否する | accepted | adr.md |
 | ADR の運用 | [ADR-022](adr.md#adr-022-adr-の索引は翻訳版ディレクトリをジャンルとして読まず、翻訳版索引へのリンクを1つ置く) | ADR の索引は翻訳版ディレクトリをジャンルとして読まず、翻訳版索引へのリンクを1つ置く | accepted | adr.md |
 | ADR の運用 | [ADR-023](adr.md#adr-023-ichy-adr-が兄弟の-ichy-setup-のスクリプトを相対パスで使う前提を、skillmd-に明記して残す) | `ichy-adr` が兄弟の `ichy-setup` のスクリプトを相対パスで使う前提を、SKILL.md に明記して残す | accepted | adr.md |
+| ADR の運用 | [ADR-024](adr.md#adr-024-覆した決定は新しい-id-で足し、旧-adr-を-superseded-で残す) | 覆した決定は新しい id で足し、旧 ADR を superseded で残す | accepted | adr.md |
+| ADR の運用 | [ADR-025](adr.md#adr-025-adr-に書くのは明確かつ横断の決定だけにし、局所の決定は書かない) | ADR に書くのは明確かつ横断の決定だけにし、局所の決定は書かない | accepted | adr.md |
 | arena | [ADR-001](arena.md#adr-001-統合役（graft）は主作業ツリーで動かし、候補の-worktree-とブランチは常に消す) | 統合役（graft）は主作業ツリーで動かし、候補の worktree とブランチは常に消す | accepted | arena.md |
 | arena | [ADR-002](arena.md#adr-002-arena-の-judge-は親と別ベンダーに限り、満たせないホスト（claude-code）では-arena-を起動しない) | arena の judge は親と別ベンダーに限り、満たせないホスト（Claude Code）では arena を起動しない | accepted | arena.md |
 | arena | [ADR-003](arena.md#adr-003-frame（ルーブリック作成）を候補の実装より前に置く) | Frame（ルーブリック作成）を候補の実装より前に置く | accepted | arena.md |
