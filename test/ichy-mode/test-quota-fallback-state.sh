@@ -69,6 +69,36 @@ printf 'bogus line\n' >"$tmpd/bad.state"
 sel prov-x/x1 --state "$tmpd/bad.state"
 [[ "$sec" -eq 2 ]] || fail "a broken state exits 2 (got $sec)"
 
+# 次の起動列（次の周の fix、別の依頼の同じステップ）: HOSTS.md の手順どおり最初に clear する。
+# 前の列で成功した A は除外されず、X の失敗で A が再び選ばれ、attempt は 1 から数える。
+state2="$tmpd/claims/fallback-demo-fix2.state"
+sel prov-x/x1 --state "$state2"
+[[ "$sec" -eq 0 && "$(cat "$tmpd/out")" == $'provider=prov-y\nmodel=y1\nthinking=high\nattempt=1' ]] || fail "round 1 picks A ($(cat "$tmpd/out"))"
+out="$(bash "$Q" clear --state "$state2")"
+[[ "$out" == "state=cleared" && ! -e "$state2" ]] || fail "clear removes the state file ($out)"
+sel prov-x/x1 --state "$state2"
+[[ "$sec" -eq 0 && "$(cat "$tmpd/out")" == $'provider=prov-y\nmodel=y1\nthinking=high\nattempt=1' ]] || fail "after clear the next sequence picks A again ($(cat "$tmpd/out"))"
+# clear しないと、成功した A まで除外される（持ち越しの経路）
+sel prov-x/x1 --state "$state2"
+[[ "$(cat "$tmpd/out")" != *"model=y1"* ]] || fail "without clear the chosen A stays excluded"
+# ファイルが無くても clear は exit 0。引数なし、シンボリックリンク、ディレクトリは exit 2
+out="$(bash "$Q" clear --state "$tmpd/claims/none.state")"
+[[ "$out" == "state=cleared" ]] || fail "clear without a file is state=cleared ($out)"
+ln -s "$state2" "$tmpd/link.state"
+mkdir -p "$tmpd/dir.state"
+set +e
+bash "$Q" clear >/dev/null 2>&1
+ec1=$?
+bash "$Q" clear --state "$tmpd/link.state" >/dev/null 2>&1
+ec2=$?
+bash "$Q" clear --state "$tmpd/dir.state" >/dev/null 2>&1
+ec3=$?
+set -e
+[[ "$ec1" -eq 2 && "$ec2" -eq 2 && "$ec3" -eq 2 ]] || fail "clear usage errors exit 2 ($ec1 $ec2 $ec3)"
+[[ -f "$state2" ]] || fail "clear does not follow a symlink"
+
 grep -qF -- '--state' "$ROOT/shared/hosts.md" || fail "HOSTS.md must pass --state to select"
+grep -qF 'quota-fallback.sh clear --state' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear the state file per launch sequence"
+grep -qF 'ステップの子を最初に起動する前に' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear before the first launch of a step"
 
 echo "test-quota-fallback-state: OK"

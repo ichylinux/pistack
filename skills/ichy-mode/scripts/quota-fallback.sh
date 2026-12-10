@@ -8,6 +8,7 @@
 #       [--effort <level>]
 #       [--exclude <provider/model|inherit>]... [--state <file>]
 #       [--models-store <path>] [--cursor-list <path>] [--list-models <path>]
+#   quota-fallback.sh clear --state <file>
 #
 # --state <file> keeps the exclusions of one launch sequence (one child step)
 # so the caller does not repeat them: every select records the failed
@@ -17,6 +18,10 @@
 # in that file so far. The file and its directory are created when missing.
 # Lines are "failed" or "chosen", a tab, and provider/model or inherit.
 # --exclude still works and adds to the file's list.
+# clear removes that file so the next launch sequence starts with no exclusion
+# and attempt counts from 0. It prints state=cleared (also when the file was
+# missing) and exits 0. Exit 2 on usage, a symlink, or a path that is not a
+# regular file.
 # match reads stdin when --file is omitted. Exit 0 when the text contains a
 # terminal usage-limit pattern, else 1. Patterns are case-sensitive substrings
 # and live only in this file. Temporary throttling is not a pattern.
@@ -723,6 +728,36 @@ cmd_select() {
   finish_inherit
 }
 
+cmd_clear() {
+  local state_file=""
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --state)
+        [[ $# -ge 2 && -n "$2" ]] || die "--state needs a value"
+        state_file="$2"
+        shift 2
+        ;;
+      --state=*)
+        state_file="${1#*=}"
+        [[ -n "$state_file" ]] || die "--state needs a value"
+        shift
+        ;;
+      *) die "unknown option: $1" ;;
+    esac
+  done
+  [[ -n "$state_file" ]] || die "clear needs --state <file>"
+  if [[ -L "$state_file" ]]; then
+    die "refusing symlink state: $state_file"
+  fi
+  if [[ -e "$state_file" && ! -f "$state_file" ]]; then
+    die "state is not a file: $state_file"
+  fi
+  if [[ -f "$state_file" ]]; then
+    rm -f -- "$state_file" || die "cannot remove $state_file"
+  fi
+  echo "state=cleared"
+}
+
 cmd="${1:-}"
 if [[ $# -gt 0 ]]; then
   shift
@@ -730,6 +765,7 @@ fi
 case "$cmd" in
   match) cmd_match "$@" ;;
   select) cmd_select "$@" ;;
+  clear) cmd_clear "$@" ;;
   -h | --help | help)
     usage
     exit 0
