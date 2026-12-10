@@ -593,4 +593,115 @@ if printf '%s\n' "$rows" | grep -qF "$(printf 'A\\\\\\\\B')"; then
 fi
 printf '%s\n' "$rows" | grep -qF $'A"B\tADR-001\th\taccepted\tquote.md' || fail "quote index: [$rows]"
 
+# --- --supersedes: 覆したときは新 id を振り、旧 ADR を superseded で残す ---
+sup_docs="$tmp/supersede-canon"
+apply_ok --docs "$sup_docs" --genre alpha --new-genre --title 'Alpha' \
+  --adr ADR-001 --heading 'old rule' \
+  --background b --decision OLDRULE --reason r --impact i \
+  --source 'sup-a D-001' >/dev/null
+apply_ok --docs "$sup_docs" --genre alpha --adr ADR-002 --heading 'new rule' \
+  --background b2 --decision NEWRULE --reason r2 --impact i2 \
+  --source 'sup-b D-001' --supersedes 'ADR-001' >/dev/null
+
+# 旧 ADR の節は残り、status の直後に superseded-by が1行だけ入る
+[[ "$(grep -c '^## ADR-001 ' "$sup_docs/alpha.md")" -eq 1 ]] || fail "supersede duplicated ADR-001"
+[[ "$(grep -c '^## ADR-002 ' "$sup_docs/alpha.md")" -eq 1 ]] || fail "supersede did not add ADR-002"
+[[ "$(grep -c '^- status: superseded$' "$sup_docs/alpha.md")" -eq 1 ]] || fail "superseded status count"
+[[ "$(grep -c '^- superseded-by: ADR-002$' "$sup_docs/alpha.md")" -eq 1 ]] || fail "superseded-by count"
+awk '
+  /^## ADR-001 / { f = 1 }
+  f && /^- status: superseded$/ { getline; if ($0 == "- superseded-by: ADR-002") ok = 1; exit }
+  END { exit(ok ? 0 : 1) }
+' "$sup_docs/alpha.md" || fail "superseded-by is not right after the status line"
+grep -qF -- '- 決定: OLDRULE' "$sup_docs/alpha.md" || fail "supersede dropped the old decision body"
+grep -qF -- '- source: sup-a D-001' "$sup_docs/alpha.md" || fail "supersede dropped the old source"
+grep -qF -- '- 決定: NEWRULE' "$sup_docs/alpha.md" || fail "supersede dropped the new decision"
+grep -q '^- status: accepted$' "$sup_docs/alpha.md" || fail "new ADR is not accepted"
+rows="$(index_rows "$sup_docs/README.md")"
+printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-001\told rule\tsuperseded\talpha.md' || fail "superseded index row: [$rows]"
+printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-002\tnew rule\taccepted\talpha.md' || fail "accepted index row: [$rows]"
+
+# 同じ --supersedes を2回実行しても superseded-by は増えない
+apply_ok --docs "$sup_docs" --genre alpha --adr ADR-002 --heading 'new rule' \
+  --background b2 --decision NEWRULE --reason r2 --impact i2 \
+  --source 'sup-b D-001' --supersedes 'ADR-001' >/dev/null
+[[ "$(grep -c '^- superseded-by:' "$sup_docs/alpha.md")" -eq 1 ]] || fail "rerun duplicated superseded-by"
+[[ "$(grep -c '^- status: superseded$' "$sup_docs/alpha.md")" -eq 1 ]] || fail "rerun duplicated the superseded status"
+
+# --adr と同じ id、--new-genre との併用は usage error。どちらも何も作らない
+cp "$sup_docs/alpha.md" "$tmp/sup-before.md"
+cp "$sup_docs/README.md" "$tmp/sup-before-README.md"
+set +e
+bash "$APPLY" --docs "$sup_docs" --genre alpha --adr ADR-002 --heading h \
+  --background b --decision d --reason r --impact i \
+  --supersedes 'ADR-002' >/dev/null 2>"$tmp/sup-same.err"
+rc=$?
+set -e
+[[ "$rc" -eq 2 ]] || fail "--supersedes repeating --adr should exit 2"
+grep -q -- '--supersedes must not repeat --adr' "$tmp/sup-same.err" || fail "same id message"
+set +e
+bash "$APPLY" --docs "$sup_docs" --genre fresh --new-genre --adr ADR-001 --heading h \
+  --background b --decision d --reason r --impact i \
+  --supersedes 'ADR-001' >/dev/null 2>"$tmp/sup-new.err"
+rc=$?
+set -e
+[[ "$rc" -eq 2 ]] || fail "--new-genre with --supersedes should exit 2"
+grep -q -- '--new-genre cannot be combined with --supersedes' "$tmp/sup-new.err" || fail "new-genre message"
+[[ ! -e "$sup_docs/fresh.md" ]] || fail "--new-genre with --supersedes created a genre"
+cmp -s "$sup_docs/alpha.md" "$tmp/sup-before.md" || fail "usage errors changed the genre"
+cmp -s "$sup_docs/README.md" "$tmp/sup-before-README.md" || fail "usage errors changed the index"
+
+# 存在しない id、status の無い節、別 part の id は書かずに失敗する
+set +e
+bash "$APPLY" --docs "$sup_docs" --genre alpha --adr ADR-003 --heading h \
+  --background b --decision d --reason r --impact i \
+  --supersedes 'ADR-009' >/dev/null 2>"$tmp/sup-missing.err"
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "unknown superseded id should exit 1"
+grep -q 'superseded adr not in file: ADR-009' "$tmp/sup-missing.err" || fail "unknown id message"
+
+nostat="$tmp/sup-nostat"
+mkdir "$nostat"
+cat >"$nostat/alpha.md" <<'EOF'
+## ADR-001 one
+
+- id: ADR-001
+- 背景: b
+EOF
+set +e
+bash "$APPLY" --docs "$nostat" --genre alpha --adr ADR-002 --heading h \
+  --background b --decision d --reason r --impact i \
+  --supersedes 'ADR-001' >/dev/null 2>"$tmp/sup-nostat.err"
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "status-free superseded adr should exit 1"
+grep -q 'superseded adr has no status: ADR-001' "$tmp/sup-nostat.err" || fail "no status message"
+grep -q '^## ADR-002 ' "$nostat/alpha.md" && fail "failed supersede wrote the new adr" || true
+[[ ! -e "$nostat/README.md" ]] || fail "failed supersede wrote the index"
+
+part_docs="$tmp/sup-part"
+apply_ok --docs "$part_docs" --genre store --new-genre --title 'Store' \
+  --adr ADR-001 --heading 'hot one' \
+  --background b --decision d --reason r --impact i >/dev/null
+apply_ok --docs "$part_docs" --genre store --adr ADR-002 --heading 'cold one' \
+  --background b --decision d --reason r --impact i >/dev/null
+printf '%s\n' 'hot ADR-001' 'cold ADR-002' >"$tmp/sup-part.map"
+bash "$SPLIT" --docs "$part_docs" --genre store --map "$tmp/sup-part.map" >/dev/null
+cp "$part_docs/store/hot.md" "$tmp/sup-hot-before.md"
+cp "$part_docs/store/cold.md" "$tmp/sup-cold-before.md"
+cp "$part_docs/README.md" "$tmp/sup-part-before.md"
+set +e
+bash "$APPLY" --docs "$part_docs" --genre store --part cold --adr ADR-003 --heading h \
+  --background b --decision d --reason r --impact i \
+  --supersedes 'ADR-001' >/dev/null 2>"$tmp/sup-part.err"
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "cross-part supersede should exit 1"
+grep -q 'adr is in another part: hot' "$tmp/sup-part.err" || fail "cross-part message"
+cmp -s "$part_docs/store/hot.md" "$tmp/sup-hot-before.md" || fail "cross-part supersede changed hot"
+cmp -s "$part_docs/store/cold.md" "$tmp/sup-cold-before.md" || fail "cross-part supersede changed cold"
+cmp -s "$part_docs/README.md" "$tmp/sup-part-before.md" || fail "cross-part supersede changed the index"
+
+
 echo "test-apply-adr: OK"

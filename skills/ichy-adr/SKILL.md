@@ -1,11 +1,13 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). Only decisions whose background and reason explain why are written; a RETRO is deleted once it has been evaluated, including when every decision is judged unclear. It is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Only decisions that are both clear and cross-cutting become ADRs; local implementation choices stay in the RETRO and vanish with it. When a later decision overturns an earlier one, append a new ADR and mark the old one superseded by default; rewrite in place only for corrections. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). A RETRO is deleted once it has been evaluated. It is not a role of ichy-mode.
 ---
 
 # ichy-adr
 
 RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は `docs/adr`。1ジャンル1ファイルに複数の ADR を置く。1つの RETRO が複数のジャンルに触れてよく、複数の RETRO が同じジャンルに触れてよい。
+
+**ADR は累積するだけでは価値を失う。** 全件が `accepted` で並ぶ索引は「今の規範」を読めない。だから書く基準を絞り（横断的で後戻りの大きい決定だけ）、覆したものは消さずに `superseded` にする。索引の状態列を `accepted` で辿れば現行の規範だけが残る。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -13,12 +15,15 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 
 - **ADR の置き場所は `docs/adr`。** `.pistack/` には書かない。索引は `docs/adr/README.md`。スクリプトがジャンル、ADR、見出し、状態、所在を自動更新する。ADR 列は、その ADR の見出しアンカーへの Markdown リンクである。所在列は相対パスのままである。手で編集しない。
 - **ジャンル名は既存を最優先で再利用する。** 新しいジャンルは最後の手段で、スクリプトには `--new-genre` を渡す。既存ジャンルへの追記に `--new-genre` は渡さない。
-- **同じ規範はインプレースで書き換える。** 同じ ADR id を再度渡すと、その節だけを置き換える。superseded 連鎖は既定にしない。
+- **同じ規範を覆したら、新しい ADR を足して古いものを superseded にする。** 新 ADR に `--supersedes <旧 id>` を渡すと、旧 ADR の `- status:` が `superseded` になり、`- superseded-by: <新 id>` が付く。インプレース（同じ id の書き換え）は、誤記・訳語の修正・影響の補足だけに使う。判断が変わったらインプレースを使わない。
+- **`--supersedes` は同じファイル内に限る。** 分割ジャンルの別 part にある id は `adr is in another part` で失敗する。
 - **経緯は、二転三転が判断材料になるときだけ残す。** 残すときは `--history`。`--history` は `### 経緯` の全文置換である。過去の経緯も残すときは、既存の経緯を含めて渡す。後の書き換えで経緯フラグを省くと、既存の `### 経緯` は残る。消すときだけ `--clear-history`。
 - **分割に閾値は設けない。** 1ファイルでは決定の単位が追えなくなったと実行時に判断したときだけ `split-genre.sh` を呼ぶ。スクリプトは件数や行数では分割しない。
+- **明確な決定だけを書く。** 背景と理由が「なぜその対応をしたか」を説明している決定だけを ADR にする。背景か理由が空の決定、理由が決定の言い換えだけの決定は書かない。
+- **横断的で後戻りの大きい決定だけを ADR にする。** 書く基準は `明確` かつ次のいずれかに当たるもの。複数のスクリプト・スキル・ホストに波及する。外部仕様・互換・データの形を決める。後から変えると過去の成果物や利用者の手順が壊れる。代替案を意識的に捨てた。
+- **局所の決定は ADR にしない。** 1関数・1テスト・1フィクスチャの値、作業順、コミットメッセージで足りる内容は `局所` と判定し、ADR に書かず `--skipped` に渡す。RETRO ごと消える。
 - **根拠の無い決定を足さない。** RETRO の背景、決定、理由、影響を超えて補完しない。`明確` な決定でも、書けない項目は空のまま渡す。
 - **消えるファイルを参照しない。** `--source` はパスにしない。RETRO の slug と `D-###` を空白区切りで書く。`source must not be a path` はスラッシュを拒否する。
-- **明確な決定だけを書く。** 背景と理由が「なぜその対応をしたか」を説明している決定だけを ADR にする。背景か理由が空の決定、理由が決定の言い換えだけの決定は書かない。
 - **評価の終わった RETRO は消す。** 明確が0件で丸ごと見送った RETRO も消す。評価が終わっていない RETRO は消さない。
 - **設定が無いときは ADR だけを更新する。** 翻訳版は作らず、ADR の索引に翻訳版へのリンクも足さない。
 - **設定があるときは、記録と違うジャンルファイルだけを訳す。** 原本の sha256 が `<repo>/.pistack/adr-translation.state` と一致し、翻訳版の同名ファイルがあるものは訳さない。全ファイルを毎回訳さない。翻訳版の冒頭にも末尾にも、原本の注記は付けない。
@@ -50,11 +55,15 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    ```
    - `## 決定と理由` の `### D-###` だけを読む。各ブロックの背景、決定、理由、影響を使う。
    - 節が無い、id が重複、symlink は失敗。その RETRO を成功として報告しない。
-   - 各 `D-###` を `明確` か `不明確` かに分ける。判断は背景と理由の2項目だけを見る。
+   - 各 `D-###` を、まず `明確` か `不明確` かに分ける。判断は背景と理由の2項目だけを見る。
      - `明確`: 理由が、制約、代替案、観測（テスト・レビュー・仕様・実測）のいずれかに触れて、なぜその対応をしたかを説明している。
      - `不明確`: 背景か理由が空。理由が決定の言い換えだけ。理由が「〜のため」だけで、なぜそうしたかが読めない。学びや影響だけが書かれていて、なぜその決定にしたかが読めない。
-   - `不明確` の決定は手順4で書かない。原則のとおり補完もしない。
-   - その RETRO の決定がすべて `不明確` なら、`apply-adr.sh` を呼ばずに手順7へ進む。丸ごと見送りである。
+   - `明確` の決定を、さらに `横断` か `局所` かに分ける。
+     - `横断`: 複数のスクリプト・スキル・ホストに波及する。外部仕様・互換・データの形を決める。後から変えると過去の成果物や利用者の手順が壊れる。代替案を意識的に捨てた。いずれかに当たる。
+     - `局所`: 1関数・1テスト・1フィクスチャの値、作業順、その場の文言。コミットメッセージで足りる。
+   - ADR に書くのは `明確` かつ `横断` の決定だけである。`不明確` と `局所` は手順4で書かない。原則のとおり補完もしない。
+   - `不明確` と `局所` は、手順7で `--skipped` に渡す。ADR に書かない決定があるファイルも、評価が終われば消す。
+   - その RETRO の決定がすべて `不明確` または `局所` なら、`apply-adr.sh` を呼ばずに手順7へ進む。丸ごと見送りである。
 3. **ジャンルを決める**
    - 手順1で列挙した `list-genres.sh` の slug を最優先で再利用する。パスを渡されたときも、その列挙を省かない。意味が既存のどれにも乗らないときだけ新しい slug を作り、`--new-genre` を付ける。
    - 既存が無いのに `--new-genre` を省くと `refusing new genre` で失敗する。既存への `--new-genre` は `genre already exists` で失敗する。
@@ -64,10 +73,15 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
      --genre <slug> --adr ADR-00N --heading "<見出し>" \
      --background "<背景>" --decision "<決定>" --reason "<理由>" --impact "<影響>" \
      [--title "<ジャンルの表示名>"] [--status accepted] [--source "<slug> D-00N"] \
-     [--history "<経緯>"] [--new-genre] [--part <part>]
+     [--history "<経緯>"] [--new-genre] [--part <part>] \
+     [--supersedes "ADR-001 ADR-002"]
    ```
-   - 渡すのは手順2で `明確` と判定した決定だけである。`不明確` の決定は渡さない。
-   - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。同じ規範は既存の id を再利用する。再利用がインプレース書き換えである。
+   - 渡すのは手順2で `明確` かつ `横断` と判定した決定だけである。`不明確` と `局所` の決定は渡さない。
+   - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。
+   - 過去の ADR の判断を覆すときは、新しい id を振り、`--supersedes` に旧 id を渡す。インプレースで判断を差し替えない。
+   - 同じ id のインプレース書き換えは、誤記・訳語の修正・影響の補足だけに使う。既存 id の再利用は、規範そのものを変えない場合に限る。
+   - `--supersedes` は同じファイル内の id だけを取る。別 part の id は `adr is in another part`、存在しない id は `superseded adr not in file`、`- status:` の無い節は `superseded adr has no status` で失敗し、何も書かない。`--new-genre` と同時には渡さない。`--adr` と同じ id は渡さない。
+   - 同じ `--supersedes` を2回実行しても、`- superseded-by:` は増えない。状態は `superseded` のまま。
    - `--status` を省いた更新は、今の状態を保つ。新規の既定は `accepted`。
    - `--source` を省いた更新は、今の source を保つ。値に `/` を入れない。
    - ファイルとディレクトリが同じ slug で同居しているときは `ambiguous genre path` で止まり、手で解消するまで書かない。`apply-adr.sh` と `split-genre.sh` は書く前に検査し、索引の更新に失敗したときはジャンルファイルも索引も変えない。同居を手で解消したあと、`render-index.sh` を再実行する。
@@ -88,7 +102,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 7. **評価の終わった RETRO を消す**
    - 手順2で全決定を評価し終え、`明確` の決定がすべて ADR へ書けたとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
    - 各決定の `--source` は、RETRO の slug と `D-###` を空白区切りで渡す。`delete-retro.sh` は、ジャンルファイル（フラットファイルと分割後の part）の `- source:` が `<slug> <id>` を含むか、`--skipped` に渡した id であるときだけ消す。索引の行は根拠にしない。
-   - `--skipped` には、手順2で `不明確` と判定した `D-###` を空白区切りで渡す。不明確が無いときは渡さない。不明確な決定は ADR に書かず、RETRO ごと片付ける。
+   - `--skipped` には、手順2で `不明確` または `局所` と判定した `D-###` を空白区切りで渡す。該当が無いときは渡さない。ADR に書かない決定は RETRO ごと片付ける。
    - parse 失敗、symlink、id 重複、slug が無い、決定が0件、今回の `apply-adr.sh` の失敗、`--skipped` に RETRO へ無い id があるときは消さない。
    - 今回の `apply-adr.sh` が1つでも失敗したファイルは成功ではない。そのファイルは `delete-retro.sh` に渡さない。失敗で source が欠けたファイルは、渡しても消えない。
    - 入力に入っていない RETRO は消さない。
@@ -96,7 +110,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    ```bash
    bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/docs/adr [--skipped "D-002 D-005"] <RETRO>
    ```
-   - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。不明確な id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。列挙が失敗したときは何も消さない。
+   - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。`不明確` と `局所` の id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。列挙が失敗したときは何も消さない。
    - `retrospecives` ディレクトリ自体は消さない。`git rm` はしない。
 8. **翻訳版を同期する**
    - 設定が無いときは、この手順を行わない。ADR の更新と索引は従来どおりである。
@@ -134,15 +148,18 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 | --- | --- |
 | 既存 slug に意味が乗る | その slug を再利用する。`--new-genre` は付けない |
 | どの既存 slug にも乗らない | `--new-genre`。最後の手段 |
-| 同じ規範の新しい RETRO | 同じ ADR id でインプレース。旧 id の節は残さない |
+| 過去の ADR の判断を覆す RETRO | 新しい ADR-id を振り、`--supersedes` に旧 id を渡す。旧 ADR は `superseded` で残す |
+| 誤記・訳語・影響の補足だけ | 同じ ADR id でインプレース。規範そのものは変えない |
 | 決定が二転三転し、経緯が判断材料になる | `--history` で `### 経緯` を全文置換する。過去の経緯も残すときは既存の文を含めて渡す |
 | 経緯が判断材料にならない | 経緯節を足さない。既にある経緯は、消す指示が無い限り残す |
-| 背景と理由が、なぜその対応をしたかを説明している | `明確`。その決定だけ ADR に書く |
+| 背景と理由が、なぜその対応をしたかを説明している | `明確`。次の `横断` か `局所` で分ける |
+| 複数のファイル・スキルに波及する、外部仕様・互換・データの形を決める、後戻りが大きい、代替案を捨てた | `横断`。ADR に書く |
+| 1関数・1テスト・1フィクスチャの値、作業順、その場の文言 | `局所`。ADR に書かず `--skipped`。RETRO とともに消す |
 | 背景か理由が空、または決定の言い換えで、なぜかが読めない | `不明確`。書かない。補完しない |
-| `明確` が0件 | 丸ごと見送る。`apply-adr.sh` を呼ばない。RETRO は消す |
+| `明確` かつ `横断` が0件 | 丸ごと見送る。`apply-adr.sh` を呼ばない。RETRO は消す |
 | 1ファイルでは単位が追えない | `split-genre.sh`。件数と行数では決めない |
 | RETRO が0件 | ADR を作らない。何も消さない |
-| 評価の終わった RETRO（`明確` が0件の丸ごと見送りを含む） | そのファイルだけを消す |
+| 評価の終わった RETRO（丸ごと見送りを含む） | そのファイルだけを消す |
 | parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、`--skipped` に RETRO へ無い id | そのファイルは消さない |
 | 設定が無い | 翻訳しない。ADR の索引に翻訳版リンクを足さない |
 | 設定があり、ハッシュが一致し翻訳版がある | そのファイルは訳さない |

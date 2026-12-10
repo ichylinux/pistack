@@ -139,7 +139,7 @@ Claude Code 向けの補足:
 
 ### ichy-adr
 
-RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の ADR と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。評価の終わった RETRO は消す。設定があるときは、内容が変わった原本のジャンルファイルだけを翻訳版へ同期し、翻訳版の索引と ADR 索引からのリンクを更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
+RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の ADR と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。そのうち、複数のスキルやホストに波及する、外部仕様・互換・データの形を決める、後戻りの大きい、代替案を捨てた決定だけを ADR にする。1関数・1テスト・フィクスチャ値のような局所の決定は ADR にしない。過去の決定を覆すときは新しい ADR を足して旧 ADR を `superseded` で残し、索引の状態列で現行の規範だけを辿れるようにする。評価の終わった RETRO は消す。設定があるときは、内容が変わった原本のジャンルファイルだけを翻訳版へ同期し、翻訳版の索引と ADR 索引からのリンクを更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 

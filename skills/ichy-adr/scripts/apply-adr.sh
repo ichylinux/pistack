@@ -4,11 +4,17 @@
 #   apply-adr.sh --docs <dir> --genre <slug> --adr ADR-NNN --heading <text> \
 #     --background <text> --decision <text> --reason <text> --impact <text> \
 #     [--title <genre title>] [--status <status>] [--source <label>] \
-#     [--history <text>] [--clear-history] [--new-genre] [--part <part>]
+#     [--history <text>] [--clear-history] [--new-genre] [--part <part>] \
+#     [--supersedes "ADR-001 ADR-002"]
 #
 # A genre that does not exist yet requires --new-genre. Reusing an existing
 # genre must not pass --new-genre. --new-genre with --part is a usage error.
 # A new genre is always a flat file. The same ADR id is rewritten in place.
+# --supersedes appends the new ADR and marks each listed ADR in the same file
+# as superseded, adding "- superseded-by: <new id>" after its status line.
+# The listed ids must exist in the target file with a status line. An id that
+# lives in another part is an error. Running it twice keeps one such line.
+# --supersedes with --new-genre, or with an id equal to --adr, is a usage error.
 # --title on a split genre updates the display name of every part.
 # --history replaces the whole narrative section. Omitting it keeps an
 # existing narrative. Pass the previous narrative again to keep it.
@@ -28,9 +34,11 @@ Write one ADR into a genre file and rebuild the index.
   apply-adr.sh --docs <dir> --genre <slug> --adr ADR-NNN --heading <text> \
     --background <text> --decision <text> --reason <text> --impact <text> \
     [--title <genre title>] [--status <status>] [--source <label>] \
-    [--history <text>] [--clear-history] [--new-genre] [--part <part>]
+    [--history <text>] [--clear-history] [--new-genre] [--part <part>] \
+    [--supersedes "ADR-001 ADR-002"]
 
 A new genre requires --new-genre. The same ADR id is rewritten in place.
+--supersedes marks the listed ADRs in the same file as superseded.
 --source must not be a path. Prints the absolute path of the genre file.
 EOF
 }
@@ -50,6 +58,7 @@ history=""
 clear_history=0
 new_genre=0
 part=""
+supersedes=" "
 have_background=0
 have_decision=0
 have_reason=0
@@ -142,6 +151,13 @@ while [[ $# -gt 0 ]]; do
       part="$2"
       shift 2
       ;;
+    --supersedes)
+      [[ $# -ge 2 ]] || { echo "apply-adr: --supersedes needs a value" >&2; exit 2; }
+      for sid in $2; do
+        supersedes="${supersedes}${sid} "
+      done
+      shift 2
+      ;;
     -h | --help)
       usage
       exit 0
@@ -168,6 +184,17 @@ if [[ "$new_genre" -eq 1 && -n "$part" ]]; then
   echo "apply-adr: --new-genre cannot be combined with --part" >&2
   exit 2
 fi
+if [[ "$new_genre" -eq 1 && "$supersedes" != " " ]]; then
+  echo "apply-adr: --new-genre cannot be combined with --supersedes" >&2
+  exit 2
+fi
+for sid in $supersedes; do
+  [[ "$sid" =~ ^ADR-[0-9]{3,}$ ]] || { echo "apply-adr: bad superseded id: $sid" >&2; exit 2; }
+  if [[ "$sid" == "$adr" ]]; then
+    echo "apply-adr: --supersedes must not repeat --adr" >&2
+    exit 2
+  fi
+done
 if [[ "$have_history" -eq 1 && -z "$history" ]]; then
   echo "apply-adr: history must not be empty" >&2
   exit 1
@@ -356,6 +383,12 @@ if [[ -n "$part" && -d "$dirp" ]]; then
       echo "apply-adr: adr is in another part: ${base%.md}" >&2
       exit 1
     fi
+    for sid in $supersedes; do
+      if section_exists "$sib" "$sid"; then
+        echo "apply-adr: adr is in another part: ${base%.md}" >&2
+        exit 1
+      fi
+    done
     if [[ -z "$first_sib" || "$base" < "$first_sib" ]]; then
       first_sib="$base"
       sibling_title="$(front_genre "$sib")"
@@ -373,6 +406,19 @@ if [[ -f "$target" ]] && section_exists "$target" "$adr"; then
   old_status="$(section_field "$target" "$adr" status)"
   old_source="$(section_field "$target" "$adr" source)"
   old_history="$(section_history "$target" "$adr")"
+fi
+
+if [[ "$supersedes" != " " ]]; then
+  for sid in $supersedes; do
+    if [[ ! -f "$target" ]] || ! section_exists "$target" "$sid"; then
+      echo "apply-adr: superseded adr not in file: $sid" >&2
+      exit 1
+    fi
+    if [[ -z "$(section_field "$target" "$sid" status)" ]]; then
+      echo "apply-adr: superseded adr has no status: $sid" >&2
+      exit 1
+    fi
+  done
 fi
 
 if [[ "$have_status" -eq 1 ]]; then
@@ -405,6 +451,54 @@ elif [[ -n "$sibling_title" ]]; then
 else
   genre_title="$genre"
 fi
+
+mark_superseded() {
+  awk -v ids="$supersedes" -v newid="$adr" '
+    function member(id,   n, tok, i) {
+      n = split(ids, tok, /[[:space:]]+/)
+      for (i = 1; i <= n; i++) if (tok[i] == id) return 1
+      return 0
+    }
+    BEGIN { sup = 0; seen = 0 }
+    /^## / {
+      cur = ""
+      if ($0 ~ /^## ADR-[0-9]+$/ || $0 ~ /^## ADR-[0-9]+ /) {
+        cur = substr($0, 4)
+        sub(/ .*/, "", cur)
+      }
+      sup = (cur != "" && cur != newid && member(cur))
+      seen = 0
+      print
+      next
+    }
+    sup && index($0, "- status:") == 1 {
+      print "- status: superseded"
+      if (!seen) { print "- superseded-by: " newid; seen = 1 }
+      next
+    }
+    sup && index($0, "- superseded-by:") == 1 {
+      if (!seen) { print "- superseded-by: " newid; seen = 1 }
+      next
+    }
+    { print }
+  ' "$1"
+}
+
+superseded_by() {
+  awk -v id="$2" '
+    BEGIN { f = 0 }
+    {
+      p = "## " id
+      if ($0 == p || index($0, p " ") == 1) { f = 1; next }
+      if (f && $0 ~ /^## /) exit
+      if (f && index($0, "- superseded-by: ") == 1) {
+        sub(/^- superseded-by:[[:space:]]*/, "")
+        print
+        exit
+      }
+    }
+  ' "$1"
+}
 
 write_field() {
   local key="$1" value="$2" line first=1
@@ -555,6 +649,16 @@ if [[ -f "$target" ]]; then
   elif [[ "$rc" -ne 0 ]]; then
     echo "apply-adr: rewrite failed" >&2
     exit 1
+  fi
+  if [[ "$supersedes" != " " ]]; then
+    mark_superseded "$tmp/out" >"$tmp/out-sup"
+    mv "$tmp/out-sup" "$tmp/out"
+    for sid in $supersedes; do
+      if [[ "$(superseded_by "$tmp/out" "$sid")" != "$adr" ]]; then
+        echo "apply-adr: supersede failed: $sid" >&2
+        exit 1
+      fi
+    done
   fi
   if [[ "$have_title" -eq 1 ]]; then
     rewrite_genre_title "$tmp/out" "$tmp/out2"

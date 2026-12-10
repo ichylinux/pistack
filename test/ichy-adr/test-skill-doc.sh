@@ -29,7 +29,20 @@ need 'refusing new genre' "$SKILL"
 need '### 経緯' "$SKILL"
 need '閾値は設けない' "$SKILL"
 need 'インプレース' "$SKILL"
-need 'superseded 連鎖は既定にしない' "$SKILL"
+need '--supersedes' "$SKILL"
+need 'superseded' "$SKILL"
+need '`横断`' "$SKILL"
+need '`局所`' "$SKILL"
+need 'superseded-by: ' "$SKILL"
+need 'superseded adr not in file' "$SKILL"
+need '`明確` かつ `横断`' "$SKILL"
+need 'ADR に書かない決定があるファイルも、評価が終われば消す' "$SKILL"
+if grep -qF 'superseded 連鎖は既定にしない' "$SKILL"; then
+  fail "SKILL.md still says a superseded chain is not the default"
+fi
+if grep -qF '同じ規範はインプレースで書き換える。' "$SKILL"; then
+  fail "SKILL.md still rewrites an overturned norm in place"
+fi
 need '0 retros' "$SKILL"
 need 'list-genres.sh' "$SKILL"
 need 'list-retros.sh' "$SKILL"

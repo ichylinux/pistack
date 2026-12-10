@@ -139,7 +139,7 @@ Procedures are written in each `skills/<name>/SKILL.md`. This list only states w
 
 ### ichy-adr
 
-Distills RETRO decisions into per-genre ADRs and updates the canonical `docs/adr` files and index. It writes only clear decisions whose background and reasons explain why the response was chosen. RETROs that have been evaluated are deleted. When settings exist, it syncs only the canonical genre files whose content changed to the translation, and updates the translation index and the links from the canonical index. In Pi use `/skill:ichy-adr`, in Cursor `/ichy-adr`, and in Claude Code `/skill-ichy-adr`.
+Distills RETRO decisions into per-genre ADRs and updates the canonical `docs/adr` files and index. It writes only clear decisions whose background and reasons explain why the response was chosen, and of those only the ones with a wide blast radius: it keeps a decision when it reaches several skills or hosts, fixes an external contract, a compatibility promise, or the shape of stored data, is costly to undo, or deliberately rejects an alternative. Local choices inside one function, one test, or one fixture value are not ADRs. When a later decision overturns an earlier one, it appends a new ADR and leaves the old one as `superseded`, so the status column lets a reader follow only the rules in force. RETROs that have been evaluated are deleted. When settings exist, it syncs only the canonical genre files whose content changed to the translation, and updates the translation index and the links from the canonical index. In Pi use `/skill:ichy-adr`, in Cursor `/ichy-adr`, and in Claude Code `/skill-ichy-adr`.
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 

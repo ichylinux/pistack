@@ -8,12 +8,12 @@
 # list-retros.sh is judged on its own. A file is deleted when parse-retro.sh
 # returns one or more decision ids, the frontmatter slug is non-empty, and
 # every id is accounted for: it appears as "- source: <slug> <id>" in a genre
-# file, or it is listed in --skipped as a decision the caller judged unclear
-# and therefore did not write. The index is not evidence. Split parts are.
+# file, or it is listed in --skipped as a decision the caller judged unclear or
+# local and therefore did not write. The index is not evidence. Split parts are.
 # --skipped ids must exist in the file. The retrospecives directory is left in
 # place. Removal is rm of the working-tree file.
 # --docs is required. A path argument ignores --dir for selection. --skipped
-# needs a path argument, because the unclear ids differ per file.
+# needs a path argument, because the unwritten ids differ per file.
 # Exit 0 when the requested file was deleted, or when a pathless run listed
 # nothing or deleted every listed file. Exit 1 when a file is kept or listing
 # or the canonical directory cannot be checked. Exit 2 on usage errors.
@@ -32,7 +32,8 @@ Delete a RETRO after it has been evaluated.
 
 A path deletes that file only. Every decision id must be covered by a
 "- source: <slug> <id>" line in a genre file, or listed in --skipped as
-judged unclear and left out of the canonical ADR. --skipped needs a path.
+judged unclear or local and left out of the canonical ADR. --skipped needs
+a path.
 Prints "deleted: <path>" or "kept: <path>".
 EOF
 }
