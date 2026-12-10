@@ -95,26 +95,6 @@ slug: "verify"
 - 理由: 観測すべきは条件がスキルに書いてあることであり、そこは自動化できる。矛盾は文言なので、手動確認には残さない。
 - 影響: `test-leave-seat.sh` と `test-pdm-self-step.sh` が、各文を削ったフィクスチャで exit 1 になる。
 
-## ADR-010 検証コマンドは CURSOR_AGENT と ICHY_MODE_SUBAGENT を外して実行する
-
-- id: ADR-010
-- status: accepted
-- source: ask後に席を外せる一言 D-007
-- 背景: `dispatch.sh` は子に `ICHY_MODE_SUBAGENT=1` を export する。子が verify を実行すると `test-dispatch.sh` が `dispatch: refusing nested dispatch` で exit 4 になる。`CURSOR_AGENT` があるとホストを cursor と判定し、範囲外の `test-ichy-models.sh` が exit 1 になる。
-- 決定: 記録する検証コマンドは `env -u CURSOR_AGENT -u ICHY_MODE_SUBAGENT ./scripts/verify.sh` とし、環境依存の理由を1行添える。`test-dispatch.sh` 側で環境を分離する恒久対策は範囲外として残す。
-- 理由: 子環境で赤になるコマンドを記録すると、次の子がその赤を変更の失敗と誤認する。外すと pi 判定になり、GitHub Actions の `./scripts/verify.sh` と同じ解決になる。
-- 影響: SPEC の検証コマンドをこの形で書く。
-
-## ADR-011 verify-bash32 のコンテナに python3 を入れる
-
-- id: ADR-011
-- status: accepted
-- source: 読めないfallbackは子の終了を保つ D-003
-- 背景: 同じイメージ（`bash:3.2.57`）では `apk add git nodejs` のあと python3 が無く、`test-quota-fallback.sh` が `python3 is required` で落ちる。dispatch が先に落ちていたため、失敗ランでは見えていなかった。
-- 決定: `scripts/verify-bash32.sh` のコンテナに python3 を入れる。
-- 理由: quota-fallback のテストが python3 を要求し、nodejs には含まれない。
-- 影響: `./scripts/verify-bash32.sh` は `verify: all checks passed`（`test-dispatch: OK`、`test-quota-fallback: OK`）。
-
 ## ADR-012 ホスト固有の語は shared/hosts.md にだけ置き、SKILL.md には書かない
 
 - id: ADR-012
@@ -145,56 +125,6 @@ slug: "verify"
 - 理由: スキルを追加・改名したとき、英語版のスキル一覧の更新漏れとリンク切れを機械で検出するため（ユーザの確定）。英語版を任意（無ければ skip）にすると、英語版の消し忘れや欠落を検出できないため必須にした。
 - 影響: verify.sh とそのテストの skeleton は README.en.md を前提にする。スキルの追加・改名では両 README の更新が必要になり、片方だけだと verify が FAIL する。外部 URL の検査対象が README.en.md の分だけ増える。
 
-## ADR-015 ロック競合テストのラウンドを 10 から 3 に減らし、並列度と各ラウンドの検査は変えない
-
-- id: ADR-015
-- status: accepted
-- source: verify.sh-高速化 D-002
-- 背景: 採番ロックと取得ロックの奪取テストは、死んだロックを 8 プロセスが奪う反復を 10 回回していた。
-- 決定: 反復を 3 回にする。並列 8、各回の検査（終了がすべて 0、NNN が `001`〜`008` で一意、ロックと `.steal` が残らない）とループ後のラウンド番号の検査は残す。
-- 理由: ユーザ判断（最速の案を選び、競合の間欠失敗を検出する力が弱くなることを受け入れた）。
-- 影響: 奪取の間欠的な競合は以前より見つかりにくい。間欠失敗を疑うときは、ラウンドを一時的に増やして手元で回す。
-
-## ADR-016 sessions を読まないことの検査は verify 全体の再実行をやめ、対象の検査に絞る
-
-- id: ADR-016
-- status: accepted
-- source: verify.sh-高速化 D-003
-- 背景: `test-verify-session-free.sh` は verify 全体を内側でもう一度実行しており、verify の時間をほぼ倍にしていた。
-- 決定: verify を再実行しない。`scripts/verify.sh` が `.pistack/sessions` を読まないこと、`test/*/test-*.sh` がリポジトリの `.pistack/sessions`（`$ROOT` 系の 4 表記）を読まないこと、README と `skills/ichy-cleanup/SKILL.md` に恒久の削除契約の文があることを直接検査する。再帰ガードの環境変数は置かない。各検査はパスを引数に取る関数にし、実ファイルと壊したコピーの両方に当てる。
-- 理由: ユーザ判断（速いが契約の一部だけになる案を選択）。
-- 影響: 相対パス（`cd "$ROOT"` 後の `.pistack/sessions`）、`$ROOT` 以外の変数名、`test/*/` 直下以外のヘルパーからの読み込みは検出しない。この穴は受け入れ済みで、直さない。
-
-## ADR-017 `test-fetch-origin.sh` の `run_at` は子から `PI_SESSION_ID` と `CURSOR_SESSION_ID` を外す
-
-- id: ADR-017
-- status: accepted
-- source: verify.sh-高速化 D-006
-- 背景: エージェントセッションの中で verify を回すと、親のセッション ID が子に渡り、揃った作業ツリーの判定が `already-aligned` ではなく `session-cached` になってテストが落ちていた。
-- 決定: `run_at` は `env -u PI_SESSION_ID -u CURSOR_SESSION_ID` で実行する。明示した `CURSOR_SESSION_ID` を渡す既存ケース（2 回目が `session-cached`）は残す。
-- 理由: verify はエージェントセッションの中でも緑であるべきで、セッション ID によるキャッシュの検査は明示的に ID を渡すケースが担っているため。
-- 影響: 親に両方の ID があっても 2 回の `run_at` は `already-aligned` になる。
-
-## ADR-018 「含まない」の文言検査は、番号付きの項目の形を禁止語にする
-
-- id: ADR-018
-- status: accepted
-- source: 依頼未指定時の番号付き選択肢 D-005
-- 背景: 最初のテストは、`resume` の行に `レビューして` が無いことを全角括弧付きの部分一致で検査していた。実際の行は「`レビューして` は出さない」と説明する文を含むため、検査語は現状にも悪化形（`4. レビューして` を足す）にも一致せず、何を足しても落ちなかった。`choose` の `続き` も同じ構造だった。
-- 決定: `lacks_item` で `[0-9]\. ` に続く項目の形を禁止する。`resume` は一覧部分（最初の「。」まで）だけを切り出して `レビューして` の不在も検査する。
-- 理由: 説明文に同じ語が出る行では、語そのものの不在は検査できず、部分一致は空振りする。番号付きの項目の形なら、一覧に足されたときだけ落ちる。
-- 影響: 複製に悪化形を足すと FAIL（exit 1）になることを確認済み。
-
-## ADR-019 hosts.md の不在検査は、ホスト差分を表す語だけに絞る
-
-- id: ADR-019
-- status: accepted
-- source: 依頼未指定時の番号付き選択肢 D-006
-- 背景: 最初のテストは hosts.md 全体に「選択肢」という語が無いことを要求していた。
-- 決定: `AskUserQuestion`、「選択肢の提示」、「番号付き箇条書き」の不在だけを検査する。
-- 理由: 意図はホスト別の選択肢の書き分けを足さないことであり、無関係な将来の文章（モデル選択の説明など）で落ちるのは脆い。
-- 影響: 無関係な「選択肢」を含む文を hosts.md に足してもテストは通る。
-
 ## ADR-020 link.sh を呼ぶテストは HOME と hook 系 env を tmp に向け、それを検査するテストを置く
 
 - id: ADR-020
@@ -214,4 +144,3 @@ slug: "verify"
 - 決定: 古い mtime は node の `fs.utimesSync`（`age_1h`）、ミリ秒は `node -e 'console.log(Date.now())'`（`now_ms`）、サブシェルの pid は `$(exec sh -c 'echo "$PPID"')` で取る。
 - 理由: hook と同じ依存（node）で足り、GNU / BusyBox / BSD / bash 3.2 の差に依らない。
 - 影響: `test-hook-title.sh` が bash 4.4 と docker の bash 3.2 の両方で通る。
-

@@ -75,16 +75,6 @@ slug: "cleanup"
 - 理由: 既存の優先順位を1つも変えずに済み、既存テストを書き換えずに緑を保てる。
 - 影響: `--keep-latest` / `--keep-superseded` で残る ASK にも同じゲートが掛かる。RETRO を消さない・作らないは維持する。
 
-## ADR-008 RETRO frontmatter の unescape を書き込み側に合わせる
-
-- id: ADR-008
-- status: accepted
-- source: cleanup-は-retro-の無いセッションを消さない D-007
-- 背景: 書き込み側は `slug` を YAML escape して書くのに、読み取り側は引用符を落とすだけで unescape しなかった。
-- 決定: 囲みの `"` を外してから `\"` と `\\` を戻す。frontmatter 読み取りの共通化（`session-classify.sh` へ寄せる）は範囲外として見送る。
-- 理由: `slug` に `"` や `\` が入ると、正しく作られた RETRO と一致せず永久 KEEP になる。
-- 影響: スキル経由の slug は `"` と `\` を `-` に落とすため、到達するのは手で名付けたファイルだけ。それでも挙動を揃える。
-
 ## ADR-009 削除判定に git 追跡を使わない
 
 - id: ADR-009
@@ -178,14 +168,3 @@ slug: "cleanup"
 - 決定: 削除しない振る舞いは変えない。`abandoned` / `in-progress` / status なしはどれも done ではないこと、解除は `finalize-ask.sh <ask> --status in-progress` で開き直して回答を終えるか、人が ASK を整理することを書く。
 - 理由: ユーザ判断（done でない ASK のセッションは消さない）を保ったまま、どの一覧にも出ず永久に残る状態に出口を示すため。
 - 影響: 文書と、abandoned のケースの振る舞いテスト・文書契約が増えた。
-
-## ADR-018 `--slug` 実行の `N left in <dir>` は、絞り込んだ範囲内の残数のままにする
-
-- id: ADR-018
-- status: accepted
-- source: 振り返りの自動クリーンアップ D-008
-- 背景: `--slug` 付きの apply は、ディレクトリに他 slug のファイルが残っていても `0 left` と出る。
-- 決定: 文言も数え方も変えない。
-- 理由: 明示パスの実行と同じ「対象範囲内の残数」で、既存の意味と既存テストの期待を変えないため。
-- 影響: なし。
-

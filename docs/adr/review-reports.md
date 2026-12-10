@@ -5,16 +5,6 @@ slug: "review-reports"
 
 # レビューレポートの探索と旧形式
 
-## ADR-001 旧形式を新形式へ移す手順を消す
-
-- id: ADR-001
-- status: accepted
-- source: 旧形式レポートのリネーム手順を残さない D-001
-- 背景: 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` を `mv` する bash がレビュー手順に残り、stderr もリネームを案内していた。旧形式は探索しない（後方互換なし）ので、使わない移行を案内し続けていた。
-- 決定: `skills/ichy-review/SKILL.md` からリネームの文とコードブロックを消し、`list-findings.sh` と `cleanup-reviews.sh` の stderr から rename の案内を外す。旧形式は探索しないという記述は残す。
-- 理由: 手順が残ると、読者は不要な移行を行う。古いレポートは探索されないので、移行しても何も変わらない。
-- 影響: 案内を消すことと、探索しないことを別の文として扱う。
-
 ## ADR-002 件数通知（legacy report(s) ignored）は残す
 
 - id: ADR-002
@@ -24,16 +14,6 @@ slug: "review-reports"
 - 決定: 旧形式名を1件以上数えたときだけ、無視した件数を stderr に出す。探索除外はそのまま。
 - 理由: 移行しろではなく、見えていないものがあることだけを伝える。
 - 影響: 件数通知の条件は旧形式名を数えたとき。ASK だけの slug では探索しないため、件数も出ない。
-
-## ADR-003 移行テストを「手順を実行しない」テストに変える
-
-- id: ADR-003
-- status: accepted
-- source: 旧形式レポートのリネーム手順を残さない D-003
-- 背景: `test/tooling/test-legacy-migrate.sh` は SKILL.md の bash を抜き出して実行していた。手順を消すと成立しない。
-- 決定: 手順用コードブロックが無いこと、stderr が rename を指示しないこと、件数通知と探索除外が残ることを見るテストにする。テスト名はそのままとする。
-- 理由: 手順の復活を検知できる形にする。テストを消すと、手順が戻っても気づけない。
-- 影響: テストの意味が、移行する、から、移行を案内しない、に変わる。
 
 ## ADR-004 ソースのコメントにレビュー ID を残さない
 
@@ -104,4 +84,3 @@ slug: "review-reports"
 - 決定: list-findings.sh / session-classify.sh / list-open-sessions.sh / list-retro-targets.sh は変更しない。旧レポートの low / info は従来どおり must-fix 以外として読む（`--must-fix` に出ず、`--open` には出る）。既存レポートの書き換え・移行もしない。
 - 理由: 読み取り側で low / info を拒否・警告する案は旧レポートを壊すので採らなかった。
 - 影響: cleanup / retrospective / mode の判定は変わらない。この後方互換は旧レポートを使う integration テストで固定した。ichy-mode の ADR-018（low / info の持ち越し）は旧レポートにだけ当てはまる。
-

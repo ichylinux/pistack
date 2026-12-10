@@ -13,7 +13,6 @@
 | ADR の運用 | [ADR-007](adr.md#adr-007-adr-の書き込みは-fail-closed。書く前に検査し、失敗したら何も確定しない) | ADR の書き込みは fail-closed。書く前に検査し、失敗したら何も確定しない | accepted | adr.md |
 | ADR の運用 | [ADR-008](adr.md#adr-008-adr-列のフラグメントは-github-slugger-互換の規則で作る) | ADR 列のフラグメントは GitHub slugger 互換の規則で作る | accepted | adr.md |
 | ADR の運用 | [ADR-009](adr.md#adr-009-リンク宛先はパス部分だけ最小限にパーセントエンコードし、フラグメントはエンコードしない) | リンク宛先はパス部分だけ最小限にパーセントエンコードし、フラグメントはエンコードしない | accepted | adr.md |
-| ADR の運用 | [ADR-010](adr.md#adr-010-見出し走査の正規化を-adr-判定と-slug-消費で揃える) | 見出し走査の正規化を ADR 判定と slug 消費で揃える | accepted | adr.md |
 | ADR の運用 | [ADR-011](adr.md#adr-011-評価の終わった-retro-は-ichy-adr-が消す) | 評価の終わった RETRO は ichy-adr が消す | accepted | adr.md |
 | ADR の運用 | [ADR-012](adr.md#adr-012-明確な決定だけを-adr-に書き、評価の終わった-retro-は消す) | 明確な決定だけを ADR に書き、評価の終わった RETRO は消す | superseded | adr.md |
 | ADR の運用 | [ADR-013](adr.md#adr-013-削除は-apply-の成功ごとではなく、評価の終わったあとの-delete-retrosh-で行う) | 削除は apply の成功ごとではなく、評価の終わったあとの delete-retro.sh で行う | accepted | adr.md |
@@ -26,7 +25,6 @@
 | ADR の運用 | [ADR-020](adr.md#adr-020-スクリプトは判定・設定・索引・リンクだけを行い、翻訳本文は-ichy-adr-の実行者が書く) | スクリプトは判定・設定・索引・リンクだけを行い、翻訳本文は `ichy-adr` の実行者が書く | accepted | adr.md |
 | ADR の運用 | [ADR-021](adr.md#adr-021-翻訳版の保存先は-docsadr-の直下1段だけを許し、原本と同じ翻訳言語を拒否する) | 翻訳版の保存先は `docs/adr` の直下1段だけを許し、原本と同じ翻訳言語を拒否する | accepted | adr.md |
 | ADR の運用 | [ADR-022](adr.md#adr-022-adr-の索引は翻訳版ディレクトリをジャンルとして読まず、翻訳版索引へのリンクを1つ置く) | ADR の索引は翻訳版ディレクトリをジャンルとして読まず、翻訳版索引へのリンクを1つ置く | accepted | adr.md |
-| ADR の運用 | [ADR-023](adr.md#adr-023-ichy-adr-が兄弟の-ichy-setup-のスクリプトを相対パスで使う前提を、skillmd-に明記して残す) | `ichy-adr` が兄弟の `ichy-setup` のスクリプトを相対パスで使う前提を、SKILL.md に明記して残す | accepted | adr.md |
 | ADR の運用 | [ADR-024](adr.md#adr-024-覆した決定は新しい-id-で足し、旧-adr-を-superseded-で残す) | 覆した決定は新しい id で足し、旧 ADR を superseded で残す | accepted | adr.md |
 | ADR の運用 | [ADR-025](adr.md#adr-025-adr-に書くのは明確かつ横断の決定だけにし、局所の決定は書かない) | ADR に書くのは明確かつ横断の決定だけにし、局所の決定は書かない | accepted | adr.md |
 | arena | [ADR-001](arena.md#adr-001-統合役（graft）は主作業ツリーで動かし、候補の-worktree-とブランチは常に消す) | 統合役（graft）は主作業ツリーで動かし、候補の worktree とブランチは常に消す | accepted | arena.md |
@@ -42,7 +40,6 @@
 | セッション削除 | [ADR-005](cleanup.md#adr-005-retro-の新しさは見ない) | RETRO の新しさは見ない | accepted | cleanup.md |
 | セッション削除 | [ADR-006](cleanup.md#adr-006-session_date-は-spec--review-の最古日付。ask-だけのセッションは最古の-ask-日付) | session_date は SPEC / REVIEW の最古日付。ASK だけのセッションは最古の ASK 日付 | accepted | cleanup.md |
 | セッション削除 | [ADR-007](cleanup.md#adr-007-retro-ゲートは削除理由が決まる最後の分岐に置き、既存の-keep-理由を優先する) | RETRO ゲートは削除理由が決まる最後の分岐に置き、既存の KEEP 理由を優先する | accepted | cleanup.md |
-| セッション削除 | [ADR-008](cleanup.md#adr-008-retro-frontmatter-の-unescape-を書き込み側に合わせる) | RETRO frontmatter の unescape を書き込み側に合わせる | accepted | cleanup.md |
 | セッション削除 | [ADR-009](cleanup.md#adr-009-削除判定に-git-追跡を使わない) | 削除判定に git 追跡を使わない | accepted | cleanup.md |
 | セッション削除 | [ADR-010](cleanup.md#adr-010---allow-tracked-はオプションごと削除し、6-skill-の保存先の一文を揃える) | --allow-tracked はオプションごと削除し、6 SKILL の保存先の一文を揃える | accepted | cleanup.md |
 | セッション削除 | [ADR-011](cleanup.md#adr-011-cleanup-は---apply-で消した追跡ファイルの削除だけを自分で1コミットにする) | cleanup は --apply で消した追跡ファイルの削除だけを自分で1コミットにする | accepted | cleanup.md |
@@ -52,13 +49,9 @@
 | セッション削除 | [ADR-015](cleanup.md#adr-015-spec--review-があるセッションでも、同じ-slug-の-ask-が1件でも-done-でなければ-cleanup-はセッション全体を残す) | SPEC / REVIEW があるセッションでも、同じ slug の ASK が1件でも `done` でなければ cleanup はセッション全体を残す | accepted | cleanup.md |
 | セッション削除 | [ADR-016](cleanup.md#adr-016-cleanup-に、ディレクトリ実行の対象を-slug-で絞る---slug-slug（繰り返し可）を足す) | cleanup に、ディレクトリ実行の対象を slug で絞る `--slug <slug>`（繰り返し可）を足す | accepted | cleanup.md |
 | セッション削除 | [ADR-017](cleanup.md#adr-017-abandoned-の-ask-を持つセッションも消さず、解除手段を-cleanup-の-skillmd-に書く) | `abandoned` の ASK を持つセッションも消さず、解除手段を cleanup の SKILL.md に書く | accepted | cleanup.md |
-| セッション削除 | [ADR-018](cleanup.md#adr-018---slug-実行の-n-left-in-dir-は、絞り込んだ範囲内の残数のままにする) | `--slug` 実行の `N left in <dir>` は、絞り込んだ範囲内の残数のままにする | accepted | cleanup.md |
 | README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-statediagram-v2-のサブエージェント遷移を1枚にする) | セッションの流れは stateDiagram-v2 のサブエージェント遷移を1枚にする | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
-| README セッションの流れ図 | [ADR-003](diagram.md#adr-003-辺は9本。ラベル・戻り辺・単独起動の枝・途中終了は置かない) | 辺は9本。ラベル・戻り辺・単独起動の枝・途中終了は置かない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
-| README セッションの流れ図 | [ADR-005](diagram.md#adr-005-受け入れは行集合テストの単体-exit-0。描画の目視とスイート全体は含めない) | 受け入れは行集合テストの単体 exit 0。描画の目視とスイート全体は含めない | accepted | diagram.md |
-| README セッションの流れ図 | [ADR-006](diagram.md#adr-006-前の図の-spec-は-supersede-せず、status-も変えない) | 前の図の SPEC は supersede せず、status も変えない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-007](diagram.md#adr-007-図の契約を変えるときは、同じ依頼で-adr-の-diagram-と索引も揃える) | 図の契約を変えるときは、同じ依頼で ADR の diagram と索引も揃える | accepted | diagram.md |
 | 子の起動と利用上限時の代替モデル | [ADR-001](dispatch.md#adr-001-終端パターンは1ファイルだけが持ち、dispatch-は-fallback-設定時だけ-exit-5-を返す) | 終端パターンは1ファイルだけが持ち、dispatch は fallback 設定時だけ exit 5 を返す | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-002](dispatch.md#adr-002-利用上限の判定は-exit-5-かつ-dispatch-usage-limit-行あり) | 利用上限の判定は exit 5 かつ dispatch: usage limit 行あり | accepted | dispatch.md |
@@ -68,7 +61,6 @@
 | 子の起動と利用上限時の代替モデル | [ADR-006](dispatch.md#adr-006-同じ-provider-の-base-id-が同じ候補は変種として飛ばす) | 同じ provider の base id が同じ候補は変種として飛ばす | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-007](dispatch.md#adr-007-dispatch-は起動時に自分をスナップショットして-exec-する) | dispatch は起動時に自分をスナップショットして exec する | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-008](dispatch.md#adr-008-v1-の利用上限検出と代替列は-pi-だけ) | v1 の利用上限検出と代替列は pi だけ | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-009](dispatch.md#adr-009-読めない-fallback-は、このプロセスの---r--が偽のとき子の終了コードを保つ) | 読めない fallback は、このプロセスの [[ -r ]] が偽のとき子の終了コードを保つ | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-010](dispatch.md#adr-010-非同期の子起動は-arena-専用にせず-dispatchsh-の---async-として持つ) | 非同期の子起動は arena 専用にせず dispatch.sh の `--async` として持つ | accepted | dispatch.md |
 | 子起動時のエフォート | [ADR-001](effort.md#adr-001-保存されたエフォートは子起動の既定であり、固定ではない) | 保存されたエフォートは子起動の既定であり、固定ではない | accepted | effort.md |
 | 子起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
@@ -90,7 +82,6 @@
 | セッション進行と retro / cleanup | [ADR-012](ichy-mode.md#adr-012-自分でやるときも子の成果物と完了条件に従い、序盤ゲート・代行禁止・ループ条件は動かさない) | 自分でやるときも子の成果物と完了条件に従い、序盤ゲート・代行禁止・ループ条件は動かさない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-013](ichy-mode.md#adr-013-成果物を書かない禁止は、序盤ゲートのあいだだけに掛ける) | 成果物を書かない禁止は、序盤ゲートのあいだだけに掛ける | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-014](ichy-mode.md#adr-014-自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す) | 自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-015](ichy-mode.md#adr-015-スキル説明の「各ステップは子」は現状のまま残す) | スキル説明の「各ステップは子」は現状のまま残す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-016](ichy-mode.md#adr-016-cleanup-の削除コミットは-commit-modesh-が-none-でも行い、子への制約に例外として明記する) | cleanup の削除コミットは commit-mode.sh が none でも行い、子への制約に例外として明記する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-017](ichy-mode.md#adr-017-別セッションの未コミット差分は範囲外とし、変更も評価もしない) | 別セッションの未コミット差分は範囲外とし、変更も評価もしない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-018](ichy-mode.md#adr-018-1周で解消するのは-must-fix-だけにし、low-と-info-は持ち越す) | 1周で解消するのは must-fix だけにし、low と info は持ち越す | accepted | ichy-mode.md |
@@ -137,15 +128,11 @@
 | RETRO の保存と同一性 | [ADR-006](retrospective.md#adr-006-既存-retro-の同一セッションはスキップ。--force-は1セッションだけを記録した-retro-にだけ効く) | 既存 RETRO の同一セッションはスキップ。--force は1セッションだけを記録した RETRO にだけ効く | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-007](retrospective.md#adr-007-retro-にセッションファイルのパスもファイル名も書かない) | RETRO にセッションファイルのパスもファイル名も書かない | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-008](retrospective.md#adr-008-セッション開始日は-spec-がある日付。別の日付の-spec-は別セッションとして同じ-slug-の-retro-に追記する) | セッション開始日は SPEC がある日付。別の日付の SPEC は別セッションとして同じ slug の RETRO に追記する | accepted | retrospective.md |
-| RETRO の保存と同一性 | [ADR-009](retrospective.md#adr-009-旧-retro-の復旧値はスクリプトが今回作る-session_id-を書く) | 旧 RETRO の復旧値はスクリプトが今回作る session_id を書く | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-010](retrospective.md#adr-010-日付違いで分かれた同-slug-の-retro-は、次にそのタイトルで-retro-を作るとき最古の1本へ統合する) | 日付違いで分かれた同 slug の RETRO は、次にそのタイトルで RETRO を作るとき最古の1本へ統合する | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-011](retrospective.md#adr-011-統合では本文を1行も黙って落とさない) | 統合では本文を1行も黙って落とさない | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-012](retrospective.md#adr-012-追記・統合は既存の節の末尾に足し、別節を作らない) | 追記・統合は既存の節の末尾に足し、別節を作らない | accepted | retrospective.md |
-| RETRO の保存と同一性 | [ADR-013](retrospective.md#adr-013-旧-sources-形式の-retro-で記録済みだったセッションは、追記・統合の後も記録済み（skip）のままにする) | 旧 sources 形式の RETRO で記録済みだったセッションは、追記・統合の後も記録済み（skip）のままにする | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-014](retrospective.md#adr-014-振り返り対象の集合は変更前のまま保ち、spec--review-が解決済みで-done-でない-ask-が残るセッションも対象に数える) | 振り返り対象の集合は変更前のまま保ち、SPEC / REVIEW が解決済みで `done` でない ASK が残るセッションも対象に数える | accepted | retrospective.md |
-| レビューレポートの探索と旧形式 | [ADR-001](review-reports.md#adr-001-旧形式を新形式へ移す手順を消す) | 旧形式を新形式へ移す手順を消す | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-002](review-reports.md#adr-002-件数通知（legacy-reports-ignored）は残す) | 件数通知（legacy report(s) ignored）は残す | accepted | review-reports.md |
-| レビューレポートの探索と旧形式 | [ADR-003](review-reports.md#adr-003-移行テストを「手順を実行しない」テストに変える) | 移行テストを「手順を実行しない」テストに変える | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-004](review-reports.md#adr-004-ソースのコメントにレビュー-id-を残さない) | ソースのコメントにレビュー ID を残さない | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-005](review-reports.md#adr-005-回帰か新規かはレビュアーが分類し、回帰を-状態-regression-と書く) | 回帰か新規かはレビュアーが分類し、回帰を `状態: regression` と書く | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-006](review-reports.md#adr-006-regression-は数の対象外の打ち切りマーカーとし、片付け側では未解決として扱う) | regression は数の対象外の打ち切りマーカーとし、片付け側では未解決として扱う | accepted | review-reports.md |
@@ -158,20 +145,13 @@
 | セッションの排他（claim） | [ADR-003](session-claim.md#adr-003-未完了がすべて他端末に握られているときは-busy-で止まり、子を起動しない) | 未完了がすべて他端末に握られているときは busy で止まり、子を起動しない | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-004](session-claim.md#adr-004-名指しの明示指定でも-held-なら止め、奪うには---steal-か-ichy_session_steal1-を要求する) | 名指しの明示指定でも held なら止め、奪うには `--steal` か `ICHY_SESSION_STEAL=1` を要求する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-005](session-claim.md#adr-005-所有者の表示は-pick-resume-sessionsh-だけで出し、list-open-sessionssh-の3列契約は変えない) | 所有者の表示は `pick-resume-session.sh` だけで出し、`list-open-sessions.sh` の3列契約は変えない | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-006](session-claim.md#adr-006-採番ロックの-pid-は採番プロセス、claim-の-pid-はシェル以外の祖先とする) | 採番ロックの pid は採番プロセス、claim の pid はシェル以外の祖先とする | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-007](session-claim.md#adr-007-cleanup-は親の-claim-を他人のまま扱い、pdm-が-cleanup-を渡す直前に-release-する) | cleanup は親の claim を他人のまま扱い、PdM が cleanup を渡す直前に release する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-008](session-claim.md#adr-008-待ち時間・ttl-の環境変数が不正値のときは既定に戻して1行警告する) | 待ち時間・TTL の環境変数が不正値のときは既定に戻して1行警告する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-009](session-claim.md#adr-009-死んだロックの奪取は-lockdirsteal-の-mkdir-守りの下でだけ行い、meta-は動かさない) | 死んだロックの奪取は `<lockdir>.steal` の mkdir 守りの下でだけ行い、meta は動かさない | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-010](session-claim.md#adr-010-子から見た親-claim-の扱い（review-子の-pick-が自分のセッションで-busy-になる件）は現状維持とする) | 子から見た親 claim の扱い（review 子の pick が自分のセッションで busy になる件）は現状維持とする | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-011](session-claim.md#adr-011-ロック待ちのポーリングは-50ms-にし、sleep-005-が使えないプロセスでは-sleep-1-に落とす) | ロック待ちのポーリングは 50ms にし、`sleep 0.05` が使えないプロセスでは `sleep 1` に落とす | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-012](session-claim.md#adr-012-50ms-経路の期限はミリ秒の実時間と-50ms-の回数で判定し、epochrealtime-は-bash-5-以上でだけ読む) | 50ms 経路の期限はミリ秒の実時間と 50ms の回数で判定し、`EPOCHREALTIME` は bash 5 以上でだけ読む | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-013](session-claim.md#adr-013-claim_mutex_poll-は読み込み時に初期化し、環境の値を使わない) | `CLAIM_MUTEX_POLL` は読み込み時に初期化し、環境の値を使わない | accepted | session-claim.md |
 | セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
 | セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
-| セッション slug の上限 | [ADR-003](session-slug.md#adr-003-上限を超える共有連番フィクスチャは、新しい上限内へ縮める) | 上限を超える共有連番フィクスチャは、新しい上限内へ縮める | accepted | session-slug.md |
 | ichy-setup のホスト別設定 | [ADR-001](setup.md#adr-001-他ホストの-slug-フラグは-exit-2-で拒否する) | 他ホストの slug フラグは exit 2 で拒否する | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-002](setup.md#adr-002-既存の他ホストの-slug-設定は残す) | 既存の他ホストの slug 設定は残す | accepted | setup.md |
-| ichy-setup のホスト別設定 | [ADR-003](setup.md#adr-003-テストは-exit-2-の拒否だけを足し、--host-明示の通過ケースは足さない) | テストは exit 2 の拒否だけを足し、--host 明示の通過ケースは足さない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-004](setup.md#adr-004-受理条件は-slug-フラグのセクションと選択したホストの一致) | 受理条件は slug フラグのセクションと選択したホストの一致 | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-005](setup.md#adr-005-汎用ロール-staff-を新設し、cleanup-を-staff-に移す) | 汎用ロール staff を新設し、cleanup を staff に移す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-006](setup.md#adr-006-staff-の入居条件は判断の所在であり、作業の軽重ではない) | staff の入居条件は判断の所在であり、作業の軽重ではない | accepted | setup.md |
@@ -187,13 +167,8 @@
 | ichy-setup のホスト別設定 | [ADR-016](setup.md#adr-016-使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する) | 使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
-| pistack タイトル拡張 | [ADR-001](title.md#adr-001-io-は-nodefs-の-default-export-のプロパティ経由で呼ぶ) | IO は node:fs の default export のプロパティ経由で呼ぶ | accepted | title.md |
-| pistack タイトル拡張 | [ADR-002](title.md#adr-002-size-だけの変化は新規断言せず、mtime-と-size-をキャッシュキーにし続ける) | size だけの変化は新規断言せず、mtime と size をキャッシュキーにし続ける | accepted | title.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
-| pistack タイトル拡張 | [ADR-004](title.md#adr-004-key-はリポジトリ実パスと親セッション-id。拡張は-ctx-から-id-を取る) | key はリポジトリ実パスと親セッション id。拡張は ctx から id を取る | accepted | title.md |
-| pistack タイトル拡張 | [ADR-005](title.md#adr-005-期限は固定値ではなく、起動ごとの-timeout--余裕にする) | 期限は固定値ではなく、起動ごとの timeout + 余裕にする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
-| pistack タイトル拡張 | [ADR-007](title.md#adr-007-無関係な既存のテスト失敗は-wontfix-とし、この変更に混ぜない) | 無関係な既存のテスト失敗は wontfix とし、この変更に混ぜない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |
 | pistack タイトル拡張 | [ADR-009](title.md#adr-009-タイトルのモデルは、子の-overlay-と同じ-providermodel-effort-で書く) | タイトルのモデルは、子の overlay と同じ provider/model effort で書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-010](title.md#adr-010-モデルは実行が落ち着いた後も直近の値を残す) | モデルは実行が落ち着いた後も直近の値を残す | accepted | title.md |
@@ -204,21 +179,15 @@
 | pistack タイトル拡張 | [ADR-015](title.md#adr-015-スキル付きタイトルの先頭に-●（実行中）-✓（入力待ち）を置く) | スキル付きタイトルの先頭に ●（実行中）/ ✓（入力待ち）を置く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-016](title.md#adr-016-完了と入力待ちは分けず、settled-は一律-✓-にする) | 完了と入力待ちは分けず、settled は一律 ✓ にする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-017](title.md#adr-017-通知・ベル・osc-を足さず、タイトルだけで知らせる) | 通知・ベル・OSC を足さず、タイトルだけで知らせる | accepted | title.md |
-| pistack タイトル拡張 | [ADR-018](title.md#adr-018-対象スキルの範囲は変えず、子の-overlay-にも-●-を付ける) | 対象スキルの範囲は変えず、子の overlay にも ● を付ける | accepted | title.md |
-| pistack タイトル拡張 | [ADR-019](title.md#adr-019-tick-より先の-settle-は-●-子タイトルを1回書く方を正とし、要件と基準を実装に合わせる) | tick より先の settle は ● 子タイトルを1回書く方を正とし、要件と基準を実装に合わせる | accepted | title.md |
 | pistack タイトル拡張 | [ADR-020](title.md#adr-020-終了時は「pi-起動前のタイトル」へ戻す（端末のタイトルスタックを-push--pop-する）) | 終了時は「pi 起動前のタイトル」へ戻す（端末のタイトルスタックを push / pop する） | accepted | title.md |
 | pistack タイトル拡張 | [ADR-021](title.md#adr-021-タイトルスタック非対応の端末では何もしない) | タイトルスタック非対応の端末では何もしない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-022](title.md#adr-022-制御シーケンスは-settitle-に混ぜず-processstdoutwrite-へ単独で書く) | 制御シーケンスは `setTitle` に混ぜず `process.stdout.write` へ単独で書く | accepted | title.md |
-| pistack タイトル拡張 | [ADR-023](title.md#adr-023-push--pop-の状態は-globalthis--symbolfor-に置く) | push / pop の状態は `globalThis` + `Symbol.for` に置く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-024](title.md#adr-024-pop-は-reason-が-quit-のときだけ、既定タイトルの-settitle-のあとに1回) | pop は reason が `quit` のときだけ、既定タイトルの `setTitle` のあとに1回 | accepted | title.md |
 | pistack タイトル拡張 | [ADR-025](title.md#adr-025-ui-があり-stdout-が-tty-のときだけシーケンスを書く) | UI があり stdout が TTY のときだけシーケンスを書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-026](title.md#adr-026-claude-code--cursor-のタイトルは-hooks-から-devtty-へ-osc-0-で書く) | Claude Code / Cursor のタイトルは hooks から /dev/tty へ OSC 0 で書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-027](title.md#adr-027-接頭辞はホストを問わず-cc、形式は-pi-と同じ) | 接頭辞はホストを問わず `CC`、形式は pi と同じ | accepted | title.md |
 | pistack タイトル拡張 | [ADR-028](title.md#adr-028-サブエージェント実行中は、そのスキル名とモデルを-overlay-で出す) | サブエージェント実行中は、そのスキル名とモデルを overlay で出す | accepted | title.md |
 | pistack タイトル拡張 | [ADR-029](title.md#adr-029-依存は-node-だけにし、配布は-linksh-の経路に乗せる) | 依存は node だけにし、配布は link.sh の経路に乗せる | accepted | title.md |
-| pistack タイトル拡張 | [ADR-030](title.md#adr-030-状態ファイルの更新はロックで排他するが、ロックが取れなくてもタイトルは書く) | 状態ファイルの更新はロックで排他するが、ロックが取れなくてもタイトルは書く | accepted | title.md |
-| pistack タイトル拡張 | [ADR-031](title.md#adr-031-状態の一時ファイルは排他作成し、symlink-を辿らない) | 状態の一時ファイルは排他作成し、symlink を辿らない | accepted | title.md |
-| pistack タイトル拡張 | [ADR-032](title.md#adr-032-unlink-後に空の-hooks-設定ファイルを残す（現状維持）) | unlink 後に空の hooks 設定ファイルを残す（現状維持） | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | accepted | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
@@ -228,15 +197,8 @@
 | 検証と文書契約 | [ADR-007](verify.md#adr-007-文書検査は、語の不在だけでなく肯定と否定を組にし、崩したコピーで落ちることを同じテストで確かめる) | 文書検査は、語の不在だけでなく肯定と否定を組にし、崩したコピーで落ちることを同じテストで確かめる | accepted | verify.md |
 | 検証と文書契約 | [ADR-008](verify.md#adr-008-実行環境が無い要件の未検証は-open-のまま残し、resolved-にしない) | 実行環境が無い要件の未検証は open のまま残し、resolved にしない | accepted | verify.md |
 | 検証と文書契約 | [ADR-009](verify.md#adr-009-完了の確認は契約テストだけにし、チャット発話の手動確認は残さない) | 完了の確認は契約テストだけにし、チャット発話の手動確認は残さない | accepted | verify.md |
-| 検証と文書契約 | [ADR-010](verify.md#adr-010-検証コマンドは-cursor_agent-と-ichy_mode_subagent-を外して実行する) | 検証コマンドは CURSOR_AGENT と ICHY_MODE_SUBAGENT を外して実行する | accepted | verify.md |
-| 検証と文書契約 | [ADR-011](verify.md#adr-011-verify-bash32-のコンテナに-python3-を入れる) | verify-bash32 のコンテナに python3 を入れる | accepted | verify.md |
 | 検証と文書契約 | [ADR-012](verify.md#adr-012-ホスト固有の語は-sharedhostsmd-にだけ置き、skillmd-には書かない) | ホスト固有の語は shared/hosts.md にだけ置き、SKILL.md には書かない | accepted | verify.md |
 | 検証と文書契約 | [ADR-013](verify.md#adr-013-ドキュメントの行番号を固定したテストは、内容の検査に直す) | ドキュメントの行番号を固定したテストは、内容の検査に直す | accepted | verify.md |
 | 検証と文書契約 | [ADR-014](verify.md#adr-014-verifysh-は-readmeenmd-を必須ファイルとし、readmemd-と同じ検証をかける) | verify.sh は README.en.md を必須ファイルとし、README.md と同じ検証をかける | accepted | verify.md |
-| 検証と文書契約 | [ADR-015](verify.md#adr-015-ロック競合テストのラウンドを-10-から-3-に減らし、並列度と各ラウンドの検査は変えない) | ロック競合テストのラウンドを 10 から 3 に減らし、並列度と各ラウンドの検査は変えない | accepted | verify.md |
-| 検証と文書契約 | [ADR-016](verify.md#adr-016-sessions-を読まないことの検査は-verify-全体の再実行をやめ、対象の検査に絞る) | sessions を読まないことの検査は verify 全体の再実行をやめ、対象の検査に絞る | accepted | verify.md |
-| 検証と文書契約 | [ADR-017](verify.md#adr-017-test-fetch-originsh-の-run_at-は子から-pi_session_id-と-cursor_session_id-を外す) | `test-fetch-origin.sh` の `run_at` は子から `PI_SESSION_ID` と `CURSOR_SESSION_ID` を外す | accepted | verify.md |
-| 検証と文書契約 | [ADR-018](verify.md#adr-018-「含まない」の文言検査は、番号付きの項目の形を禁止語にする) | 「含まない」の文言検査は、番号付きの項目の形を禁止語にする | accepted | verify.md |
-| 検証と文書契約 | [ADR-019](verify.md#adr-019-hostsmd-の不在検査は、ホスト差分を表す語だけに絞る) | hosts.md の不在検査は、ホスト差分を表す語だけに絞る | accepted | verify.md |
 | 検証と文書契約 | [ADR-020](verify.md#adr-020-linksh-を呼ぶテストは-home-と-hook-系-env-を-tmp-に向け、それを検査するテストを置く) | link.sh を呼ぶテストは HOME と hook 系 env を tmp に向け、それを検査するテストを置く | accepted | verify.md |
 | 検証と文書契約 | [ADR-021](verify.md#adr-021-テストの時刻付け・時間計測・pid-取得は-node-と-posix-sh-に寄せる) | テストの時刻付け・時間計測・pid 取得は node と POSIX sh に寄せる | accepted | verify.md |

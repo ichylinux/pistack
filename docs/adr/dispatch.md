@@ -85,16 +85,6 @@ slug: "dispatch"
 - 理由: 順序列を持てない環境で「次を試す」を実装すると、状態をどこかに持つ必要が出る。
 - 影響: HOSTS に「v1 では pi 以外は検出しない」と明記する。設定例に実在のモデル ID や価格を書かない。
 
-## ADR-009 読めない fallback は、このプロセスの [[ -r ]] が偽のとき子の終了コードを保つ
-
-- id: ADR-009
-- status: accepted
-- source: 読めないfallbackは子の終了を保つ D-001 読めないfallbackは子の終了を保つ D-002
-- 背景: 「an unreadable fallback keeps the child status」が、root で動く `scripts/verify-bash32.sh` だけ失敗した。Linux では root が mode 000 のファイルを読めるため、chmod 000 のフィクスチャは uid 0 で readable になる。
-- 決定: フィクスチャは自分自身を指す symlink にし、`[[ -r ]]` を uid 0 でも uid 1000 でも偽にする。このプロセスから `[[ -r ]]` が真なら、表明の前に失敗させる。`dispatch.sh` と `ichy-models.sh` は変えず、`read_value` の可読判定は `[[ -r ]]` のまま、exit 5 の条件も変えない。mode 000 が root で読めるときの追加表明は足さない。
-- 理由: 可読性は `read_value` の `[[ -r ]]` と一致させ、プロセスが実際に読める設定を読めない扱いにしない。root のとき表明をスキップする案、chmod 000 のままにする案、mode ビットを見る案は却下した。契約の分岐は `[[ -r ]]` で、偽側はこのフィクスチャ、真側は既存の読める設定で固定されている。
-- 影響: 変更は `test/ichy-mode/test-dispatch.sh`。symlink に `chmod` を残すとループへ chmod して `set -e` で落ちるので残さない。uid 1000 と bash 3.2.57 の uid 0 の両方で `test-dispatch: OK`。
-
 ## ADR-010 非同期の子起動は arena 専用にせず dispatch.sh の `--async` として持つ
 
 - id: ADR-010
@@ -104,4 +94,3 @@ slug: "dispatch"
 - 決定: `dispatch.sh --async`（`--out-dir` / `--label`）で子を裏で起動して即座に戻り、`dispatch-await.sh` で `status` が揃うのを待つ。非同期の title state は `<base>-<run id>` に書き、子は終了時に自分のファイルだけ消す。
 - 理由: 非同期を `arena.sh` の中に閉じると、dispatch.sh を使う他の役割（review の並列など）で使えない。既存の argv・tmp・title state・終了コードの経路を「同じ dispatch を裏で呼ぶ」だけで再利用できる。
 - 影響: 同期の dispatch の挙動・終了コード・stderr の形は変えない。title 表示の拡張は `<base>-*` のうち期限内で mtime が最新のものを読む。テストは遅いスタブ pi で即時復帰と `status` を確認する。
-
