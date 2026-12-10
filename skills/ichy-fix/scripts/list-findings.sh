@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # List findings in an ichy-review report.
 #
-#   list-findings.sh [report.md|dir] [--open|--all|--must-fix|--regression] [--strict] [--include-closed]
+#   list-findings.sh [report.md|dir] [--open|--all|--must-fix|--regression|--question] [--strict] [--include-closed]
 #
 # --must-fix lists open findings whose severity is not low or info.
 # --regression lists findings whose state is regression (any severity). A
 # regression is a stop marker, not an open finding: --open, --must-fix, and
 # the counts never include it.
+# --question lists findings whose state is question (any severity). A question
+# is not open either: --open and --must-fix never include it.
 # An empty stdout means those severities are the only open rows, or none are open.
 #
 # Directory: newest *-REVIEW.md by mtime among non-superseded reports
@@ -19,7 +21,7 @@ set -euo pipefail
 target=""
 if [[ $# -ge 1 && "$1" != --* ]]; then
   if [[ -z "${1// /}" ]]; then
-    echo "usage: $(basename "$0") [report.md|dir] [--open|--all|--must-fix|--regression] [--strict] [--include-closed]" >&2
+    echo "usage: $(basename "$0") [report.md|dir] [--open|--all|--must-fix|--regression|--question] [--strict] [--include-closed]" >&2
     exit 1
   fi
   target="${1%/}"
@@ -30,7 +32,7 @@ strict=0
 include_closed=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --open | --all | --must-fix | --regression) mode="$1" ;;
+    --open | --all | --must-fix | --regression | --question) mode="$1" ;;
     --strict) strict=1 ;;
     --include-closed) include_closed=1 ;;
     *)
@@ -207,6 +209,7 @@ function strict_warns() {
   if (!strict) return 0
   if (mode == "--all") return 1
   if (mode == "--regression") return state == "regression"
+  if (mode == "--question") return state == "question"
   if (!state_is_openish()) return 0
   if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
   return 1
@@ -214,6 +217,7 @@ function strict_warns() {
 function emit_row() {
   if (mode == "--all") return 1
   if (mode == "--regression") return state == "regression"
+  if (mode == "--question") return state == "question"
   if (!state_is_openish()) return 0
   if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
   return 1

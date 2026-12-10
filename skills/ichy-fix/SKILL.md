@@ -17,6 +17,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    bash <skill-dir>/scripts/list-findings.sh <report.md> --all
    bash <skill-dir>/scripts/list-findings.sh <report.md> --must-fix # --open のうち重要度が low / info 以外
    bash <skill-dir>/scripts/list-findings.sh <report.md> --regression # 状態 regression の指摘（fix 由来の回帰。数えない。直さない）
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --question   # 状態 question の指摘（--open にも --must-fix にも出ない）
    bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question/regression 以外も警告（exit は通常どおり）
    bash <skill-dir>/scripts/list-findings.sh .pistack --include-closed # superseded も選択対象に含める
    ```
