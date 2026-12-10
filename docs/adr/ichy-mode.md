@@ -25,9 +25,9 @@ slug: "ichy-mode"
 - status: accepted
 - source: ループ後の振り返り D-003
 - 背景: must-fix が残ったままの打ち切りと、question だけのレビューと、ループに入らない経路でも、表の行だけを追うと retro しうる。`--must-fix` は状態 open だけを出し、question は open に数えない。
-- 決定: must-fix が残ったまま抜けるとき（最大3周、または前の周と ID が減らない）は retro を起動しない。question が残って止まるときも起動しない。レビューして単独、指摘に対応して、仕様だけ先に、解決済みを掃除して、`review-open` で最初から must-fix が空のときも retro を起動しない。手順に、対象外の理由は、決定が変わりうるので、蒸留が古くなる、と書く。周の数え方と ID の比較は新しく定義しない。
-- 理由: 空でない状態の蒸留はすぐ古くなる。既存の打ち切り条件を弱めない。
-- 影響: `test-session-cleanup.sh` が理由の文、`--force` の文、実装しての行の question 文を固定する。4依頼の行は retro を含まず、1文字単位で固定される。
+- 決定: must-fix が残ったまま抜けるとき（最大3周、または前の周と同じ must-fix が残る）は retro を起動しない。question が残って止まるときも起動しない。レビューして単独、指摘に対応して、仕様だけ先に、解決済みを掃除して、`review-open` で最初から must-fix が空のときも retro を起動しない。手順に、対象外の理由は、決定が変わりうるので、蒸留が古くなる、と書く。周の数え方と前の周との照合は `loop-next.sh` が決める。周の数は、ループを始めた REVIEW から最新 REVIEW までの同じ slug の REVIEW の数である。前の周と同じ指摘かは、再レビューが各指摘に書く `- 前回: R-###`（対応が無ければ `- 前回: なし`）で照合し、今の周の must-fix が前の周の must-fix を指していれば打ち切る。ループ出口は `review-state.sh` の `state=resolved`（must-fix、question、regression がすべて0件）である。
+- 理由: 空でない状態の蒸留はすぐ古くなる。既存の打ち切り条件を弱めない。再レビューは指摘を R-001 から振り直すので、ID の文字列の比較では同じ欠陥を照合できない。照合できるのは、前回を読んだレビュアーだけである。判定を PdM の記憶と推論に任せると、周の数え違いと、question の見落としで出口を誤る。
+- 影響: `test-session-cleanup.sh` が理由の文、`--force` の文、実装しての行の question 文を固定する。4依頼の行は retro を含まず、1文字単位で固定される。ichy-review の再レビューは `- 前回:` 行を書き、`new-review-file.sh` の雛形にもその行がある。`loop-next.sh` と `review-state.sh` の unit テストが判定を固定する。
 
 ## ADR-003 retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ
 

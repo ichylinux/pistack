@@ -118,12 +118,12 @@ expected_genres="$(
 [[ "$genres" == "$expected_genres" ]] || fail "list-genres: [$genres]"
 
 # インプレース。経緯は省くと残り、--clear-history で消える
-apply_ok --docs "$docs" --genre alpha --adr ADR-001 --heading 'first heading' \
+apply_ok --docs "$docs" --genre alpha --adr ADR-001 --replace --heading 'first heading' \
   --background 'bg-1' --decision 'OLDDEC' --reason 'why-1' --impact 'impact-1' \
   --history "$(printf '%s\n' '昔は物理削除だった。' 'その後に論理削除へ変えた。')" >/dev/null
 grep -qF '### 経緯' "$docs/alpha.md" || fail "history section missing"
 grep -qF '昔は物理削除だった。' "$docs/alpha.md" || fail "history body missing"
-apply_ok --docs "$docs" --genre alpha --adr ADR-001 --heading 'rewritten heading' \
+apply_ok --docs "$docs" --genre alpha --adr ADR-001 --replace --heading 'rewritten heading' \
   --background 'bg-1b' --decision 'NEWDEC' --reason 'why-1b' --impact 'impact-1b' \
   --status revised >/dev/null
 count="$(grep -c '^## ADR-001 ' "$docs/alpha.md")"
@@ -139,7 +139,7 @@ if grep -qF 'superseded' "$docs/alpha.md" "$docs/README.md"; then
 fi
 rows="$(index_rows "$docs/README.md")"
 printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-001\trewritten heading\trevised\talpha.md' || fail "status was not updated: [$rows]"
-apply_ok --docs "$docs" --genre alpha --adr ADR-001 --heading 'rewritten heading' \
+apply_ok --docs "$docs" --genre alpha --adr ADR-001 --replace --heading 'rewritten heading' \
   --background 'bg-1b' --decision 'NEWDEC' --reason 'why-1b' --impact 'impact-1b' \
   --clear-history >/dev/null
 if grep -qF '### 経緯' "$docs/alpha.md"; then
@@ -158,11 +158,11 @@ set -e
 grep -q 'history flags conflict' "$tmp/conflict.err" || fail "conflict message"
 
 # --history は全文置換。省いたときだけ既存の経緯が残る
-apply_ok --docs "$docs" --genre alpha --adr ADR-002 --heading 'second heading' \
+apply_ok --docs "$docs" --genre alpha --adr ADR-002 --replace --heading 'second heading' \
   --background 'bg-2' --decision 'two' --reason 'why-2' --impact 'impact-2' \
   --history '第一の経緯' >/dev/null
 grep -qF '第一の経緯' "$docs/alpha.md" || fail "first history missing"
-apply_ok --docs "$docs" --genre alpha --adr ADR-002 --heading 'second heading' \
+apply_ok --docs "$docs" --genre alpha --adr ADR-002 --replace --heading 'second heading' \
   --background 'bg-2' --decision 'two' --reason 'why-2' --impact 'impact-2' \
   --history '第二の経緯' >/dev/null
 grep -qF '第二の経緯' "$docs/alpha.md" || fail "replacement history missing"
@@ -264,7 +264,7 @@ cmp -s "$docs/store/hot.md" "$tmp/hot.before" || fail "cross-part changed hot"
 cmp -s "$docs/store/cold.md" "$tmp/cold.before" || fail "cross-part changed cold"
 cmp -s "$docs/README.md" "$tmp/index.before" || fail "cross-part changed index"
 
-apply_ok --docs "$docs" --genre store --part hot --adr ADR-001 --heading 'hot one' \
+apply_ok --docs "$docs" --genre store --part hot --adr ADR-001 --replace --heading 'hot one' \
   --background b --decision 'keep-1-new' --reason r --impact i >/dev/null
 grep -qF 'keep-1-new' "$docs/store/hot.md" || fail "part rewrite missed"
 grep -qF 'keep-3' "$docs/store/hot.md" || fail "part rewrite dropped the sibling"
@@ -556,7 +556,7 @@ apply_ok --docs "$title_docs" --genre store \
 printf '%s\n' 'hot ADR-001' 'cold ADR-002' >"$tmp/title.map"
 bash "$SPLIT" --docs "$title_docs" --genre store --map "$tmp/title.map" >/dev/null
 apply_ok --docs "$title_docs" --genre store --part hot --title 'New Store' \
-  --adr ADR-001 --heading 'hot one' \
+  --adr ADR-001 --replace --heading 'hot one' \
   --background b --decision 'renamed' --reason r --impact i >/dev/null
 titles="$(grep -h '^genre:' "$title_docs"/store/*.md | sort -u)"
 [[ "$titles" == 'genre: "New Store"' ]] || fail "split titles diverged: [$titles]"
@@ -592,5 +592,62 @@ if printf '%s\n' "$rows" | grep -qF "$(printf 'A\\\\\\\\B')"; then
   fail "index doubled the backslash twice"
 fi
 printf '%s\n' "$rows" | grep -qF $'A"B\tADR-001\th\taccepted\tquote.md' || fail "quote index: [$rows]"
+
+# --- 新しい id は --adr next、既存 id の書き換えは --replace が必要 ------------------
+nx="$tmp/next-docs"
+mkdir -p "$nx"
+out="$(apply_ok --docs "$nx" --genre gen --new-genre --title Gen --adr next --heading 'n1' \
+  --background b --decision d1 --reason r --impact i)"
+[[ "$out" == $'adr=ADR-001\t'*"/gen.md" ]] || fail "next on a new genre: [$out]"
+apply_ok --docs "$nx" --genre gen --adr ADR-037 --heading 'thirty seven' \
+  --background b --decision 'keep-37' --reason r --impact i >/dev/null
+out="$(apply_ok --docs "$nx" --genre gen --adr next --heading 'n38' \
+  --background b --decision d38 --reason r --impact i)"
+[[ "$out" == $'adr=ADR-038\t'* ]] || fail "next after ADR-037: [$out]"
+cp "$nx/gen.md" "$tmp/gen.before"
+cp "$nx/README.md" "$tmp/gen-index.before"
+set +e
+bash "$APPLY" --docs "$nx" --genre gen --adr ADR-037 --heading 'overwrite' \
+  --background b --decision 'clobber' --reason r --impact i >/dev/null 2>"$tmp/exists.err"
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "existing id without --replace should exit 1 (got $rc)"
+grep -q 'adr already exists' "$tmp/exists.err" || fail "adr already exists message"
+cmp -s "$nx/gen.md" "$tmp/gen.before" || fail "a refused write changed the genre file"
+cmp -s "$nx/README.md" "$tmp/gen-index.before" || fail "a refused write changed the index"
+set +e
+bash "$APPLY" --docs "$nx" --genre gen --adr ADR-050 --replace --heading h \
+  --background b --decision d --reason r --impact i >/dev/null 2>"$tmp/notfound.err"
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "--replace on a missing id should exit 1"
+grep -q 'adr not found' "$tmp/notfound.err" || fail "adr not found message"
+set +e
+bash "$APPLY" --docs "$nx" --genre gen --adr next --replace --heading h \
+  --background b --decision d --reason r --impact i >/dev/null 2>&1
+rc=$?
+set -e
+[[ "$rc" -eq 2 ]] || fail "--adr next with --replace should be a usage error"
+apply_ok --docs "$nx" --genre gen --adr ADR-037 --replace --heading 'thirty seven' \
+  --background b --decision 'keep-37-new' --reason r --impact i >/dev/null
+grep -qF 'keep-37-new' "$nx/gen.md" || fail "--replace did not rewrite"
+# 分割したジャンルでは、全 part の最大 + 1。
+printf '%s\n' 'p1 ADR-001 ADR-038' 'p2 ADR-037' >"$tmp/gen.map"
+bash "$ROOT/skills/ichy-adr/scripts/split-genre.sh" --docs "$nx" --genre gen --map "$tmp/gen.map" >/dev/null
+out="$(apply_ok --docs "$nx" --genre gen --part p2 --adr next --heading 'n39' \
+  --background b --decision d39 --reason r --impact i)"
+[[ "$out" == $'adr=ADR-039\t'*"/gen/p2.md" ]] || fail "next across parts: [$out]"
+ids="$(bash "$ROOT/skills/ichy-adr/scripts/list-genres.sh" --docs "$nx" --ids gen)"
+expected_ids="$(printf '%s\n' \
+  $'ADR-001\tn1\tp1' \
+  $'ADR-037\tthirty seven\tp2' \
+  $'ADR-038\tn38\tp1' \
+  $'ADR-039\tn39\tp2')"
+[[ "$ids" == "$expected_ids" ]] || fail "list-genres --ids: [$ids]"
+set +e
+bash "$ROOT/skills/ichy-adr/scripts/list-genres.sh" --docs "$nx" --ids nope >/dev/null 2>&1
+rc=$?
+set -e
+[[ "$rc" -eq 1 ]] || fail "--ids on an unknown genre should exit 1"
 
 echo "test-apply-adr: OK"

@@ -13,7 +13,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 
 - **ADR の置き場所は `docs/adr`。** `.pistack/` には書かない。索引は `docs/adr/README.md`。スクリプトがジャンル、ADR、見出し、状態、所在を自動更新する。ADR 列は、その ADR の見出しアンカーへの Markdown リンクである。所在列は相対パスのままである。手で編集しない。
 - **ジャンル名は既存を最優先で再利用する。** 新しいジャンルは最後の手段で、スクリプトには `--new-genre` を渡す。既存ジャンルへの追記に `--new-genre` は渡さない。
-- **同じ規範はインプレースで書き換える。** 同じ ADR id を再度渡すと、その節だけを置き換える。superseded 連鎖は既定にしない。
+- **同じ規範はインプレースで書き換える。** 同じ ADR id を `--replace` 付きで再度渡すと、その節だけを置き換える。`--replace` の無い既存 id は `adr already exists` で失敗し、何も変えない。superseded 連鎖は既定にしない。
 - **経緯は、二転三転が判断材料になるときだけ残す。** 残すときは `--history`。`--history` は `### 経緯` の全文置換である。過去の経緯も残すときは、既存の経緯を含めて渡す。後の書き換えで経緯フラグを省くと、既存の `### 経緯` は残る。消すときだけ `--clear-history`。
 - **分割に閾値は設けない。** 1ファイルでは決定の単位が追えなくなったと実行時に判断したときだけ `split-genre.sh` を呼ぶ。スクリプトは件数や行数では分割しない。
 - **根拠の無い決定を足さない。** RETRO の背景、決定、理由、影響を超えて補完しない。`明確` な決定でも、書けない項目は空のまま渡す。
@@ -61,13 +61,14 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 4. **ADR を書く**
    ```bash
    bash <skill-dir>/scripts/apply-adr.sh --docs <cwd>/docs/adr \
-     --genre <slug> --adr ADR-00N --heading "<見出し>" \
+     --genre <slug> --adr <next|ADR-00N> [--replace] --heading "<見出し>" \
      --background "<背景>" --decision "<決定>" --reason "<理由>" --impact "<影響>" \
      [--title "<ジャンルの表示名>"] [--status accepted] [--source "<slug> D-00N"] \
      [--history "<経緯>"] [--new-genre] [--part <part>]
    ```
    - 渡すのは手順2で `明確` と判定した決定だけである。`不明確` の決定は渡さない。
-   - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。同じ規範は既存の id を再利用する。再利用がインプレース書き換えである。
+   - 新しい規範は、そのジャンルの最大番号の次を `ADR-` と3桁以上で付ける。その番号は `--adr next` でスクリプトが決める（分割したジャンルは全 part をまたいだ最大 + 1）。stdout は `adr=ADR-<NNN>` TAB `<ジャンルファイル>` である。番号を自分で数えない。
+   - 同じ規範は既存の id を再利用する。再利用がインプレース書き換えである。既存の id を書き換えるときだけ `--replace` を付ける。`--replace` が無いと `adr already exists`、ジャンルに無い id に `--replace` を付けると `adr not found` で失敗し、どちらも何も変えない。書き換える節は `bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/docs/adr --ids <slug>`（`ADR-<NNN>` TAB 見出し TAB part）で探す。
    - `--status` を省いた更新は、今の状態を保つ。新規の既定は `accepted`。
    - `--source` を省いた更新は、今の source を保つ。値に `/` を入れない。
    - ファイルとディレクトリが同じ slug で同居しているときは `ambiguous genre path` で止まり、手で解消するまで書かない。`apply-adr.sh` と `split-genre.sh` は書く前に検査し、索引の更新に失敗したときはジャンルファイルも索引も変えない。同居を手で解消したあと、`render-index.sh` を再実行する。

@@ -6,7 +6,7 @@
 #       [--failed-provider <p>] [--failed-model <m>]
 #       [--resolved-provider <p>] [--resolved-model <m>]
 #       [--effort <level>]
-#       [--exclude <provider/model|inherit>]...
+#       [--exclude <provider/model|inherit>]... [--state <file>]
 #       [--models-store <path>] [--cursor-list <path>] [--list-models <path>]
 #
 # match reads stdin when --file is omitted. Exit 0 when the text contains a
@@ -39,6 +39,13 @@
 # cursor levels come from cursor-sdk-model-list.json reasoning_effort values.
 # Other providers use thinkingLevelMap keys whose value is not null.
 # A model with no level information keeps --effort.
+#
+# --state <file> keeps one launch sequence across select calls. Every
+# provider/model or inherit in the file is excluded. The failed pair of this
+# call is recorded as `failed<TAB><provider/model>`, and the choice as
+# `chose<TAB><provider/model|inherit>`; stdout then ends with
+# `attempt=<n>`, the number of choices recorded. The file and its directory
+# are created when missing. --exclude still works with or without it.
 #
 # Exit: 0 chosen / 1 unset / 2 usage / 3 prerequisite / 4 stop.
 set -euo pipefail
@@ -324,7 +331,7 @@ price_too_far() {
 
 cmd_select() {
   local role="" failed_provider="" failed_model="" resolved_provider="" resolved_model=""
-  local effort="" models_store="" cursor_list="" list_path=""
+  local effort="" models_store="" cursor_list="" list_path="" state_file=""
   local -a excludes=()
   local script_dir models_sh fallback rest entry prov model ex
   local facts failed_price="" cand_price cand_levels thinking tmp_dir=""
@@ -394,6 +401,16 @@ cmd_select() {
         ;;
       --exclude=*)
         excludes+=("${1#*=}")
+        shift
+        ;;
+      --state)
+        [[ $# -ge 2 && -n "$2" ]] || die "--state needs a value"
+        state_file="$2"
+        shift 2
+        ;;
+      --state=*)
+        state_file="${1#*=}"
+        [[ -n "$state_file" ]] || die "--state needs a value"
         shift
         ;;
       --models-store)
@@ -521,6 +538,30 @@ cmd_select() {
     failed_model="$resolved_model"
   fi
 
+  if [[ -n "$state_file" ]]; then
+    if [[ -e "$state_file" && ! -f "$state_file" ]]; then
+      die "--state is not a file: $state_file"
+    fi
+    mkdir -p "$(dirname "$state_file")" || die "cannot create --state directory"
+    if [[ -f "$state_file" ]]; then
+      while IFS=$'\t' read -r _tag one || [[ -n "${_tag:-}" ]]; do
+        [[ -n "${one:-}" ]] && excludes+=("$one")
+      done <"$state_file"
+    fi
+    if [[ -n "$failed_model" ]]; then
+      printf 'failed\t%s/%s\n' "${failed_provider:-inherit}" "$failed_model" >>"$state_file" ||
+        die "cannot write --state"
+      excludes+=("${failed_provider:-inherit}/$failed_model")
+    fi
+  fi
+
+  # Records the choice in --state and prints attempt=<n>.
+  record_choice() {
+    [[ -n "$state_file" ]] || return 0
+    printf 'chose\t%s\n' "$1" >>"$state_file" || die "cannot write --state"
+    printf 'attempt=%s\n' "$(grep -c '^chose' "$state_file" || true)"
+  }
+
   is_excluded() {
     local item="$1" one
     for one in ${excludes[@]+"${excludes[@]}"}; do
@@ -543,6 +584,7 @@ cmd_select() {
       stop_select
     fi
     printf 'inherit\n'
+    record_choice inherit
     exit 0
   }
 
@@ -614,6 +656,7 @@ cmd_select() {
       fi
       if ! is_excluded "inherit"; then
         printf 'inherit\n'
+        record_choice inherit
         exit 0
       fi
     else
@@ -651,6 +694,7 @@ cmd_select() {
           printf 'provider=%s\n' "$prov"
           printf 'model=%s\n' "$model"
           printf 'thinking=%s\n' "$thinking"
+          record_choice "$prov/$model"
           exit 0
         fi
       fi

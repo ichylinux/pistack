@@ -2,8 +2,12 @@
 # List genres under an ADR directory.
 #
 #   list-genres.sh --docs <dir>
+#   list-genres.sh --docs <dir> --ids <slug>
 #
 # One line per genre: slug, title, layout (file or dir), separated by tabs.
+# --ids prints one line per ADR of that genre, across every part:
+#   ADR-NNN TAB heading TAB part (- for a flat genre), sorted by id.
+#   An unknown genre exits 1.
 # Byte-sorted by slug. A missing directory prints nothing and exits 0.
 # Does not create the directory. A file and a directory for the same slug
 # is an error. Symlinks are refused.
@@ -17,16 +21,23 @@ usage() {
   cat >&2 <<'EOF'
 List ADR genres.
 
-  list-genres.sh --docs <dir>
+  list-genres.sh --docs <dir> [--ids <slug>]
 
 Prints: slug<TAB>title<TAB>file|dir
+--ids prints ADR-NNN<TAB>heading<TAB>part (- for a flat genre).
 A missing directory prints nothing and exits 0.
 EOF
 }
 
 docs=""
+ids_genre=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --ids)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "list-genres: --ids needs a value" >&2; exit 2; }
+      ids_genre="$2"
+      shift 2
+      ;;
     --docs)
       [[ $# -ge 2 ]] || { echo "list-genres: --docs needs a value" >&2; exit 2; }
       docs="$2"
@@ -52,6 +63,47 @@ fi
 if [[ ! -d "$docs" ]]; then
   echo "list-genres: not a directory: $docs" >&2
   exit 1
+fi
+
+ids_of() { # <file> <part>
+  awk -v part="$2" '
+    /^## ADR-[0-9]+([ \t]|$)/ {
+      id = $2
+      h = $0
+      sub(/^## ADR-[0-9]+[ \t]*/, "", h)
+      printf "%s\t%s\t%s\n", id, h, part
+    }
+  ' "$1"
+}
+
+if [[ -n "$ids_genre" ]]; then
+  valid_segment "$ids_genre" || { echo "list-genres: bad genre: $ids_genre" >&2; exit 2; }
+  flat="$docs/$ids_genre.md"
+  dirp="$docs/$ids_genre"
+  if [[ -e "$flat" && -e "$dirp" ]]; then
+    echo "list-genres: ambiguous genre path: $ids_genre" >&2
+    exit 1
+  fi
+  if [[ -L "$flat" || -L "$dirp" ]]; then
+    echo "list-genres: refusing symlink: $ids_genre" >&2
+    exit 1
+  fi
+  if [[ -f "$flat" ]]; then
+    ids_of "$flat" - | LC_ALL=C sort -t $'\t' -k1,1
+  elif [[ -d "$dirp" ]]; then
+    shopt -s nullglob
+    for f in "$dirp"/*.md; do
+      adr_require_regular_file list-genres "$f" || exit 1
+      base="$(basename "$f")"
+      is_index_basename "$base" && continue
+      ids_of "$f" "${base%.md}"
+    done | LC_ALL=C sort -t $'\t' -k1,1
+    shopt -u nullglob
+  else
+    echo "list-genres: no such genre: $ids_genre" >&2
+    exit 1
+  fi
+  exit 0
 fi
 
 tmp="$(mktemp -d)"

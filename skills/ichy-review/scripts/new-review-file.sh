@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # Create an empty review report with a deterministic name and print its path.
 #
-#   new-review-file.sh "<review title>"
+#   new-review-file.sh [--supersede-previous] "<review title>"
+#
+# --supersede-previous (re-review): the newest non-superseded REVIEW with the
+# same slug (by NNN, then date) becomes `status: superseded`, and the new file
+# records it in `supersedes`. stderr gets `supersede: <old absolute path>` and
+# `fix-log: yes|no` (whether the old report's 対応ログ has entries). With no
+# previous REVIEW, stderr gets `supersede: none`. When the previous REVIEW has
+# no `status:` line, the script exits 1 and creates nothing.
 #
 # Naming: <YYYY-MM-DD>-<slug>-<NNN>-REVIEW.md
 # One title = one review/fix session. NNN is that session's own sequence and is
@@ -18,8 +25,14 @@
 # Run it from the project root; do not cd elsewhere.
 set -euo pipefail
 
+supersede_previous=0
+if [[ "${1:-}" == "--supersede-previous" ]]; then
+  supersede_previous=1
+  shift
+fi
+
 if [[ $# -lt 1 || -z "${*// /}" ]]; then
-  echo "usage: $(basename "$0") <review title>" >&2
+  echo "usage: $(basename "$0") [--supersede-previous] <review title>" >&2
   exit 1
 fi
 
@@ -141,6 +154,28 @@ while [[ -e "$candidate" ]]; do
   candidate="$dir/$date_str-$slug-$seq-REVIEW.md"
 done
 
+prev_review=""
+supersedes="[]"
+if [[ "$supersede_previous" -eq 1 ]]; then
+  source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/session-classify.sh"
+  for existing in "$dir"/*-REVIEW.md; do
+    base="${existing##*/}"
+    [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-REVIEW\.md$ ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$slug" ]] || continue
+    [[ "$(report_status "$existing")" == "superseded" ]] && continue
+    if [[ -z "$prev_review" ]] || is_newer "$existing" "$prev_review"; then
+      prev_review="$existing"
+    fi
+  done
+  if [[ -n "$prev_review" ]]; then
+    if ! awk 'NR == 1 && /^---\r?$/ { f = 1; next } f && /^---\r?$/ { exit } f && /^status:/ { found = 1; exit } END { exit !found }' "$prev_review"; then
+      echo "new-review-file: previous report has no status: line: $prev_review" >&2
+      exit 1
+    fi
+    supersedes="[\"$(yaml_escape "${prev_review##*/}")\"]"
+  fi
+fi
+
 reviewer="$(fold_ws "${REVIEWER:-${PI_AGENT_NAME:-agent}}")"
 
 number_lock_confirm || {
@@ -158,7 +193,7 @@ target: TBD
 scope: TBD
 severity: { critical: 0, high: 0, medium: 0 }
 status: open
-supersedes: []
+supersedes: $supersedes
 ---
 
 # REVIEW: $title
@@ -188,6 +223,7 @@ supersedes: []
 ### R-001 [high] 指摘タイトル
 - 観点: correctness
 - 分類: （再レビューのみ: 回帰（fix 由来） / 新規（fix と無関係））
+- 前回: （再レビューのみ: 前回レポートで同じ欠陥を指していた R-### / なし）
 - 場所: path/to/file:123
 - 問題:
 - 失敗シナリオ: （入力や状態 → 誤った結果 / クラッシュ / 規約違反）
@@ -219,4 +255,31 @@ supersedes: []
 EOF
 
 chmod 600 "$candidate"
+
+if [[ "$supersede_previous" -eq 1 ]]; then
+  if [[ -z "$prev_review" ]]; then
+    echo "supersede: none" >&2
+  else
+    tmp_prev="$(mktemp "$prev_review.XXXXXX")"
+    awk '
+      NR == 1 && /^---\r?$/ { f = 1; print; next }
+      f && /^---\r?$/ { f = 0; print; next }
+      f && !done && /^status:/ { print "status: superseded"; done = 1; next }
+      { print }
+    ' "$prev_review" >"$tmp_prev"
+    cat "$tmp_prev" >"$prev_review"
+    rm -f "$tmp_prev"
+    fix_log="$(awk '
+      /^## 対応ログ/ { f = 1; next }
+      f && /^## / { exit }
+      f && /<!--/ { c = 1 }
+      f && c { if (/-->/) c = 0; next }
+      f && /[^[:space:]]/ { found = 1 }
+      END { print (found ? "yes" : "no") }
+    ' "$prev_review")"
+    printf 'supersede: %s\n' "$prev_review" >&2
+    printf 'fix-log: %s\n' "$fix_log" >&2
+  fi
+fi
+
 printf '%s\n' "$candidate"

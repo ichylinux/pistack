@@ -58,6 +58,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    ```
    集計は `deleted N file(s); M left in <dir>`、ドライランは `dry run: N file(s) would be deleted`、削除対象が無いときは `nothing to delete (N file(s) checked)`。件数は SPEC / ASK を含むファイル数（明示パス時は対象セッション内のファイル数）。
    `--apply` では、削除に成功したファイルのうち git で追跡されているもの（HEAD にあるもの。`git add` しただけのファイルは含めない）だけを、その後 `git commit -- <pathspec>` で1コミットにする。他のステージ済み・未ステージ・未追跡の変更は含めない。`git add -A` と `git commit -a` は使わない。追跡ファイルが1件も消えていなければコミットしない。コミットに成功したときだけ、集計の次の行に `committed N deletion(s) in <toplevel>` を出す。N はコミットした追跡ファイル数、`<toplevel>` は `git rev-parse --show-toplevel` のパスである。コミットが失敗しても削除は戻さない。stderr に `cleanup-reviews: commit failed: ...` を1行出し、exit 1。削除件数の stdout は失敗時も出す。
+   `--porcelain` を付けると、判定は同じまま、`DELETE` / `KEEP` / `SKIP` の行だけを `<DELETE|KEEP|SKIP>` TAB slug TAB 種別 TAB 絶対パス TAB 理由（無ければ `-`）の TSV で stdout に出す（見出し・集計・コミットの行は stderr）。呼び出し側に残した slug を返すときは、この行をそのまま返す。
 6. **報告** — 削除件数、残件数、残した理由の要点を5行以内で返す。追跡ファイルをコミットしたときは、その件数と toplevel も返す。
 
 ## 判定

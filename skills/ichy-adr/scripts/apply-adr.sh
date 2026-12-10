@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # Write one ADR into a genre file and rebuild the index.
 #
-#   apply-adr.sh --docs <dir> --genre <slug> --adr ADR-NNN --heading <text> \
+#   apply-adr.sh --docs <dir> --genre <slug> --adr <ADR-NNN|next> --heading <text> \
 #     --background <text> --decision <text> --reason <text> --impact <text> \
 #     [--title <genre title>] [--status <status>] [--source <label>] \
-#     [--history <text>] [--clear-history] [--new-genre] [--part <part>]
+#     [--history <text>] [--clear-history] [--new-genre] [--part <part>] [--replace]
+#
+# --adr next takes the highest ADR id across every part of the genre, plus one
+# (ADR-001 for a new genre), and stdout is `adr=ADR-NNN<TAB><genre file>`.
+# An id that already exists in the genre is rewritten in place only with
+# --replace; without it the script exits 1 with `adr already exists` and
+# changes nothing. --replace with an id the genre does not have exits 1 with
+# `adr not found`. --replace cannot be combined with --adr next.
 #
 # A genre that does not exist yet requires --new-genre. Reusing an existing
 # genre must not pass --new-genre. --new-genre with --part is a usage error.
@@ -30,7 +37,9 @@ Write one ADR into a genre file and rebuild the index.
     [--title <genre title>] [--status <status>] [--source <label>] \
     [--history <text>] [--clear-history] [--new-genre] [--part <part>]
 
-A new genre requires --new-genre. The same ADR id is rewritten in place.
+A new genre requires --new-genre. An existing ADR id is rewritten in place
+only with --replace. --adr next picks the highest id of the genre plus one and
+prints adr=ADR-NNN<TAB><genre file>.
 --source must not be a path. Prints the absolute path of the genre file.
 EOF
 }
@@ -50,6 +59,7 @@ history=""
 clear_history=0
 new_genre=0
 part=""
+replace=0
 have_background=0
 have_decision=0
 have_reason=0
@@ -137,6 +147,10 @@ while [[ $# -gt 0 ]]; do
       new_genre=1
       shift
       ;;
+    --replace)
+      replace=1
+      shift
+      ;;
     --part)
       [[ $# -ge 2 ]] || { echo "apply-adr: --part needs a value" >&2; exit 2; }
       part="$2"
@@ -204,7 +218,16 @@ guard_body() {
 
 one_line heading "$heading"
 one_line adr "$adr"
-[[ "$adr" =~ ^ADR-[0-9]{3,}$ ]] || { echo "apply-adr: bad adr id: $adr" >&2; exit 2; }
+adr_next=0
+if [[ "$adr" == "next" ]]; then
+  adr_next=1
+  if [[ "$replace" -eq 1 ]]; then
+    echo "apply-adr: --replace cannot be combined with --adr next" >&2
+    exit 2
+  fi
+else
+  [[ "$adr" =~ ^ADR-[0-9]{3,}$ ]] || { echo "apply-adr: bad adr id: $adr" >&2; exit 2; }
+fi
 valid_segment "$genre" || { echo "apply-adr: bad genre: $genre" >&2; exit 2; }
 if [[ -n "$part" ]]; then
   valid_segment "$part" || { echo "apply-adr: bad part: $part" >&2; exit 2; }
@@ -364,6 +387,39 @@ if [[ -n "$part" && -d "$dirp" ]]; then
   if [[ "$nullglob_was" -eq 0 ]]; then
     shopt -u nullglob
   fi
+fi
+
+# ジャンルの全ファイル（分割なら全 part）にある ADR id。
+genre_ids() {
+  local f base
+  if [[ "$dir_exists" -eq 1 ]]; then
+    for f in "$dirp"/*.md; do
+      [[ -f "$f" ]] || continue
+      base="$(basename "$f")"
+      is_index_basename "$base" && continue
+      awk '/^## ADR-[0-9]+([ \t]|$)/ { id = $2; print id }' "$f"
+    done
+  elif [[ "$flat_exists" -eq 1 ]]; then
+    awk '/^## ADR-[0-9]+([ \t]|$)/ { id = $2; print id }' "$flat"
+  fi
+}
+existing_ids="$(genre_ids)"
+if [[ "$adr_next" -eq 1 ]]; then
+  max_id=0
+  while IFS= read -r one; do
+    [[ -n "$one" ]] || continue
+    n=$((10#${one#ADR-}))
+    ((n > max_id)) && max_id=$n
+  done <<<"$existing_ids"
+  printf -v adr 'ADR-%03d' $((max_id + 1))
+elif printf '%s\n' "$existing_ids" | grep -qxF -- "$adr"; then
+  if [[ "$replace" -eq 0 ]]; then
+    echo "apply-adr: adr already exists: $adr (pass --replace to rewrite it)" >&2
+    exit 1
+  fi
+elif [[ "$replace" -eq 1 ]]; then
+  echo "apply-adr: adr not found: $adr" >&2
+  exit 1
 fi
 
 old_status=""
@@ -623,4 +679,8 @@ if [[ -n "$bak" ]]; then
   bak=""
 fi
 target_dir="$(cd "$(dirname "$target")" && pwd)"
-printf '%s\n' "$target_dir/$(basename "$target")"
+if [[ "$adr_next" -eq 1 ]]; then
+  printf 'adr=%s\t%s\n' "$adr" "$target_dir/$(basename "$target")"
+else
+  printf '%s\n' "$target_dir/$(basename "$target")"
+fi

@@ -14,6 +14,9 @@
 #   arena.sh judge   --run <dir> --arena <file> --title <t>
 #   arena.sh graft   --run <dir> --arena <file> --spec <file> --title <t> [--judgement <...>]
 #   arena.sh finish  --run <dir> --arena <file>   record diffs in the ARENA file, delete worktrees and branches
+#   arena.sh snapshot    --run <dir>        record the main work tree state in <run>/main.snapshot
+#   arena.sh verify-main --run <dir>        compare it with the snapshot: main=unchanged (exit 0)
+#                                           or main=changed and changed=<item> lines (exit 1)
 #
 # Pool: `ichy-models.sh get implementer pool` gives the candidates (provider/model, an @ is
 # part of the model id; entries pi does not list are already dropped; first 3). At least two entries are needed. Judge: the first `reviewer` pool entry whose
@@ -38,7 +41,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,20p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,23p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # pool_entries <role>: prints the pool entries, one per line (none when unset)
@@ -528,6 +531,71 @@ cmd_finish() {
   echo "arena: finished"
 }
 
+# sha256 of stdin, with whichever tool the host has.
+hash_stdin() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum | awk '{ print $1 }'
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 | awk '{ print $1 }'
+  else
+    openssl dgst -sha256 | awk '{ print $NF }'
+  fi
+}
+
+# main_state <repo>: three lines porcelain=, diff=, untracked= (hashes).
+# porcelain lists every untracked file, diff covers changes to tracked files
+# (also a second write to an already changed file), untracked covers the
+# contents of untracked files. Claim files are left out: the PdM heartbeat
+# rewrites them while candidates run.
+main_state() {
+  local repo="$1" porcelain diff untracked
+  porcelain="$(git -C "$repo" status --porcelain=v1 -uall | hash_stdin)" || die "cannot read git status: $repo"
+  diff="$(git -C "$repo" diff HEAD | hash_stdin)" || die "cannot read git diff: $repo"
+  untracked="$(
+    cd "$repo" &&
+      git ls-files -z --others --exclude-standard -- . ':(exclude).pistack/claims' |
+      while IFS= read -r -d '' f; do
+        printf '%s\n' "$f"
+        hash_stdin <"$f"
+      done | hash_stdin
+  )" || die "cannot read untracked files: $repo"
+  printf 'porcelain=%s\ndiff=%s\nuntracked=%s\n' "$porcelain" "$diff" "$untracked"
+}
+
+cmd_snapshot() {
+  parse_opts run -- "$@"
+  need_arg --run "${OPT_run:-}"
+  local run="$OPT_run" repo
+  repo="$(state_read "$run" repo)"
+  main_state "$repo" >"$run/main.snapshot"
+  echo "arena: snapshot $run/main.snapshot"
+}
+
+cmd_verify_main() {
+  parse_opts run -- "$@"
+  need_arg --run "${OPT_run:-}"
+  local run="$OPT_run" repo now key was is changed=0
+  repo="$(state_read "$run" repo)"
+  [[ -f "$run/main.snapshot" ]] || die "missing main.snapshot in run dir: $run (run snapshot first)"
+  now="$(main_state "$repo")"
+  local out=""
+  for key in porcelain diff untracked; do
+    was="$(sed -n "s/^$key=//p" "$run/main.snapshot")"
+    is="$(printf '%s\n' "$now" | sed -n "s/^$key=//p")"
+    if [[ "$was" != "$is" ]]; then
+      changed=1
+      out+="changed=$key"$'\n'
+    fi
+  done
+  if [[ "$changed" -eq 0 ]]; then
+    echo "main=unchanged"
+    return 0
+  fi
+  echo "main=changed"
+  printf '%s' "$out"
+  return 1
+}
+
 main() {
   [[ $# -ge 1 ]] || { usage; exit 1; }
   local cmd="$1"
@@ -544,6 +612,8 @@ main() {
     judge) cmd_judge "$@" ;;
     graft) cmd_graft "$@" ;;
     finish) cmd_finish "$@" ;;
+    snapshot) cmd_snapshot "$@" ;;
+    verify-main) cmd_verify_main "$@" ;;
     -h | --help) usage; exit 0 ;;
     *) echo "arena: unknown command: $cmd" >&2; usage; exit 1 ;;
   esac

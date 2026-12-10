@@ -9,6 +9,9 @@
 #   fetch-origin: session-cached
 #   fetch-origin: fast-forward
 #   fetch-origin: checkout
+#   fetch-origin: merge
+# クラウド環境（CLAUDE_CODE_REMOTE=true、または Cursor Cloud Agent）で既定ブランチ以外にいるときは、
+# 作業ブランチから離れず、先端をそのブランチへ取り込む（fast-forward か merge）。
 # 先端が HEAD の祖先であるときは、未コミットがあっても作業ツリーも index もローカルブランチの ref も動かさない。
 # 中止の stderr は1行。中止のときは作業ツリーもローカルブランチの ref も動かさない。
 # Exit: 0 成功 / 1 中止 / 2 引数誤り
@@ -332,6 +335,44 @@ fi
 # ブランチに載っていないコミットは、checkout するとどのブランチからも辿れなくなる。
 if [[ -z "$branch" ]]; then
   die "detached HEAD"
+fi
+
+# クラウド環境では、環境が指定した作業ブランチから離れない。
+is_cloud_env() {
+  if [[ -n "${CURSOR_AGENT:-}" && "${CURSOR_CONVERSATION_ID:-}" == bc-* ]]; then
+    return 0
+  fi
+  [[ "${CLAUDE_CODE_REMOTE:-}" == true ]]
+}
+
+finish_on_branch() {
+  local label="$1" now_branch
+  now_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  [[ "$now_branch" == "$branch" ]] || die "checkout failed"
+  git merge-base --is-ancestor "$tip" HEAD >/dev/null 2>&1 || die "checkout failed"
+  origin_sync_mark_success
+  printf '%s\n' "fetch-origin: $label"
+  exit 0
+}
+
+if is_cloud_env; then
+  refuse_ignored_overwrite
+  if untracked_pistack_would_overwrite; then
+    die "untracked file would be overwritten"
+  fi
+  if [[ -z "$head" ]] || git merge-base --is-ancestor "$head" "$tip" >/dev/null 2>&1; then
+    git merge --quiet --ff-only "$tip" >/dev/null 2>&1 || die "cannot fast-forward"
+    finish_on_branch "fast-forward"
+  fi
+  if ! git merge --quiet --no-edit "$tip" >/dev/null 2>&1; then
+    conflicted="$(git ls-files -u 2>/dev/null || true)"
+    git merge --abort >/dev/null 2>&1 || true
+    if [[ -n "$conflicted" ]]; then
+      die "merge conflict"
+    fi
+    die "merge failed"
+  fi
+  finish_on_branch "merge"
 fi
 
 # 他の worktree が既定ブランチを持っているときは、ref も作業ツリーも動かさない。

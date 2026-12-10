@@ -17,6 +17,9 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    bash <skill-dir>/scripts/list-findings.sh <report.md> --all
    bash <skill-dir>/scripts/list-findings.sh <report.md> --must-fix # --open のうち重要度が low / info 以外
    bash <skill-dir>/scripts/list-findings.sh <report.md> --regression # 状態 regression の指摘（fix 由来の回帰。数えない。直さない）
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --question   # 状態 question の指摘
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --summary    # 重要度別件数、open、must_fix、question、regression、規則で求めた status の1行
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --sync-frontmatter # フロントマターの severity と status を --summary の値に書き換える
    bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question/regression 以外も警告（exit は通常どおり）
    bash <skill-dir>/scripts/list-findings.sh .pistack --include-closed # superseded も選択対象に含める
    ```
@@ -46,7 +49,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
      - 各ブロックの `- 状態: open` を `fixed`、`wontfix`、`question` のいずれかに変える。判断があるときは question にしない。
      - `## 対応ログ` への追記（日付 / ID / 何をしたか / 検証コマンドと結果 / 触ったファイル）
      - フロントマターの `status`
-   - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。`superseded` は変更しない。
+   - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。`superseded` は変更しない。regression が1件でもあれば `partial` である。値は手で決めず、状態を書き換えたあと `list-findings.sh <report> --sync-frontmatter` で書く（`severity` も同時に直る）。
    - `wontfix` は理由が明確なときだけ。理由を対応ログに必ず書く。
    - レポートは `<cwd>/.pistack/sessions/` に残す。スキルは git add しない。試験用の `new-review-file.sh` 生成物は作業後に削除する（自動選択の対象のため）。
 6. **要約を返す**

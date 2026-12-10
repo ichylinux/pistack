@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
 # List findings in an ichy-review report.
 #
-#   list-findings.sh [report.md|dir] [--open|--all|--must-fix|--regression] [--strict] [--include-closed]
+#   list-findings.sh [report.md|dir] [--open|--all|--must-fix|--regression|--question|--summary|--sync-frontmatter] [--strict] [--include-closed]
+#
+# --question lists findings whose state is question (any severity).
+# --summary prints one line computed from the finding blocks:
+#   critical=<n> TAB high=<n> TAB medium=<n> TAB low=<n> TAB info=<n> TAB open=<n>
+#   TAB must_fix=<n> TAB question=<n> TAB regression=<n> TAB status=<ok|open|partial|fixed>
+#   status is the value the rules give: no findings -> ok; any regression -> partial;
+#   nothing open or question -> fixed; every finding still open -> open; otherwise partial.
+#   A report with no finding blocks prints the line with status=ok and exits 0.
+# --sync-frontmatter rewrites the front matter severity and status lines to the
+#   --summary values and prints the same line. A superseded status is kept.
 #
 # --must-fix lists open findings whose severity is not low or info.
 # --regression lists findings whose state is regression (any severity). A
@@ -19,7 +29,7 @@ set -euo pipefail
 target=""
 if [[ $# -ge 1 && "$1" != --* ]]; then
   if [[ -z "${1// /}" ]]; then
-    echo "usage: $(basename "$0") [report.md|dir] [--open|--all|--must-fix|--regression] [--strict] [--include-closed]" >&2
+    echo "usage: $(basename "$0") [report.md|dir] [--open|--all|--must-fix|--regression|--question|--summary|--sync-frontmatter] [--strict] [--include-closed]" >&2
     exit 1
   fi
   target="${1%/}"
@@ -30,7 +40,7 @@ strict=0
 include_closed=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --open | --all | --must-fix | --regression) mode="$1" ;;
+    --open | --all | --must-fix | --regression | --question | --summary | --sync-frontmatter) mode="$1" ;;
     --strict) strict=1 ;;
     --include-closed) include_closed=1 ;;
     *)
@@ -179,7 +189,13 @@ fi
   exit 1
 }
 
-awk -v mode="$mode" -v strict="$strict" '
+awk_mode="$mode"
+if [[ "$mode" == "--sync-frontmatter" ]]; then
+  awk_mode="--summary"
+fi
+
+scan_report() {
+awk -v mode="$awk_mode" -v strict="$strict" '
 # region: normal | comment | fence — 見出し・項目は normal のみ評価
 BEGIN { finding_count = 0; region = "normal" }
 function normalize_state(s) {
@@ -207,13 +223,29 @@ function strict_warns() {
   if (!strict) return 0
   if (mode == "--all") return 1
   if (mode == "--regression") return state == "regression"
+  if (mode == "--question") return state == "question"
+  if (mode == "--summary") return 0
   if (!state_is_openish()) return 0
   if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
   return 1
 }
+function count_row(t) {
+  t = tolower(sev)
+  gsub(/^[ \t]+/, "", t)
+  gsub(/[ \t]+$/, "", t)
+  sev_count[t]++
+  if (state == "regression") n_regression++
+  else if (state == "question") n_question++
+  else if (state_is_openish()) {
+    n_open++
+    if (sev_is_must_fix(sev)) n_must_fix++
+  }
+}
 function emit_row() {
   if (mode == "--all") return 1
+  if (mode == "--summary") return 0
   if (mode == "--regression") return state == "regression"
+  if (mode == "--question") return state == "question"
   if (!state_is_openish()) return 0
   if (mode == "--must-fix" && !sev_is_must_fix(sev)) return 0
   return 1
@@ -231,6 +263,7 @@ function flush() {
     if (!has_state_line) printf "list-findings: warning: %s missing 状態\n", id > "/dev/stderr"
     else if (state_empty) printf "list-findings: warning: %s empty 状態\n", id > "/dev/stderr"
   }
+  count_row()
   if (emit_row()) {
     printf "%s\t%s\t%s\t%s\n", id, sev, (state == "" ? "open" : state), title
   }
@@ -301,9 +334,66 @@ END {
     print "list-findings: warning: unclosed code fence at end of report" > "/dev/stderr"
   }
   flush()
+  if (mode == "--summary") {
+    if (finding_count == 0) st = "ok"
+    else if (n_regression > 0) st = "partial"
+    else if (n_open + n_question == 0) st = "fixed"
+    else if (n_open == finding_count) st = "open"
+    else st = "partial"
+    printf "critical=%d\thigh=%d\tmedium=%d\tlow=%d\tinfo=%d\topen=%d\tmust_fix=%d\tquestion=%d\tregression=%d\tstatus=%s\n", \
+      sev_count["critical"], sev_count["high"], sev_count["medium"], sev_count["low"], sev_count["info"], \
+      n_open, n_must_fix, n_question, n_regression, st
+    exit 0
+  }
   if (finding_count == 0) {
     print "no findings in report" > "/dev/stderr"
     exit 3
   }
 }
 ' "$target"
+}
+
+if [[ "$mode" != "--sync-frontmatter" ]]; then
+  scan_report
+  exit $?
+fi
+
+summary="$(scan_report)"
+field() {
+  printf '%s\n' "$summary" | tr '\t' '\n' | sed -n "s/^$1=//p"
+}
+new_status="$(field status)"
+sev_line="severity: { critical: $(field critical), high: $(field high), medium: $(field medium)"
+if [[ "$(field low)" != "0" ]]; then
+  sev_line="$sev_line, low: $(field low)"
+fi
+if [[ "$(field info)" != "0" ]]; then
+  sev_line="$sev_line, info: $(field info)"
+fi
+sev_line="$sev_line }"
+tmp_out="$(mktemp "${target}.sync.XXXXXX")"
+if ! awk -v sev_line="$sev_line" -v new_status="$new_status" '
+  NR == 1 && /^---\r?$/ { in_fm = 1; print; next }
+  in_fm && /^---\r?$/ { in_fm = 0; done_fm = 1; print; next }
+  in_fm && /^severity:/ { print sev_line; saw_sev = 1; next }
+  in_fm && /^[Ss][Tt][Aa][Tt][Uu][Ss]:/ {
+    saw_status = 1
+    cur = $0
+    sub(/\r$/, "", cur)
+    sub(/^[Ss][Tt][Aa][Tt][Uu][Ss]:[ \t]*/, "", cur)
+    gsub(/"/, "", cur)
+    sub(/[ \t]+$/, "", cur)
+    if (tolower(cur) == "superseded") { print; next }
+    print "status: " new_status
+    next
+  }
+  { print }
+  END { if (!done_fm || !saw_sev || !saw_status) exit 4 }
+' "$target" >"$tmp_out"; then
+  rm -f "$tmp_out"
+  echo "list-findings: front matter needs severity: and status: lines: $target" >&2
+  exit 1
+fi
+cat "$tmp_out" >"$target"
+rm -f "$tmp_out"
+printf '%s\n' "$summary"

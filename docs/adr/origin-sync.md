@@ -95,3 +95,13 @@ slug: "origin-sync"
 - 理由: セッションの最初に一度リモートと握り合わせれば、同じエージェントセッションの連続呼び出しで毎回 fetch する必要はない。
 - 影響: `fetch-origin.sh` と SKILL.md の origin 節・契約テスト。`ICHY_ORIGIN_FORCE_FETCH=1` で毎回 fetch に戻せる。
 
+
+## ADR-010 クラウド環境では作業ブランチから離れず、先端をそのブランチへ取り込む
+
+- id: ADR-010
+- status: accepted
+- source: 決定的判断のツール化レビュー X-001
+- 背景: クラウド環境（Claude Code on the web、Cursor Cloud Agent）では、環境が指定した作業ブランチにコミットしてプッシュする。既定ブランチ以外にいて origin/HEAD が先に進んでいたとき、「クリーンな checkout で先端に合わせる」経路で既定ブランチへ切り替わり、作業ブランチから外れた。
+- 決定: `CLAUDE_CODE_REMOTE=true`、または Cursor Cloud Agent（`CURSOR_AGENT` があり `CURSOR_CONVERSATION_ID` が `bc-` で始まる）で、現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、作業ブランチから離れない。HEAD が先端の祖先なら fast-forward（stdout `fast-forward`）、分岐していれば未コミットが無いときに `git merge --no-edit` で取り込む（stdout `merge`）。衝突したら merge を中止して `merge conflict` で止める。未コミット、無視ファイルの上書き、detached の停止は従来どおりである。手元環境の振る舞いは変えない。
+- 理由: クラウドのコンテナは回収されると消えるので、作業ブランチを離れると、プッシュする先と PR が食い違う。既定ブランチの最新を取り込む意図は、作業ブランチへの取り込みでも満たせる。
+- 影響: `fetch-origin.sh`、SKILL.md の「origin の取得」、契約テスト。判定の信号は `scripts/commit-mode.sh` が既定で `pr` を出す条件と同じで、`ICHY_COMMIT_MODE` の上書きは見ない。

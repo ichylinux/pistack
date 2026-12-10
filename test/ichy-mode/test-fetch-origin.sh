@@ -14,6 +14,8 @@ export GIT_AUTHOR_EMAIL=t@example.com
 export GIT_COMMITTER_NAME=t
 export GIT_COMMITTER_EMAIL=t@example.com
 unset ICHY_MODE_SUBAGENT || true
+# クラウド環境の信号は、そのケースでだけ付ける。
+unset CLAUDE_CODE_REMOTE CURSOR_AGENT CURSOR_CONVERSATION_ID || true
 
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
@@ -1252,5 +1254,92 @@ assert_eq "$run_status" 0 "other session refetches"
 assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "other session stdout"
 assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "other session should catch up"
 rm -rf "$sess_tmp"
+
+# --- クラウド環境: 作業ブランチから離れず、先端を取り込む ---------------------
+
+has skills/ichy-mode/SKILL.md 'クラウド環境（`ICHY_COMMIT_MODE` が無くても `scripts/commit-mode.sh` が `pr` を出す環境。条件は `HOSTS.md` の「コミットとプルリクエスト」）で、現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、作業ブランチから離れない。'
+has skills/ichy-mode/SKILL.md 'merge conflict'
+has docs/adr/origin-sync.md 'クラウド環境'
+
+# 自分のコミットが無い作業ブランチは fast-forward する（main へ checkout しない）。
+pair cloud-ff
+git -C "$WORK" switch -q -c work
+advance cloud-ff 'cloud-ff'
+main_before="$(sha "$WORK" main)"
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID CLAUDE_CODE_REMOTE=true
+assert_eq "$run_status" 0 "cloud ff"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "cloud ff stdout"
+assert_eq "$(branch_of "$WORK")" "work" "cloud ff should stay on the working branch"
+assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "cloud ff missed the tip"
+assert_eq "$(sha "$WORK" main)" "$main_before" "cloud ff moved local main"
+
+# Cursor Cloud Agent も同じ。
+pair cloud-cursor
+git -C "$WORK" switch -q -c work
+advance cloud-cursor 'cloud-cursor'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=bc-test
+assert_eq "$run_status" 0 "cursor cloud ff"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "cursor cloud ff stdout"
+assert_eq "$(branch_of "$WORK")" "work" "cursor cloud should stay on the working branch"
+
+# ローカルの Cursor（bc- でない）は従来どおり checkout する。
+pair local-cursor
+git -C "$WORK" switch -q -c work
+advance local-cursor 'local-cursor'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=local
+assert_eq "$run_status" 0 "local cursor checkout"
+assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "local cursor stdout"
+assert_eq "$(branch_of "$WORK")" "main" "local cursor keeps the existing checkout"
+
+# 分岐していれば merge --no-edit で取り込む。作業ブランチのコミットは残る。
+pair cloud-merge
+git -C "$WORK" switch -q -c work
+printf 'mine\n' >"$WORK/mine.txt"
+git -C "$WORK" add mine.txt
+git -C "$WORK" commit -qm mine
+mine="$(sha "$WORK" HEAD)"
+advance cloud-merge 'cloud-merge'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID CLAUDE_CODE_REMOTE=true
+assert_eq "$run_status" 0 "cloud merge"
+assert_file "$tmpd/stdout.txt" "fetch-origin: merge" "cloud merge stdout"
+assert_eq "$(branch_of "$WORK")" "work" "cloud merge should stay on the working branch"
+git -C "$WORK" merge-base --is-ancestor "$(sha "$ORIGIN" HEAD)" HEAD || fail "cloud merge did not take the tip"
+git -C "$WORK" merge-base --is-ancestor "$mine" HEAD || fail "cloud merge dropped the working commit"
+[[ -z "$(git -C "$WORK" status --porcelain)" ]] || fail "cloud merge left changes"
+
+# 衝突したら merge を中止して止める。
+pair cloud-conflict
+git -C "$WORK" switch -q -c work
+printf 'mine\n' >"$WORK/file.txt"
+git -C "$WORK" commit -qam mine
+mine="$(sha "$WORK" HEAD)"
+advance cloud-conflict 'theirs'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID CLAUDE_CODE_REMOTE=true
+assert_eq "$run_status" 1 "cloud conflict"
+assert_file "$tmpd/stderr.txt" "fetch-origin: merge conflict" "cloud conflict stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "cloud conflict should not write stdout"
+assert_eq "$(branch_of "$WORK")" "work" "cloud conflict left the working branch"
+assert_eq "$(sha "$WORK" HEAD)" "$mine" "cloud conflict moved HEAD"
+[[ ! -f "$WORK/.git/MERGE_HEAD" ]] || fail "cloud conflict left the merge in progress"
+[[ -z "$(git -C "$WORK" status --porcelain)" ]] || fail "cloud conflict left changes"
+
+# 未コミットがあれば取り込まずに止める。
+pair cloud-dirty
+git -C "$WORK" switch -q -c work
+advance cloud-dirty 'cloud-dirty'
+printf 'wip\n' >"$WORK/wip.txt"
+head_before="$(sha "$WORK" HEAD)"
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID CLAUDE_CODE_REMOTE=true
+assert_eq "$run_status" 1 "cloud dirty"
+assert_file "$tmpd/stderr.txt" "fetch-origin: uncommitted changes" "cloud dirty stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "cloud dirty moved HEAD"
+
+# 既定ブランチにいるときは従来どおり fast-forward する。
+pair cloud-main
+advance cloud-main 'cloud-main'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID CLAUDE_CODE_REMOTE=true
+assert_eq "$run_status" 0 "cloud main ff"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "cloud main stdout"
+assert_eq "$(branch_of "$WORK")" "main" "cloud main should stay on main"
 
 echo "test-fetch-origin: OK"

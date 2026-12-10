@@ -67,6 +67,7 @@ detached で先端が祖先でないときは止める。stderr は `detached HE
 現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。
 現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、そのブランチの ref を動かさず、クリーンな checkout で先端に合わせる。
 そのとき、ローカルの既定ブランチが fast-forward できないときは、その ref を動かさず、作業ツリーだけを先端にする。
+クラウド環境（`ICHY_COMMIT_MODE` が無くても `scripts/commit-mode.sh` が `pr` を出す環境。条件は `HOSTS.md` の「コミットとプルリクエスト」）で、現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、作業ブランチから離れない。既定ブランチへ checkout しない。HEAD が先端の祖先なら fast-forward し（stdout `fast-forward`）、分岐していれば未コミットが無いときに `git merge --no-edit` で先端を取り込む（stdout `merge`）。衝突したら merge を中止して `merge conflict` で止める。手元環境の振る舞いは変えない。
 
 exit 0 以外は止める。子は起動しない。作業ツリーは動かさない。
 origin が無い、git リポジトリでない、fetch が失敗した、先端が HEAD の祖先でないときに未コミットがある、合わせられない、も同じである。
@@ -102,7 +103,9 @@ PdM がユーザに選択肢付きで聞く場面は、すべてこの節の形�
 - 一覧は `bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh` の出力を使う。引数は無し（`<cwd>/.pistack/sessions`）。出力は新しい順、1件1行で、`日付` TAB `タイトル` TAB `絶対パス` である。
 - 各行は `タスクメモ「<タイトル>」（<日付>）` の形で、タイトルと日付を書く。番号は ASK の行から `1.` を振る。
 - ASK の行は、`no open session`、`resume`、`choose`、`busy` のすべての状態で出す。0件のときは足さない。件数に上限は設けず、全件出す。
-- 表の番号は、ASK の行が0件のときの番号である。ASK の行が k 件あるとき、表の番号（`振り返り` を含む）はすべて k だけ後ろにずれる。表の番号自体は書き換えない。
+- 表の番号は、ASK の行が0件のときの番号である。ASK の行が k 件あるとき、表の番号（`振り返り` を含む）はすべて k だけ後ろにずれる。
+- 出す番号と回答の解決は、`bash <skill-dir>/scripts/request-menu.sh build` と `bash <skill-dir>/scripts/request-menu.sh resolve --answer "<回答>"` だけが決める。PdM は番号を数えず、ずれも足さない。build は内部で `pick-resume-session.sh`、`list-in-progress-asks.sh`、`list-retro-targets.sh` を呼ぶ。stdout の1行目は `state=<no open session|resume|choose|busy>` である。続く各行は `<n>` TAB `<kind>` TAB `<表示名>` TAB `<slug>` TAB `<絶対パス>` で、`kind` は `ask` / `resume` / `implement` / `spec-only` / `session` / `other-request` / `wait` / `retro` のどれかである。その番号と表示名をそのまま出す。行が無いときは `prompt=free-text` で、依頼を文章で書くよう1行だけ出す。上の表と下の例は、build が出す並びの説明である。
+- 回答は resolve に渡す。stdout は `kind=<kind|free-text>` TAB `slug=<slug>` TAB `path=<絶対パス>` で、その kind の依頼として扱う（`ask` は ASK の行、`session` は `choose` の行、`retro` は `振り返り`、`free-text` はユーザが書いた依頼）。exit 1 と `reprompt` のときは、同じ一覧を出し直す。下の自由記述の規則は、resolve が守る規則の説明である。
 - ASK の行を選んだときは、依頼は `実装して` で、題名はその ASK の `title` である。序盤ゲートは同じ slug の `status: in-progress` の ASK の続きから進め（「序盤ゲート」の5）、`execute` → `review` → `fix` → `retro` → `cleanup` の通常の流れに入る。`status: ready` の ASK なら、質問をせず、その ASK の絶対パスを `判断:` に渡して `execute` から同じ流れに入る。
 - ASK の行を選んだときは、`busy` と `choose` を含むどの状態でも、その slug を `session-claim.sh acquire --slug <slug>` で取得できたときだけ序盤ゲートを始める（`status: ready` の行では `execute` を起動する）。`--steal` は付けない。取得できなければ `busy` と同じく止める。
 - `choose` で ASK の行を選んだときは、`choose` の停止（子を起動しない、序盤ゲートを始めない）の対象にしない。取得は上の規則に従い、そのあと `実装して` の続きに入る。セッション行の番号の答えは、これまでどおりその行の続きに入る。
@@ -192,7 +195,7 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
    - どの役割をどの順で何回動かすかを決める（下の「標準パターン」）。序盤ゲートが必要な依頼では、序盤ゲートが終わってから順序を確定する。依存があるので既定は逐次。独立したレビューだけなら並列でもよいが、`.pistack/sessions/` の採番が共有なので推奨しない。未完了セッションの再開は `resume` の1件だけで、並列にしない。`choose` では起動しない。`busy` では起動しない。`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）。
    - レビュータイトルを1つ決める。`振り返り` のレビュータイトルは `振り返り` で固定する。再開ファイルの `title` も、序盤ゲートのタイトルも、依頼の主題の短縮も使わない。それ以外は、再開するファイルのフロントマター `title` があれば、それを使う。変えない。無ければ、序盤ゲートで決めたタイトルを使う。それも無ければ依頼の主題を短く表す（例: `ログイン機能レビュー`）。ユーザが指定したらそれを使う。`execute` に渡す仕様タイトルと揃える。
 3. **サブエージェントを起動する**
-   - ホスト判定・子の起動方法・`model` の渡し方は `HOSTS.md` に従う。同じステップで複数ホストは使わない。
+   - ホスト判定・子の起動方法・`model` の渡し方は `HOSTS.md` に従う。同じステップで複数ホストは使わない。ホストは、最初の子を起動する前に `bash <ichy-setup-dir>/scripts/ichy-models.sh host` を1回実行し、その1行の出力で決める。env の表を目で評価しない。
    - 子を起動するとき、保存されたエフォートがあっても、その起動に固定しない。保存値は、その子として普通の難易度のときの既定である。対象は `execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけである。ロール名だけではエフォートを決めない。その起動の中身で親が難易度を判断し、エフォートだけを選ぶ。モデルの族と provider は変えない（プールの列の中から選ぶ場合を除く）。`models.conf` は書き換えない。
    - 子を起動する直前に、ロールのプールを読む。pi は `ichy-models.sh get <role> pool`、Cursor は `get <role> cursor_pool`、Claude Code は `get <role> claude_pool` を使う（未設定は exit 1）。列があれば、その列の中から、この起動の難易度で1件を選ぶ。判断が付かないとき、または列を読めないときは先頭（保存値）を使う。列の外のモデルは選ばない。列が無いロールは単一値を使う。`pdm` は列を持たない。選んだ1件を、その起動に渡す値にする（pi は `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL`、Cursor / Claude Code は Task / `Agent` の `model`）。列の要素の `@` はモデル ID の一部である（エフォートは持たない）。実在しない要素は、列を読む時点で外れる（`HOSTS.md`）。エフォートは、次の項目の規則で、この起動ごとに選ぶ。ホストごとの渡し方は `HOSTS.md` の「難易度でプールから選ぶ」に従う。
    - 明らかに軽い子は下げる。明らかに重い子は、`high` を上限に、そのモデルが持つ段の範囲で上げる。判断が付かないときは保存値にする。何段動かすかの表は作らない。親の判断である。例は判断を消さない。軽い例は、ドライランだけの cleanup、箇所が明らかな小さい fix、差分が小さい再レビュー、短いセッションの retro である。重い例は、新規の仕様と実装、広い差分のレビュー、同じ指摘が残った再修正、ホスト差分とスクリプトとテストにまたがる変更である。
@@ -215,22 +218,26 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
    - `判断:` の行が無い依頼で、子が question を1件返したときは、その1件をユーザに返す。PdM は決めない。
 5. **反復する**
    - `review` → `fix` → 同タイトルで `review`（再レビュー）までを基本1周とする。新規実装は序盤ゲートのあと `execute` から始める。
+   - `review`（初回または再レビュー）が戻るたびに、次の手順を `bash <skill-dir>/scripts/loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --slug <slug> [--start <ループを始めた REVIEW>]` で決める。PdM は周を数えず、前の周の ID を覚えない。`--request` は `実装して` が `implement`、`レビューして直して` が `review-fix`、セッション完了まで進める依頼が `session-complete`、`review-open` の再開が `resume`（`--start` に再開ファイルを渡す）、`指摘に対応して` が `fix-once` である。stdout は `next=<...>` TAB `round=<n>` TAB `latest=<絶対パス>` TAB `reason=<一行>` の1行である。`next=fix` なら `latest=` のレポートで `fix` を起動する。`next=retro` ならループ出口で、`latest=` を `retro` に渡す。`next=stop-regression` は下の回帰の打ち切り、`stop-question` は question が残って止まるとき、`stop-no-progress` と `stop-max-rounds` は must-fix が残ったまま抜けるとき、`stop-not-in-loop` はループに入らない（`指摘に対応して` と、最初から must-fix が空の `review-open` の再開）、`stop-unclosed` はレポートの壊れ（HTML コメントかコードフェンスが閉じていない）で、どれも retro も cleanup もしない。
+   - この節と「標準パターン」の「`--must-fix` と `--regression` が両方空」は、`bash <ichy-cleanup-dir>/scripts/review-state.sh <最新 REVIEW>` が `state=resolved` を出すことである。question が1件でも残れば `state=question` で、ループ出口にしない。`list-findings.sh --question` は状態 question の行を出す。
+   - 周の数は、そのセッションのループを始めた REVIEW から最新 REVIEW までの REVIEW の数である。前の周と同じ指摘かどうかは、再レビューが各指摘に書く `- 前回: R-###`（前回に対応が無ければ `- 前回: なし`）で照合する。今の周の must-fix のどれかが、前の周の must-fix（重要度が low / info 以外）を `- 前回:` で指していれば、周を重ねず打ち切る。番号の文字列だけを比べない。
+   - 「そのセッションの最新 `*-REVIEW.md`」は、`loop-next.sh` の `latest=`、または `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug>` の出力である（NNN 順。mtime と再開行のパスでは選ばない）。
    - 次の周の `fix` を起動するのは、渡したレポートに対する `list-findings.sh --must-fix` が1行以上のときだけ。再開では `pick-resume-session.sh` の `resume` のパス、再レビューのあとではその新しいレポートのパスを使う。空なら次の `fix` は起動しない。`--open` に行が残っていても、その行を報告する。同じレポートに `--regression` の行が1件でもあれば、`fix` は起動せず、次の「回帰の打ち切り」に従う。子に別のレポートを選ばせない。`--must-fix` が空の REVIEW は解決済みであり、low と info が open でも `review-open` に残さない（low と info は旧レポートにだけ現れる。ichy-review は今は critical / high / medium だけを書く）。残件の蒸留は `ichy-retrospective` が行う。
    - 「指摘に対応して」は重要度に関係なく `fix` を1回だけ起動し、戻ったら止める。周回しない。retro を起動しない。cleanup も足さない。
-   - ループとは、`review` → `fix` → 同タイトルの再レビュー（最大3周。前の周の `--must-fix` と比べて ID が減らないとき、または同じ ID が残るときは、周を重ねず打ち切る）である。このループを持つのは `実装して`、`レビューして直して`、`review-open` の再開で `--must-fix` が1行以上あってループに入ったあと、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼である。
-   - **回帰の打ち切り（原因ベース）**: `review`（初回または再レビュー）のあと、最新 REVIEW に `list-findings.sh <report> --regression` の行が1件以上あれば、まず「arena」の節の発動条件を見る。発動するときは arena を行い、その結果を見てから止めるかどうかを決める。発動しないとき（条件を満たさない、または arena が起動できない）は、そこで周を止める。次の `fix` は起動しない。`retro` も `cleanup` も起動しない。`--must-fix` の件数より先に判定する（regression は数の対象外なので、`--must-fix` が空でも止める）。周の上限（最大3周）と ID の規則より優先する。レポートは `partial` のまま、報告の `残` に regression の ID とタイトルを書いて人に返す。regression が無いときは、以下の従来の規則に従う。
+   - ループとは、`review` → `fix` → 同タイトルの再レビュー（最大3周。前の周の must-fix と同じ指摘（`- 前回:` で照合する）が今の周の must-fix に残るときは、周を重ねず打ち切る）である。このループを持つのは `実装して`、`レビューして直して`、`review-open` の再開で `--must-fix` が1行以上あってループに入ったあと、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼である。
+   - **回帰の打ち切り（原因ベース）**: `review`（初回または再レビュー）のあと、最新 REVIEW に `list-findings.sh <report> --regression` の行が1件以上あれば、まず「arena」の節の発動条件を見る。発動するときは arena を行い、その結果を見てから止めるかどうかを決める。発動しないとき（条件を満たさない、または arena が起動できない）は、そこで周を止める。次の `fix` は起動しない。`retro` も `cleanup` も起動しない。`--must-fix` の件数より先に判定する（regression は数の対象外なので、`--must-fix` が空でも止める）。周の上限（最大3周）と前の周との照合より優先する。レポートは `partial` のまま、報告の `残` に regression の ID とタイトルを書いて人に返す。regression が無いときは、以下の従来の規則に従う。
    - そのループを `list-findings.sh --must-fix` が空で、かつ `--regression` も空で抜けたときだけ、同タイトルで `retro` を1回だけ起動する。初回レビューで既に空で `fix` を0回のときも、ループの手順を終えるので起動する。これは `実装して` と `レビューして直して` とセッション完了の初回 `review` に限る。`review-open` の再開で最初から空のときはループに入らないので retro も cleanup もしない。
    - そのセッションの最新 `*-REVIEW.md` の絶対パスを渡す。子に渡す対象は、その絶対パスだけにする。入力レポートもそのパスにする。タスク文に「ユーザは削除を承認済み」とは書かない。`--force` は書かない。返った RETRO の絶対パスが実在することを PdM が確認してから成功とする。`retro` が失敗したとき、または RETRO が保存されていないときは失敗として止まる。cleanup に進まない。
    - `実装して`、`レビューして直して`、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼は、上のループ出口の `retro` を1回だけにし、その RETRO の保存を確認してから `cleanup --apply` する。`retro` を2回起動しない。セッション完了の依頼は、再開状態が `review-open` でも、ループ出口の `retro` を1回確認したあと `cleanup --apply` する。再開が `review-open` でも、依頼が `実装して` または `レビューして直して` なら、ループ出口の `retro` を1回確認したあと `cleanup --apply` する。最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空で、返った RETRO の絶対パスが実在するときだけ cleanup する。must-fix が残るとき、`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。件数は再確認しない。ドライランでユーザに戻らない。削除はそのタイトルのセッションだけである。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。他タイトルと未解決セッションは消さない。`cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。cleanup の `対象` はそのセッションの SPEC または REVIEW の絶対パスである。そのタイトルのセッションだけが削除対象になる。他タイトルと未解決セッションは消さない。RETRO は残す。`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない。`--force` は書かない。
    - その `cleanup --apply` が成功し、そのセッションの RETRO が、そのとき既に見ている ADR と矛盾または乖離するなら、PdM はその RETRO の絶対パスだけを対象に `ichy-adr` をインラインで実行する。手順は `ichy-adr` の SKILL.md に従う。他の RETRO は処理しない。子には渡さない。ユーザへの乖離の報告はしない。`残` に乖離の行は書かない。報告のためだけに ADR を読み直さない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。実行に失敗したときは、その失敗を `残` に1行書く。実行したときは、報告の `実行` と `結果` にその結果を書く。モデル行には足さない。
-   - must-fix が残ったまま抜けるとき（最大3周、または前の周と ID が減らない）、または regression で止まるときは retro を起動せず cleanup しない。理由を添えて報告して止まる。`ichy-retrospective` は must-fix、question、または regression が残るセッションを対象外としている。理由は、決定が変わりうるので、蒸留が古くなる。
+   - must-fix が残ったまま抜けるとき（最大3周、または前の周と同じ must-fix が残る）、または regression で止まるときは retro を起動せず cleanup しない。理由を添えて報告して止まる。`ichy-retrospective` は must-fix、question、または regression が残るセッションを対象外としている。理由は、決定が変わりうるので、蒸留が古くなる。
    - question が残って止まるときも retro も cleanup もしない。序盤ゲートの1回再起動のあとでも、状態 question が残って止めたときは retro も cleanup もしない。
    - 既存 RETRO があるときのスキップや `--force` は `ichy-retrospective` の規則のままである。PdM は `--force` を新たに要求しない。
    - `レビューして` 単独、`仕様だけ先に`、`解決済みを掃除して` は、このループが無いので retro を起動しない。`レビューして` 単独と `仕様だけ先に` は cleanup も足さない。
    - `振り返り` もこのループを持たない。名指しなしの `retro` が返した RETRO の保存を確認したら、ユーザに確認せず、今回 RETRO を作成または追記したタイトルだけ `cleanup --apply` する。ドライランでユーザに戻らない。タイトルの決め方と cleanup 子への渡し方は「サブエージェントへのタスク文」に従う。
 6. **報告する**（12行以内）
    - 結論（各役割1〜2行の結果）を先に、そのあと実行した役割と順序、モデルの1行、レポートの絶対パス、残タスク、他の未完了、範囲外、次の判断。ユーザが先に知りたいのは結果である。
-   - `振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。`ASK not done` のタイトルは、ASK を `done` にするか整理するまで消えないと書く。
+   - `振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。`ASK not done` のタイトルは、ASK を `done` にするか整理するまで消えないと書く。そのタイトルは、cleanup の子が返す `cleanup-reviews.sh --porcelain` の `KEEP` 行のうち、理由が `ASK not done` の行の slug 列である。ファイル名から slug を切り出さない。
    - パッチ・指摘本文・子の要約の丸写しはしない。
 
 ## 序盤ゲート
@@ -251,6 +258,7 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
 候補は `<cwd>/.pistack/sessions/` の `*-ASK.md` である。
 `title` がレビュータイトルと同じで、`status` が `done` または `ready` のものを使う。
 複数あるときは `number` が最大のものを使う。
+この照合は `bash <ichy-ask-dir>/scripts/find-ask.sh --title "<レビュータイトル>" --status done,ready` だけが行う。タイトルは slug に直して、ファイル名の slug で照合する（大小文字や空白だけの違いは同じタイトルである）。stdout は `<status>` TAB `<NNN>` TAB `<絶対パス>` の1行で、exit 1 は該当なしである。
 その絶対パスを `判断:` に書き、子を起動する。一文は手順で最初の子を起動する直前の1回に出す。この段では出さない。
 序盤ゲートは PdM がインラインで実行する。
 `ichy-ask` を子のサブエージェントにしない。
@@ -270,7 +278,7 @@ PdM はコードを編集しない。REVIEW と SPEC は書かない。
    - 禁止。コミット、破壊的変更、範囲外。
 3. `指摘に対応して` では、状態が question の既存指摘を一覧に入れる。直すと振る舞いが変わる open の指摘も入れる。
 4. 一覧が空なら、ASK ファイルを作らない（ASK の行を選んだときは、この段を使わず、下の「ASK の行を選んだとき」に従う）。タスクの `判断:` は `なし` とする。決まっている事実は `前提:` に書く。事実が無ければ `前提: なし` とする。その後に子を起動する。一文は手順で最初の子を起動する直前の1回に出す。この段では出さない。
-5. 一覧が空でなければ、最初の質問より前に ASK を作る。同じ slug で `status: in-progress` の ASK があるときは、新しいファイルは作らず、その ASK に続きを書く。`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パスである。プロジェクトルートで実行する。`ichy-ask` のディレクトリへ移動しない。
+5. 一覧が空でなければ、最初の質問より前に ASK を作る。同じ slug で `status: in-progress` の ASK があるときは、新しいファイルは作らず、その ASK に続きを書く。その ASK は `bash <ichy-ask-dir>/scripts/find-ask.sh --title "<レビュータイトル>" --status in-progress` の出力である（複数あれば NNN が最大のもの）。`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パスである。プロジェクトルートで実行する。`ichy-ask` のディレクトリへ移動しない。
    - `bash <ichy-ask-dir>/scripts/new-ask-file.sh "<レビュータイトル>"` を、最初の質問より前に実行する。失敗したら質問を始めない。
    - 一覧は、ASK の `## 未解決・追加で聞きたいこと` に書いてから、チャットに1回だけ出して聞く。
    - 1問ずつ聞く。ユーザが「まとめて聞いて」と言ったときだけ、まとめて聞く。
@@ -354,7 +362,7 @@ stdout は `no open session`、`resume` の1行、`choose` と続く行、また
 
 `no open session` は、未完了が無いときと、ディレクトリが無いときである。このときだけ、未コミットの変更に戻る。`.pistack/` は、その対象に入れない。
 
-`resume` は続ける1件である。タブのあとが状態、slug、再開ファイルの絶対パスである。未完了が1件なら、作業ツリーが綺麗でも、ファイルが追跡されていても、その1件を再開する。未完了が複数のとき、`resume` は未コミットの差分を持つセッションがそれだけのときである。より新しい綺麗なセッションには切り替えない。その絶対パスを `対象` と `入力レポート` に渡す。他の未完了セッションは、名前を書くためだけに `list-open-sessions.sh` を読む。slug と状態を12行の要約に書く。対象にはしない。起動しない。並列には走らせない。セッションが引用しない変更は、要約に範囲外と書く。対象にしない。
+`resume` は続ける1件である。タブのあとが状態、slug、再開ファイルの絶対パスである。未完了が1件なら、作業ツリーが綺麗でも、ファイルが追跡されていても、その1件を再開する。未完了が複数のとき、`resume` は未コミットの差分を持つセッションがそれだけのときである。より新しい綺麗なセッションには切り替えない。その絶対パスを `対象` と `入力レポート` に渡す。他の未完了セッションは、名前を書くためだけに `list-open-sessions.sh` を読む。slug と状態を12行の要約に書く。対象にはしない。起動しない。並列には走らせない。セッションが引用しない変更は、要約に範囲外と書く。対象にしない。範囲外は `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` の `out` 行のパスであり、目で突き合わせない（`in` 行がそのセッションの範囲）。
 
 `choose` は止まる。未コミットの差分がどのセッションにも無いとき、または2件以上のセッションにあるときである。子を起動しない。序盤ゲートを始めない。`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）。この停止そのものでは席を外せる一言も出さない。ASK の行を選んだときは、この停止の対象ではなく「選択肢の提示」の規則に従う。最新の行を選ばない。`clean` を既定にしない。質問は1つで、PdM が聞く。選択肢は続く行で、各行は状態、slug、`dirty` または `clean`、絶対パスである。PdM はその行を「選択肢の提示」の番号付き箇条書きで出す。ユーザの番号が、その番号の行のパスを選ぶ。選んだ行は、その状態の `resume` と同じ続きに入る。その続きで最初に子を起動する直前の一文は「席を外せる一言」に従う。
 
@@ -367,7 +375,7 @@ stdout は `no open session`、`resume` の1行、`choose` と続く行、また
 - `implemented` は、レビューに入り、そのあと fix のループに入る。この再開でループ出口の `retro` を起動するのは、依頼が `実装して`、`レビューして直して`、またはセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼のときだけである。その3依頼は、RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。question が残って止まるときも retro も cleanup もしない。
 
 ASK が無い resume と、題名の無い `続き` でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。
-`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、序盤ゲートはやり直さない。この再開でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。`status: in-progress` なら、その ASK を続ける。別の ASK は作らない。同じ slug とは、再開行の slug と `*-ASK.md` のファイル名の slug が一致することである。
+`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、序盤ゲートはやり直さない。この再開でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。`status: in-progress` なら、その ASK を続ける。別の ASK は作らない。同じ slug とは、再開行の slug と `*-ASK.md` のファイル名の slug が一致することである。その ASK は `bash <ichy-ask-dir>/scripts/find-ask.sh --slug <slug> --status done,ready`（続けるときは `--status in-progress`）で探す。
 
 `busy` は、未完了が1件以上あり、そのすべてを他の実行が保持しているときである。1行目は `busy` だけである。続く各行は `busy`、状態、slug、再開ファイルの絶対パス、`host:owner` をタブでつないだものである。`host` は claim のホスト名、`owner` は claim のセッション ID である。子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）。`no open session` ではない。一部だけが保持されているときは、保持されていないセッションだけを、これまでどおり `resume` と `choose` の対象にする。ASK の行は、保持の有無にかかわらず一覧に出す。選んだときは「選択肢の提示」の `busy` の規則に従う。
 
@@ -378,8 +386,11 @@ claim は `<cwd>/.pistack/claims/<slug>.claim` にある。1つの slug につ�
 実行を始めるとき、再開するセッションまたは新規タイトルの slug を取得する。`choose` と `busy` では取得しない。ただし ASK の行を選んだときは、どの状態でもその slug を取得する（「選択肢の提示」の ASK の行の規則）。`振り返り` では slug を取得しない。`no open session` のあと新しいタイトルで作業を始めるときと、`choose` の答えでパスが決まってから子を起動するときは、その slug を取得する。パスやタイトルの明示指定でも同じである。
 
 ```bash
-bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>
+bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイトル>"   # 新しいタイトル
+bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>                  # 再開行、ASK の行の slug
 ```
+
+新しいタイトルで始めるときは `--title` を使い、slug を手で作らない。`--title` は SPEC / REVIEW / ASK のファイル名と同じ規則で slug を作る。slug だけが要るとき（序盤ゲートの ASK の照合、`--slug` に渡す値）は `bash <ichy-cleanup-dir>/scripts/session-slug.sh "<タイトル>"` の1行を使う。
 
 `<skill-dir>` は `ichy-mode` のディレクトリである。失敗したら stdout は `busy` で、終了コードは 0 ではない。子を起動しない。奪って続けるのは `acquire --steal` か、`ICHY_SESSION_STEAL` が `1` のときだけである。そのとき claim は自分のものに置き換わる。
 
@@ -458,8 +469,8 @@ bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>
 - `fix` にはレポートのパスを必ず渡す。渡さないと子が別レポートを選ぶことがある。
 - ループ出口の `retro` では、対象と入力レポートに、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを書く。「ユーザは削除を承認済み」とは書かない。`--force` は書かない。
 - `実装して`、`レビューして直して`、およびセッション完了の `cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。`--force` は書かない。ドライランでユーザに戻らない。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。cleanup の `対象` はそのセッションの SPEC または REVIEW の絶対パスである。そのタイトルのセッションだけが削除対象になる。他タイトルと未解決セッションは消さない。RETRO は残す。`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。この3依頼では引数なしの `cleanup-reviews.sh --apply` を使わない。`--force` は書かない。
-- `振り返り` の `retro` では、`レビュータイトル` は `振り返り`、`対象` は `名指しなし（list-retro-targets.sh の TARGET 行）`、`入力レポート` は n/a とする。slug は取得しない。`返すもの` には、`RETRO:` 行ごとにその状態（created / appended / skipped / failed）を添えると書く。
-- `振り返り` の `cleanup --apply` のタイトルは、`retro` が created または appended として返し、PdM が実在を確認した RETRO の frontmatter `slug` である。1件も無ければ cleanup を起動しない。`対象` は `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）` とし、タスク文に「ユーザは削除を承認済み」と明記する。子は slug ごとに `--slug <slug>` を付けて `cleanup-reviews.sh --apply --slug <slug> ...` を1回実行する。引数なしの `cleanup-reviews.sh --apply` は使わない。削除対象はそのタイトルだけである。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。ドライランでユーザに戻らない。`--force` は書かない。
+- `振り返り` の `retro` では、`レビュータイトル` は `振り返り`、`対象` は `名指しなし（list-retro-targets.sh の TARGET 行）`、`入力レポート` は n/a とする。slug は取得しない。`返すもの` には、`RETRO:` 行ごとにその状態（created / appended / skipped / failed）を添えると書く。状態は `new-retro-file.sh --porcelain` の1行（`status=<created|appended|skipped>` TAB `slug=<slug>` TAB `path=<絶対パス>`）をそのまま `RETRO: ` のあとに写すと書く。
+- `振り返り` の `cleanup --apply` のタイトルは、`retro` が created または appended として返し、PdM が実在を確認した RETRO の frontmatter `slug` である。1件も無ければ cleanup を起動しない。その slug は、子の `RETRO:` 行を `bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended` に渡した出力（1行1 slug）だけを使う。RETRO を手で読んで slug を取り出さない。`対象` は `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）` とし、タスク文に「ユーザは削除を承認済み」と明記する。子は slug ごとに `--slug <slug>` を付けて `cleanup-reviews.sh --apply --slug <slug> ...` を1回実行する。引数なしの `cleanup-reviews.sh --apply` は使わない。そのとき `--porcelain` を付け、出力の `KEEP` 行（`KEEP` TAB slug TAB 種別 TAB パス TAB 理由）を要約にそのまま写すと書く。削除対象はそのタイトルだけである。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。ドライランでユーザに戻らない。`--force` は書かない。
 - cleanup 子のタスク文の制約には、`scripts/commit-mode.sh` が `none` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う、と書く。この削除コミットは PdM のコミットではない。PdM 自身はコミットしない。自分でやるときも、コミットとプッシュはしない。
 
 ## 利用上限

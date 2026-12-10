@@ -248,6 +248,10 @@ if check_spawn_section "$tmp/no-pi-env.md" 2>/dev/null; then
   fail "checker accepted a pi line without the explicit model env"
 fi
 
+# R-013: ホストはコマンドの1行の出力で決め、env の表を目で評価しない。
+grep -Fq 'ichy-models.sh host` の1行の出力' "$DOC" || fail "shared/hosts.md must decide the host by the ichy-models.sh host output"
+grep -Fq 'ichy-models.sh host` を1回実行' "$ROOT/skills/ichy-mode/SKILL.md" || fail "ichy-mode SKILL.md must run ichy-models.sh host once before the first child"
+
 check_spawn_section "$DOC" || fail "shared/hosts.md must branch the PdM spawn by host (pi / cursor / claude)"
 
 echo "test-hosts-doc: OK"

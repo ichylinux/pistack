@@ -2,7 +2,11 @@
 # Delete resolved ichy-review / ichy-execute sessions.
 #
 #   cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
-#                      [--keep-latest] [--slug <slug>]...
+#                      [--keep-latest] [--slug <slug>]... [--porcelain]
+#
+# --porcelain は DELETE / KEEP / SKIP の行だけを TSV で stdout に出す。
+#   <DELETE|KEEP|SKIP> TAB <slug> TAB <REVIEW|SPEC|ASK|ARENA> TAB <絶対パス> TAB <理由。無ければ ->
+# 判定は通常の出力と同じで、それ以外の行（見出し、件数、コミット）は stderr に回す。
 #
 # dir 省略時、および .pistack / .pistack/ / ./.pistack は <cwd>/.pistack/sessions。
 # ディレクトリは作らない。
@@ -104,6 +108,54 @@ date is the earliest SPEC/REVIEW filename date of the slug. There is no flag
 to skip this.
 EOF
 }
+
+# --porcelain は通常の出力を TSV に写すだけで、判定は持たない。
+porcelain_args=()
+porcelain=0
+for arg in "$@"; do
+  if [[ "$arg" == "--porcelain" ]]; then
+    porcelain=1
+  else
+    porcelain_args+=("$arg")
+  fi
+done
+if ((porcelain == 1)); then
+  set -o pipefail
+  bash "${BASH_SOURCE[0]}" ${porcelain_args[@]+"${porcelain_args[@]}"} | awk '
+    function emit(verb, line,   rest, path, reason, base, slug, kind, i) {
+      rest = line
+      sub(/^(DELETE|KEEP|SKIP)[ \t]+/, "", rest)
+      while (rest ~ /^\[[^]]*\]/) sub(/^\[[^]]*\]/, "", rest)
+      sub(/^[ \t]+/, "", rest)
+      sub(/^open [0-9]+\/[0-9]+[ \t]+/, "", rest)
+      reason = "-"
+      i = index(rest, "  <- ")
+      if (i > 0) {
+        reason = substr(rest, i + 5)
+        rest = substr(rest, 1, i - 1)
+      }
+      path = rest
+      sub(/[ \t]+$/, "", path)
+      base = path
+      sub(/^.*\//, "", base)
+      slug = "-"
+      kind = "-"
+      if (match(base, /-[0-9]+-(REVIEW|SPEC|ASK|ARENA)\.md$/)) {
+        kind = substr(base, RSTART, RLENGTH)
+        sub(/^-[0-9]+-/, "", kind)
+        sub(/\.md$/, "", kind)
+        slug = substr(base, 1, RSTART - 1)
+        sub(/^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]-/, "", slug)
+      }
+      printf "%s\t%s\t%s\t%s\t%s\n", verb, slug, kind, path, reason
+    }
+    /^DELETE[ \t]/ { emit("DELETE", $0); next }
+    /^KEEP[ \t]/ { emit("KEEP", $0); next }
+    /^SKIP[ \t]/ { emit("SKIP", $0); next }
+    { print > "/dev/stderr" }
+  '
+  exit $?
+fi
 
 target=""
 apply=0

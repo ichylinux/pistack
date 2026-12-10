@@ -199,6 +199,11 @@ row_is_dirty() {
   return 1
 }
 
+# session-scope.sh は判定の関数だけを使う。
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+  return 0
+fi
+
 if ! out="$("$LIST" "$@")"; then
   exit 1
 fi
