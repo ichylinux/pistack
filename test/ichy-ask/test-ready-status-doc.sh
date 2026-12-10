@@ -45,6 +45,8 @@ has "$mode" '`title` がレビュータイトルと同じで、`status` が `don
 has "$mode" '`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、序盤ゲートはやり直さない。'
 has "$mode" '`status: ready` の ASK なら、質問をせず、その ASK の絶対パスを `判断:` に渡して `execute` から同じ流れに入る。'
 has "$mode" '`status: ready` の ASK の行を選んだときは、続きを書かず、質問もしない。'
+has "$mode" '全項目が回答済みのときは、手順6に従って回答の内容で `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready` か `--status done` を実行し（通常 `ready`）、exit 0 を確かめ、'
+lacks "$mode" '全項目が回答済みのときは、`bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready` を実行して exit 0 を確かめ、'
 lacks "$mode" '6. execute、review、fix は、ASK の `status` が `done` になるまで起動しない。'
 
 exe=skills/ichy-execute/SKILL.md

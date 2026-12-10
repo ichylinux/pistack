@@ -250,7 +250,7 @@ has_text "$choices" '番号以外の自由記述は、セッション行の slug
 has_text "$choices" '件数に上限は設けず、全件出す。' 'ASK 上限'
 has_text "$pick_sec" '`choose` と `busy` では取得しない。ただし ASK の行を選んだときは、どの状態でもその slug を取得する' 'claim の ASK 例外'
 has_text "$gate" 'ASK の行（タスクメモ）を選んだとき（「選択肢の提示」）は、一覧が空かどうかにかかわらず、その ASK に続きを書く。' '序盤ゲート ASK の行（一覧が空）'
-has_text "$gate" 'finalize-ask.sh "<ASK の絶対パス>" --status ready` を実行して exit 0 を確かめ、`判断:` にその ASK の絶対パスを渡して子を起動する' '序盤ゲート ASK の行（全問回答済み）'
+has_text "$gate" '--status ready` か `--status done` を実行し（通常 `ready`）、exit 0 を確かめ、`判断:` にその ASK の絶対パスを渡して子を起動する' '序盤ゲート ASK の行（全問回答済み）'
 has_text "$gate" '（ASK の行を選んだときは、この段を使わず、下の「ASK の行を選んだとき」に従う）' '序盤ゲート 手順4'
 has_text "$pick_sec" 'ASK の行は、保持の有無にかかわらず一覧に出す。' 'ASK busy 一覧'
 has_text "$pick_sec" 'この停止の対象ではなく「選択肢の提示」の規則に従う。' 'ASK choose 停止'
