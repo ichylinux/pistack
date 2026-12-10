@@ -1747,6 +1747,27 @@ for args in "--apply" "--slug waiting --apply"; do
 done
 [[ -f "$d/.pistack/sessions/2025-04-04-waiting-001-ASK.md" ]] || fail "a ready ASK must survive"
 
+# SPEC と解決済み REVIEW と一致する RETRO があっても、同じ slug の ready の ASK はセッションを残す。
+# その ASK を finalize-ask.sh --status done で閉じると、ASK not done の理由が消えて削除対象になる
+d="$tmpd/ask-ready-spec"
+mkdir -p "$d/.pistack/sessions"
+printf '%s\n' '---' 'status: ready' '---' '' '## 質問と回答' '' '### Q-001 q' '- 回答: a' '- 確度: 確定' '' '## わかったこと' \
+  >"$d/.pistack/sessions/2025-01-01-rs-001-ASK.md"
+mk_spec "$d" rs 002 implemented
+mk_seq "$d" rs 003 fixed R-001:high:fixed
+[[ -f "$d/.pistack/retrospecives/2025-01-01-rs-RETRO.md" ]] || fail "fixture should have a matching RETRO"
+out="$(cd "$d" && "$CR" --apply)"
+assert_not_contains "$out" 'DELETE [' "a ready ASK keeps its session with a SPEC"
+[[ "$(printf '%s\n' "$out" | grep -c 'ASK not done (status=ready)')" -eq 3 ]] ||
+  fail "every file of the session names the ready ASK"
+for f in 2025-01-01-rs-001-ASK.md 2025-01-01-rs-002-SPEC.md 2025-01-01-rs-003-REVIEW.md; do
+  [[ -f "$d/.pistack/sessions/$f" ]] || fail "$f must survive while an ASK is ready"
+done
+bash "$ROOT/skills/ichy-ask/scripts/finalize-ask.sh" "$d/.pistack/sessions/2025-01-01-rs-001-ASK.md" --status done >/dev/null
+out="$(cd "$d" && "$CR")"
+assert_not_contains "$out" 'ASK not done' "closing the ready ASK with done removes the keep reason"
+assert_contains "$out" 'DELETE [ASK]' "the closed ASK becomes a delete candidate"
+
 # --- --slug は対象の slug だけを扱う（ASK だけのセッションも含む） ---
 d="$tmpd/slug-filter"
 mkdir -p "$d/.pistack/sessions" "$d/.pistack/retrospecives"

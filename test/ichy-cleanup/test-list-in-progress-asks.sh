@@ -129,6 +129,13 @@ want="$(printf '%s\t%s\t%s\n' \
   2026-12-07 "REVIEWだけのタスク" "$R/2026-12-07-レビューだけ-001-ASK.md")"
 expect_eq "$got" "$want" "ready without a SPEC is listed like in-progress; ready with a SPEC and done are not"
 
+# SPEC の日付が ASK と違っても、同じ slug の SPEC があれば ready は出さない
+L="$tmpd/later/sessions"
+write_ask "$L" "2026-12-09-後日仕様-001-ASK.md" 2026-12-09 "後日に仕様を作ったタスク" ready
+printf -- '---\nstatus: draft\n---\n' >"$L/2026-12-11-後日仕様-002-SPEC.md"
+got="$("$LA" "$L")"
+expect_eq "$got" "" "ready with a SPEC from a later date is not listed"
+
 # --- 引数の誤り ---
 set +e
 "$LA" a b >/dev/null 2>&1
