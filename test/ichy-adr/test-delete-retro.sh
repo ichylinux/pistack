@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# delete-retro.sh の契約テスト。正典へ写し終えた RETRO だけを消し、失敗と対象外は残す。
+# delete-retro.sh の契約テスト。ADR へ写し終えた RETRO だけを消し、失敗と対象外は残す。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -73,7 +73,7 @@ run_delete() {
   set -e
 }
 
-# 引数不足は正典も RETRO も触らない
+# 引数不足は ADR も RETRO も触らない
 run_delete
 [[ "$rc" -eq 2 ]] || fail "missing --docs should exit 2, got $rc"
 
@@ -259,7 +259,7 @@ run_delete --docs "$docs" --dir "$missing"
 [[ "$rc" -eq 0 ]] || fail "missing dir should exit 0, got $rc"
 [[ ! -e "$missing" ]] || fail "missing dir was created"
 
-# 正典が無い、symlink、曖昧なジャンルパスでは消さない
+# ADR ディレクトリが無い、symlink、曖昧なジャンルパスでは消さない
 stay="$tmp/stay/2026-12-04-stay-RETRO.md"
 write_retro "$stay" stay "$(dec D-001 one)"
 apply_new "$docs" xi ADR-001 'stay D-001'
@@ -328,14 +328,14 @@ printf '%s\n' "$out" | grep -qF "deleted: $sk_partial" || fail "skipped delete l
 [[ ! -e "$sk_partial" ]] || fail "evaluated RETRO with a skipped id was kept"
 grep -qF -- '- source: skpartial D-001' "$sk_docs/alpha.md" || fail "clear decision was not written"
 
-# 全決定が不明確なら、正典に1つも書かずにその RETRO を消す
+# 全決定が不明確なら、ADR に1つも書かずにその RETRO を消す
 sk_all="$retro_dir/2026-12-04-skall-RETRO.md"
 write_retro "$sk_all" skall "$(dec D-001 one; printf '\n'; dec D-002 two)"
 run_delete --docs "$sk_docs" --skipped "D-001 D-002" "$sk_all"
 [[ "$rc" -eq 0 ]] || fail "all-skipped RETRO should delete, got $rc: $(cat "$tmp/last.err")"
 [[ ! -e "$sk_all" ]] || fail "fully skipped RETRO was kept"
 
-# 正典ディレクトリが無くても、全決定が --skipped なら評価済みとして消す
+# ADR ディレクトリが無くても、全決定が --skipped なら評価済みとして消す
 sk_nodocs="$retro_dir/2026-12-04-sknodocs-RETRO.md"
 write_retro "$sk_nodocs" sknodocs "$(dec D-001 one)"
 run_delete --docs "$tmp/no-such-canon" --skipped "D-001" "$sk_nodocs"

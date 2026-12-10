@@ -13,7 +13,7 @@ slug: "cleanup"
 - 背景: 削除の責務が2スキルに割れると、どちらが消したか追えなくなる。ASK は従来 cleanup の対象外で、セッション削除後に孤児として残っていた。
 - 決定: retro は保存だけ行い、何も消さない。同じセッションの ASK は cleanup が SPEC / REVIEW と一緒に削除する。未解決セッションの ASK は `KEEP ... <- session unresolved` で残し、明示パスは従来どおり `not a report name` で拒否する。`--keep-latest` / `--keep-superseded` でも解決済みセッションの ASK は残さない。
 - 理由: 削除の入口を1つに保てる。ASK の内容は RETRO に移っている前提を置けるので孤児を残さない。
-- 影響: cleanup の ASK は残す仕様を反転させる。ASK の材料化は retrospective ジャンルの ADR に従う。RETRO の削除は cleanup ではなく ichy-adr が行う（ADR 正典の運用 ADR-011）。
+- 影響: cleanup の ASK は残す仕様を反転させる。ASK の材料化は retrospective ジャンルの ADR に従う。RETRO の削除は cleanup ではなく ichy-adr が行う（ADR の運用 ADR-011）。
 
 ## ADR-002 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする
 

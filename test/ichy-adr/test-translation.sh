@@ -127,8 +127,8 @@ en_readme="$index_docs/en/README.md"
 grep -qF '# ADR index' "$en_readme" || fail "english title"
 grep -qF '| Genre | ADR | Heading | Status | Location |' "$en_readme" || fail "english header"
 grep -qF 'only-english' "$en_readme" || fail "english index missed the translation heading"
-if grep -q '正典' "$en_readme"; then
-  fail "english index contains 正典"
+if grep -qE '正典|原本' "$en_readme"; then
+  fail "english index contains 正典 or 原本"
 fi
 if grep -i -q 'canonical' "$en_readme"; then
   fail "english index contains canonical"
@@ -164,7 +164,7 @@ need 'record-translation.sh' "$ADR_SKILL"
 need '--labels en' "$ADR_SKILL"
 need '設定が無いときは' "$ADR_SKILL"
 need '対象一覧にあるファイルだけを訳す' "$ADR_SKILL"
-need '正典の注記は付けない' "$ADR_SKILL"
+need '原本の注記は付けない' "$ADR_SKILL"
 need 'adr-config.sh' "$SETUP_SKILL"
 need '.pistack/config' "$SETUP_SKILL"
 if grep -E 'Q-[0-9]+|(^|[^A-Za-z])R-[0-9]+' \
