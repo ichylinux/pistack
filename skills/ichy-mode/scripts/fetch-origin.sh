@@ -228,15 +228,32 @@ if [[ "$skip_fetch" -eq 0 ]]; then
   fi
 fi
 
-sym="$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"
-case "$sym" in
-  refs/remotes/origin/*) ;;
-  *) die "origin/HEAD is missing" ;;
-esac
-def="${sym#refs/remotes/origin/}"
-[[ -n "$def" ]] || die "origin/HEAD is missing"
-tip="$(git rev-parse --verify --quiet "${sym}^{commit}" 2>/dev/null || true)"
-[[ -n "$tip" ]] || die "origin/HEAD is missing"
+# origin/HEAD を解決し、sym / def / tip を設定する。解決できなければ非0。
+resolve_origin_head() {
+  sym="$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"
+  case "$sym" in
+    refs/remotes/origin/*) ;;
+    *) return 1 ;;
+  esac
+  def="${sym#refs/remotes/origin/}"
+  [[ -n "$def" ]] || return 1
+  tip="$(git rev-parse --verify --quiet "${sym}^{commit}" 2>/dev/null || true)"
+  [[ -n "$tip" ]] || return 1
+  return 0
+}
+
+# origin/HEAD が無いとき（clone で作られない環境がある）だけ、origin に問い合わせて設定する。
+# fetch を省略した経路でも試す。既にあるときは触らない。
+sym=""
+def=""
+tip=""
+if ! resolve_origin_head; then
+  if ! git symbolic-ref --quiet refs/remotes/origin/HEAD >/dev/null 2>&1 \
+    && ! git show-ref --verify --quiet refs/remotes/origin/HEAD >/dev/null 2>&1; then
+    GIT_TERMINAL_PROMPT=0 git remote set-head origin -a >/dev/null 2>&1 || true
+  fi
+  resolve_origin_head || die "origin/HEAD is missing"
+fi
 
 # 先端が HEAD の祖先でも、sequencer の途中なら先に止める。
 # 祖先なら作業ツリーに触らないので、未コミットより先に成功とする。

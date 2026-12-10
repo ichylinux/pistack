@@ -53,6 +53,7 @@ bash <skill-dir>/scripts/fetch-origin.sh
 
 `<skill-dir>` はこのスキルのディレクトリである。`git fetch origin` は、エージェントセッション ID（ホストごとの env 名は `HOSTS.md` の「セッション ID」に従う）ごとに、その ID で ichy-mode が初めて動くときだけ行う。同じ ID の 2 回目以降は fetch せず、キャッシュされた `origin/HEAD` だけで合わせる判定を行う。ID が取れないとき、または `ICHY_ORIGIN_FORCE_FETCH=1` のときは毎回 fetch する。fetch を省略して祖先側にいるときの stdout は `session-cached` である。
 スクリプトは fetch したあと（または省略したあと）、作業ツリーを既定ブランチ `origin/HEAD` の先端に合わせる。
+`refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから判定を続ける。fetch を省略したときも同じである。既にあるときは触らない。設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。
 先端が HEAD の祖先でないときだけ合わせる。合わせるのは、未コミットの変更が無く、fast-forward かクリーンな checkout で先端に一致するときだけである。未コミットにはステージ済みと未追跡を含む。未追跡の `.pistack` とその配下だけは未コミットにしない。
 先端が HEAD の祖先であるとき（一致を含む）は、rebase / merge / cherry-pick の途中を除き、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index もローカルブランチの ref も動かさない。stdout は `already-aligned` である。
 先端が HEAD の祖先でないときに未コミットがあるときは止める。

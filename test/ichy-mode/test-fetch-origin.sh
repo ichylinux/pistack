@@ -111,6 +111,8 @@ has shared/hosts.md 'CURSOR_SESSION_ID'
 has shared/hosts.md 'PI_SESSION_ID'
 has skills/ichy-mode/SKILL.md 'session-cached'
 has skills/ichy-mode/SKILL.md 'origin/HEAD'
+has skills/ichy-mode/SKILL.md '`refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから判定を続ける。'
+has skills/ichy-mode/SKILL.md '設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。'
 has skills/ichy-mode/SKILL.md '未コミットにはステージ済みと未追跡を含む。'
 has skills/ichy-mode/SKILL.md '現在ブランチが別の名前でも、先端と同じコミットなら動かさない。'
 has skills/ichy-mode/SKILL.md '別ブランチのコミットは消さない。そのブランチに残す。'
@@ -610,34 +612,105 @@ assert_file "$tmpd/stderr.txt" "fetch-origin: refusing nested fetch" "nested std
 assert_eq "$(sha "$WORK" HEAD)" "$head_before" "nested moved HEAD"
 assert_eq "$(sha "$WORK" refs/remotes/origin/main)" "$stale" "nested fetched"
 
-# --- origin/HEAD が無い ------------------------------------------------------
+# --- origin/HEAD が無い: set-head -a で設定して続ける ---------------------
 
-git init -q -b main "$tmpd/nohead/origin"
-ident "$tmpd/nohead/origin"
-printf 'A\n' >"$tmpd/nohead/origin/file.txt"
-git -C "$tmpd/nohead/origin" add file.txt
-git -C "$tmpd/nohead/origin" commit -qm A
-printf 'B\n' >"$tmpd/nohead/origin/file.txt"
-git -C "$tmpd/nohead/origin" commit -qam B
-git init -q -b main "$tmpd/nohead/work"
-ident "$tmpd/nohead/work"
-printf 'Z\n' >"$tmpd/nohead/work/file.txt"
-git -C "$tmpd/nohead/work" add file.txt
-git -C "$tmpd/nohead/work" commit -qm Z
-git -C "$tmpd/nohead/work" remote add origin "$tmpd/nohead/origin"
-git -C "$tmpd/nohead/work" fetch -q origin
+# $1 name. Sets ORIGIN (bare), SEED and WORK. WORK has no origin/HEAD.
 # git 2.48 以降の fetch は既定で origin/HEAD を作る。欠落を見るため消して、再取得でも作らない。
-git -C "$tmpd/nohead/work" config remote.origin.followRemoteHEAD never
-git -C "$tmpd/nohead/work" symbolic-ref -d refs/remotes/origin/HEAD >/dev/null 2>&1 || true
-git -C "$tmpd/nohead/work" symbolic-ref refs/remotes/origin/HEAD >/dev/null 2>&1 \
-  && fail "setup: origin/HEAD should be missing" || true
-head_before="$(sha "$tmpd/nohead/work" HEAD)"
-run_at "$tmpd/nohead/work"
-assert_eq "$run_status" 1 "missing origin/HEAD"
-assert_file "$tmpd/stderr.txt" "fetch-origin: origin/HEAD is missing" "missing origin/HEAD stderr"
-assert_eq "$(sha "$tmpd/nohead/work" HEAD)" "$head_before" "missing origin/HEAD moved HEAD"
-git -C "$tmpd/nohead/work" symbolic-ref refs/remotes/origin/HEAD >/dev/null 2>&1 \
-  && fail "fetch created origin/HEAD" || true
+bare_pair_nohead() {
+  ORIGIN="$tmpd/$1/origin.git"
+  SEED="$tmpd/$1/seed"
+  WORK="$tmpd/$1/work"
+  git init -q --bare -b main "$ORIGIN"
+  git init -q -b main "$SEED"
+  ident "$SEED"
+  printf 'base\n' >"$SEED/file.txt"
+  git -C "$SEED" add file.txt
+  git -C "$SEED" commit -qm base
+  git -C "$SEED" remote add origin "$ORIGIN"
+  git -C "$SEED" push -q origin main
+  git clone -q "$ORIGIN" "$WORK"
+  ident "$WORK"
+  git -C "$WORK" config remote.origin.followRemoteHEAD never
+  git -C "$WORK" symbolic-ref -d refs/remotes/origin/HEAD >/dev/null 2>&1 || true
+  git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD >/dev/null 2>&1 \
+    && fail "setup: origin/HEAD should be missing" || true
+}
+
+seed_advance() {
+  printf '%s\n' "$1" >"$SEED/file.txt"
+  git -C "$SEED" commit -qam "$1"
+  git -C "$SEED" push -q origin main
+}
+
+bare_pair_nohead nohead
+seed_advance nohead-B
+run_at "$WORK"
+assert_eq "$run_status" 0 "missing origin/HEAD recovers"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "missing origin/HEAD recover stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "missing origin/HEAD recover wrote stderr"
+assert_eq "$(git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD)" "refs/remotes/origin/main" \
+  "missing origin/HEAD should be set to origin/main"
+assert_eq "$(sha "$WORK" HEAD)" "$(git -C "$ORIGIN" rev-parse main)" "missing origin/HEAD recover missed the tip"
+
+# 既に揃っているときも、欠落していれば設定して already-aligned。
+bare_pair_nohead nohead-aligned
+run_at "$WORK"
+assert_eq "$run_status" 0 "missing origin/HEAD aligned"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "missing origin/HEAD aligned stdout"
+assert_eq "$(git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD)" "refs/remotes/origin/main" \
+  "missing origin/HEAD aligned should be set"
+
+# origin の HEAD が無いブランチを指すと set-head -a は既定ブランチを決められない。従来どおり止める。
+bare_pair_nohead nohead-unknown
+git -C "$ORIGIN" symbolic-ref HEAD refs/heads/gone
+seed_advance nohead-unknown-B
+head_before="$(sha "$WORK" HEAD)"
+run_at "$WORK"
+assert_eq "$run_status" 1 "unresolvable origin/HEAD"
+assert_file "$tmpd/stderr.txt" "fetch-origin: origin/HEAD is missing" "unresolvable origin/HEAD stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "unresolvable origin/HEAD wrote stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "unresolvable origin/HEAD moved HEAD"
+assert_eq "$(branch_of "$WORK")" "main" "unresolvable origin/HEAD moved branch"
+git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD >/dev/null 2>&1 \
+  && fail "unresolvable origin/HEAD created origin/HEAD" || true
+
+# 既にある origin/HEAD は書き換えない。
+bare_pair_nohead head-kept
+git -C "$SEED" push -q origin main:other
+git -C "$WORK" fetch -q origin
+git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/other
+run_at "$WORK"
+assert_eq "$run_status" 0 "existing origin/HEAD"
+assert_eq "$(git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD)" "refs/remotes/origin/other" \
+  "existing origin/HEAD should not be reset"
+
+# fetch を省略した経路でも、欠落していれば設定する。
+sess_head_tmp="$(mktemp -d)"
+bare_pair_nohead nohead-sess
+git -C "$WORK" remote set-head origin -a >/dev/null
+run_at_with_env "$WORK" TMPDIR="$sess_head_tmp" CURSOR_SESSION_ID=test-session-nohead
+assert_eq "$run_status" 0 "nohead session first run"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "nohead session first run stdout"
+git -C "$WORK" symbolic-ref -d refs/remotes/origin/HEAD
+run_at_with_env "$WORK" TMPDIR="$sess_head_tmp" CURSOR_SESSION_ID=test-session-nohead
+assert_eq "$run_status" 0 "nohead session cached recovers"
+assert_file "$tmpd/stdout.txt" "fetch-origin: session-cached" "nohead session cached stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "nohead session cached wrote stderr"
+assert_eq "$(git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD)" "refs/remotes/origin/main" \
+  "nohead session cached should set origin/HEAD"
+
+# 到達できない origin では設定できない。従来どおり止め、作業ツリーは動かさない。
+git -C "$WORK" symbolic-ref -d refs/remotes/origin/HEAD
+git -C "$WORK" remote set-url origin "$tmpd/nohead-sess/unreachable.git"
+head_before="$(sha "$WORK" HEAD)"
+run_at_with_env "$WORK" TMPDIR="$sess_head_tmp" CURSOR_SESSION_ID=test-session-nohead
+assert_eq "$run_status" 1 "unreachable origin/HEAD"
+assert_file "$tmpd/stderr.txt" "fetch-origin: origin/HEAD is missing" "unreachable origin/HEAD stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "unreachable origin/HEAD wrote stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "unreachable origin/HEAD moved HEAD"
+git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD >/dev/null 2>&1 \
+  && fail "unreachable origin/HEAD created origin/HEAD" || true
+rm -rf "$sess_head_tmp"
 
 # --- コミットの無い既定ブランチ ----------------------------------------------
 
