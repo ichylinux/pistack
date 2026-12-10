@@ -14,6 +14,8 @@ export GIT_AUTHOR_EMAIL=t@example.com
 export GIT_COMMITTER_NAME=t
 export GIT_COMMITTER_EMAIL=t@example.com
 unset ICHY_MODE_SUBAGENT || true
+# 既定の経路は commit-mode none で固定する。pr の経路は個別に ICHY_COMMIT_MODE=pr を渡す。
+export ICHY_COMMIT_MODE=none
 
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
@@ -1252,5 +1254,131 @@ assert_eq "$run_status" 0 "other session refetches"
 assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "other session stdout"
 assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "other session should catch up"
 rm -rf "$sess_tmp"
+
+# --- commit-mode が pr: 作業ブランチに留まり、先端を取り込む -------------------
+
+has skills/ichy-mode/SKILL.md '`scripts/commit-mode.sh` が `pr` のとき（クラウド環境）は、前の2文の checkout をしない。'
+has skills/ichy-mode/SKILL.md '作業ブランチに留まり、先端をそのブランチへ取り込む。'
+has skills/ichy-mode/SKILL.md '衝突したら取り込みを取り消し、`merge conflict` で止める。'
+has docs/adr/origin-sync.md 'クラウド環境では作業ブランチに留まり、既定ブランチを取り込む'
+
+run_pr() {
+  run_at_with_env "$1" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=pr
+}
+
+# 分岐した作業ブランチには、マージコミットで取り込む。
+pair pr-merge
+git -C "$WORK" switch -q -c work
+printf 'w\n' >"$WORK/w.txt"
+git -C "$WORK" add w.txt
+git -C "$WORK" commit -qm w
+work_before="$(sha "$WORK" work)"
+main_before="$(sha "$WORK" main)"
+advance pr-remote 'pr-remote'
+run_pr "$WORK"
+assert_eq "$run_status" 0 "pr merge"
+assert_file "$tmpd/stdout.txt" "fetch-origin: merge" "pr merge stdout"
+[[ ! -s "$tmpd/stderr.txt" ]] || fail "pr merge wrote stderr"
+assert_eq "$(branch_of "$WORK")" "work" "pr merge should stay on work"
+assert_eq "$(sha "$WORK" main)" "$main_before" "pr merge moved main"
+git -C "$WORK" merge-base --is-ancestor "$work_before" HEAD || fail "pr merge lost work commit"
+git -C "$WORK" merge-base --is-ancestor "$(sha "$ORIGIN" HEAD)" HEAD || fail "pr merge did not take in tip"
+assert_eq "$(cat "$WORK/file.txt")" "pr-remote" "pr merge file.txt"
+assert_eq "$(git -C "$WORK" status --porcelain)" "" "pr merge left changes"
+
+# 作業ブランチが先端の祖先なら fast-forward する。
+pair pr-ff
+git -C "$WORK" switch -q -c work
+main_before="$(sha "$WORK" main)"
+advance pr-ff-remote 'pr-ff-remote'
+run_pr "$WORK"
+assert_eq "$run_status" 0 "pr ff"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "pr ff stdout"
+assert_eq "$(branch_of "$WORK")" "work" "pr ff should stay on work"
+assert_eq "$(sha "$WORK" work)" "$(sha "$ORIGIN" HEAD)" "pr ff should move work to tip"
+assert_eq "$(sha "$WORK" main)" "$main_before" "pr ff moved main"
+
+# 衝突したら取り込みを取り消し、何も動かさない。
+pair pr-conflict
+git -C "$WORK" switch -q -c work
+printf 'mine\n' >"$WORK/file.txt"
+git -C "$WORK" commit -qam mine
+work_before="$(sha "$WORK" work)"
+main_before="$(sha "$WORK" main)"
+advance pr-conflict-remote 'theirs'
+run_pr "$WORK"
+assert_eq "$run_status" 1 "pr conflict"
+assert_file "$tmpd/stderr.txt" "fetch-origin: merge conflict" "pr conflict stderr"
+[[ ! -s "$tmpd/stdout.txt" ]] || fail "pr conflict wrote stdout"
+assert_eq "$(branch_of "$WORK")" "work" "pr conflict should stay on work"
+assert_eq "$(sha "$WORK" HEAD)" "$work_before" "pr conflict moved HEAD"
+assert_eq "$(sha "$WORK" main)" "$main_before" "pr conflict moved main"
+assert_eq "$(git -C "$WORK" status --porcelain)" "" "pr conflict left changes"
+[[ ! -f "$WORK/.git/MERGE_HEAD" ]] || fail "pr conflict left MERGE_HEAD"
+assert_eq "$(cat "$WORK/file.txt")" "mine" "pr conflict changed file.txt"
+
+# 未コミットがあれば従来どおり止める。
+pair pr-dirty
+git -C "$WORK" switch -q -c work
+printf 'w\n' >"$WORK/w.txt"
+git -C "$WORK" add w.txt
+git -C "$WORK" commit -qm w
+work_before="$(sha "$WORK" work)"
+printf 'dirty\n' >>"$WORK/w.txt"
+advance pr-dirty-remote 'pr-dirty-remote'
+run_pr "$WORK"
+assert_eq "$run_status" 1 "pr dirty"
+assert_file "$tmpd/stderr.txt" "fetch-origin: uncommitted changes" "pr dirty stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$work_before" "pr dirty moved HEAD"
+
+# 先端が祖先なら従来どおり already-aligned。
+pair pr-ahead
+git -C "$WORK" switch -q -c work
+printf 'w\n' >"$WORK/w.txt"
+git -C "$WORK" add w.txt
+git -C "$WORK" commit -qm w
+work_before="$(sha "$WORK" work)"
+run_pr "$WORK"
+assert_eq "$run_status" 0 "pr ahead"
+assert_file "$tmpd/stdout.txt" "fetch-origin: already-aligned" "pr ahead stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$work_before" "pr ahead moved HEAD"
+
+# 既定ブランチ上では従来どおり fast-forward。
+pair pr-main
+advance pr-main-remote 'pr-main-remote'
+run_pr "$WORK"
+assert_eq "$run_status" 0 "pr main"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "pr main stdout"
+assert_eq "$(branch_of "$WORK")" "main" "pr main should stay on main"
+assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "pr main should reach tip"
+
+# commit-mode が判定できないときは止め、何も動かさない。
+pair pr-bad-mode
+git -C "$WORK" switch -q -c work
+head_before="$(sha "$WORK" HEAD)"
+advance pr-bad-remote 'pr-bad-remote'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=bogus
+assert_eq "$run_status" 1 "bad commit-mode"
+assert_file "$tmpd/stderr.txt" "fetch-origin: commit-mode failed" "bad commit-mode stderr"
+assert_eq "$(branch_of "$WORK")" "work" "bad commit-mode switched branch"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "bad commit-mode moved HEAD"
+
+# ICHY_COMMIT_MODE が無くても、commit-mode.sh が pr を返す環境では作業ブランチに留まる。
+pair pr-remote-env
+git -C "$WORK" switch -q -c work
+advance pr-env-remote 'pr-env-remote'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID -u ICHY_COMMIT_MODE -u CURSOR_AGENT CLAUDE_CODE_REMOTE=true
+assert_eq "$run_status" 0 "remote env"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "remote env stdout"
+assert_eq "$(branch_of "$WORK")" "work" "remote env should stay on work"
+
+# none では従来どおり既定ブランチへ checkout する（pr の経路と対になる）。
+pair none-checkout
+git -C "$WORK" switch -q -c work
+advance none-remote 'none-remote'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=none CLAUDE_CODE_REMOTE=true
+assert_eq "$run_status" 0 "none checkout"
+assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "none checkout stdout"
+assert_eq "$(branch_of "$WORK")" "main" "none checkout should switch to main"
 
 echo "test-fetch-origin: OK"

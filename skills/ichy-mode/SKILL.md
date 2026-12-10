@@ -67,6 +67,7 @@ detached で先端が祖先でないときは止める。stderr は `detached HE
 現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。
 現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、そのブランチの ref を動かさず、クリーンな checkout で先端に合わせる。
 そのとき、ローカルの既定ブランチが fast-forward できないときは、その ref を動かさず、作業ツリーだけを先端にする。
+`scripts/commit-mode.sh` が `pr` のとき（クラウド環境）は、前の2文の checkout をしない。現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward し（stdout `fast-forward`）、できなければマージコミットを作る（stdout `merge`）。既定ブランチの ref は動かさない。衝突したら取り込みを取り消し、`merge conflict` で止める。commit-mode が判定できないときは `commit-mode failed` で止める。
 
 exit 0 以外は止める。子は起動しない。作業ツリーは動かさない。
 origin が無い、git リポジトリでない、fetch が失敗した、先端が HEAD の祖先でないときに未コミットがある、合わせられない、も同じである。

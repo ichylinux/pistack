@@ -95,3 +95,13 @@ slug: "origin-sync"
 - 理由: セッションの最初に一度リモートと握り合わせれば、同じエージェントセッションの連続呼び出しで毎回 fetch する必要はない。
 - 影響: `fetch-origin.sh` と SKILL.md の origin 節・契約テスト。`ICHY_ORIGIN_FORCE_FETCH=1` で毎回 fetch に戻せる。
 
+## ADR-010 クラウド環境では作業ブランチに留まり、既定ブランチを取り込む
+
+- id: ADR-010
+- status: accepted
+- source: 決定的判断のツール化レビュー
+- 背景: クラウド環境（commit-mode が pr）は、環境が指定した作業ブランチで作業し、そのブランチを push して PR を作る。起動時の取得が既定ブランチへ checkout すると、以後の作業とコミットが作業ブランチから外れ、既定ブランチへ直接積まれうる。
+- 決定: `scripts/commit-mode.sh` が `pr` のとき、現在ブランチが既定ブランチでなく先端が HEAD の祖先でないときは checkout しない。作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward（`fast-forward`）、できなければマージコミット（`merge`）。既定ブランチの ref は動かさない。衝突したら取り込みを取り消し、`merge conflict` で止める。`none` と、既定ブランチ上・detached・未コミット・sequencer 途中の扱いは従来どおり。commit-mode が判定できないときは `commit-mode failed` で止める。
+- 理由: 取得の意図は最新の既定ブランチを取り込むことで、どのブランチで作業するかを変えることではない。クラウド環境のブランチ指定と両立させる。
+- 影響: `fetch-origin.sh` は自分の位置から `scripts/commit-mode.sh` を呼ぶ（無いときは `none`）。stdout に `merge` が増える。契約テストは既定を `ICHY_COMMIT_MODE=none` に固定し、`pr` の経路を別に検証する。
+
