@@ -129,9 +129,12 @@ Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧�
 - pi の列の要素: 要素は `provider/model` である。model は最初の `/` の後ろ全部で、`@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。プールは effort を持たない。既存の `x@high` のような要素も、`@high` まで含めてモデル ID として読む。`get <role> pool` と、プールから決まる `get <role> provider` / `model`、`launch` は、`pi --list-models` に無い要素を外して返す（順序は保つ。`set --check` は要素の実在で拒否しない）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は、列が無いものとして扱う。列が無いロールは、今までどおり単一値（pi は `provider` / `model` / `thinking`、Cursor は `cursor_model`、Claude Code は `claude_model`）を使う。
 - 一次: 列の先頭が一次（既定）である。`get <role> cursor_model` / `claude_model` は、列があるとき先頭を返す。
 - 選び方: 難易度の判断は PdM が行う（スクリプトはしない）。列の中から1件を選ぶ。判断が付かないとき、または列を読めないときは先頭（保存値）。列の外のモデルは選ばない。判断の手順は ichy-mode の SKILL.md にある。
+- サブスク優先（3ホスト共通）: 同程度の強さならサブスクの要素を選ぶ。強さの比較は PdM の判断であり、順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。課金種別は `bash <ichy-mode-dir>/scripts/model-billing.sh <provider> [--auth <path>]` が stdout に `subscription` か `payg` を1行で返す（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス）。0 以外で終わったとき（2: 引数誤り、3: auth.json が読めない・壊れている・python3 が無い）は stdout に何も出さないので、課金種別を使わず従来どおり選ぶ。
+- 課金種別の推定: 既知サブスク provider 表にある provider は、auth.json に関係なく `subscription`。表は pi の `docs/subscriptions.md` の一覧すべて（`openai` / `openai-codex` / `github-copilot` / `google-ai-ultra` / `kimi-coding` / `meta` / `xai` / `opencode-go` / `zai` / `zai-coding-cn` / `qwen-token-plan` / `qwen-token-plan-cn` / `qwen-token-plan-individual` / `qwen-token-plan-individual-cn` / `xiaomi-token-plan-ams` / `xiaomi-token-plan-sgp` / `xiaomi-token-plan-cn`）と `claude-code` / `cursor` である。`commandcode` は表に無いので、`api_key` なら payg である。表に無い provider は auth.json で決め、そのエントリの `type` が `oauth` なら `subscription`、それ以外・エントリ無し・auth.json が無いときは `payg`。auth.json は `--auth`、無ければ `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json`。読むのは `type` だけで、鍵は出さない。
+- slug プール: Cursor / Claude Code の slug プールは、全要素が同じ課金種別とみなす。`model-billing.sh` を呼ばず、実質は従来の難易度だけの選択になる。
 - エフォート: 選んだ1件のあと、「子起動時のエフォート」と同じく、その起動だけ難易度でエフォートを替える（上限 `high`）。
 - ADR との関係: `docs/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、列の中から選ぶ場合に限って変わる。列の外のモデルは選ばない。ADR の文言は PdM が `ichy-adr` で更新する。
-- arena との関係: arena の候補は、従来どおり列の先頭3件（pi は `implementer_pool`、Cursor は `implementer_cursor_pool`）。judge の選び方も変えない。Claude Code は arena を起動しない。
+- arena との関係: arena の候補は、従来どおり列の先頭3件（pi は `implementer_pool`、Cursor は `implementer_cursor_pool`）を既定とする。サブスク優先は候補にも当てはまる。列にサブスクと payg が混ざるときだけ、PdM は先頭3件の payg の要素を列の残りにある同程度の強さのサブスクの要素に入れ替え、`arena.sh prepare` / `candidates` に `--pick "<要素>,<要素>[,<要素>]"` で渡す。`--pick` の要素は列の中にあり、重複せず、件数は `min(3, 列の件数)` でなければならず、違反は exit 1（worktree もブランチも作らない）。judge の選び方は変えない（親と別 provider の制約が優先）。Claude Code は arena を起動しない。
 
 ## arena
 
@@ -139,7 +142,7 @@ arena の候補の列、judge の選び方、子の起動の仕方はホスト�
 
 | ホスト | 候補の列 | judge の選び方 | 候補・子の起動 | arena |
 | --- | --- | --- | --- | --- |
-| pi | `[pi]` の `implementer_pool`（先頭3件） | `reviewer_pool` のうち `PI_PROVIDER` と違う provider の最初のエントリ | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
+| pi | `[pi]` の `implementer_pool`（先頭3件。`--pick` で入れ替え） | `reviewer_pool` のうち `PI_PROVIDER` と違う provider の最初のエントリ | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
 | cursor | `[cursor]` の `implementer_cursor_pool`（slug の列、先頭3件） | `[cursor]` の `reviewer_cursor_pool` のうち、親の slug（`--parent`、無ければ `[pdm]` の `cursor_model`）と vendor が違う最初の slug | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
 | claude | なし | なし。Claude Code のモデルは全部 Anthropic なので、別ベンダーの judge が存在しない | — | 起動しない（exit 3） |
 
@@ -154,7 +157,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 `ichy-mode` の SKILL.md の手順 0〜9 のうち、3〜7 を次に置き換える。0 と 2 は `--parent` を付け、1・8・9 は SKILL.md のとおり。親の slug は `[pdm]` の `cursor_model`、または起動に使った親のモデル slug（`--parent`）。`arena.sh` の `frame` / `fanout` / `judge` / `graft` は cursor では exit 1 になる。
 
 - C0（手順 0）: `arena.sh pick-judge --parent <親 slug>`。出力の `model=` が judge の slug。exit 3 なら止める。
-- C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug>`。
+- C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug>`。slug プールは全要素が同じ課金種別なので、`--pick` は付けない（先頭3件）。
 - C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `ichy-retrospective`、`model`: `ichy-models.sh get techlead cursor_model` の値。未設定なら省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md の絶対パス> before anything else.`。
 - C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `ichy-execute`、`model`: その行の slug、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「サブエージェントを起動しない」。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
 - C5（手順 4 の判定と 5）: 全候補の Task が戻るまで待つ（全件の完了通知を受けるまで collect しない）。戻ったあと `bash <skill-dir>/scripts/arena.sh verify-main --run <dir>` を実行する。exit 0（`main=unchanged`）のときだけ先へ進む。exit 1（`main=changed` と変わった項目）なら候補が主作業ツリーに書いたので、`collect` と `finish` だけ行って回帰で人に返して止める。PdM は自分で比べない。失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いときである。1件でも失敗の戻りなら、SKILL.md の手順 4 のとおり 6 と 7 を行わず、`collect` と `finish` で止める。全部戻ったら `arena.sh collect --run <dir>`。
@@ -272,7 +275,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。
 
-代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。サブスクを先に並べるかは設定する人の責任である。pistack は auth.json や価格の有無から推定しない。
+代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。代替列でも、サブスクを先に採る（「難易度でプールから選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
 設定例（実在のモデル ID ではない）:
 
@@ -296,6 +299,8 @@ bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|s
 stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` を命令の前置で付ける。後続の子へ export しない。`models.conf` は書き換えない。stdout が `inherit` のときは、provider と model の明示 env をその1回に付けない。thinking は、失敗した起動に渡した段を維持する。候補が対応しない段のときだけ、stdout の thinking は丸めた段である。難易度は選び直さない。
 
 終了コード: `0` 採用 / `1` 代替列が未設定 / `2` 引数か値の誤り / `3` 前提不足（`pi --list-models` か python3）/ `4` 停止。0 以外は再起動しない。`4` は候補なしの停止、`1` / `2` / `3` は失敗として stderr を報告して止まる。
+
+サブスクの先取り: 列の最初の `inherit` より前にある具体候補を一度見て、失敗モデルと同じ provider でなく、下の飛ばす規則（除外・一覧・同 base id・価格）に当たらず、`model-billing.sh` が `subscription` を返す最初の候補があれば、それを採用する。課金種別が判定できない候補は payg として扱う。失敗モデルの価格が判定不能なら先取りしない。`--auth <path>` は `model-billing.sh` に渡る。先取りで決まらなければ、次の規則で選ぶ。
 
 規則は列の上からである。inherit なら採用する。解決した provider と model の文字列が失敗モデルと両方一致するなら停止し、後ろの候補は見ない。`pi --list-models` に無い具体候補は飛ばす（1行目は見出し）。同じ provider で base id が同じ変種は飛ばす。base id は末尾の `@256k` / `@500k` / `@300k` / `@1m` / `-fast` / `:fast` / `:slow` / `:free` を繰り返し除いたものである。失敗モデルの output 単価が 0 か欠損なら、残りは判定不能で inherit に落ちる。価格ファイルに無い provider も欠損なので、その失敗では具体候補を選ばない。候補の output が 0 か欠損なら飛ばす。`|候補 - 失敗| / 失敗 >= 0.5` なら飛ばす。それ以外は採用する。全部飛んだら inherit。その inherit の解決が失敗モデルと同じ、または inherit を除外済みなら停止する。
 

@@ -8,6 +8,7 @@
 #       [--effort <level>]
 #       [--exclude <provider/model|inherit>]... [--state <file>]
 #       [--models-store <path>] [--cursor-list <path>] [--list-models <path>]
+#       [--auth <path>]
 #   quota-fallback.sh clear --state <file>
 #
 # --state <file> keeps the exclusions of one launch sequence (one child step)
@@ -43,6 +44,12 @@
 # base id (@256k, @500k, @300k, @1m, a trailing -fast, and :fast, :slow,
 # :free stripped repeatedly), its output price is 0 or missing, or
 # |candidate-failed|/failed >= 0.5.
+# Subscription first: before the list order above, the concrete candidates
+# in front of the first inherit entry are scanned once, and the first one
+# that model-billing.sh calls subscription and that passes every skip rule
+# above is adopted. When none does, the list order above decides. A
+# candidate whose billing cannot be read counts as payg. --auth is passed to
+# model-billing.sh.
 # A failed output price of 0 or missing, including a provider the price
 # file does not contain, makes the rest of the list inherit.
 # Prices come from models-store.json cost.output. Effort stays as --effort
@@ -337,7 +344,7 @@ price_too_far() {
 
 cmd_select() {
   local role="" failed_provider="" failed_model="" resolved_provider="" resolved_model=""
-  local effort="" models_store="" cursor_list="" list_path=""
+  local effort="" models_store="" cursor_list="" list_path="" auth_path=""
   local -a excludes=()
   local state_file=""
   local script_dir models_sh fallback rest entry prov model ex
@@ -445,6 +452,16 @@ cmd_select() {
         ;;
       --list-models=*)
         list_path="${1#*=}"
+        shift
+        ;;
+      --auth)
+        [[ $# -ge 2 && -n "$2" ]] || die "--auth needs a value"
+        auth_path="$2"
+        shift 2
+        ;;
+      --auth=*)
+        auth_path="${1#*=}"
+        [[ -n "$auth_path" ]] || die "--auth needs a value"
         shift
         ;;
       -h | --help)
@@ -662,6 +679,63 @@ cmd_select() {
     fi
     failed_price="$(printf '%s\n' "$got" | sed -n '1p')"
   }
+
+  is_subscription() { # <provider>
+    local kind
+    local -a billing_args=("$1")
+    if [[ -n "$auth_path" ]]; then
+      billing_args+=(--auth "$auth_path")
+    fi
+    kind="$(bash "$script_dir/model-billing.sh" "${billing_args[@]}" 2>/dev/null)" || return 1
+    [[ "$kind" == "subscription" ]]
+  }
+
+  # Subscription first: the concrete entries in front of the first inherit.
+  # Anything this pass cannot settle is left to the list-order pass below.
+  rest="$fallback"
+  while [[ -n "$rest" ]]; do
+    entry="$(trim "${rest%%,*}")"
+    if [[ "$rest" == *","* ]]; then
+      rest="${rest#*,}"
+    else
+      rest=""
+    fi
+    [[ "$entry" != "inherit" ]] || break
+    [[ "$entry" == */* ]] || continue
+    prov="${entry%%/*}"
+    model="${entry#*/}"
+    check_token "$prov" || continue
+    check_token "$model" || continue
+    if is_excluded "$prov/$model" || ! in_list "$prov" "$model" || is_same_variant "$prov" "$model"; then
+      continue
+    fi
+    # Same provider shares the usage limit that just hit; leave it to list order.
+    [[ "$prov" != "$failed_provider" ]] || continue
+    load_failed_price
+    if price_undecidable "$failed_price"; then
+      break
+    fi
+    is_subscription "$prov" || continue
+    if ! facts="$(read_facts "$prov" "$model")"; then
+      printf 'quota-fallback: cannot read model facts\n' >&2
+      exit 3
+    fi
+    cand_price="$(printf '%s\n' "$facts" | sed -n '1p')"
+    cand_levels="$(printf '%s\n' "$facts" | sed -n '2p')"
+    if price_undecidable "$cand_price" || price_too_far "$cand_price" "$failed_price"; then
+      continue
+    fi
+    thinking="$(round_effort "$effort" "$cand_levels")"
+    if [[ -n "$thinking" ]] && ! is_level "$thinking"; then
+      die "unsafe effort"
+    fi
+    state_add chosen "$prov/$model"
+    printf 'provider=%s\n' "$prov"
+    printf 'model=%s\n' "$model"
+    printf 'thinking=%s\n' "$thinking"
+    state_attempt
+    exit 0
+  done
 
   rest="$fallback"
   while true; do

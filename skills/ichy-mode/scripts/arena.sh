@@ -2,9 +2,9 @@
 # arena: run up to three implementer candidates in parallel for one change,
 # judge them once, and graft the good parts into the main work tree once.
 #
-#   arena.sh candidates                     list the implementer pool (first 3), one per line
+#   arena.sh candidates [--pick <list>]     list the implementer pool (first 3), one per line
 #   arena.sh pick-judge [--parent <slug>]   print provider= model= thinking= of the cross-provider reviewer
-#   arena.sh prepare [--cwd <dir>] [--parent <slug>]   make worktrees and branches; prints run=<dir>
+#   arena.sh prepare [--cwd <dir>] [--parent <slug>] [--pick <list>]   make worktrees and branches; prints run=<dir>
 #                                           (checks the pool and the judge first; exit 1 / 3 create nothing)
 #   arena.sh frame   --run <dir> --arena <file> --title <t> [--review <file>]
 #   arena.sh task    frame|judge|graft --run <dir> --arena <file> ...   print the task text (Task / Agent hosts)
@@ -23,7 +23,10 @@
 # line per item that differs; a missing snapshot is an error (exit 1).
 #
 # Pool: `ichy-models.sh get implementer pool` gives the candidates (provider/model, an @ is
-# part of the model id; entries pi does not list are already dropped; first 3). At least two entries are needed. Judge: the first `reviewer` pool entry whose
+# part of the model id; entries pi does not list are already dropped; first 3). At least two entries are needed.
+# --pick "<entry>,<entry>[,<entry>]" replaces the first 3 with the caller's choice, in that
+# order: every entry must be in the pool, none repeated, and the count must be min(3, pool size).
+# Otherwise exit 1 (prepare creates nothing). Judge: the first `reviewer` pool entry whose
 # provider differs from PI_PROVIDER. None means exit 3 (arena does not run).
 # Each step is one dispatch.sh call. frame / judge / graft run in the foreground; fanout
 # starts candidates with `dispatch.sh --async` and waits for all of them.
@@ -45,7 +48,7 @@ die() {
 }
 
 usage() {
-  sed -n '2,27p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,30p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # pool_entries <role>: prints the pool entries, one per line (none when unset)
@@ -119,9 +122,10 @@ parts_of_entry() {
   entry_parts "$1"
 }
 
-# candidate_entries: the first MAX_CANDIDATES implementer entries; needs two or more
+# candidate_entries [pick]: the first MAX_CANDIDATES implementer entries, or the
+# entries named in pick (comma-separated, checked against the pool); needs two or more
 candidate_entries() {
-  local list total=0 n=0 e
+  local pick="${1:-}" list total=0 n=0 e want seen p
   list="$(pool_entries implementer)"
   [[ -n "$list" ]] || die "implementer_pool has no entries (arena needs two or more)"
   while IFS= read -r e; do
@@ -129,6 +133,22 @@ candidate_entries() {
     total=$((total + 1))
   done <<<"$list"
   [[ "$total" -ge 2 ]] || die "implementer_pool has $total entry (arena needs two or more)"
+  if [[ -n "$pick" ]]; then
+    want="$total"
+    [[ "$want" -le "$MAX_CANDIDATES" ]] || want="$MAX_CANDIDATES"
+    seen=$'\n'
+    while IFS= read -r p; do
+      p="$(printf '%s' "$p" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+      [[ -n "$p" ]] || die "--pick has an empty entry"
+      printf '%s\n' "$list" | grep -qxF -- "$p" || die "--pick entry is not in implementer_pool: $p"
+      [[ "$seen" != *$'\n'"$p"$'\n'* ]] || die "--pick repeats an entry: $p"
+      seen="$seen$p"$'\n'
+      n=$((n + 1))
+    done < <(printf '%s\n' "$pick" | tr ',' '\n')
+    [[ "$n" -eq "$want" ]] || die "--pick has $n entries (expected $want)"
+    printf '%s' "${seen#$'\n'}"
+    return 0
+  fi
   while IFS= read -r e; do
     [[ -n "$e" ]] || continue
     n=$((n + 1))
@@ -225,7 +245,8 @@ parse_opts() { # <allowed names...> -- "$@"; sets OPT_<NAME> variables
 
 cmd_candidates() {
   require_arena_host
-  candidate_entries
+  parse_opts pick -- "$@"
+  candidate_entries "${OPT_pick:-}"
 }
 
 cmd_pick_judge() {
@@ -236,17 +257,19 @@ cmd_pick_judge() {
 
 cmd_prepare() {
   require_arena_host
-  parse_opts cwd parent -- "$@"
-  local cwd="${OPT_cwd:-$PWD}" repo run runid n e prov model thinking branch wt base
+  parse_opts cwd parent pick -- "$@"
+  local cwd="${OPT_cwd:-$PWD}" repo run runid n e prov model thinking branch wt base picked
   local -a entries
   [[ -d "$cwd" ]] || die "not a directory: $cwd"
   repo="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)" || die "not a git work tree: $cwd"
   git -C "$repo" rev-parse --verify -q HEAD >/dev/null || die "no HEAD commit in $repo"
   # Check the pool and the cross-provider judge before creating anything.
   entries=()
+  # A rejected --pick must stop prepare, so the list is read in this shell, not a process substitution.
+  picked="$(candidate_entries "${OPT_pick:-}")" || exit 1
   while IFS= read -r e; do
     [[ -n "$e" ]] && entries+=("$e")
-  done < <(candidate_entries)
+  done <<<"$picked"
   [[ ${#entries[@]} -ge 2 ]] || exit 1
   pick_judge "${OPT_parent:-}" >/dev/null || exit 3
   base="$(git -C "$repo" rev-parse --verify HEAD)"

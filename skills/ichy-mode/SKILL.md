@@ -29,7 +29,7 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
 
 ## モデルとホスト
 
-子（実装者・レビューワ）のモデルの族と provider は `ichy-setup` のロール設定に従う。ロールにプール（候補の列）があれば、子を起動するたびに、その列の中から難易度で1件を選ぶ（列の外は選ばない。判断が付かないときは先頭）。エフォートは保存値を既定にし、子を起動する手順でその起動だけ替える。解決の優先順と、ホストごとのフィールド名と、選んだエフォートの渡し方は `HOSTS.md` を見る。
+子（実装者・レビューワ）のモデルの族と provider は `ichy-setup` のロール設定に従う。ロールにプール（候補の列）があれば、子を起動するたびに、その列の中から難易度で1件を選ぶ（列の外は選ばない。同程度の強さならサブスクの要素を選ぶ。判断が付かないときは先頭）。エフォートは保存値を既定にし、子を起動する手順でその起動だけ替える。解決の優先順と、ホストごとのフィールド名と、選んだエフォートの渡し方は `HOSTS.md` を見る。
 
 - ロール対応: `execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。`pdm` はこのプロセス自身。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
@@ -198,6 +198,7 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
    - ホスト判定・子の起動方法・`model` の渡し方は `HOSTS.md` に従う。同じステップで複数ホストは使わない。ホスト判定は、最初の子を起動する前に `bash <ichy-setup-dir>/scripts/ichy-models.sh host` を1回実行し、その1行の出力を使う（`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パス）。env の表を手で評価しない。
    - 子を起動するとき、保存されたエフォートがあっても、その起動に固定しない。保存値は、その子として普通の難易度のときの既定である。対象は `execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけである。ロール名だけではエフォートを決めない。その起動の中身で親が難易度を判断し、エフォートだけを選ぶ。モデルの族と provider は変えない（プールの列の中から選ぶ場合を除く）。`models.conf` は書き換えない。
    - 子を起動する直前に、ロールのプールを読む。pi は `ichy-models.sh get <role> pool`、Cursor は `get <role> cursor_pool`、Claude Code は `get <role> claude_pool` を使う（未設定は exit 1）。列があれば、その列の中から、この起動の難易度で1件を選ぶ。判断が付かないとき、または列を読めないときは先頭（保存値）を使う。列の外のモデルは選ばない。列が無いロールは単一値を使う。`pdm` は列を持たない。選んだ1件を、その起動に渡す値にする（pi は `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL`、Cursor / Claude Code は Task / `Agent` の `model`）。列の要素の `@` はモデル ID の一部である（エフォートは持たない）。実在しない要素は、列を読む時点で外れる（`HOSTS.md`）。エフォートは、次の項目の規則で、この起動ごとに選ぶ。ホストごとの渡し方は `HOSTS.md` の「難易度でプールから選ぶ」に従う。
+   - サブスク優先: 列の中から選ぶとき、同程度の強さならサブスクの要素を選ぶ。要素の課金種別は、その provider を `bash <skill-dir>/scripts/model-billing.sh <provider>` に渡して得る（stdout の1行が `subscription` か `payg`）。強さと難易度は親が判断する。スクリプトは課金種別だけを返し、強さの順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。判断が付かないとき、または列を読めないときは先頭（保存値）を使う。`model-billing.sh` が 0 以外で終わったときは、課金種別を使わず従来どおり選ぶ（難易度だけ。付かなければ先頭）。全ホスト共通の規則である。課金種別の推定と、slug の列の扱いは `HOSTS.md` の「難易度でプールから選ぶ」に従う。
    - 明らかに軽い子は下げる。明らかに重い子は、`high` を上限に、そのモデルが持つ段の範囲で上げる。判断が付かないときは保存値にする。何段動かすかの表は作らない。親の判断である。例は判断を消さない。軽い例は、ドライランだけの cleanup、箇所が明らかな小さい fix、差分が小さい再レビュー、短いセッションの retro である。重い例は、新規の仕様と実装、広い差分のレビュー、同じ指摘が残った再修正、ホスト差分とスクリプトとテストにまたがる変更である。
    - 使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は、保存されていない限り親が選ばない。親が選ぶ段の上限は `high` である。`xhigh` と `max` は選ばない。保存値が `xhigh` または `max` でも、その起動では `high` を選ぶ。解決したモデルにエフォートの段が無いとき（継承、または段の無いモデル名）は、族を推測して名前を作らない。そのまま起動する。末尾の `fast` はエフォートではない。エフォートは `fast` の直前のトークンであり、`fast` は残す。選んだ値の渡し方は `HOSTS.md` に従う。
    - そのステップを起動する直前に、自分でやるかを判断する。依頼は権限であり、必ず自分でやる義務ではない。判断の対象は、そのステップだけである。ロール名だけでは決めない。難易度の見方は、上のエフォート判断と同じである。自分でやった方が効率的なら、ユーザに確認せず自分でやる。上の軽い例は、自分でやってよい側の例である。上の重い例は、子に渡す側の例である。何段動かすかの表は作らない。判断が付かないときは子に渡す。ユーザへの確認は、この自分でやるかどうかの判断にはしない。自分でやったステップは子を起動しない。席を外せる一言は「席を外せる一言」の節に従う。自分でやるときも、そのステップの子が作る成果物と完了条件に従う。ループの起動条件（must-fix、retro、cleanup）は変えない。子を起動するときのエフォート選択は残す。前提不足で子を起動できないときは、この判断をせず、失敗時の代行禁止に従う。
@@ -424,9 +425,9 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 - **手順**（PdM が順に実行する。`<skill-dir>` はこのスキル）:
   0. `bash <skill-dir>/scripts/arena.sh pick-judge`。exit 3 なら ARENA も worktree も作らず、回帰で人に返して止める。
   1. `bash <skill-dir>/scripts/new-arena-file.sh --session <同じ slug の最新 SPEC か REVIEW の絶対パス>`。出力は ARENA の絶対パス。
-  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd>`。`run=<dir>` を出す（候補の worktree とブランチを作る。作る前に候補の列と judge を確かめる）。exit 1 なら、ARENA の `status: running` を `status: skipped` に書き換えて、回帰で人に返して止める（候補は無いので finish は不要）。
+  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd> [--pick "<要素>,<要素>[,<要素>]"]`。候補の選び方は子起動と同じサブスク優先に従う。implementer のプールにサブスクと payg の要素が混ざるときだけ（課金種別の決め方は `HOSTS.md`）、先頭3件のうち payg の要素を、列の残りにある同程度の強さのサブスクの要素に入れ替え、その順で `--pick` に渡す（件数は先頭から取る件数と同じ）。混ざらないとき、同程度のサブスクが無いとき、判断が付かないとき、列を読めないときは `--pick` を省く（先頭3件）。judge は従来どおり（親と別 provider が優先）。`run=<dir>` を出す（候補の worktree とブランチを作る。作る前に候補の列と judge を確かめる）。exit 1 なら、ARENA の `status: running` を `status: skipped` に書き換えて、回帰で人に返して止める（候補は無いので finish は不要）。
   3. `bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>`。techlead が1回、ルーブリック（3〜6項目）を ARENA の `## Frame` に書く。
-  4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>`。候補（プールの先頭から最大3件）を並列に起動し、全部が終わるまで待つ。候補ごとの `status` が出る。**候補の1件でも `status` が 0 でないとき（exit 非0 を含む）は、6 と 7 を行わず、`collect`（5）と `finish`（8）だけ行って、回帰で人に返して止める**（FR-015: 候補が揃わない）。
+  4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>`。候補（手順 2 で決めた最大3件。`--pick` が無ければプールの先頭から）を並列に起動し、全部が終わるまで待つ。候補ごとの `status` が出る。**候補の1件でも `status` が 0 でないとき（exit 非0 を含む）は、6 と 7 を行わず、`collect`（5）と `finish`（8）だけ行って、回帰で人に返して止める**（FR-015: 候補が揃わない）。
   5. `bash <skill-dir>/scripts/arena.sh collect --run <dir>`。候補ごとの変更を `c<n>.patch` に書く（HEAD ではなく、prepare で記録したベース commit との差分。候補がコミットしても取りこぼさない）。
   6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <タイトル>`。親と別 provider の reviewer が1回、採点と base の推薦を ARENA の `## ジャッジ` に書く（REVIEW は作らない）。
   7. `bash <skill-dir>/scripts/arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル>`。implementer が1回、統合役として主作業ツリーで候補の良い部分を寄せ集める。結果は未コミットの変更として残り、統合ノートは `## 統合`、検証は `## 検証と残回帰` に書く。
@@ -470,7 +471,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 
 ## 利用上限
 
-子が利用上限で終了したとき、代替列が設定されていれば、PdM が次の候補を1つ選んで同じ子を再起動する。利用上限とは、終了コードが 5 で、かつ stderr に `dispatch: usage limit` があるときだけである。終了コードが 5 でもその行が無ければ、子の失敗であり、再起動しない。検出、代替列、選出は HOSTS.md の「利用上限」を見る。
+子が利用上限で終了したとき、代替列が設定されていれば、PdM が次の候補を1つ選んで同じ子を再起動する。利用上限とは、終了コードが 5 で、かつ stderr に `dispatch: usage limit` があるときだけである。終了コードが 5 でもその行が無ければ、子の失敗であり、再起動しない。検出、代替列、選出は HOSTS.md の「利用上限」を見る。代替列でも、価格で同程度と判定される候補のうちサブスクを先に採る。この判定は選出のスクリプトが行い、PdM は課金種別を自分で判定しない。
 
 代替列が未設定なら何もしない。終了は通常の子の失敗として扱う。
 
