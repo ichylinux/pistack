@@ -44,7 +44,8 @@ has "$SKILL" 'テストが無いことだけでは指摘にしない。'
 # --- unit（doc）: 他スキルは low / info を旧レポートとして書く ---
 for skill in ichy-fix ichy-cleanup ichy-retrospective ichy-mode; do
   doc="$ROOT/skills/$skill/SKILL.md"
-  grep -E 'low.*info|info.*low' "$doc" | grep -qF '旧レポート' ||
+  # grep -q は一致で即終了し、pipefail 下で前段が SIGPIPE になりうるため -q を使わない
+  grep -E 'low.*info|info.*low' "$doc" | grep -F '旧レポート' >/dev/null ||
     fail "skills/$skill/SKILL.md should describe low / info as old reports"
 done
 
