@@ -167,14 +167,17 @@ cite_hits() {
 }
 
 # file_cites <file>: そのファイルの引用が、未コミットのパスのどれかに当たるか
+# 一覧は先に全部受け取る。途中で return すると、まだ書いている file_cite_list が
+# 閉じたパイプへ書いて EPIPE になり、stderr に write error が出るため。
 file_cites() {
-  local file="$1" mode cite
+  local file="$1" mode cite list
+  list="$(file_cite_list "$file")"
   while IFS=$'\t' read -r mode cite; do
     [[ -n "$cite" ]] || continue
     if porcelain_has "$cite" "$mode"; then
       return 0
     fi
-  done < <(file_cite_list "$file")
+  done <<<"$list"
   return 1
 }
 
