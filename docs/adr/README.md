@@ -99,7 +99,7 @@
 | セッション進行と retro / cleanup | [ADR-027](ichy-mode.md#adr-027-choose-で自由記述が-振り返り-と完全一致するときは、行の再選択より依頼を優先する) | `choose` で自由記述が `振り返り` と完全一致するときは、行の再選択より依頼を優先する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-028](ichy-mode.md#adr-028-番号付きの選択肢は、pdm-がユーザに選択肢付きで聞く場面すべてに適用する) | 番号付きの選択肢は、PdM がユーザに選択肢付きで聞く場面すべてに適用する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-029](ichy-mode.md#adr-029-回答は番号を基本にし、自由記述も受ける。依頼が無いときの自由記述はユーザの新しい依頼として受ける) | 回答は番号を基本にし、自由記述も受ける。依頼が無いときの自由記述はユーザの新しい依頼として受ける | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-030](ichy-mode.md#adr-030-依頼が無いときの一覧はセッションの状態で出し分け、no-open-session-では定型の選択肢を出さない) | 依頼が無いときの一覧はセッションの状態で出し分け、`no open session` では定型の選択肢を出さない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-030](ichy-mode.md#adr-030-依頼が無いときの一覧はセッションの状態で出し分け、no-open-session-では定型の選択肢を出さない) | 依頼が無いときの一覧はセッションの状態で出し分け、`no open session` では定型の選択肢を出さない | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-031](ichy-mode.md#adr-031-表示は3ホスト共通のテキストの番号付き箇条書きとし、ホスト差分にしない) | 表示は3ホスト共通のテキストの番号付き箇条書きとし、ホスト差分にしない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-032](ichy-mode.md#adr-032-ichy-mode-の周回の打ち切りを原因ベースにし、fix-由来の回帰を検出した周で止めて人へ返す) | ichy-mode の周回の打ち切りを原因ベースにし、fix 由来の回帰を検出した周で止めて人へ返す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-033](ichy-mode.md#adr-033-実装を2段階に分け、第1段（プール、regression-分類、打ち切り）を先に閉じる) | 実装を2段階に分け、第1段（プール、regression 分類、打ち切り）を先に閉じる | accepted | ichy-mode.md |
@@ -108,6 +108,8 @@
 | セッション進行と retro / cleanup | [ADR-036](ichy-mode.md#adr-036-ask-の行は番号でだけ選ぶ。同じ-slug-の行はまとめない) | ASK の行は番号でだけ選ぶ。同じ slug の行はまとめない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-037](ichy-mode.md#adr-037-回答済みのタスクメモを選んだら、その-ask-を-done-にして-判断-に渡す) | 回答済みのタスクメモを選んだら、その ASK を done にして `判断:` に渡す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-038](ichy-mode.md#adr-038-振り返り-で-skipped-になったタイトルと-ask-not-done-で残ったタイトルは消さず、報告の残タスクに挙げる) | `振り返り` で skipped になったタイトルと `ASK not done` で残ったタイトルは消さず、報告の残タスクに挙げる | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-039](ichy-mode.md#adr-039-依頼なし一覧の-resume-は未完了セッション全件を並べ、定型の-実装して--仕様だけ先に-を出さない) | 依頼なし一覧の `resume` は未完了セッション全件を並べ、定型の `実装して` / `仕様だけ先に` を出さない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-040](ichy-mode.md#adr-040-一覧の-dirty--clean-は-pick-resume-sessionsh-と同じ規則を共有ライブラリで付ける) | 一覧の dirty / clean は `pick-resume-session.sh` と同じ規則を共有ライブラリで付ける | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |

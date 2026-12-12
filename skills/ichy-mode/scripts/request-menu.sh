@@ -2,20 +2,29 @@
 # Build the numbered list shown when no request is given, and resolve an answer.
 #
 #   request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
+#                           [--open-out <file>]
 #   request-menu.sh resolve --answer "<answer>" --from <file>
 #
 # build runs pick-resume-session.sh, list-in-progress-asks.sh, and
 # list-retro-targets.sh with no argument (<cwd>/.pistack/sessions) and does not
-# decide anything they decide. --pick-out, --asks-out, and --retro-out read a
-# saved stdout of that script instead of running it. --save <file> also writes
-# the build stdout to <file>.
+# decide anything they decide. In the resume state it also runs
+# list-open-sessions.sh with no argument. It marks each session dirty or clean
+# with the rule pick-resume-session.sh uses (session-scope-lib.sh): dirty when
+# a SPEC / REVIEW / ASK file of the slug is uncommitted, or when the file to
+# resume (that session's own row) cites an uncommitted path; clean otherwise.
+# --pick-out, --asks-out, --retro-out, and --open-out read a saved stdout of
+# that script instead of running it. A line of --open-out may have a fourth
+# column, dirty or clean; then the rule is not run for it. --save <file> also writes the build
+# stdout to <file>.
 #
 # build stdout: the first line is state=<no open session|resume|choose|busy>.
 # Each next line is one numbered row:
 #   <n> TAB <kind> TAB <label> TAB <slug> TAB <absolute path>
-# kind is ask, resume, implement, spec-only, session, other-request, wait, or
-# retro. The order: ASK rows first (newest first), then the rows of the state
-# (resume: 続き / 実装して / 仕様だけ先に; choose: one session row per line;
+# kind is ask, resume, session, other-request, wait, or retro. The order: ASK
+# rows first (newest first), then the rows of the state (resume: every open
+# session, one row each, the session to resume first as kind resume and the
+# others as kind session in list-open-sessions.sh order; choose: one session
+# row per line; a session row's label is <state> <slug> <dirty|clean>;
 # busy: 別の依頼を書く / 保持中の実行が終わってから、もう一度依頼する;
 # no open session: none), then 振り返り when there is at least one TARGET.
 # slug and path are empty when a row has none. With no row, the second line is
@@ -42,6 +51,7 @@ RETRO="$HERE/../../ichy-retrospective/scripts"
 usage() {
   cat >&2 <<'USAGE'
 usage: request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
+                               [--open-out <file>]
        request-menu.sh resolve --answer "<answer>" --from <file>
 USAGE
 }
@@ -57,6 +67,7 @@ esac
 pick_out=""
 asks_out=""
 retro_out=""
+open_out=""
 answer=""
 has_answer=0
 save=""
@@ -64,12 +75,13 @@ from=""
 has_input=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --pick-out | --asks-out | --retro-out | --answer | --save | --from)
+    --pick-out | --asks-out | --retro-out | --open-out | --answer | --save | --from)
       [[ $# -ge 2 ]] || { usage; exit 2; }
       case "$1" in
         --pick-out) pick_out="$2"; has_input=1 ;;
         --asks-out) asks_out="$2"; has_input=1 ;;
         --retro-out) retro_out="$2"; has_input=1 ;;
+        --open-out) open_out="$2"; has_input=1 ;;
         --answer) answer="$2"; has_answer=1 ;;
         --save) save="$2" ;;
         --from) from="$2" ;;
@@ -169,9 +181,49 @@ if [[ "$cmd" == "build" ]]; then
   case "$state" in
     resume)
       IFS=$'\t' read -r _ r_state r_slug r_path <<<"$first"
-      add_row resume "続き" "$r_slug" "$r_path"
-      add_row implement "実装して" "" ""
-      add_row spec-only "仕様だけ先に" "" ""
+      open="$(read_input "$open_out" "$CLEANUP/list-open-sessions.sh")"
+      [[ "$open" != "no open session" ]] || open=""
+      # pick-resume-session.sh の row_is_dirty と同じ規則: そのセッションの
+      # SPEC / REVIEW / ASK が未コミットか、再開ファイル1件の引用が未コミットの差分に当たる。
+      source "$CLEANUP/session-scope-lib.sh"
+      load_porcelain "$(dirname "$r_path")"
+      session_mark() { # <slug> <path> <saved mark or empty>
+        if [[ "$3" == dirty || "$3" == clean ]]; then
+          printf '%s\n' "$3"
+          return 0
+        fi
+        local p
+        for p in "${PORC[@]+"${PORC[@]}"}"; do
+          if session_file_hit "$p" "$1"; then
+            printf 'dirty\n'
+            return 0
+          fi
+        done
+        if [[ ${#PORC[@]} -gt 0 && -f "$2" ]] && file_cites "$2"; then
+          printf 'dirty\n'
+          return 0
+        fi
+        printf 'clean\n'
+      }
+      r_mark=""
+      others=()
+      if [[ -n "$open" ]]; then
+        while IFS=$'\t' read -r o_state o_slug o_path o_mark; do
+          [[ -n "$o_path" ]] || continue
+          if [[ "$o_path" == "$r_path" ]]; then
+            r_mark="$o_mark"
+            continue
+          fi
+          others+=("$o_state$US$o_slug$US$o_path$US$o_mark")
+        done <<<"$open"
+      fi
+      r_mark="$(session_mark "$r_slug" "$r_path" "$r_mark")"
+      add_row resume "$r_state $r_slug $r_mark" "$r_slug" "$r_path"
+      for o in "${others[@]+"${others[@]}"}"; do
+        IFS="$US" read -r o_state o_slug o_path o_mark <<<"$o"
+        o_mark="$(session_mark "$o_slug" "$o_path" "$o_mark")"
+        add_row session "$o_state $o_slug $o_mark" "$o_slug" "$o_path"
+      done
       ;;
     choose)
       while IFS=$'\t' read -r c_state c_slug c_path c_mark; do
