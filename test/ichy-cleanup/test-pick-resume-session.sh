@@ -284,6 +284,39 @@ assert_clean_ok "memo citation"
 assert_exact "$(printf 'resume\tspec-pending\tearly\t%s' "$(abs_file "$d" "2026-06-01-early-002-SPEC.md")")" \
   "実装メモ cites src/b.go and resumes that session"
 
+d="$tmpd/memo-execute-format"
+init_repo "$d"
+mkdir -p "$d/.pistack/sessions" "$d/src"
+write_review "$d/.pistack/sessions/2026-01-01-later-010-REVIEW.md" open "other.go:1" "R-001:high:open"
+write_spec "$d/.pistack/sessions/2026-06-01-early-002-SPEC.md" draft '- 変更ファイル: `src/b.go`、`src/c.go`（説明）。'
+echo 'package p' >"$d/src/c.go"
+commit_all "$d"
+echo changed >>"$d/src/c.go"
+run_pick "$d" "memo in the ichy-execute format"
+assert_clean_ok "memo in the ichy-execute format"
+assert_exact "$(printf 'resume\tspec-pending\tearly\t%s' "$(abs_file "$d" "2026-06-01-early-002-SPEC.md")")" \
+  "実装メモ with backquotes and 、 cites src/c.go and resumes that session"
+
+d="$tmpd/log-prose"
+init_repo "$d"
+mkdir -p "$d/.pistack/sessions" "$d/src"
+write_review "$d/.pistack/sessions/2026-01-01-sa-001-REVIEW.md" open "other.go:1" "R-001:high:open"
+{
+  echo '## 対応ログ'
+  echo
+  echo '- 2026-01-02 R-001: 説明文の「触ったファイル」も読み、`.pistack/` 以外の out を数える。'
+  echo '  - 検証: `bash src/b.ts` — OK'
+} >>"$d/.pistack/sessions/2026-01-01-sa-001-REVIEW.md"
+write_review "$d/.pistack/sessions/2026-06-01-sb-002-REVIEW.md" open "src/b.ts:1" "R-001:high:open"
+echo 'b' >"$d/src/b.ts"
+commit_all "$d"
+echo changed >>"$d/src/b.ts"
+echo changed >>"$d/.pistack/sessions/2026-06-01-sb-002-REVIEW.md"
+run_pick "$d" "対応ログ prose"
+assert_clean_ok "対応ログ prose"
+assert_exact "$(printf 'resume\treview-open\tsb\t%s' "$(abs_file "$d" "2026-06-01-sb-002-REVIEW.md")")" \
+  "「触ったファイル」 in 対応ログ prose does not dirty that session"
+
 d="$tmpd/memo-ignored"
 init_repo "$d"
 mkdir -p "$d/.pistack/sessions" "$d/src"

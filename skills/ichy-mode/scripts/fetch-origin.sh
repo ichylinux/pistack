@@ -12,6 +12,7 @@
 #   fetch-origin: merge
 # commit-mode が pr のとき（クラウド環境）は、既定ブランチ以外の作業ブランチに留まり、
 # 先端をそのブランチへ取り込む（fast-forward できれば fast-forward、できなければマージコミット）。
+# commit-mode が none と resolved のときは、既定ブランチへ checkout する同じ経路である。
 # 先端が HEAD の祖先であるときは、未コミットがあっても作業ツリーも index もローカルブランチの ref も動かさない。
 # 中止の stderr は1行。中止のときは作業ツリーもローカルブランチの ref も動かさない。
 # Exit: 0 成功 / 1 中止 / 2 引数誤り
@@ -25,6 +26,7 @@ Fetch origin and align the work tree to origin/HEAD.
 
 Run from the project root. No arguments.
 When commit-mode is pr, stay on the current branch and merge the tip into it.
+none and resolved take the same checkout path.
 Exit: 0 aligned / 1 stop / 2 usage
 EOF
 }
@@ -144,7 +146,7 @@ resolve_commit_mode() {
   fi
   out="$(bash "$cm" 2>/dev/null)" || return 1
   case "$out" in
-    pr | none) printf '%s' "$out" ;;
+    pr | resolved | none) printf '%s' "$out" ;;
     *) return 1 ;;
   esac
 }

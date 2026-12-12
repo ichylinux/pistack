@@ -65,6 +65,106 @@ out="$(cd "$w" && bash "$SS" --slug other)"
 printf '%s\n' "$out" | grep -qxF $'in\t.pistack/sessions/2026-12-02-other-001-REVIEW.md' || fail "other session file is in for other"
 printf '%s\n' "$out" | grep -qxF $'out\tsrc/a.ts' || fail "a.ts is out for other"
 
+# ichy-execute の実装メモの書式（バッククォートと読点、括弧）と、ichy-fix の対応ログの「触ったファイル」を引用として読む。
+# 実装メモの検証コマンドと残課題の項目、対応ログの説明文の「触ったファイル」とその続きの行は読まない。
+# ラベルは空白や注記を含んでよく、項目は空行では終わらない
+w="$tmpd/repo2"
+paths2=(src/a.ts src/b.ts src/lib/c.ts test/b.sh test/c.sh test/d.sh test/e.sh test/f.sh test/g.sh test/i.sh
+  test/j.sh test/l.sh test/m.sh test/n.sh test/o.sh docs/h.md docs/k.md)
+mkdir -p "$w/src/lib" "$w/test" "$w/docs" "$w/.pistack/sessions" "$w/.pistack/tmp"
+(
+  cd "$w"
+  git init -q
+  git config user.email t@example.com
+  git config user.name t
+  for p in "${paths2[@]}"; do
+    printf 'x\n' >"$p"
+  done
+  git add -A
+  git commit -qm init
+)
+cat >"$w/.pistack/sessions/2026-12-01-sess-b-001-SPEC.md" <<'MD'
+---
+status: implemented
+---
+
+## 9. 実装メモ
+
+<!-- 初回実装時に追記する。設計から外れた場合は理由を書く。 -->
+
+- 変更ファイル: `src/a.ts`、`src/lib/`（説明）、`test/b.sh`。
+- 変更ファイル（新規）: `test/m.sh`
+- 検証コマンドと結果: `bash test/g.sh` — OK
+  - `bash test/b.sh` — OK
+- 検証コマンドと結果（2026-12-03 の時点）: `bash test/j.sh` — OK
+- 残課題:
+
+  - docs/k.md は後続で更新する。
+- 残課題: `docs/h.md` は後続で更新する。
+- 003 R-001: test/l.sh は触っていない。
+
+## 10. 変更履歴
+MD
+cat >"$w/.pistack/sessions/2026-12-01-sess-b-002-REVIEW.md" <<'MD'
+---
+status: fixed
+---
+
+## 指摘事項
+
+### R-001 [high] x
+- 場所: src/lib/c.ts:3
+- 問題: 触ったファイル: test/f.sh は本文なので引用しない
+- 状態: fixed
+
+## 対応ログ
+
+<!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+- 2026-12-02 R-001: 直した。
+  - 触ったファイル: test/c.sh
+  - 検証: `bash test/d.sh` — OK
+- 2026-12-03 R-002: 直した。
+  - 触ったファイル:
+    - `test/e.sh`（テスト追加）
+- 2026-12-04 R-003: 説明文の「触ったファイル」も読み、`.pistack/` 以外の out を数える。
+  - 検証: `bash test/i.sh` — OK
+- 2026-12-05 R-004: 直した。
+  - 触ったファイル（追加分）:
+
+    - `test/n.sh`
+  - 検証: `bash test/o.sh` — OK
+MD
+for p in "${paths2[@]}"; do
+  printf 'y\n' >>"$w/$p"
+done
+printf -- '---\nstatus: open\n---\n' >"$w/.pistack/sessions/2026-12-02-other-001-REVIEW.md"
+printf 'tmp\n' >"$w/.pistack/tmp/task.md"
+out="$(cd "$w" && bash "$SS" --slug sess-b | sort)"
+want="$(printf '%s\n' \
+  $'in\t.pistack/sessions/2026-12-01-sess-b-001-SPEC.md' \
+  $'in\t.pistack/sessions/2026-12-01-sess-b-002-REVIEW.md' \
+  $'in\tsrc/a.ts' \
+  $'in\tsrc/lib/c.ts' \
+  $'in\ttest/b.sh' \
+  $'in\ttest/c.sh' \
+  $'in\ttest/e.sh' \
+  $'in\ttest/m.sh' \
+  $'in\ttest/n.sh' \
+  $'out\t.pistack/sessions/2026-12-02-other-001-REVIEW.md' \
+  $'out\t.pistack/tmp/task.md' \
+  $'out\tdocs/h.md' \
+  $'out\tdocs/k.md' \
+  $'out\tsrc/b.ts' \
+  $'out\ttest/d.sh' \
+  $'out\ttest/f.sh' \
+  $'out\ttest/g.sh' \
+  $'out\ttest/i.sh' \
+  $'out\ttest/j.sh' \
+  $'out\ttest/l.sh' \
+  $'out\ttest/o.sh' | sort)"
+[[ "$out" == "$want" ]] || fail "ichy-execute memo and 対応ログ split: [$out]"
+
 # 作業ツリーの外は何も出さない
 mkdir -p "$tmpd/plain/.pistack/sessions"
 out="$(cd "$tmpd/plain" && bash "$SS" --slug x)"

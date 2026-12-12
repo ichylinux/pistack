@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# commit-mode.sh prints pr for a Cloud Agent and none for a local dev environment.
+# commit-mode.sh prints pr for a Cloud Agent and resolved for a local dev environment;
+# none only when ICHY_COMMIT_MODE says so.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -32,20 +33,24 @@ trap 'rm -rf "$tmp"' EXIT
 
 [[ -x "$S" ]] || fail "not executable: $S"
 
-assert_mode none "plain environment"
-assert_mode none "pi" PI_CODING_AGENT=1
-assert_mode none "claude" CLAUDECODE=1
-assert_mode none "local cursor terminal" TERM_PROGRAM=Cursor
-assert_mode none "cursor agent without a cloud conversation id" CURSOR_AGENT=1
-assert_mode none "cloud conversation id without CURSOR_AGENT" CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
-assert_mode none "local conversation id" CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=local-session
+assert_mode resolved "plain environment"
+assert_mode resolved "pi" PI_CODING_AGENT=1
+assert_mode resolved "claude" CLAUDECODE=1
+assert_mode resolved "local cursor terminal" TERM_PROGRAM=Cursor
+assert_mode resolved "cursor agent without a cloud conversation id" CURSOR_AGENT=1
+assert_mode resolved "cloud conversation id without CURSOR_AGENT" CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
+assert_mode resolved "local conversation id" CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=local-session
 assert_mode pr "cloud agent" CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
 assert_mode pr "claude code on the web" CLAUDECODE=1 CLAUDE_CODE_REMOTE=true
-assert_mode none "claude code remote not true" CLAUDECODE=1 CLAUDE_CODE_REMOTE=false
+assert_mode resolved "claude code remote not true" CLAUDECODE=1 CLAUDE_CODE_REMOTE=false
 
 assert_mode pr "override pr" ICHY_COMMIT_MODE=pr CURSOR_AGENT=1
 assert_mode none "override none" ICHY_COMMIT_MODE=none CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
 assert_mode none "override none on the web" ICHY_COMMIT_MODE=none CLAUDE_CODE_REMOTE=true
+assert_mode none "override none locally" ICHY_COMMIT_MODE=none PI_CODING_AGENT=1
+assert_mode resolved "override resolved" ICHY_COMMIT_MODE=resolved PI_CODING_AGENT=1
+assert_mode resolved "override resolved on a cloud agent" ICHY_COMMIT_MODE=resolved CURSOR_AGENT=1 CURSOR_CONVERSATION_ID=bc-11111111-2222-3333-4444-555555555555
+assert_mode resolved "override resolved on the web" ICHY_COMMIT_MODE=resolved CLAUDE_CODE_REMOTE=true
 
 set +e
 env -i PATH="$PATH" HOME="$HOME" ICHY_COMMIT_MODE=maybe bash "$S" >"$tmp/out" 2>"$tmp/err"
@@ -67,5 +72,17 @@ grep -qF 'CURSOR_CONVERSATION_ID' "$ROOT/shared/hosts.md" ||
   fail "hosts doc should name the cloud agent signal"
 grep -qF 'CLAUDE_CODE_REMOTE' "$ROOT/shared/hosts.md" ||
   fail "hosts doc should name the Claude Code web signal"
+grep -qF '| それ以外（pi、手元の Cursor、手元の Claude Code） | `resolved` |' "$ROOT/shared/hosts.md" ||
+  fail "hosts doc should make resolved the local default"
+grep -qF '`none`: コミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。' "$ROOT/shared/hosts.md" ||
+  fail "hosts doc should keep none only for an explicit override"
+grep -qF '`ichy-mode` 自身は、`resolved` のときのセッション完了の1コミットだけを行い、それ以外はコミットしない。' "$ROOT/shared/hosts.md" ||
+  fail "hosts doc should limit ichy-mode to the session completion commit"
+grep -qF '`none` と `resolved` のときはコミットもプッシュもしない' "$exec_skill" ||
+  fail "ichy-execute should not commit under resolved"
+grep -qF '`none` と `resolved` のときはコミットもプッシュもしない' "$retro" ||
+  fail "retrospective skill should not commit under resolved"
+grep -qF '## セッション完了のコミット' "$mode_skill" ||
+  fail "ichy-mode should define the session completion commit"
 
 echo "test-commit-mode: OK"

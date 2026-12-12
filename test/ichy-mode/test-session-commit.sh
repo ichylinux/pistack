@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# session-commit.sh が、控えた session-scope.sh の in だけをコミットし、out と先にステージ済みの変更の index を変えないこと。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SC="$ROOT/skills/ichy-mode/scripts/session-commit.sh"
+SS="$ROOT/skills/ichy-cleanup/scripts/session-scope.sh"
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+
+fail() {
+  echo "test-session-commit: FAIL: $*" >&2
+  exit 1
+}
+
+OUT_FILE="$tmpd/out"
+ERR_FILE="$tmpd/err"
+CODE=0
+run_sc() {
+  local cwd="$1"
+  shift
+  set +e
+  (cd "$cwd" && bash "$SC" "$@" >"$OUT_FILE" 2>"$ERR_FILE")
+  CODE=$?
+  set -e
+}
+
+has_line() {
+  grep -qxF -- "$1" "$OUT_FILE" || fail "$2: missing line [$1] in [$(cat "$OUT_FILE")]"
+}
+
+lacks_line() {
+  if grep -qxF -- "$1" "$OUT_FILE"; then
+    fail "$2: unexpected line [$1]"
+  fi
+}
+
+new_repo() {
+  local w="$1"
+  mkdir -p "$w/src" "$w/app/[id]" "$w/app/i" "$w/.pistack/sessions" "$w/.pistack/retrospecives"
+  (
+    cd "$w"
+    git init -q
+    git config user.email t@example.com
+    git config user.name t
+    git config commit.gpgsign false
+    printf 'a\n' >src/a.ts
+    printf 'b\n' >src/b.ts
+    printf 'c\n' >src/c.ts
+    printf 'id\n' >'app/[id]/page.tsx'
+    printf 'i\n' >app/i/page.tsx
+    printf 'o\n' >other.txt
+    git add -A
+    git commit -qm init
+  )
+}
+
+head_files() {
+  git -C "$1" show --name-only --format= HEAD | sort
+}
+
+# ichy-execute の書式の実装メモで引用したパスだけが in になり、glob の文字を含むパスも literal に扱う
+w="$tmpd/main"
+new_repo "$w"
+cat >"$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md" <<'MD'
+---
+status: implemented
+---
+
+## 9. 実装メモ
+
+- 変更ファイル: `src/a.ts`、`app/[id]/page.tsx`（動的ルート）。
+MD
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'id2\n' >>"$w/app/[id]/page.tsx"
+printf 'i2\n' >>"$w/app/i/page.tsx"
+printf 'o2\n' >>"$w/other.txt"
+git -C "$w" add -- other.txt
+(cd "$w" && bash "$SS" --slug sess) >"$tmpd/scope-main"
+grep -qxF $'in\tapp/[id]/page.tsx' "$tmpd/scope-main" || fail "session-scope must put the cited app/[id]/page.tsx in"
+grep -qxF $'out\tapp/i/page.tsx' "$tmpd/scope-main" || fail "session-scope must put app/i/page.tsx out"
+rm -f "$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md"
+printf 'retro\n' >"$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-main" --subject 'feat(x): セッション' \
+  --add "$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md"
+[[ "$CODE" -eq 0 ]] || fail "main commit exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(git -C "$w" rev-parse HEAD~1)" == "$head_before" ]] || fail "exactly one commit on top of HEAD"
+want="$(printf '%s\n' '.pistack/retrospecives/2026-12-01-sess-RETRO.md' 'app/[id]/page.tsx' 'src/a.ts' | sort)"
+[[ "$(head_files "$w")" == "$want" ]] || fail "HEAD has only the targets: [$(head_files "$w")]"
+[[ "$(git -C "$w" log -1 --format=%s)" == 'feat(x): セッション' ]] || fail "commit subject"
+has_line "commit=$(git -C "$w" rev-parse --short HEAD)"$'\tfeat(x): セッション' "main commit"
+has_line $'out\tapp/i/page.tsx' "main commit"
+has_line $'out\tother.txt' "main commit"
+lacks_line $'out\t.pistack/retrospecives/2026-12-01-sess-RETRO.md' "main commit"
+[[ "$(git -C "$w" diff --cached --name-only)" == "other.txt" ]] || fail "only the earlier staged other.txt stays staged"
+[[ "$(git -C "$w" status --porcelain=v1 -- app/i/page.tsx)" == " M app/i/page.tsx" ]] ||
+  fail "app/i/page.tsx stays unstaged"
+[[ "$(git -C "$w" show HEAD:other.txt)" == "o" ]] || fail "other.txt is not committed"
+
+# 対象に差分が無く、glob で一致する範囲外のパスにだけ差分があるときは、差分なしでコミットしない
+printf 'in\tapp/[id]/page.tsx\nout\tapp/i/page.tsx\n' >"$tmpd/scope-nodiff"
+head_before="$(git -C "$w" rev-parse HEAD)"
+index_before="$(git -C "$w" ls-files -s)"
+run_sc "$w" --scope "$tmpd/scope-nodiff" --subject 'feat(x): 空'
+[[ "$CODE" -eq 0 ]] || fail "no-diff exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-diff' "no-diff"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "no-diff must not commit"
+[[ "$(git -C "$w" ls-files -s)" == "$index_before" ]] || fail "no-diff must not change the index"
+
+# in にセッションファイルしか無く、out に .pistack/ 以外があるときは、何もステージせずコミットしない
+w="$tmpd/stop"
+new_repo "$w"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'retro\n' >"$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md"
+printf 'in\t.pistack/sessions/2026-12-01-sess-001-SPEC.md\nout\tsrc/b.ts\nout\t.pistack/tmp/task.md\n' >"$tmpd/scope-stop"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-stop" --subject 'feat(x): 止める' \
+  --add "$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md"
+[[ "$CODE" -eq 0 ]] || fail "safety stop exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-implementation\tout=2' "safety stop"
+has_line $'out\tsrc/b.ts' "safety stop"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "safety stop must not commit"
+[[ -z "$(git -C "$w" diff --cached --name-only)" ]] || fail "safety stop must not stage"
+
+# out が .pistack/ だけなら、実装の in が無くても RETRO をコミットする
+printf 'in\t.pistack/sessions/2026-12-01-sess-001-SPEC.md\nout\t.pistack/tmp/task.md\n' >"$tmpd/scope-retro"
+git -C "$w" checkout -q -- src/b.ts
+run_sc "$w" --scope "$tmpd/scope-retro" --subject 'docs(x): 振り返り' \
+  --add .pistack/retrospecives/2026-12-01-sess-RETRO.md
+[[ "$CODE" -eq 0 ]] || fail "retro only exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_files "$w")" == ".pistack/retrospecives/2026-12-01-sess-RETRO.md" ]] ||
+  fail "retro only commit: [$(head_files "$w")]"
+
+# 複数 slug の控えは in の和集合をコミットし、どの slug でも in にならなかった out だけを範囲外に出す
+w="$tmpd/multi"
+new_repo "$w"
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'c2\n' >>"$w/src/c.ts"
+printf 'in\tsrc/a.ts\nout\tsrc/b.ts\nout\tsrc/c.ts\n' >"$tmpd/scope-a"
+printf 'out\tsrc/a.ts\nin\tsrc/b.ts\nout\tsrc/c.ts\n' >"$tmpd/scope-b"
+run_sc "$w" --scope "$tmpd/scope-a" --scope "$tmpd/scope-b" --subject 'feat(x): 二つ'
+[[ "$CODE" -eq 0 ]] || fail "multi exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_files "$w")" == "$(printf 'src/a.ts\nsrc/b.ts')" ]] || fail "multi commit: [$(head_files "$w")]"
+[[ "$(grep -c $'^out\t' "$OUT_FILE")" -eq 1 ]] || fail "multi lists only one outside path"
+has_line $'out\tsrc/c.ts' "multi"
+
+# コミットの失敗（フック）は exit 1 で、成功の行を出さない
+w="$tmpd/hook"
+new_repo "$w"
+printf 'a2\n' >>"$w/src/a.ts"
+printf '#!/bin/sh\necho hook says no >&2\nexit 1\n' >"$w/.git/hooks/pre-commit"
+chmod +x "$w/.git/hooks/pre-commit"
+printf 'in\tsrc/a.ts\n' >"$tmpd/scope-hook"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-hook" --subject 'feat(x): フック'
+[[ "$CODE" -eq 1 ]] || fail "hook failure exits 1 (got $CODE)"
+grep -q '^session-commit: .*hook says no' "$ERR_FILE" || fail "hook failure stderr: $(cat "$ERR_FILE")"
+if grep -q '^commit=' "$OUT_FILE"; then
+  fail "hook failure must not print commit="
+fi
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "hook failure must not commit"
+
+# 使い方の誤り
+run_sc "$w" --subject x
+[[ "$CODE" -eq 2 ]] || fail "missing --scope exits 2 (got $CODE)"
+run_sc "$w" --scope "$tmpd/scope-hook"
+[[ "$CODE" -eq 2 ]] || fail "missing --subject exits 2 (got $CODE)"
+run_sc "$w" --scope "$tmpd/no-such" --subject x
+[[ "$CODE" -eq 2 ]] || fail "missing scope file exits 2 (got $CODE)"
+
+echo "test-session-commit: OK"

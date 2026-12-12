@@ -142,7 +142,8 @@ slug: "ichy-mode"
 ## ADR-014 自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す
 
 - id: ADR-014
-- status: accepted
+- status: superseded
+- superseded-by: ADR-042
 - source: pdmが判断して自分で対応 D-005
 - 背景: `commit-mode.sh` が `pr` のとき、execute と retrospective は完了にコミットとプルリクエストを含みうる。一方「PdM 自身はコミットしない。」があり、仕様はこの境界を書いていなかった。
 - 決定: 自分でやるときも、コミットとプッシュはしない。`commit-mode.sh` が `pr` で、そのステップの完了にコミットまたはプルリクエストが含まれるときは、そのステップは子に渡す。「PdM 自身はコミットしない。」は残す。やらないことに「自分でやるときにコミットまたはプッシュをすること。」を足す。HOSTS と README は変えない。
@@ -410,4 +411,34 @@ slug: "ichy-mode"
 - 決定: `request-menu.sh` は `session-scope-lib.sh` を source し、`load_porcelain` を1回だけ実行して、`session_file_hit` か、その行の再開ファイルへの `file_cites` で dirty を付ける。行ごとに `session-scope.sh` を呼ばない。規則の正本は `pick-resume-session.sh` に置き、`pick-resume-session.sh` と `session-scope.sh` は変えない。
 - 理由: 印が状態と矛盾すると、ユーザが変更を持たないセッションを dirty と誤認して選ぶ。同じ印が経路によって変わることを防ぐため、判定を1つの共有ライブラリに寄せる。`pick-resume-session.sh` に全件と印を出させる案は、対象外ファイルの変更になるので却下した。
 - 影響: `--open-out` の4列目で印を差し替えられるので、単体テストは git に依存しない。規則そのものは実リポジトリの統合テスト（`pick-resume-session.sh` と一覧の印を同じテストで突き合わせる）で固定する。`session-scope-lib.sh` の関数名と引数は変えない。
+
+## ADR-041 コミットモードに `resolved` を足し、残0件のセッション完了でコミットする
+
+- id: ADR-041
+- status: accepted
+- source: セッション完了時のコミット D-001
+- 背景: 手元環境（pi / 手元 Cursor / 手元 Claude Code）では `commit-mode.sh` が `none` を返し、ichy-mode 自身もコミットしないので、残0件でセッションを完了しても実装と RETRO の変更が未コミットのまま残っていた。
+- 決定: `commit-mode.sh` は `pr` / `resolved` / `none` の3値を出す。`ICHY_COMMIT_MODE` が3値のどれかならその値、ほかの非空値は exit 2。未設定のとき、Cursor Cloud Agent と Claude Code on the web は従来どおり `pr`、それ以外は `resolved`。`resolved` はコミットだけで、push も PR もしない。`none` は明示したときだけで、誰もコミットしない。`pr` の挙動は変えない。`fetch-origin.sh` は `resolved` を `none` と同じ経路（既定ブランチへの checkout）にする。
+- 理由: 環境ごとの扱いを `commit-mode.sh` の判定1か所に閉じたいので、`none` に環境ごとの例外を足す案を捨てて値を1つ増やした（ユーザ回答で確定）。完了時のコミットを既定の振る舞いにし、止めたいときだけ明示で `none` にする（ユーザ回答で確定）。push は指示があるときだけという既存の規則を変えないので `resolved` に含めない。`pr` はクラウドで既にコミット・プッシュ・PR を作る値であり、今回の問題の外なので変えない。
+- 影響: `commit-mode.sh` を case で受ける呼び出し元、`shared/hosts.md`「コミットとプルリクエスト」、ichy-execute / ichy-retrospective の SKILL.md が `resolved` を扱う。子は `resolved` でもコミットしない。`none` が既定であることに依存していたテストを直し、手元の各環境で `resolved`、明示の `resolved` の優先、`none` / `pr` / 未知の値の扱いをテストで固定した。`none` 既定の記述がある他の ADR は古くなりうる。
+
+## ADR-042 残0件のセッション完了のコミットは PdM 自身が1回だけ行う
+
+- id: ADR-042
+- status: accepted
+- source: セッション完了時のコミット D-003
+- 背景: 従来は「PdM 自身はコミットしない」で、コミットは `commit-mode.sh` に従って子が行うか、行わないかだった。完了の条件（残0件、ループ出口の retro の保存、cleanup の成功）を最後に判定するのは PdM である。
+- 決定: `resolved` のとき、最新 REVIEW の `review-state.sh` が `state=resolved` で、ループ出口の retro の RETRO の保存を確認し、`cleanup --apply` が成功したあとに、PdM が `session-commit.sh` で1コミットだけ作る。子は `resolved` でもコミットしない（cleanup の削除コミットは ichy-cleanup の仕様どおりの例外）。`--no-verify` は使わず、失敗は `残` に1行書く。`none` と `pr` では「PdM 自身はコミットしない」がそのまま残る。
+- 理由: コミットの条件がそろったと判定できるのは、ループ全体を回して最後の cleanup を子に渡す PdM だけである。セッションの変更を1コミットに残すには、途中の子ではなく、最後に1回だけコミットする主体が要る。控えた `in` も cleanup の直前に PdM が取るので、同じ主体が使える。
+- 影響: 「PdM 自身はコミットしない」は `resolved` の完了コミットだけを例外とする規則になり、ichy-mode の SKILL.md の原則・手順・標準パターン・やらないこと・タスク文・報告フォーマットが変わる。PdM が条件を判断して実際にコミットする振る舞いは、文面の契約テストまでしか自動化できない。
+
+## ADR-043 完了コミットの対象は、セッションが引用する `in` と RETRO と ADR に限り、実装が無いときはコミットしない
+
+- id: ADR-043
+- status: accepted
+- source: セッション完了時のコミット D-002
+- 背景: 作業ツリーには別セッションや別の作業の未コミットの変更が同時に載りうる。`session-scope.sh` は slug の SPEC / REVIEW の引用から `in` を決めるので、`cleanup --apply` がそれらを消したあとでは `in` が空になる。
+- 決定: `cleanup --apply` を子に渡す直前に `session-scope.sh --slug <slug>` の出力を控え、対象を控えた `in`（セッションファイル自身を除く）+ その slug の RETRO + 同じセッションで `ichy-adr` が更新した `docs/adr` のファイルにする。`out` はコミットせず報告の `範囲外` に書く。`振り返り` で複数 slug を控えるときは、対象はすべての slug の `in` の和集合、`範囲外` はどの slug でも `in` にならなかった `out` だけ。安全弁として、控えた `in` にセッションファイル以外のパスが1件も無く、`out` に `.pistack/` 以外のパスがあるときは何もステージせずコミットしない。
+- 理由: 無関係な変更を巻き込まないため、作業ツリー全体や `.pistack/` を除く全体ではなく、セッションが引用するパスだけにした（ユーザ回答で確定）。控えのタイミングは、cleanup 後に `in` が空になることへの対処である。複数 slug の和集合の規則が無いと、コミットしたパスが同時に `範囲外` に並び、ユーザが未コミットと読む（レビューで指摘）。安全弁は、引用の解析が実装ファイルを拾えないときに RETRO だけのコミットを成功として報告し、実装を未コミットのまま残すのを防ぐ（レビューで実測）。
+- 影響: コミットの正しさが、SPEC の実装メモと REVIEW の対応ログの書き方と、それを読む `session-scope-lib.sh` の解析に依存する。セッションファイル自身は cleanup が消すので PdM の対象から外れる。報告の `結果` に `コミット=` を書く。`振り返り` だけの依頼も、cleanup できたタイトルを残0件とみなす。
 

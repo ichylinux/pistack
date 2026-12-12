@@ -14,7 +14,7 @@ export GIT_AUTHOR_EMAIL=t@example.com
 export GIT_COMMITTER_NAME=t
 export GIT_COMMITTER_EMAIL=t@example.com
 unset ICHY_MODE_SUBAGENT || true
-# 既定の経路は commit-mode none で固定する。pr の経路は個別に ICHY_COMMIT_MODE=pr を渡す。
+# 既定の経路は commit-mode none で固定する。pr と resolved の経路は個別に ICHY_COMMIT_MODE を渡す。
 export ICHY_COMMIT_MODE=none
 
 tmpd="$(mktemp -d)"
@@ -1380,5 +1380,24 @@ run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=n
 assert_eq "$run_status" 0 "none checkout"
 assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "none checkout stdout"
 assert_eq "$(branch_of "$WORK")" "main" "none checkout should switch to main"
+
+# resolved は none と同じ経路で、既定ブランチへ checkout する。
+has skills/ichy-mode/SKILL.md '`none` と `resolved` は前の2文のとおり checkout する。'
+pair resolved-checkout
+git -C "$WORK" switch -q -c work
+advance resolved-remote 'resolved-remote'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=resolved
+assert_eq "$run_status" 0 "resolved checkout"
+assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "resolved checkout stdout"
+assert_eq "$(branch_of "$WORK")" "main" "resolved checkout should switch to main"
+
+# ICHY_COMMIT_MODE もクラウドの信号も無い手元の既定（resolved）でも、止めずに checkout する。
+pair local-default-checkout
+git -C "$WORK" switch -q -c work
+advance local-default-remote 'local-default-remote'
+run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID -u ICHY_COMMIT_MODE -u CURSOR_AGENT -u CLAUDE_CODE_REMOTE
+assert_eq "$run_status" 0 "local default checkout"
+assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "local default checkout stdout"
+assert_eq "$(branch_of "$WORK")" "main" "local default checkout should switch to main"
 
 echo "test-fetch-origin: OK"

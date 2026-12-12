@@ -8,8 +8,16 @@
 # git status --porcelain=v1 -uall in the work tree that holds dir (both sides
 # of a rename), relative to its top. A path is in when it is a SPEC, REVIEW, or
 # ASK file of the slug in dir, or when a SPEC or REVIEW of the slug cites it
-# (a `- 場所:` line, or a path in an 実装メモ section; a cite ending in / covers
-# the paths under it). Every other path is out, including other sessions'
+# (a `- 場所:` line; in an 実装メモ section, a path of an item whose label
+# starts with 変更ファイル or 触ったファイル or of an unlabeled line, but not of
+# other labeled items such as `- 検証コマンドと結果（注記）:`, `- 残課題:`, or
+# `- 003 R-001:`; in a 対応ログ section, a path of an item whose label starts
+# with 触ったファイル only, not of prose that mentions the word; a label runs
+# from after `- ` to the first `:` or `：`, may hold spaces and notes, and has
+# no backquote, `/`, or `.`; an item is the text after its label and the lines
+# below it up to the next non-blank line indented no deeper than it;
+# backquotes and Japanese punctuation around a path are separators; a cite
+# ending in / covers the paths under it). Every other path is out, including other sessions'
 # files. This is the same rule pick-resume-session.sh uses for dirty.
 # stdout: one line per path, "in" TAB <path> or "out" TAB <path>, in git order.
 # Nothing is printed outside a work tree or when nothing is uncommitted.

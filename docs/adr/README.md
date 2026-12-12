@@ -49,6 +49,7 @@
 | セッション削除 | [ADR-015](cleanup.md#adr-015-spec--review-があるセッションでも、同じ-slug-の-ask-が1件でも-done-でなければ-cleanup-はセッション全体を残す) | SPEC / REVIEW があるセッションでも、同じ slug の ASK が1件でも `done` でなければ cleanup はセッション全体を残す | accepted | cleanup.md |
 | セッション削除 | [ADR-016](cleanup.md#adr-016-cleanup-に、ディレクトリ実行の対象を-slug-で絞る---slug-slug（繰り返し可）を足す) | cleanup に、ディレクトリ実行の対象を slug で絞る `--slug <slug>`（繰り返し可）を足す | accepted | cleanup.md |
 | セッション削除 | [ADR-017](cleanup.md#adr-017-abandoned-の-ask-を持つセッションも消さず、解除手段を-cleanup-の-skillmd-に書く) | `abandoned` の ASK を持つセッションも消さず、解除手段を cleanup の SKILL.md に書く | accepted | cleanup.md |
+| セッション削除 | [ADR-018](cleanup.md#adr-018-引用として読むのはラベルつき項目の「変更ファイル」「触ったファイル」とラベルの無い行に限り、ラベルは空白と注記を許す) | 引用として読むのはラベルつき項目の「変更ファイル」「触ったファイル」とラベルの無い行に限り、ラベルは空白と注記を許す | accepted | cleanup.md |
 | README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-statediagram-v2-のサブエージェント遷移を1枚にする) | セッションの流れは stateDiagram-v2 のサブエージェント遷移を1枚にする | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
@@ -85,7 +86,7 @@
 | セッション進行と retro / cleanup | [ADR-011](ichy-mode.md#adr-011-自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない) | 自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-012](ichy-mode.md#adr-012-自分でやるときも子の成果物と完了条件に従い、序盤ゲート・代行禁止・ループ条件は動かさない) | 自分でやるときも子の成果物と完了条件に従い、序盤ゲート・代行禁止・ループ条件は動かさない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-013](ichy-mode.md#adr-013-成果物を書かない禁止は、序盤ゲートのあいだだけに掛ける) | 成果物を書かない禁止は、序盤ゲートのあいだだけに掛ける | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-014](ichy-mode.md#adr-014-自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す) | 自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-014](ichy-mode.md#adr-014-自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す) | 自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-016](ichy-mode.md#adr-016-cleanup-の削除コミットは-commit-modesh-が-none-でも行い、子への制約に例外として明記する) | cleanup の削除コミットは commit-mode.sh が none でも行い、子への制約に例外として明記する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-017](ichy-mode.md#adr-017-別セッションの未コミット差分は範囲外とし、変更も評価もしない) | 別セッションの未コミット差分は範囲外とし、変更も評価もしない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-018](ichy-mode.md#adr-018-1周で解消するのは-must-fix-だけにし、low-と-info-は持ち越す) | 1周で解消するのは must-fix だけにし、low と info は持ち越す | accepted | ichy-mode.md |
@@ -111,6 +112,9 @@
 | セッション進行と retro / cleanup | [ADR-038](ichy-mode.md#adr-038-振り返り-で-skipped-になったタイトルと-ask-not-done-で残ったタイトルは消さず、報告の残タスクに挙げる) | `振り返り` で skipped になったタイトルと `ASK not done` で残ったタイトルは消さず、報告の残タスクに挙げる | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-039](ichy-mode.md#adr-039-依頼なし一覧の-resume-は未完了セッション全件を並べ、定型の-実装して--仕様だけ先に-を出さない) | 依頼なし一覧の `resume` は未完了セッション全件を並べ、定型の `実装して` / `仕様だけ先に` を出さない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-040](ichy-mode.md#adr-040-一覧の-dirty--clean-は-pick-resume-sessionsh-と同じ規則を共有ライブラリで付ける) | 一覧の dirty / clean は `pick-resume-session.sh` と同じ規則を共有ライブラリで付ける | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-041](ichy-mode.md#adr-041-コミットモードに-resolved-を足し、残0件のセッション完了でコミットする) | コミットモードに `resolved` を足し、残0件のセッション完了でコミットする | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-042](ichy-mode.md#adr-042-残0件のセッション完了のコミットは-pdm-自身が1回だけ行う) | 残0件のセッション完了のコミットは PdM 自身が1回だけ行う | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-043](ichy-mode.md#adr-043-完了コミットの対象は、セッションが引用する-in-と-retro-と-adr-に限り、実装が無いときはコミットしない) | 完了コミットの対象は、セッションが引用する `in` と RETRO と ADR に限り、実装が無いときはコミットしない | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
