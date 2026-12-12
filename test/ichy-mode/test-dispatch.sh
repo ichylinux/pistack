@@ -840,6 +840,19 @@ set -e
 assert_status 8 "$ec" "rate limit is not a usage limit"
 assert_not_contains "$(cat "$tmpd/q4.err")" "dispatch: usage limit" "rate limit prints no usage-limit line"
 
+sub_rate_stderr=$'Incomplete Claude Code upstream response (status 429, upstream said: This request would exceed your account'\''s rate limit. Please try again later.)'
+set +e
+FAKE_PI_EXIT=8 FAKE_PI_STDERR="$sub_rate_stderr" \
+  ICHY_MODE_PROVIDER=claude-code ICHY_MODE_MODEL=test-model \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q4b.out" 2>"$tmpd/q4b.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "subscription rate limit with claude-code is exit 5"
+assert_contains "$(cat "$tmpd/q4b.err")" "dispatch: usage limit" "subscription rate prints usage-limit line"
+assert_contains "$(cat "$tmpd/q4b.err")" "dispatch: subscription-rate-limit" \
+  "subscription rate prints subscription-rate-limit line"
+
 set +e
 FAKE_PI_EXIT=0 FAKE_PI_STDERR='insufficient_quota' \
   ICHY_SETUP_CONFIG="$tmpd/quota.conf" \

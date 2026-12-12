@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Detect a terminal usage-limit failure and choose the next fallback model.
 #
-#   quota-fallback.sh match [--file <path>]
+#   quota-fallback.sh match [--file <path>] [--failed-provider <p>]
+#       [--auth <path>] [--emit-kind]
 #   quota-fallback.sh select --role <pdm|implementer|reviewer|techlead|staff>
-#       [--failed-provider <p>] [--failed-model <m>]
+#       [--failed-provider <p>] [--failed-model <m>] [--subscription-rate-limit]
 #       [--resolved-provider <p>] [--resolved-model <m>]
 #       [--effort <level>]
 #       [--exclude <provider/model|inherit>]... [--state <file>]
@@ -24,8 +25,12 @@
 # missing) and exits 0. Exit 2 on usage, a symlink, or a path that is not a
 # regular file.
 # match reads stdin when --file is omitted. Exit 0 when the text contains a
-# terminal usage-limit pattern, else 1. Patterns are case-sensitive substrings
-# and live only in this file. Temporary throttling is not a pattern.
+# terminal usage-limit pattern, else when --failed-provider names a
+# subscription provider and the text contains a subscription rate-limit
+# pattern, else 1. Patterns are case-sensitive substrings and live only in
+# this file. Temporary throttling (429 / rate limit / too many requests alone)
+# is not a pattern. --emit-kind prints one line to stdout on exit 0: terminal
+# or subscription_rate. --auth is passed to model-billing.sh.
 #
 # select reads <role>_fallback from ichy-models.sh (ICHY_SETUP_CONFIG).
 # Exit 0 prints either "inherit" or provider/model/thinking.
@@ -88,8 +93,45 @@ terminal_patterns() {
     'code 1308'
 }
 
+# Subscription account/plan rate limits, not transient throttles. Only used
+# when --failed-provider names a subscription provider.
+subscription_rate_patterns() {
+  printf '%s\n' \
+    "exceed your account's rate limit" \
+    'Monthly Google AI Ultra allowance reached' \
+    'is not available on the Google AI Ultra plan' \
+    'reached your monthly' \
+    "reached today's"
+}
+
+text_matches_patterns() { # <patterns newline-separated> <file-or-empty for stdin>
+  local pats="$1" file="${2:-}"
+  if [[ -n "$file" ]]; then
+    PATS="$pats" awk '
+      BEGIN { n = split(ENVIRON["PATS"], a, "\n") }
+      {
+        for (i = 1; i <= n; i++) {
+          if (a[i] != "" && index($0, a[i]) > 0) { found = 1; exit }
+        }
+      }
+      END { exit(found ? 0 : 1) }
+    ' "$file"
+    return $?
+  fi
+  PATS="$pats" awk '
+    BEGIN { n = split(ENVIRON["PATS"], a, "\n") }
+    {
+      for (i = 1; i <= n; i++) {
+        if (a[i] != "" && index($0, a[i]) > 0) { found = 1; exit }
+      }
+    }
+    END { exit(found ? 0 : 1) }
+  '
+}
+
 cmd_match() {
-  local file="" pats ec
+  local file="" failed_provider="" auth_path="" emit_kind=0
+  local script_dir kind=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --file)
@@ -101,6 +143,29 @@ cmd_match() {
         file="${1#*=}"
         shift
         ;;
+      --failed-provider)
+        [[ $# -ge 2 ]] || die "--failed-provider needs a value"
+        failed_provider="$2"
+        shift 2
+        ;;
+      --failed-provider=*)
+        failed_provider="${1#*=}"
+        shift
+        ;;
+      --auth)
+        [[ $# -ge 2 && -n "$2" ]] || die "--auth needs a value"
+        auth_path="$2"
+        shift 2
+        ;;
+      --auth=*)
+        auth_path="${1#*=}"
+        [[ -n "$auth_path" ]] || die "--auth needs a value"
+        shift
+        ;;
+      --emit-kind)
+        emit_kind=1
+        shift
+        ;;
       -h | --help)
         usage
         exit 0
@@ -110,33 +175,37 @@ cmd_match() {
         ;;
     esac
   done
-  pats="$(terminal_patterns)"
-  set +e
+  if [[ -n "$failed_provider" ]] && ! check_token "$failed_provider"; then
+    die "invalid failed provider"
+  fi
   if [[ -n "$file" ]]; then
     [[ -r "$file" ]] || die "cannot read --file: $file"
-    PATS="$pats" awk '
-      BEGIN { n = split(ENVIRON["PATS"], a, "\n") }
-      {
-        for (i = 1; i <= n; i++) {
-          if (a[i] != "" && index($0, a[i]) > 0) { found = 1; exit }
-        }
-      }
-      END { exit(found ? 0 : 1) }
-    ' "$file"
-  else
-    PATS="$pats" awk '
-      BEGIN { n = split(ENVIRON["PATS"], a, "\n") }
-      {
-        for (i = 1; i <= n; i++) {
-          if (a[i] != "" && index($0, a[i]) > 0) { found = 1; exit }
-        }
-      }
-      END { exit(found ? 0 : 1) }
-    '
   fi
-  ec=$?
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  is_subscription_provider() {
+    local kind
+    local -a billing_args=("$1")
+    if [[ -n "$auth_path" ]]; then
+      billing_args+=(--auth "$auth_path")
+    fi
+    kind="$(bash "$script_dir/model-billing.sh" "${billing_args[@]}" 2>/dev/null)" || return 1
+    [[ "$kind" == "subscription" ]]
+  }
+  set +e
+  if text_matches_patterns "$(terminal_patterns)" "$file"; then
+    kind="terminal"
+  elif [[ -n "$failed_provider" ]] && is_subscription_provider "$failed_provider" \
+    && text_matches_patterns "$(subscription_rate_patterns)" "$file"; then
+    kind="subscription_rate"
+  else
+    set -e
+    exit 1
+  fi
   set -e
-  exit "$ec"
+  if [[ "$emit_kind" -eq 1 ]]; then
+    printf '%s\n' "$kind"
+  fi
+  exit 0
 }
 
 LEVEL_WORDS="off none minimal low medium high xhigh max"
@@ -351,9 +420,14 @@ cmd_select() {
   local facts failed_price="" cand_price cand_levels thinking tmp_dir=""
   local list_ready=0 have_failed_price=0 get_ec
   local role_model="" role_provider="" role_model_ec=0 role_provider_ec=0
+  local subscription_rate_limit=0
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --subscription-rate-limit)
+        subscription_rate_limit=1
+        shift
+        ;;
       --role)
         [[ $# -ge 2 ]] || die "--role needs a value"
         role="$2"
@@ -767,6 +841,8 @@ cmd_select() {
       elif ! in_list "$prov" "$model"; then
         :
       elif is_same_variant "$prov" "$model"; then
+        :
+      elif [[ "$subscription_rate_limit" -eq 1 && "$prov" == "$failed_provider" ]]; then
         :
       else
         load_failed_price

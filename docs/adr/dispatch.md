@@ -85,6 +85,16 @@ slug: "dispatch"
 - 理由: 順序列を持てない環境で「次を試す」を実装すると、状態をどこかに持つ必要が出る。
 - 影響: HOSTS に「v1 では pi 以外は検出しない」と明記する。設定例に実在のモデル ID や価格を書かない。
 
+## ADR-011 サブスクのレート上限は failed provider が subscription のときだけ終端
+
+- id: ADR-011
+- status: accepted
+- source: サブスクレート制限時のプロバイダ切替
+- 背景: claude-code 等のサブスクは HTTP 429 でもアカウントのレート上限文言を返す。汎用 `429` / `rate limit` を終端に含めると payg の一時スロットルまでフォールバックしてしまう。
+- 決定: サブスク向けの部分文字列は `quota-fallback.sh` に置き、`match` は `--failed-provider` が subscription のときだけそれらで終端とする。dispatch は失敗 provider を渡し、該当時は `dispatch: subscription-rate-limit` を stderr に足す。`select --subscription-rate-limit` は列順でも同一 provider を飛ばす。
+- 理由: 一時スロットルとアカウント上限を分け、同一サブスク provider への即再試行を避ける。
+- 影響: ADR-001 の「パターンは1ファイル」のまま。HOSTS と SKILL に新行と `select` フラグを書く。
+
 ## ADR-010 非同期の子起動は arena 専用にせず dispatch.sh の `--async` として持つ
 
 - id: ADR-010

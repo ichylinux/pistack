@@ -488,7 +488,7 @@ review と fix の最大3周には数えない。
 
 フォールバックして再起動したときは、報告の `残` にその事実を1行書く。
 
-未知のモデルは対象外である。一時的なレート制限は対象外である。
+未知のモデルは対象外である。payg の一時的なレート制限（`429` / `rate limit` / `too many requests` 単体）は対象外である。サブスク provider のアカウント／プラン上限のレート文言は終端であり、`dispatch: subscription-rate-limit` があるときは `select` に `--subscription-rate-limit` を付ける。
 
 ## 失敗時
 

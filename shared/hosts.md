@@ -273,7 +273,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 `dispatch.sh` は、そのロールの `[pi]` `<role>_fallback` が設定されていて、子の終了が 0 でも 124 でもなく、子の stderr が終端パターンに一致するときだけ exit 5 を返し、stderr に `dispatch: usage limit` を出す。未設定、または値が読めないときは終了コードを変えない。dispatch 自身の 2 / 3 / 4 の意味は変えない。子の終了コードは 0 と 124 以外なら 5 にし得る。`0` と `124` はパターンがあっても変えない。利用上限は exit 5 かつ stderr に `dispatch: usage limit` があるときだけである。行が無い exit 5 は子の失敗であり、再起動しない。
 
-終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。
+終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's`）も終端とする。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
 
 代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。代替列でも、サブスクを先に採る（「難易度でプールから選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
@@ -292,7 +292,10 @@ bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|s
   --resolved-provider "<親の provider>" --resolved-model "<親の model>" \
   --effort "<失敗した起動に渡した段>" \
   --state "<cwd>/.pistack/claims/fallback-<slug>-<ステップ>.state"
+  [--subscription-rate-limit]
 ```
+
+stderr に `dispatch: subscription-rate-limit` があるときは、上のコマンドに `--subscription-rate-limit` を付ける。
 
 `--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model である。ロールの model が具体値ならそれを使い、provider も具体値ならそれを使う（未設定または inherit なら空）。ロールの model が未設定または inherit なら `--resolved-*` を使う。解決した provider と model が失敗モデルと両方一致するなら停止する。`--effort` は失敗した起動に渡した段で、空なら空にする。`--state` は、その起動列ごとに1つのファイルである。起動列とは、1つのステップの子を最初に起動してから、その子が成功して戻るか止まるまでの再起動の列である。ループの周が変われば、同じ slug の `fix` でも別の起動列である。スクリプトが、失敗したモデルと、この起動列で既に選んだ代替（`inherit` を含む）をそのファイルに追記し、次の `select` で自動で除外する。PdM はこれまでの起動を覚えて `--exclude` に並べない（`--exclude` は互換のために残る）。stdout の最後の行 `attempt=<n>` が、その起動列で選んだ代替の数である。前の起動列の除外と `attempt` を持ち越さないため、PdM はステップの子を最初に起動する前に `bash <skill-dir>/scripts/quota-fallback.sh clear --state "<同じファイル>"` を実行し、そのステップを終えたら（成功、停止、失敗のどれでも）もう一度実行する。省かない。`clear` はファイルが無くても `state=cleared` で exit 0 である。
 
@@ -300,7 +303,7 @@ stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ
 
 終了コード: `0` 採用 / `1` 代替列が未設定 / `2` 引数か値の誤り / `3` 前提不足（`pi --list-models` か python3）/ `4` 停止。0 以外は再起動しない。`4` は候補なしの停止、`1` / `2` / `3` は失敗として stderr を報告して止まる。
 
-サブスクの先取り: 列の最初の `inherit` より前にある具体候補を一度見て、失敗モデルと同じ provider でなく、下の飛ばす規則（除外・一覧・同 base id・価格）に当たらず、`model-billing.sh` が `subscription` を返す最初の候補があれば、それを採用する。課金種別が判定できない候補は payg として扱う。失敗モデルの価格が判定不能なら先取りしない。`--auth <path>` は `model-billing.sh` に渡る。先取りで決まらなければ、次の規則で選ぶ。
+サブスクの先取り: 列の最初の `inherit` より前にある具体候補を一度見て、失敗モデルと同じ provider でなく、下の飛ばす規則（除外・一覧・同 base id・価格）に当たらず、`model-billing.sh` が `subscription` を返す最初の候補があれば、それを採用する。課金種別が判定できない候補は payg として扱う。失敗モデルの価格が判定不能なら先取りしない。`--auth <path>` は `model-billing.sh` に渡る。先取りで決まらなければ、次の規則で選ぶ。`--subscription-rate-limit` のときは、列順の採用でも失敗と同じ provider の具体候補は飛ばす（サブスクのレート上限は provider 単位で共有する）。
 
 規則は列の上からである。inherit なら採用する。解決した provider と model の文字列が失敗モデルと両方一致するなら停止し、後ろの候補は見ない。`pi --list-models` に無い具体候補は飛ばす（1行目は見出し）。同じ provider で base id が同じ変種は飛ばす。base id は末尾の `@256k` / `@500k` / `@300k` / `@1m` / `-fast` / `:fast` / `:slow` / `:free` を繰り返し除いたものである。失敗モデルの output 単価が 0 か欠損なら、残りは判定不能で inherit に落ちる。価格ファイルに無い provider も欠損なので、その失敗では具体候補を選ばない。候補の output が 0 か欠損なら飛ばす。`|候補 - 失敗| / 失敗 >= 0.5` なら飛ばす。それ以外は採用する。全部飛んだら inherit。その inherit の解決が失敗モデルと同じ、または inherit を除外済みなら停止する。
 

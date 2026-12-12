@@ -612,13 +612,28 @@ fi
 # status, including 2, 3, 4, and 5, can become 5. Exit 5 without the line
 # is the child's own failure, not a usage limit.
 usage_limit=0
+subscription_rate_limit=0
 if [[ "$status" -ne 0 && "$status" -ne 124 && -s "$stderr_file" ]]; then
   quota_sh="$script_dir/quota-fallback.sh"
   if [[ -f "$quota_sh" ]]; then
     fb="$(config_get "$cfg_role" fallback || true)"
-    if [[ -n "$fb" ]] && bash "$quota_sh" match --file "$stderr_file"; then
-      usage_limit=1
-      status=5
+    if [[ -n "$fb" ]]; then
+      match_provider="$provider"
+      if [[ -z "$match_provider" ]]; then
+        match_provider="$(config_get "$cfg_role" provider || true)"
+      fi
+      set +e
+      match_kind="$(bash "$quota_sh" match --file "$stderr_file" \
+        --failed-provider "$match_provider" --emit-kind 2>/dev/null)"
+      match_ec=$?
+      set -e
+      if [[ "$match_ec" -eq 0 ]]; then
+        usage_limit=1
+        status=5
+        if [[ "$match_kind" == "subscription_rate" ]]; then
+          subscription_rate_limit=1
+        fi
+      fi
     fi
   fi
 fi
@@ -634,6 +649,9 @@ if [[ ! -s "$stdout_file" && "$status" -eq 0 ]]; then
 fi
 if [[ "$usage_limit" -eq 1 ]]; then
   echo "dispatch: usage limit" >&2
+fi
+if [[ "$subscription_rate_limit" -eq 1 ]]; then
+  echo "dispatch: subscription-rate-limit" >&2
 fi
 
 exit "$status"

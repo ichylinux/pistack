@@ -73,6 +73,21 @@ for miss in 'gousagelimiterror' '429' 'too many requests' 'rate limit' 'unknown 
 done
 printf 'GoUsageLimitError\n' | bash "$Q" match >/dev/null || fail "match reads stdin"
 
+assert_contains "$body" "exceed your account's rate limit" "subscription rate pattern in quota-fallback.sh"
+example_stderr=$'Incomplete Claude Code upstream response (status 429, upstream said: This request would exceed your account'\''s rate limit. Please try again later.)'
+printf '%s\n' "$example_stderr" >"$tmpd/sub-rate.txt"
+set +e
+kind="$(bash "$Q" match --file "$tmpd/sub-rate.txt" --failed-provider claude-code --emit-kind)"
+ec=$?
+set -e
+assert_status 0 "$ec" "subscription rate stderr matches with claude-code"
+assert_eq "subscription_rate" "$kind" "emit-kind is subscription_rate"
+set +e
+bash "$Q" match --file "$tmpd/sub-rate.txt" --failed-provider prov-a --emit-kind >/dev/null
+ec=$?
+set -e
+assert_status 1 "$ec" "subscription rate stderr does not match payg failed provider"
+
 # --- fixtures: ids and prices are test doubles, not a catalog -------------
 cat >"$tmpd/store.json" <<'JSON'
 {
@@ -112,6 +127,12 @@ cat >"$tmpd/store.json" <<'JSON'
     "models": [
       {"id": "model-c", "cost": {"output": 10}, "thinkingLevelMap": {"max": "max"}},
       {"id": "model-d", "cost": {"output": 10}, "thinkingLevelMap": {"low": "low"}}
+    ]
+  },
+  "claude-code": {
+    "models": [
+      {"id": "model-a", "cost": {"output": 10}, "thinkingLevelMap": {"high": "high"}},
+      {"id": "model-alt", "cost": {"output": 10}, "thinkingLevelMap": {"high": "high"}}
     ]
   }
 }
@@ -160,6 +181,8 @@ prov-b model-a
 cursor model-c
 cursor model-d
 prov-a deep/seek
+claude-code model-a
+claude-code model-alt
 LIST
 
 write_fb() {
@@ -246,6 +269,18 @@ run_select --failed-provider prov-a --failed-model model-a \
   --resolved-provider other --resolved-model other-model --effort high
 assert_eq $'provider=prov-a\nmodel=model-close\nthinking=high' "$(cat "$tmpd/sel.out")" \
   "a candidate with output 0 or no cost is skipped"
+
+# --- subscription rate limit: list order skips the failed provider --------
+write_fb 'claude-code/model-alt,prov-a/model-close'
+run_select --failed-provider claude-code --failed-model model-a \
+  --resolved-provider prov-b --resolved-model model-a --effort high
+assert_eq $'provider=claude-code\nmodel=model-alt\nthinking=high' "$(cat "$tmpd/sel.out")" \
+  "list order may pick another model on the same provider"
+run_select --failed-provider claude-code --failed-model model-a \
+  --resolved-provider prov-b --resolved-model model-a --effort high \
+  --subscription-rate-limit
+assert_eq $'provider=prov-a\nmodel=model-close\nthinking=high' "$(cat "$tmpd/sel.out")" \
+  "subscription-rate-limit skips the failed provider in list order"
 
 # --- AC-008: undecidable failed price, all skipped, exclude ---------------
 write_fb 'prov-a/model-close'
@@ -481,7 +516,8 @@ for needle in \
   '実際に渡した値' \
   '残' \
   '未知のモデルは対象外' \
-  '一時的なレート制限は対象外' \
+  'payg の一時的なレート制限' \
+  'dispatch: subscription-rate-limit' \
   '明示の provider と model を付けない再起動' \
   'dispatch: usage limit' \
   'その行が無ければ、子の失敗であり、再起動しない' \
@@ -530,7 +566,9 @@ for needle in \
   'auth.json' \
   'unknown model' \
   '明示の provider と model を付けない再起動' \
-  '`cleanup` は `staff`'
+  '`cleanup` は `staff`' \
+  'dispatch: subscription-rate-limit' \
+  '--subscription-rate-limit'
 do
   assert_contains "$hosts" "$needle" "hosts usage-limit section mentions: $needle"
 done
