@@ -40,6 +40,11 @@ need 'ADR に書かない決定があるファイルも、評価が終われば�
 if grep -qF 'superseded 連鎖は既定にしない' "$SKILL"; then
   fail "SKILL.md still says a superseded chain is not the default"
 fi
+if grep -qF 'superseded 連鎖を既定で作ること' "$SKILL"; then
+  fail "SKILL.md still forbids superseded chains as the default"
+fi
+need '`明確` かつ `横断` の決定がすべて ADR へ書け' "$SKILL"
+need '`不明確` と `局所` は `--skipped` に渡せるとき' "$SKILL"
 if grep -qF '同じ規範はインプレースで書き換える。' "$SKILL"; then
   fail "SKILL.md still rewrites an overturned norm in place"
 fi
