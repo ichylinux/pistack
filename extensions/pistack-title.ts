@@ -46,6 +46,11 @@
  *     親は、状態ファイルがある間だけ子のスキル名とモデルを `●` 付きで出し、ファイルが消えたら
  *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
  *     親がまだ run 中なら `●`、落ち着いたあとなら `✓`。子の名前は残さない。
+ *   - ただし子 pi が cursor / claude-code provider を使うと、その provider が起動する
+ *     ローカルのエージェント実行環境で hooks が走り、`hooks/pistack-title.mjs` が
+ *     `● CC - <dir> · <skill> cursor/<model>` を同じ端末へ書いてしまう（実測）。
+ *     hook 側は pi がホスト（`PI_CODING_AGENT=true` / `AI_AGENT=pi`）なら何もしないので、
+ *     タイトルはこの拡張が持つ。cursor provider は hook 入力の model が `unknown` のこともある。
  */
 // default のプロパティで呼ぶ。名前付き import も `import * as` も、
 // node:test の mock.method が差し替えた関数を見ない。

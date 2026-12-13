@@ -23,6 +23,12 @@
  *     read による近似である（pi の拡張と同じ考え方）。
  *   - 親のモデルは hook 入力の `model`（Claude は主に SessionStart）から取る。セッション中に
  *     `/model` で変えても、入力に `model` が来るまで古い値のままである。
+ *   - pi がホストのとき（`PI_CODING_AGENT=true` または `AI_AGENT=pi`）は何もしない。pi の
+ *     cursor / claude-code provider はローカルのエージェント実行環境を子として起動するが、
+ *     その中でもこの hooks 設定が走る（実測: `~/.claude/hooks/pistack-title.mjs` が pi の env を
+ *     継承して呼ばれる）。そこで書くとタイトルが `● CC - ...`（Cursor の入力では
+ *     `cursor/unknown`）になり、ホストの pi の `● π - ...` を上書きし、CSI 22 t / 23 t も
+ *     二重になる。子が SIGKILL されると pop が漏れるため、タイトルだけでなく状態ファイルも書かない。
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -526,7 +532,18 @@ function isAgentTool(name) {
   return name === "Agent" || name === "Task";
 }
 
+/**
+ * pi がホストか。pi は自分と子プロセスに `PI_CODING_AGENT=true` と `AI_AGENT=pi` を入れる。
+ * provider（pi-cursor-sdk など）が起動する子のエージェント実行環境もこの env を継承するので、
+ * そこから走った hook はホストの pi のタイトルに触ってはいけない。
+ * 本物のホスト（Claude Code / Cursor）ではこの env は無い。
+ */
+function piIsHost() {
+  return process.env.PI_CODING_AGENT === "true" || process.env.AI_AGENT === "pi";
+}
+
 function handle(input) {
+  if (piIsHost()) return;
   const skillsDir = repoSkillsDir();
   // リポジトリ外に置かれた（コピーされた）hook では何もしない
   if (!skillsDir) return;

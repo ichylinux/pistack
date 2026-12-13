@@ -21,6 +21,9 @@ export TMPDIR="$tmp/state"
 mkdir -p "$TMPDIR"
 OUT="$tmp/tty"
 export PISTACK_TITLE_TTY="$OUT"
+# hook は本物のホスト（Claude Code / Cursor）から呼ばれる前提で試験する。pi の中で
+# 試験を走らせると pi の env が漏れるので、pi の目印は外す（hook は pi がホストなら何もしない）。
+unset PI_CODING_AGENT AI_AGENT || true
 unset TMUX STY CLAUDE_CODE_EFFORT_LEVEL ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX || true
 
 ESC=$'\033'
@@ -440,5 +443,26 @@ cp "$HOOK" "$tmp/copied.mjs"
 reset_out
 printf '%s' "$(claude s10 UserPromptSubmit '"prompt":"/ichy-fix"')" | node "$tmp/copied.mjs" >/dev/null
 expect_out "" "copied hook does nothing"
+
+# pi がホストのときは何もしない（pi の provider が起動する子のエージェント実行環境でも hooks は走る）。
+# タイトルも CSI 22 t / 23 t も書かず、状態ファイルも作らない。
+for marker in PI_CODING_AGENT AI_AGENT; do
+  reset_out
+  state_pi="$TMPDIR/pistack-hook-title-claude-spi-$marker"
+  rm -f "$state_pi"
+  if [[ "$marker" == "PI_CODING_AGENT" ]]; then value="true"; else value="pi"; fi
+  printf '%s' "$(claude "spi-$marker" SessionStart '"source":"startup","model":"claude-opus-4-5"')" |
+    env "$marker=$value" node "$HOOK" >/dev/null || fail "hook with $marker exited non-zero"
+  printf '%s' "$(claude "spi-$marker" UserPromptSubmit '"prompt":"/skill-ichy-review x"')" |
+    env "$marker=$value" node "$HOOK" >/dev/null || fail "hook with $marker exited non-zero"
+  expect_out "" "$marker makes the hook do nothing"
+  [[ ! -e "$state_pi" ]] || fail "$marker: hook wrote a state file"
+done
+
+# 目印が「それらしくない値」なら通常どおり書く（pi 以外のホストを取り逃がさない）
+reset_out
+printf '%s' "$(claude spi-other UserPromptSubmit '"prompt":"/skill-ichy-review x"')" |
+  env PI_CODING_AGENT=0 AI_AGENT=claude node "$HOOK" >/dev/null || fail "hook with non-pi markers exited non-zero"
+expect_out "$(title "● CC - proj · ichy-review")" "non-pi markers keep the title"
 
 echo "test-hook-title: OK"

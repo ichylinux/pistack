@@ -120,7 +120,7 @@ fi
 
 export TMPDIR="$tmp/state"
 mkdir -p "$TMPDIR" "$tmp/work/proj"
-unset PISTACK_TITLE_TTY TMUX STY || true
+unset PISTACK_TITLE_TTY TMUX STY PI_CODING_AGENT AI_AGENT || true
 export HOOK
 export WORKDIR="$tmp/work/proj"
 
