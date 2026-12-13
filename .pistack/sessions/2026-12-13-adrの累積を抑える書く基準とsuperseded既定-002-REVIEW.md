@@ -6,7 +6,7 @@ reviewer: "agent"
 target: ".pistack/sessions/2026-12-10-adrの累積を抑える書く基準とsuperseded既定-001-SPEC.md が定義する変更一式（skills/ichy-adr/scripts/apply-adr.sh、skills/ichy-adr/SKILL.md、skills/ichy-adr/scripts/delete-retro.sh、README.md、README.en.md、test/ichy-adr/）"
 scope: "SPEC のやること・受け入れ基準に対する実装とテストの全件レビュー（初回）"
 severity: { critical: 0, high: 2, medium: 1 }
-status: fixed
+status: superseded
 supersedes: []
 ---
 
