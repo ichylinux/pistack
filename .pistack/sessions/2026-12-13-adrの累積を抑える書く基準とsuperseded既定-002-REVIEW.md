@@ -6,7 +6,7 @@ reviewer: "agent"
 target: ".pistack/sessions/2026-12-10-adrの累積を抑える書く基準とsuperseded既定-001-SPEC.md が定義する変更一式（skills/ichy-adr/scripts/apply-adr.sh、skills/ichy-adr/SKILL.md、skills/ichy-adr/scripts/delete-retro.sh、README.md、README.en.md、test/ichy-adr/）"
 scope: "SPEC のやること・受け入れ基準に対する実装とテストの全件レビュー（初回）"
 severity: { critical: 0, high: 2, medium: 1 }
-status: open
+status: fixed
 supersedes: []
 ---
 
@@ -32,7 +32,7 @@ supersedes: []
 - 根拠: skills/ichy-adr/SKILL.md:18 は「新しい ADR を足して古いものを superseded にする」、:176 は「superseded 連鎖を既定で作ること」を禁止。旧原則「superseded 連鎖は既定にしない」の言い換えが未更新。AC-005 が拒否するのは旧文言「superseded 連鎖は既定にしない」だけで、:176 は残る。
 - 修正案: 「やらないこと」から superseded 既定の禁止を外す。閾値分割の禁止だけ残すか、「判断を変えずに superseded 連鎖を増やすこと」など誤用に限定した禁止に書き換える。
 - 確認方法: `rg -n 'superseded 連鎖を既定' skills/ichy-adr/SKILL.md` が原則・手順と矛盾する禁止を返さないこと。`bash test/ichy-adr/test-skill-doc.sh` が通ること。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [high] 手順7の削除条件が「明確がすべて ADR」のままで局所決定付き RETRO を消し損ねる
 - 観点: correctness
@@ -42,7 +42,7 @@ supersedes: []
 - 根拠: skills/ichy-adr/SKILL.md:104 の条件は `明確` のみ。:65・:106・判定表:158 は局所を `--skipped` 経由で消す。丸ごと見送り（:66）以外の混在ケースを入口文が拾わない。
 - 修正案: 削除条件を「手順2の評価が終わり、`明確` かつ `横断` の決定がすべて ADR へ書け、`不明確` と `局所` は `--skipped` に渡せる」など、局所を ADR 必須から外した文に直す。
 - 確認方法: 上記混在ケースの手順を SKILL どおりに辿り、`delete-retro.sh --skipped "D-002"` まで到達すること。必要なら `test-skill-doc.sh` に入口文の契約を足す。
-- 状態: open
+- 状態: fixed
 
 ### R-003 [medium] テストケース不十分: 「やらないこと」の旧 supersede 禁止が AC-005 をすり抜ける
 - 観点: tests
@@ -52,7 +52,7 @@ supersedes: []
 - 根拠: test/ichy-adr/test-skill-doc.sh:40-42 は `superseded 連鎖は既定にしない` のみ fail。`skills/ichy-adr/SKILL.md:176` の `superseded 連鎖を既定で作ること` は未検査。AC-005 の「superseded 既定と書く基準の記述を要求」を文書全体で担保していない。
 - 修正案: 追加する自動テスト（static / `test-skill-doc.sh`）: (1) `やらないこと` 節に「superseded 連鎖を既定で作ること」が無いこと、または supersede 既定と両立する文言だけを許すこと (2) 既存の旧句拒否は維持。期待結果: R-001 相当の残存で FAIL。自動化できない残余: なし。
 - 確認方法: 意図的に旧「やらないこと」行を戻して `bash test/ichy-adr/test-skill-doc.sh` が FAIL すること。修正後は OK。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -82,3 +82,8 @@ supersedes: []
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-13
+- R-001: 「やらないこと」の「superseded 連鎖を既定で作ること」を「判断を変えずに superseded 連鎖を増やすこと」に書き換え、原則・手順4の supersede 既定と矛盾しない文言にした。触ったファイル: `skills/ichy-adr/SKILL.md`。検証: `rg -n 'superseded 連鎖を既定' skills/ichy-adr/SKILL.md` は一致なし（exit 1）。`bash test/ichy-adr/test-skill-doc.sh` → OK。
+- R-002: 手順7の削除入口を「`明確` かつ `横断` がすべて ADR へ書け、`不明確` と `局所` は `--skipped` に渡せるとき」に直し、局所混在 RETRO でも削除へ到達できるようにした。触ったファイル: `skills/ichy-adr/SKILL.md`。検証: `bash test/ichy-adr/test-skill-doc.sh`（入口文の契約 grep 追加含む）→ OK。`bash test/ichy-adr/test-delete-retro.sh` → OK。
+- R-003: `test-skill-doc.sh` に「superseded 連鎖を既定で作ること」残存で FAIL する検査と、R-002 入口文の `need` を追加。触ったファイル: `test/ichy-adr/test-skill-doc.sh`。検証: 旧禁止行を一時復帰 → FAIL、復元後 → OK。`bash test/ichy-adr/test-apply-adr.sh` → OK。`./scripts/verify.sh` → all checks passed。
