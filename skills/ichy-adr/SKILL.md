@@ -101,7 +101,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr
    ```
 7. **評価の終わった RETRO を消す**
-   - 手順2で全決定を評価し終え、`明確` の決定がすべて ADR へ書けたとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
+   - 手順2で全決定を評価し終え、`明確` かつ `横断` の決定がすべて ADR へ書け、`不明確` と `局所` は `--skipped` に渡せるとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
    - 各決定の `--source` は、RETRO の slug と `D-###` を空白区切りで渡す。`delete-retro.sh` は、ジャンルファイル（フラットファイルと分割後の part）の `- source:` が `<slug> <id>` を含むか、`--skipped` に渡した id であるときだけ消す。索引の行は根拠にしない。
    - `--skipped` には、手順2で `不明確` または `局所` と判定した `D-###` を空白区切りで渡す。該当が無いときは渡さない。ADR に書かない決定は RETRO ごと片付ける。
    - parse 失敗、symlink、id 重複、slug が無い、決定が0件、今回の `apply-adr.sh` の失敗、`--skipped` に RETRO へ無い id があるときは消さない。
@@ -173,7 +173,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 
 ## やらないこと
 
-- superseded 連鎖を既定で作ること。件数や行数の閾値で分割すること。
+- 判断を変えずに superseded 連鎖を増やすこと。件数や行数の閾値で分割すること。
 - SPEC / REVIEW / ASK の削除。成功していない RETRO の削除。`retrospecives` ディレクトリ自体の削除。`git rm`。セッションファイルのパスを ADR に書くこと。
 - `ichy-cleanup` に `.pistack/retrospecives/` の探索や削除を足すこと。
 - ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
