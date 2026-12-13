@@ -173,7 +173,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 
 ## やらないこと
 
-- superseded 連鎖を既定で作ること。件数や行数の閾値で分割すること。
+- 判断を変えずに superseded 連鎖を増やすこと。件数や行数の閾値で分割すること。
 - SPEC / REVIEW / ASK の削除。成功していない RETRO の削除。`retrospecives` ディレクトリ自体の削除。`git rm`。セッションファイルのパスを ADR に書くこと。
 - `ichy-cleanup` に `.pistack/retrospecives/` の探索や削除を足すこと。
 - ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
