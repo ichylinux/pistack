@@ -40,7 +40,11 @@ need '既存の最大の `D-###` の次の番号から振る' 'decision numberin
 need '<最初のセッション開始日>-<slug>-RETRO.md' 'the first start date in the name'
 need '| SPEC / REVIEW が解決済みで、`done` でない ASK が残る（cleanup は `ASK not done` で KEEP） | 対象 |' 'resolved sessions kept for an ASK that is not done'
 need '`created` / `appended` / `skipped` / `failed`' 'the appended state'
-need '開始日の古い順に1つずつ処理し、同じ RETRO に追記する' 'several TARGETs of one slug'
+need 'TARGET は slug ごとに1行' 'one TARGET per slug'
+forbid '開始日の古い順に1つずつ処理し' 'oldest-first TARGET processing'
+for phrase in 'fix-retro-start-date.sh' '--distilled' 'undistilled:' 'later-work:' 'RETRO date mismatch' 'multiple RETROs record a moved start date'; do
+  need "$phrase" 'the date-fix contract'
+done
 forbid '`skip (other session): <path>`' 'the old other-session skip'
 forbid '`refusing to overwrite another session`' 'the old other-session refusal'
 forbid '開始日ごとに別の RETRO を作る' 'one RETRO per start date'
@@ -66,12 +70,12 @@ for phrase in \
   '同 slug でセッション開始日が違っても同じ RETRO に追記する' \
   '別の日付で始まった同 slug のセッションを上書きしない' \
   '同じ日付でより小さい NNN が後から足されたときだけ' \
-  'その日付に SPEC が無い、より後の REVIEW は直前のセッションの続きであり' \
-  '別の日付の SPEC は別セッションの開始だが、同じタイトルなので同じ RETRO に追記する'
+  'RETRO の作成後に後日の SPEC / REVIEW が足されたときは'
 do
   need "$phrase" "the start-date rule"
 done
 forbid '同 slug でもセッション開始日が違えば別ファイルになる' 'one RETRO per start date'
+forbid '別の日付の SPEC は別セッションの開始' 'a SPEC on another date starting a session'
 need '残っている SPEC / REVIEW のうち最小 NNN の日付と NNN' 'the legacy recovery value'
 for phrase in \
   'すべての ASK が `status: done` のときだけセッションとして対象になる' \
@@ -83,8 +87,7 @@ done
 need 'その ASK の `title` が新しく作る RETRO のタイトルになる' 'the ASK-only title rule'
 need 'frontmatter に `session_id` を手で足してから `--force` する' 'legacy start-file recovery'
 need '対象の日付に限らず、同じ slug の SPEC / REVIEW から探す' 'legacy recorded-date lookup'
-need '各 TARGET の直後の ASK 行だけを読む' 'per-session ASK rows'
-need '別セッションの ASK は読まない' 'ASK stays with its session'
+need 'その直後の ASK 行（その slug の ASK すべて）を読む' 'per-slug ASK rows'
 forbid '日付が変わるファイルは、その日付を開始日とする別の記録として扱う' 'splitting one session by date'
 need 'エージェントが既存の `D-###` を振り直すこと（統合時にスクリプトが行う振り直しを除く）' 'renumbering is limited to the merge'
 forbid 'RETRO の採番し直し' 'an unqualified ban on renumbering'

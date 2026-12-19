@@ -5,7 +5,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 # ichy-retrospective
 
-セッション（SPEC がある日付を開始日とし、その日付に SPEC が無いより後の REVIEW を続きとする）から、次の作業に効く知識だけを蒸留して **RETRO** に残す。**同じタイトル（同じ slug）の RETRO は1本**であり、後のセッションはその RETRO に追記する。決定は将来 ADR に切り出せる形（背景・決定・理由・影響）で書く。セッションのファイルは削除しない。削除は `ichy-cleanup` の責務。
+セッション（その slug に現存する SPEC / REVIEW の最古の日付を開始日とし、現存するファイルは1セッションとして扱う）から、次の作業に効く知識だけを蒸留して **RETRO** に残す。**同じタイトル（同じ slug）の RETRO は1本**であり、後のセッションはその RETRO に追記する。決定は将来 ADR に切り出せる形（背景・決定・理由・影響）で書く。セッションのファイルは削除しない。削除は `ichy-cleanup` の責務。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -33,14 +33,14 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 1. **対象を確定する**
    - 引数にセッションのファイル（`YYYY-MM-DD-<slug>-<NNN>-SPEC.md` または `-REVIEW.md`、SPEC / REVIEW が無いセッションでは `-ASK.md`）があれば、そのセッションだけを対象にする。
-   - 名指しが無ければ次を実行し、`TARGET` 行のセッションを対象にする。各 TARGET の直後の ASK 行だけを読む。別セッションの ASK は読まない。同じ slug の `TARGET` が複数あるときは、開始日の古い順に1つずつ処理し、同じ RETRO に追記する。
+   - 名指しが無ければ次を実行し、`TARGET` 行のセッションを対象にする。TARGET は slug ごとに1行で、その直後の ASK 行（その slug の ASK すべて）を読む。
      ```bash
      bash <skill-dir>/scripts/list-retro-targets.sh
      ```
    - 対象が0件なら RETRO を作らず、`0 sessions` と報告して終わる。
    - 引数のパスが読めないときは、対象を推測せず止まる。
 2. **材料を読む**
-   - 対象セッションの SPEC / REVIEW と、そのセッションの ASK 行を読む。SPEC / REVIEW が無いセッションは ASK だけを読む。REVIEW は指摘の `状態` と `## 対応ログ`（何を直したか、検証結果）を見る。ASK は `Q-###` の 回答 / 確度 / 反映先 を見る。その日付に SPEC が無い、より後の REVIEW は直前のセッションの続きであり、材料に含める。別の日付の SPEC は別セッションの開始であり、その材料も ASK も読まない。
+   - 対象セッションの SPEC / REVIEW と、そのセッションの ASK 行を読む。SPEC / REVIEW が無いセッションは ASK だけを読む。REVIEW は指摘の `状態` と `## 対応ログ`（何を直したか、検証結果）を見る。ASK は `Q-###` の 回答 / 確度 / 反映先 を見る。現存する同 slug のファイルはすべて同じセッションの材料である。
    - 読んだパスとファイル名は RETRO に写さない。「対象セッション」に残すのは slug とセッション開始日だけである。
 3. **蒸留する**
    - 5分類に分ける。決定は `D-###` を振り、「背景・決定・理由・影響」を埋める。影響は差分・テスト・運用・互換への波及を書く。
@@ -56,10 +56,17 @@ description: Distill a finished ichy session into a retrospective — decisions 
    - `path=` が RETRO の絶対パス（`--porcelain` が無ければ stdout がそのパス）。テンプレートを蒸留結果で埋める（雛形の見出しは残す）。
    - `skip (exists): <path>` が stderr に出たら、このセッションは既に記録済みである。既存 RETRO を残してそのセッションを飛ばす。`--force` は依頼があったときだけ使う。
    - `append: <path>` が stderr に出たら、同じタイトルの既存 RETRO に今回のセッションを追記する。既存の行は消さない、書き換えない。各節の末尾に今回のセッションの分を足す。決定は `## 決定と理由` の末尾に、既存の最大の `D-###` の次の番号から振る（`ichy-adr` は番号の重複を拒否する）。その番号は手で数えず、stderr の `next-decision: D-###`（`--porcelain` では `next_decision=`）を使う。スクリプトは `## 決定と理由` のコードフェンスとコメントの外の `### D-###` だけを数える。スクリプトは `sessions` と「対象セッション」の `- 追記したセッションの開始日:` を書く。
+   - `later-work: <slug>: <n> file(s) dated after <B> were added after the RETRO; distill only them` が `append:` と一緒に出たら、RETRO の作成後に足された後日の SPEC / REVIEW である。B より後の日付のファイルだけを読み、既存 RETRO の各節の末尾に足す。記録済みの分を書き直さない。
    - `merge: <from> -> <into>` が stderr に出たら、日付違いで分かれていた同タイトルの RETRO を、スクリプトが最古の1本へ統合した印である。節ごとに古い順で本文をつなぎ、後ろの決定の番号を振り直し（同じファイルの `決定と理由` の中の `D-###` の参照も振り直す。雛形のままの決定は持ち込まない）、他のファイルを消している。後ろのファイルの節の外の本文と、節の無いファイルの本文は、統合先の節の外の末尾に残す。コードフェンスの中は見出しとして扱わず、そのまま残す。統合後は上の `skip (exists)` か `append` に従う。
    - `--force` は、RETRO が記録しているセッションがこのセッション1つだけのときに限り作り直す。2セッション以上を記録した RETRO は `refusing to overwrite a merged RETRO` で失敗し、内容は変わらない。前のセッションの蒸留を失わないためである。分割した RETRO があるときは統合してから拒否する（統合の結果は残る）。
    - 記録済みかどうかは、既存 RETRO の `sessions`（無ければ `session_id`。値は `<slug>/<開始日>/<最小 NNN>`）が一致するか、同じ開始日でより小さい NNN の SPEC / REVIEW がまだ残っているかで決める（SPEC / REVIEW が無いセッションでは ASK）。`session_id` の無い旧 RETRO では `sources` が交差するかで決める。どちらも成り立たないときは同じタイトルの後続セッションとして追記する。新しい RETRO に `sources` は書かない。
-   - セッション開始日は、そのセッションの SPEC がある日付（その日の SPEC / REVIEW の最小 NNN の日付）である。ASK は開始日を決めない。その日付に SPEC が無い、より後の REVIEW は直前のセッションの続きであり、開始日は SPEC の日付である。別の日付の SPEC は別セッションの開始だが、同じタイトルなので同じ RETRO に追記する。別の日付で始まった同 slug のセッションも上書きしない。同じ日付でより小さい NNN が後から足されたときは、記録済みの開始ファイルが残っている限り同じセッションのままである。SPEC / REVIEW が1件も無いセッションだけは、最古の ASK の日付を開始日とし、その日の最小 NNN の ASK を開始ファイルにする。その ASK の `title` が新しく作る RETRO のタイトルになる。
+   - セッション開始日は、その slug に現存する SPEC / REVIEW のファイル名日付のうち最も古い日付で、その日の SPEC / REVIEW の最小 NNN が開始ファイルである（渡したレポートの日付に依存しない）。現存するファイルは、RETRO の作成後に足された後日分を除いて1セッションである。ASK は開始日を決めない。同じ日付でより小さい NNN が後から足されたときは、記録済みの開始ファイルが残っている限り同じセッションのままである。SPEC / REVIEW が1件も無いセッションだけは、最古の ASK の日付を開始日とし、その日の最小 NNN の ASK を開始ファイルにする。その ASK の `title` が新しく作る RETRO のタイトルになる。
+   - cleanup が `RETRO date mismatch (retro=<date> session=<date>); run fix-retro-start-date.sh` で KEEP し、`fix:` 行を出したとき（旧版の RETRO が開始日を後ろにずらして記録している）は、retro を最初から再実行しない（記録済みの分の蒸留が二重になる）。次の手順で直す。
+     1. `bash <skill-dir>/scripts/fix-retro-start-date.sh <開始ファイル>` を叩く。RETRO は変わらず exit 3 で、stderr の `undistilled:` 行と `next-decision:` 行を読む。
+     2. `undistilled:` の日付の SPEC / REVIEW / ASK を読み、既存 RETRO の各節の末尾に蒸留を足す（既存の行は消さない・書き換えない。決定は `next-decision:` の番号から振る）。
+     3. `bash <skill-dir>/scripts/fix-retro-start-date.sh --distilled <開始ファイル>` を叩く。RETRO の開始日（`session_date` / `session_id` / `sessions` / ファイル名 / 本文の開始日）が正しい日付に直る。
+     4. `new-retro-file.sh <開始ファイル> --porcelain` を叩く。`skipped` ならそのまま、`appended`（`later-work:`）なら後日分を蒸留する。
+   - `multiple RETROs record a moved start date` で止まったとき（同 slug の RETRO が2本以上ずれている）は、`new-retro-file.sh <開始ファイル>` を叩く。統合（`merge:`）と同時に S のセッションの追記（`append:`）まで進む。このとき蒸留するのは、直前の `undistilled:` 行の日付のファイルだけで、記録済みの日付の分を二重に書かない。そのあと `fix-retro-start-date.sh <開始ファイル>` を叩き直し、`ok (matches)` を確かめる。
    - 保存に失敗したら、そのセッションを成功として報告しない。PdM 経由なら cleanup に進ませない（要約の状態を `failed` にする）。
    - 保存先は `<cwd>/.pistack/retrospecives/<最初のセッション開始日>-<slug>-RETRO.md`。より古い開始日のセッションを追記したときは、スクリプトがその日付の名前へ変え、`session_date` もその日付にする。stdout のパスを使う。セッションは `<...>/.pistack/sessions` の実ディレクトリに限る（symlink と外のパスは拒否）。ディレクトリはスクリプトが作る。スキルは git add も .gitignore も書かない。
 5. **反映する**
@@ -92,7 +99,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | ASK が `status: done` | 材料に含める | 決定の理由が ASK に残る |
 | ASK が `status: abandoned` / `in-progress` / `ready` | 材料に含める（確度を書く） | 未確定の決定を確定として書かない |
 
-- RETRO の名前と `session_date` は、その RETRO が記録したセッションのうち最古の開始日（そのセッションの SPEC がある日付で、その日の SPEC / REVIEW のうち最小 `NNN` のファイルの日付。ASK は材料であり、開始日・タイトル・NNN を決めない。SPEC / REVIEW が1件も無いセッションだけ、最古の ASK 日付とその日の最小 NNN の ASK で開始点を決める）と slug で決まる。`session_id` はその最古のセッションの値で、`sessions` は記録した全セッションの値である。同 slug でセッション開始日が違っても同じ RETRO に追記する。別の日付で始まった同 slug のセッションを上書きしない。その日付に SPEC が無い、より後の REVIEW は直前のセッションの続きであり、開始日を動かさない。開始ファイルが残ったまま開始点が下がっても、同じ日付でより小さい NNN が後から足されたときだけ、記録済みの `session_id` を正として同じセッションとみなす（`session_date` も初回の値のまま）。開始ファイルを消した残りは別セッションであり、追記になる。ファイル一覧を残すと、cleanup で消えるファイルへの参照になる。
+- RETRO の名前と `session_date` は、その RETRO が記録したセッションのうち最古の開始日（現存する SPEC / REVIEW の最古の日付と、その日の SPEC / REVIEW のうち最小 `NNN`。ASK は材料であり、開始日・タイトル・NNN を決めない。SPEC / REVIEW が1件も無いセッションだけ、最古の ASK 日付とその日の最小 NNN の ASK で開始点を決める）と slug で決まる。`session_id` はその最古のセッションの値で、`sessions` は記録した全セッションの値である。同 slug でセッション開始日が違っても同じ RETRO に追記する。別の日付で始まった同 slug のセッションを上書きしない。RETRO の作成後に後日の SPEC / REVIEW が足されたときは、その分を後続セッションとして追記する（`later-work:`）。開始ファイルが残ったまま開始点が下がっても、同じ日付でより小さい NNN が後から足されたときだけ、記録済みの `session_id` を正として同じセッションとみなす（`session_date` も初回の値のまま）。開始ファイルを消した残りは別セッションであり、追記になる。ファイル一覧を残すと、cleanup で消えるファイルへの参照になる。
 - 新しい RETRO にセッションのファイルパスもファイル名も書かない。`sources` も書かない。
 - 既存 RETRO を上書きするのは `--force` を明示したときだけである。`--force` は、そのセッションだけを記録した RETRO の再蒸留にだけ効く。2セッション以上を記録した RETRO は `refusing to overwrite a merged RETRO` で拒否する。記録していないセッションには `--force` は効かず、追記になる。
 - `session_id` の無い旧 RETRO の `sources` 交差は、「同一セッション」と「同名ファイルを作り直した別セッション」を区別できない（既知の限界）。迷ったら上書きせず skipped として報告する。`sessions` も `session_id` も無い旧 RETRO を統合・追記するときは、`<slug>/<その session_date>/0`（開始ファイル不明の印）として `sessions` に記録する。統合では、統合する旧 RETRO すべての `sources` の和集合を残す。`sources` が残っていれば、元のセッションはその後も `sources` の交差で記録済みと判定する（再実行で二重に追記しない）。新しい RETRO はこの交差を使わない。旧 RETRO の開始ファイルが消えている場合は、RETRO の frontmatter に `session_id` を手で足してから `--force` する。足す値は、残っている SPEC / REVIEW のうち最小 NNN の日付と NNN で作る `<slug>/<その日付>/<その NNN>`（スクリプトが今回作る値）で、`session_date` も同じ日付に揃える。記録済みの `session_date` の日付に SPEC / REVIEW が残っているなら、その日付とその日付の最小 NNN を使う。そのファイルは対象の日付に限らず、同じ slug の SPEC / REVIEW から探す。
@@ -118,6 +125,7 @@ RETRO: status=<created|appended|skipped> TAB slug=<slug> TAB path=/abs/path/to/r
 学び: n / 再利用: n / 想定外: n / 申し送り: n
 未解決: なし / <残したこと>
 次: ichy-cleanup で SPEC / REVIEW / ASK を削除（RETRO の保存を確認してから）
+fix: <cleanup の `fix:` 行（stderr）をそのまま。直したときだけ>
 PR: <url>（`pr` で作ったときだけ）
 ```
 

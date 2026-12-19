@@ -1260,7 +1260,7 @@ session_date: 2025-03-05
 ---
 EOF
 out="$(cd "$d" && "$CR" .pistack --apply)"
-assert_contains "$out" 'no RETRO for this session; run ichy-retrospective first' "a RETRO at a later ASK date does not match"
+assert_contains "$out" "RETRO date mismatch (retro=2025-03-05 session=2025-03-01); run fix-retro-start-date.sh" "a RETRO at a later ASK date is a date mismatch (ASK-only: E is the latest ASK date)"
 [[ -f "$d/.pistack/sessions/2025-03-01-multiask-001-ASK.md" ]] || fail "the earlier ASK must survive"
 rm -f "$d/.pistack/retrospecives/2025-03-05-multiask-RETRO.md"
 cat >"$d/.pistack/retrospecives/2025-03-01-multiask-RETRO.md" <<'EOF'
@@ -1429,7 +1429,7 @@ mk_report "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" fixed R-001:high
 drop_retros "$d"
 write_retro "$d" title 2025-01-02
 out="$(cd "$d" && "$CR" --apply)"
-assert_contains "$out" "$retro_keep" "a later session_date does not unlock the slug"
+assert_contains "$out" "RETRO date mismatch (retro=2025-01-02 session=2025-01-01); run fix-retro-start-date.sh" "a later session_date does not unlock the slug"
 assert_contains "$out" 'nothing to delete' "later session_date deletes nothing"
 [[ -f "$d/.pistack/sessions/2025-01-01-title-001-REVIEW.md" ]] || fail "earlier file must survive a later RETRO"
 [[ -f "$d/.pistack/sessions/2025-01-02-title-002-REVIEW.md" ]] || fail "later file must survive a later-only RETRO"
@@ -1840,6 +1840,37 @@ assert_contains "$out" "no session for --slug nosuch,other in $d/.pistack/sessio
 assert_not_contains "$out" 'theirs' "an unmatched --slug does not print other slugs"
 assert_not_contains "$out" 'no *-SPEC.md / *-REVIEW.md' "an unmatched --slug is not reported as an empty directory"
 [[ -f "$d/.pistack/sessions/2025-01-01-theirs-001-REVIEW.md" ]] || fail "an unmatched --slug deletes nothing"
+
+# --- RETRO date mismatch の fix 行: 全ファイルが SKIP [busy] の slug には出さない ---
+mk_fm() { printf '%s\n' '---' "status: $2" '---' >"$1"; }
+mk_mm_retro() { # <dir> <slug> <date>
+  mkdir -p "$1/.pistack/retrospecives"
+  printf '%s\n' '---' "slug: \"$2\"" "session_date: $3" "session_id: \"$2/$3/1\"" 'sessions:' "  - \"$2/$3/1\"" '---' >"$1/.pistack/retrospecives/$3-$2-RETRO.md"
+}
+mk_claim() { # <dir> <slug>
+  mkdir -p "$1/.pistack/claims"
+  printf 'host=remote\nowner=bob\npid=1\nstarted_at=%s\nheartbeat_at=%s\nchild_running=0\n' \
+    "$(date +%s)" "$(date +%s)" >"$1/.pistack/claims/$2.claim"
+}
+for kind in ask spec; do
+  d="$tmpd/mm-busy-$kind"
+  mkdir -p "$d/.pistack/sessions"
+  mk_fm "$d/.pistack/sessions/2025-03-01-aa-001-ASK.md" done
+  if [[ "$kind" == ask ]]; then
+    mk_fm "$d/.pistack/sessions/2025-03-05-aa-002-ASK.md" done
+  else
+    mk_fm "$d/.pistack/sessions/2025-03-01-aa-002-SPEC.md" implemented
+    mk_fm "$d/.pistack/sessions/2025-03-05-aa-003-REVIEW.md" fixed
+  fi
+  mk_mm_retro "$d" aa 2025-03-05
+  out="$(cd "$d" && "$CR")"
+  assert_contains "$out" 'RETRO date mismatch' "mismatch fixture ($kind) shows the reason when free"
+  assert_contains "$out" 'fix: aa:' "mismatch fixture ($kind) shows fix line when free"
+  mk_claim "$d" aa
+  out="$(cd "$d" && "$CR")"
+  assert_contains "$out" 'SKIP [busy]' "busy fixture ($kind) is skipped"
+  assert_not_contains "$out" 'fix:' "no fix line for a fully busy slug ($kind)"
+done
 
 # --- SKILL.md の判定表と手順に、done でない ASK と --slug が書かれている（文書契約） ---
 skill_doc="$ROOT/skills/ichy-cleanup/SKILL.md"

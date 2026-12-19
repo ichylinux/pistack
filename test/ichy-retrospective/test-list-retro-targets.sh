@@ -193,8 +193,8 @@ printf '%s\n' "$nits" | awk -F'\t' '$1 == "TARGET" && $2 == "nits" { found = 1 }
 printf '%s\n' "$nits" | awk -F'\t' '$1 == "ASK" && $2 == "nits" { found = 1 } END { exit(found ? 0 : 1) }' ||
   fail "the ASK of a low-only session should be listed"
 
-# 同居する同 slug は、開始日ごとに1行（後発の NNN が大きくても吸収しない）。
-# RETRO は同じ1本に追記されるが、蒸留の単位（TARGET）は開始日ごとのまま。
+# 同居する同 slug は、現存するファイル全体が1セッション。TARGET は slug ごとに1行（最古日付の最小 NNN）。
+# 後日分は RETRO の作成後に new-retro-file.sh が追記する。
 cd_s="$tmpd/coexist"
 cs="$cd_s/.pistack/sessions"
 mkdir -p "$cs"
@@ -203,22 +203,15 @@ mk_review "$cs/2025-01-01-two-002-REVIEW.md" fixed fixed
 printf '%s\n' '---' 'title: "Sess B"' '---' >"$cs/2025-02-02-two-003-SPEC.md"
 mk_review "$cs/2025-02-02-two-004-REVIEW.md" fixed fixed
 co_out="$("$LST" "$cs")"
-co_rows="$(printf '%s\n' "$co_out" | awk -F'\t' '$1 == "TARGET" { print $3 }' | sort)"
-co_expected="$(printf '%s\n' "$cs/2025-01-01-two-001-SPEC.md" "$cs/2025-02-02-two-003-SPEC.md" | sort)"
-[[ "$co_rows" == "$co_expected" ]] ||
-  fail "a coexisting same-slug session should be its own TARGET row (got [$co_rows])"
-[[ "$(printf '%s\n' "$co_out" | awk -F'\t' '$1 == "TARGET" && $2 == "two"' | wc -l)" -eq 2 ]] ||
-  fail "one TARGET row per session start date"
+co_rows="$(printf '%s\n' "$co_out" | awk -F'\t' '$1 == "TARGET" { print $3 }')"
+[[ "$co_rows" == "$cs/2025-01-01-two-001-SPEC.md" ]] ||
+  fail "a same-slug set of files should be one TARGET row (got [$co_rows])"
 NR="$ROOT/skills/ichy-retrospective/scripts/new-retro-file.sh"
 co_a="$("$NR" "$cs/2025-01-01-two-001-SPEC.md" 2>/dev/null)"
-co_b="$("$NR" "$cs/2025-02-02-two-003-SPEC.md" 2>/dev/null)"
 [[ "$co_a" == "$cd_s/.pistack/retrospecives/2025-01-01-two-RETRO.md" ]] ||
-  fail "the earlier TARGET should name its own RETRO date (got $co_a)"
-[[ "$co_b" == "$co_a" ]] ||
-  fail "the later TARGET should append to the same RETRO (got $co_b)"
+  fail "the TARGET should name the start date RETRO (got $co_a)"
 [[ "$(find "$cd_s/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
-  fail "TARGETs of one title should share one RETRO"
-grep -qF '  - "two/2025-02-02/3"' "$co_a" || fail "the later TARGET should be recorded in the shared RETRO"
+  fail "one title should be one RETRO"
 
 # 複数日の1セッション（SPEC が先、REVIEW が後）は TARGET 1行。SPEC だけの日付を分けない。
 sp="$tmpd/span"
@@ -245,7 +238,7 @@ span_retro="$("$NR" "$ss/2026-12-04-multi-003-REVIEW.md" 2>/dev/null)"
 [[ "$(find "$sp/.pistack/retrospecives" -name '*RETRO.md' | wc -l)" -eq 1 ]] ||
   fail "a multi-day session must produce one RETRO"
 
-# 同居する2セッションでは、ASK はそれぞれの TARGET にだけ付く。
+# 同じ slug の ASK は、日付に関係なくすべて、唯一の TARGET の後ろに付く。
 ad="$tmpd/asksplit"
 as="$ad/.pistack/sessions"
 mkdir -p "$as"
@@ -259,10 +252,9 @@ pair_out="$("$LST" "$as")"
 pair_expected="$(printf '%s\n' \
   "$(printf 'TARGET\tpair\t%s' "$as/2025-01-01-pair-001-SPEC.md")" \
   "$(printf 'ASK\tpair\t%s' "$as/2025-01-01-pair-003-ASK.md")" \
-  "$(printf 'TARGET\tpair\t%s' "$as/2025-02-02-pair-004-SPEC.md")" \
   "$(printf 'ASK\tpair\t%s' "$as/2025-02-02-pair-006-ASK.md")")"
 [[ "$pair_out" == "$pair_expected" ]] ||
-  fail "each of two TARGETs should be followed by only its own ASK (got [$pair_out])"
+  fail "one TARGET should be followed by every ASK of the slug (got [$pair_out])"
 pair_clean="$("$CR" "$as")"
 printf '%s\n' "$pair_clean" | grep -qF 'no RETRO for this session; run ichy-retrospective first' ||
   fail "a session without a RETRO must be kept with the no RETRO reason"
@@ -407,5 +399,18 @@ write_matching_retro "$ans" 2025-07-07 pend
 an_after="$("$LST" "$ans")"
 printf '%s\n' "$an_after" | awk -F'\t' '$1 == "TARGET" && $2 == "pend" { found = 1 } END { exit(found ? 0 : 1) }' ||
   fail "a session with a RETRO and an in-progress ASK should stay a TARGET"
+
+# RETRO date mismatch の slug は TARGET にしない。no RETRO の slug は TARGET のまま。
+md="$tmpd/mismatch"
+ms="$md/.pistack/sessions"
+mkdir -p "$ms" "$md/.pistack/retrospecives"
+printf '%s\n' '---' 'status: implemented' '---' >"$ms/2025-01-01-mm-001-SPEC.md"
+mk_review "$ms/2025-01-02-mm-002-REVIEW.md" fixed fixed
+printf '%s\n' '---' 'status: implemented' '---' >"$ms/2025-01-01-nr-001-SPEC.md"
+mk_review "$ms/2025-01-01-nr-002-REVIEW.md" fixed fixed
+printf '%s\n' '---' 'slug: "mm"' 'session_date: 2025-01-02' 'date: 2025-01-02' '---' >"$md/.pistack/retrospecives/2025-01-02-mm-RETRO.md"
+mm_out="$("$LST" "$ms")"
+[[ "$mm_out" == "$(printf 'TARGET\tnr\t%s' "$ms/2025-01-01-nr-001-SPEC.md")" ]] ||
+  fail "a date-mismatch slug is not a TARGET and a no-RETRO slug is (got [$mm_out])"
 
 echo "test-list-retro-targets: OK"

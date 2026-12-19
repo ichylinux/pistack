@@ -62,6 +62,10 @@
 # ASK の日付は、SPEC / REVIEW があるセッションの session_date を動かさない。
 # slug は日付で分割しない。session_id は見ない（sessions の値の日付だけを見る）。
 # RETRO ファイル自体は削除しない。このゲートを外すフラグは無い。
+# slug の RETRO はあるが、記録した開始日 d が S < d <= E（E は SPEC / REVIEW の最大日付、
+# ASK だけなら ASK の最大日付）にあるときは、`no RETRO` ではなく
+# `RETRO date mismatch (retro=<d> session=<S>); run fix-retro-start-date.sh` で残す。
+# slug ごとに `fix: ...` の行を要約行の前に出す（porcelain では stderr）。cleanup は RETRO を書き換えない。
 # 他の実行が保持するセッションは削除しない。ドライランと --apply の両方で
 # SKIP [busy] <path>  <- <host>:<owner> を出す。.pistack/claims は消さない。
 set -euo pipefail
@@ -115,6 +119,11 @@ frontmatter slug matches and whose session_date, or the date of one of its
 `sessions` ids (<slug>/<date>/<NNN>), matches the session date. The session
 date is the earliest SPEC/REVIEW filename date of the slug. There is no flag
 to skip this.
+When the slug has a RETRO that records a start date later than the session
+date (and not after the newest SPEC/REVIEW date), the reason is
+`RETRO date mismatch (retro=<date> session=<date>); run fix-retro-start-date.sh`
+and a `fix: <slug>: ...` line gives the command (it reports what is left to
+distill and does not change the RETRO). cleanup never rewrites a RETRO.
 EOF
 }
 
@@ -464,6 +473,78 @@ session_retro_matches() { # <slug>
 
 retro_keep_reason="no RETRO for this session; run ichy-retrospective first"
 
+# その slug の最大日付 E（SPEC / REVIEW。無ければ ASK）と、開始ファイル（開始日の最小 NNN）。
+# sets SLUG_END_DATE / SLUG_START_FILE
+slug_span() { # <slug> <start date>
+  local target="$1" start="$2" j d n kind best_n=""
+  SLUG_END_DATE=""
+  SLUG_START_FILE=""
+  j=0
+  while ((j < count)); do
+    if [[ "${slugs[j]}" == "$target" ]]; then
+      parse_session "${files[j]}"
+      d="$SESSION_DATE"
+      n=$((10#$SESSION_SEQ))
+      if [[ -z "$SLUG_END_DATE" || "$d" > "$SLUG_END_DATE" ]]; then
+        SLUG_END_DATE="$d"
+      fi
+      if [[ "$d" == "$start" ]] && { [[ -z "$best_n" ]] || ((n < best_n)); }; then
+        best_n="$n"
+        SLUG_START_FILE="${files[j]}"
+      fi
+    fi
+    j=$((j + 1))
+  done
+  if [[ -z "$SLUG_END_DATE" ]]; then
+    j=0
+    while ((j < ${#ask_only_files[@]})); do
+      if [[ "${ask_only_file_slugs[j]}" == "$target" ]] &&
+        [[ "${ask_only_files[j]##*/}" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})-.*-([0-9]+)-ASK\.md$ ]]; then
+        d="${BASH_REMATCH[1]}"
+        n=$((10#${BASH_REMATCH[2]}))
+        if [[ -z "$SLUG_END_DATE" || "$d" > "$SLUG_END_DATE" ]]; then
+          SLUG_END_DATE="$d"
+        fi
+        if [[ "$d" == "$start" ]] && { [[ -z "$best_n" ]] || ((n < best_n)); }; then
+          best_n="$n"
+          SLUG_START_FILE="${ask_only_files[j]}"
+        fi
+      fi
+      j=$((j + 1))
+    done
+  fi
+}
+
+# RETRO ゲート。振り返り済みなら RETRO_REASON を空に、そうでなければ理由を入れる。
+# 記録済みの開始日 d が S < d <= E にあれば date mismatch（記録した d の最小）、無ければ no RETRO。
+# mismatch の slug は fix 行のために覚える。
+mismatch_slugs=""
+mismatch_info=""
+retro_gate() { # <slug>
+  local slug="$1" start d min=""
+  RETRO_REASON=""
+  if session_retro_matches "$slug"; then
+    return 0
+  fi
+  RETRO_REASON="$retro_keep_reason"
+  start="$(session_start_date "$slug")"
+  [[ -n "$start" && -n "$retro_index" ]] || return 0
+  slug_span "$slug" "$start"
+  [[ -n "$SLUG_END_DATE" ]] || return 0
+  while IFS=$'\t' read -r rs d; do
+    [[ "$rs" == "$slug" ]] || continue
+    if [[ "$d" > "$start" && ! "$d" > "$SLUG_END_DATE" ]]; then
+      if [[ -z "$min" || "$d" < "$min" ]]; then min="$d"; fi
+    fi
+  done <<<"$retro_index"
+  [[ -n "$min" ]] || return 0
+  RETRO_REASON="RETRO date mismatch (retro=$min session=$start); run fix-retro-start-date.sh"
+  if ! printf '%s' "$mismatch_slugs" | grep -qxF -- "$slug"; then
+    mismatch_slugs="$mismatch_slugs$slug"$'\n'
+    mismatch_info="$mismatch_info$slug"$'\t'"$min"$'\t'"$start"$'\t'"$SLUG_START_FILE"$'\n'
+  fi
+}
+
 
 # セッション（slug）単位のブロック理由を配列から求める。
 # SESSION_BLOCKER: 未解決 REVIEW のパス（あれば）
@@ -571,8 +652,9 @@ while ((i < count)); do
     reason="superseded; kept by --keep-superseded"
   elif ((keep_latest)) && ((newest[i] == i)); then
     reason="newest file for this session (--keep-latest)"
-  elif ! session_retro_matches "${slugs[i]}"; then
-    reason="$retro_keep_reason"
+  else
+    retro_gate "${slugs[i]}"
+    reason="$RETRO_REASON"
   fi
 
   if ((porcelain)); then
@@ -615,8 +697,9 @@ while ((i < ${#asks[@]})); do
     reason="session has newer SPEC pending review (see ${SESSION_PENDING##*/})"
   elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
     reason="ASK not done (status=$SESSION_ASK_NOT_DONE)"
-  elif ! session_retro_matches "${ask_slugs[i]}"; then
-    reason="$retro_keep_reason"
+  else
+    retro_gate "${ask_slugs[i]}"
+    reason="$RETRO_REASON"
   fi
   if ((porcelain)); then
     [[ -n "$reason" ]] || deletable+=("$a")
@@ -647,8 +730,12 @@ if [[ -n "$ask_only_slugs" ]]; then
       fi
       i=$((i + 1))
     done
-    if [[ -z "$reason" ]] && ! session_retro_matches "$ask_only_slug"; then
-      reason="$retro_keep_reason"
+    saved_mismatch_slugs="$mismatch_slugs"
+    saved_mismatch_info="$mismatch_info"
+    emitted=0
+    if [[ -z "$reason" ]]; then
+      retro_gate "$ask_only_slug"
+      reason="$RETRO_REASON"
     fi
     i=0
     while ((i < ${#ask_only_files[@]})); do
@@ -661,6 +748,7 @@ if [[ -n "$ask_only_slugs" ]]; then
         i=$((i + 1))
         continue
       fi
+      emitted=1
       st="$(report_status "$a")"
       if ((porcelain)); then
         [[ -n "$reason" ]] || deletable+=("$a")
@@ -673,6 +761,11 @@ if [[ -n "$ask_only_slugs" ]]; then
       fi
       i=$((i + 1))
     done
+    # 全ファイルが SKIP [busy] なら、この slug の fix 行は出さない。
+    if ((emitted == 0)); then
+      mismatch_slugs="$saved_mismatch_slugs"
+      mismatch_info="$saved_mismatch_info"
+    fi
   done <<<"$ask_only_slugs"
 fi
 
@@ -680,6 +773,14 @@ if ((porcelain)); then
   # 要約行は stderr に出し、stdout は行だけにする
   exec 3>&1 1>&2
 fi
+
+fix_script="$(cd "${BASH_SOURCE[0]%/*}/../../ichy-retrospective/scripts" 2>/dev/null && pwd)/fix-retro-start-date.sh"
+while IFS=$'\t' read -r m_slug m_retro m_start m_file; do
+  [[ -n "$m_slug" ]] || continue
+  m_abs="$m_file"
+  [[ "$m_abs" == /* ]] || m_abs="$(cd "$(dirname "$m_file")" && pwd)/$(basename "$m_file")"
+  echo "fix: $m_slug: RETRO start date $m_retro -> $m_start: bash $fix_script $m_abs"
+done <<<"$mismatch_info"
 
 if ((${#deletable[@]} == 0)); then
   echo "nothing to delete ($file_total file(s) checked)"

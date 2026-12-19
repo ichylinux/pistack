@@ -9,11 +9,12 @@
 #                                     session start date)
 #   ASK     <slug>  <ask file>       (an ASK of that session, printed after its
 #                                     TARGET; an ASK does not set the start date)
-# A session starts on a date that has a SPEC. A later date with only a REVIEW
-# continues that session and does not get its own TARGET. A SPEC on another
-# date is another session, one TARGET each, and each ASK follows only its own
-# TARGET. TARGETs of one slug come oldest first; new-retro-file.sh keeps one
-# RETRO per slug and appends each later session to it. A SPEC-only session, a session with a must-fix,
+# One TARGET per slug. The session starts on the earliest date of the SPEC /
+# REVIEW files that exist for the slug (an ASK-only slug starts on its earliest
+# ASK date); every existing file belongs to that one session. The TARGET file is
+# the lowest NNN on the start date, and every ASK of the slug follows it.
+# new-retro-file.sh keeps one RETRO per slug and appends files added after the
+# RETRO was written. A SPEC-only session, a session with a must-fix,
 # a question, or a regression (fix 由来の回帰) still open, and a session with a newer unreviewed SPEC never appear.
 # Open low and info findings do not keep a session out. The deletion rule lives
 # in cleanup-reviews.sh; this script runs its dry run and reads the DELETE lines
@@ -96,110 +97,58 @@ while IFS= read -r slug; do
     [[ "${BASH_REMATCH[2]}" == "$slug" ]] || continue
     catalog="$catalog${BASH_REMATCH[1]}"$'\t'"$((10#${BASH_REMATCH[3]}))"$'\t'"${BASH_REMATCH[4]}"$'\t'"$f"$'\n'
   done
-  # SPEC がある日付がセッションの開始。SPEC が無い日の REVIEW は直前の続きで、行を分けない。
-  spec_dates=""
-  review_dates=""
+  # 開始日は現存する SPEC / REVIEW の最古の日付（無ければ最古の ASK 日付）。slug 全体が1セッション。
+  session_start=""
+  ask_only=0
+  has_review=0
   while IFS=$'\t' read -r d n kind path; do
     [[ -n "$d" ]] || continue
-    case "$kind" in
-      SPEC) spec_dates="$spec_dates$d"$'\n' ;;
-      REVIEW) review_dates="$review_dates$d"$'\n' ;;
-    esac
-  done <<<"$catalog"
-  spec_dates="$(printf '%s' "$spec_dates" | sed '/^$/d' | sort -u)"
-  review_dates="$(printf '%s' "$review_dates" | sed '/^$/d' | sort -u)"
-  start_dates="$spec_dates"
-  if [[ -n "$review_dates" ]]; then
-    while IFS= read -r rd; do
-      [[ -n "$rd" ]] || continue
-      earlier_spec=""
-      if [[ -n "$spec_dates" ]]; then
-        earlier_spec="$(printf '%s\n' "$spec_dates" | awk -v d="$rd" '$0 <= d { print; exit }')"
-      fi
-      if [[ -z "$earlier_spec" ]]; then
-        start_dates="$start_dates$rd"$'\n'
-      fi
-    done <<<"$review_dates"
-  fi
-  start_dates="$(printf '%s' "$start_dates" | sed '/^$/d' | sort -u)"
-  ask_only=0
-  if [[ -z "$spec_dates" && -z "$review_dates" ]]; then
-    # SPEC / REVIEW が1件も無いセッションは、最古の ASK 日付を開始日にする。
-    ask_only=1
-    ask_dates=""
-    while IFS=$'\t' read -r d n kind path; do
-      [[ "$d" ]] || continue
-      [[ "$kind" == "ASK" ]] || continue
-      ask_dates="$ask_dates$d"$'\n'
-    done <<<"$catalog"
-    start_dates="$(printf '%s' "$ask_dates" | sed '/^$/d' | sort -u | head -n 1)"
-  fi
-  [[ -n "$start_dates" ]] || continue
-  first_start="$(printf '%s\n' "$start_dates" | head -n 1)"
-  while IFS= read -r session_start; do
-    [[ -n "$session_start" ]] || continue
-    next_start=""
-    while IFS= read -r sd; do
-      [[ -n "$sd" ]] || continue
-      if [[ "$sd" > "$session_start" ]]; then
-        next_start="$sd"
-        break
-      fi
-    done <<<"$start_dates"
-    has_review=0
-    if [[ "$ask_only" -eq 1 ]]; then
-      has_review=1
+    [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || continue
+    [[ "$kind" == "REVIEW" ]] && has_review=1
+    if [[ -z "$session_start" || "$d" < "$session_start" ]]; then
+      session_start="$d"
     fi
-    target_file=""
-    target_seq=""
-    asks=""
+  done <<<"$catalog"
+  if [[ -z "$session_start" ]]; then
+    ask_only=1
+    has_review=1
     while IFS=$'\t' read -r d n kind path; do
       [[ -n "$d" ]] || continue
-      in_session=0
-      if [[ "$kind" == "ASK" ]]; then
-        if [[ "$d" < "$session_start" ]]; then
-          if [[ "$session_start" == "$first_start" ]]; then
-            in_session=1
-          fi
-        elif [[ "$d" == "$session_start" ]]; then
-          in_session=1
-        elif [[ "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
-          in_session=1
-        fi
-        if [[ "$in_session" -eq 1 ]]; then
-          asks="$asks$path"$'\n'
-          if [[ "$ask_only" -eq 1 && "$d" == "$session_start" ]]; then
-            if [[ -z "$target_file" ]] || ((n < target_seq)); then
-              target_file="$path"
-              target_seq="$n"
-            fi
-          fi
-        fi
-        continue
+      [[ "$kind" == "ASK" ]] || continue
+      if [[ -z "$session_start" || "$d" < "$session_start" ]]; then
+        session_start="$d"
       fi
-      if [[ "$d" == "$session_start" ]]; then
-        in_session=1
-      elif [[ "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
-        in_session=1
-      fi
-      [[ "$in_session" -eq 1 ]] || continue
-      if [[ "$kind" == "REVIEW" ]]; then
-        has_review=1
-      fi
-      if [[ "$d" == "$session_start" ]]; then
+    done <<<"$catalog"
+  fi
+  [[ -n "$session_start" ]] || continue
+  target_file=""
+  target_seq=""
+  asks=""
+  while IFS=$'\t' read -r d n kind path; do
+    [[ -n "$d" ]] || continue
+    if [[ "$kind" == "ASK" ]]; then
+      asks="$asks$path"$'\n'
+      if [[ "$ask_only" -eq 1 && "$d" == "$session_start" ]]; then
         if [[ -z "$target_file" ]] || ((n < target_seq)); then
           target_file="$path"
           target_seq="$n"
         fi
       fi
-    done <<<"$catalog"
-    # SPEC だけのセッションは出さない。続きの REVIEW がある開始日は1行だけ出す。
-    [[ "$has_review" -eq 1 && -n "$target_file" ]] || continue
-    printf 'TARGET\t%s\t%s\n' "$slug" "$target_file"
-    while IFS= read -r ask; do
-      [[ -n "$ask" ]] || continue
-      printf 'ASK\t%s\t%s\n' "$slug" "$ask"
-    done <<<"$asks"
-  done <<<"$start_dates"
+      continue
+    fi
+    if [[ "$d" == "$session_start" ]]; then
+      if [[ -z "$target_file" ]] || ((n < target_seq)); then
+        target_file="$path"
+        target_seq="$n"
+      fi
+    fi
+  done <<<"$catalog"
+  # SPEC だけのセッションは出さない。
+  [[ "$has_review" -eq 1 && -n "$target_file" ]] || continue
+  printf 'TARGET\t%s\t%s\n' "$slug" "$target_file"
+  while IFS= read -r ask; do
+    [[ -n "$ask" ]] || continue
+    printf 'ASK\t%s\t%s\n' "$slug" "$ask"
+  done <<<"$asks"
 done <<<"$slug_list"
 shopt -u nullglob

@@ -13,13 +13,16 @@
 # next-decision: D-NNN on stderr, with or without --porcelain.
 #
 # One title = one RETRO. Sessions of the same slug share one file:
-# <first-session-date>-<slug>-RETRO.md. A session starts on the date of the SPEC
-# that starts it, at the lowest NNN SPEC or REVIEW on that date. An ASK is
-# material and does not set the date, the title, or the NNN. A later REVIEW on a
-# date with no SPEC continues that session. A slug with no SPEC and no REVIEW
-# (an ASK-only session) starts on its earliest ASK date, and the lowest NNN ASK
-# on that date is its start file. A SPEC on another date starts another session
-# of the same title; its distillation is appended to the same RETRO.
+# <first-session-date>-<slug>-RETRO.md. The session starts on the earliest
+# filename date of the SPEC / REVIEW files that exist for the slug, at the lowest
+# NNN SPEC or REVIEW on that date. The file passed in only names the slug and the
+# sessions directory; it never changes the start date. Every existing file of the
+# slug is one session. An ASK is material and does not set the date, the title,
+# or the NNN. A slug with no SPEC and no REVIEW (an ASK-only session) starts on
+# its earliest ASK date, and the lowest NNN ASK on that date is its start file.
+# Files added after the RETRO was written: a SPEC / REVIEW dated after B (the
+# latest of the RETRO's `date` and its recorded start dates) is appended as a
+# later session (`append:` plus `later-work: ...` on stderr). Not with --force.
 # Location: the `retrospecives` directory next to the session directory
 # (<cwd>/.pistack/sessions -> <cwd>/.pistack/retrospecives). The session
 # directory must be a real `<...>/.pistack/sessions`, so the record can never be
@@ -78,12 +81,13 @@ Create or extend the RETRO record of one title and print its absolute path.
                   it records that session alone (a merged RETRO is rejected)
 
 One title (slug) = one RETRO: <first-session-date>-<slug>-RETRO.md under the
-`retrospecives` directory next to the session directory. A session starts on
-the date of its SPEC, at the lowest NNN SPEC or REVIEW on that date (an ASK
-does not set the date, the title, or the NNN). A later REVIEW on a date with no
-SPEC continues that session. A SPEC on another date is another session of the
-same title and is appended to the same RETRO (`append: <path>`); an earlier
-start date renames the RETRO to that date. Split RETROs of the slug are merged
+`retrospecives` directory next to the session directory. The session starts
+on the earliest SPEC / REVIEW date that exists for the slug, at the lowest NNN
+on that date (an ASK does not set the date, the title, or the NNN); the file you
+pass only names the slug. All existing files are one session. A SPEC / REVIEW
+dated after the RETRO's creation date and recorded start dates is appended as a
+later session, appended to the same RETRO (`append: <path>` and
+`later-work: ...`); an earlier start date renames the RETRO to that date. Split RETROs of the slug are merged
 into the oldest first (`merge: <from> -> <into>`). The session file must live
 in <...>/.pistack/sessions.
 
@@ -205,45 +209,31 @@ for f in "$session_dir"/*-SPEC.md "$session_dir"/*-REVIEW.md "$session_dir"/*-AS
 done
 shopt -u nullglob
 
-# セッション開始日は SPEC がある日付。その日の SPEC / REVIEW の最小 NNN が開始点。
-# その日付に SPEC が無い、より後の REVIEW は直前のセッションの続き。
-# 別の日付の SPEC は別セッションの開始。ASK は開始日・タイトル・NNN を決めない。
-# 前のセッションが無い REVIEW だけの日付は、その日付自身が開始日。
-spec_dates=""
-review_dates=""
+# セッション開始日は、その slug に現存する SPEC / REVIEW の最古の日付。
+# その日の SPEC / REVIEW の最小 NNN が開始点。現存するファイルは1セッション。
+# 渡されたファイルは slug と sessions ディレクトリの特定にだけ使う。
+# SPEC / REVIEW が1件も無いセッション（ASK だけ）は、最古の ASK 日付と、その日の最小 NNN の ASK。
+ask_only=0
+session_start=""
+first=""
+first_seq=""
+sources=""
 while IFS=$'\t' read -r d n kind path; do
   [[ -n "$d" ]] || continue
-  case "$kind" in
-    SPEC) spec_dates="$spec_dates$d"$'\n' ;;
-    REVIEW) review_dates="$review_dates$d"$'\n' ;;
-  esac
+  [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || continue
+  if [[ -z "$session_start" || "$d" < "$session_start" ]]; then
+    session_start="$d"
+  fi
 done <<<"$catalog"
-spec_dates="$(printf '%s' "$spec_dates" | sed '/^$/d' | sort -u)"
-review_dates="$(printf '%s' "$review_dates" | sed '/^$/d' | sort -u)"
-start_dates="$spec_dates"
-if [[ -n "$review_dates" ]]; then
-  while IFS= read -r rd; do
-    [[ -n "$rd" ]] || continue
-    earlier_spec=""
-    if [[ -n "$spec_dates" ]]; then
-      earlier_spec="$(printf '%s\n' "$spec_dates" | awk -v d="$rd" '$0 <= d { print; exit }')"
-    fi
-    if [[ -z "$earlier_spec" ]]; then
-      start_dates="$start_dates$rd"$'\n'
-    fi
-  done <<<"$review_dates"
-fi
-# SPEC / REVIEW が1件も無いセッションだけ、最古の ASK 日付を開始日にする。
-ask_only=0
-if [[ -z "$spec_dates" && -z "$review_dates" ]]; then
+if [[ -z "$session_start" ]]; then
   ask_only=1
-  ask_dates=""
   while IFS=$'\t' read -r d n kind path; do
-    [[ "$d" ]] || continue
+    [[ -n "$d" ]] || continue
     [[ "$kind" == "ASK" ]] || continue
-    ask_dates="$ask_dates$d"$'\n'
+    if [[ -z "$session_start" || "$d" < "$session_start" ]]; then
+      session_start="$d"
+    fi
   done <<<"$catalog"
-  start_dates="$(printf '%s' "$ask_dates" | sed '/^$/d' | sort -u | head -n 1)"
   if [[ "$target_kind" != "ASK" ]]; then
     echo "new-retro-file: no session file found for slug: $slug in $session_dir" >&2
     exit 1
@@ -253,53 +243,10 @@ if [[ "$target_kind" == "ASK" && "$ask_only" -eq 0 ]]; then
   echo "new-retro-file: an ASK does not start a session when SPEC or REVIEW exists: $target" >&2
   exit 1
 fi
-start_dates="$(printf '%s' "$start_dates" | sed '/^$/d' | sort -u)"
 
-session_start=""
-while IFS= read -r sd; do
-  [[ -n "$sd" ]] || continue
-  if [[ "$sd" == "$target_date" || "$sd" < "$target_date" ]]; then
-    session_start="$sd"
-  fi
-done <<<"$start_dates"
-next_start=""
-if [[ -n "$session_start" ]]; then
-  while IFS= read -r sd; do
-    [[ -n "$sd" ]] || continue
-    if [[ "$sd" > "$session_start" ]]; then
-      next_start="$sd"
-      break
-    fi
-  done <<<"$start_dates"
-fi
-first_start=""
-if [[ -n "$start_dates" ]]; then
-  first_start="$(printf '%s\n' "$start_dates" | head -n 1)"
-fi
-
-first=""
-first_seq=""
-sources=""
 while IFS=$'\t' read -r d n kind path; do
   [[ -n "$d" ]] || continue
   [[ -n "$session_start" ]] || continue
-  in_session=0
-  if [[ "$kind" == "ASK" ]]; then
-    if [[ "$d" < "$session_start" ]]; then
-      if [[ "$session_start" == "$first_start" ]]; then
-        in_session=1
-      fi
-    elif [[ "$d" == "$session_start" ]]; then
-      in_session=1
-    elif [[ "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
-      in_session=1
-    fi
-  elif [[ "$d" == "$session_start" ]]; then
-    in_session=1
-  elif [[ "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
-    in_session=1
-  fi
-  [[ "$in_session" -eq 1 ]] || continue
   sources="$sources$path"$'\n'
   if [[ "$kind" == "ASK" ]]; then
     # ASK が開始ファイルになるのは、SPEC / REVIEW が1件も無いセッションだけ。
@@ -789,6 +736,51 @@ existing_retro=""
 if [[ -n "$slug_retros" ]]; then
   if retro_has_session "$slug_retros"; then
     existing_retro="$slug_retros"
+    # RETRO の作成後に足された後日の SPEC / REVIEW は、後続セッションとして追記する。
+    # 上限 B は RETRO の date と、記録済みの開始日の最大。--force では追記しない。
+    if ((force == 0)); then
+      bound=""
+      rd="$(retro_frontmatter_field "$existing_retro" date | sed -n '1p')"
+      [[ "$rd" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && bound="$rd"
+      while IFS= read -r one; do
+        [[ -n "$one" ]] || continue
+        session_id_parts "$one" || continue
+        if [[ -z "$bound" || "$id_date" > "$bound" ]]; then bound="$id_date"; fi
+      done <<<"$(retro_recorded_ids "$existing_retro")"
+      later_date=""
+      later_seq=""
+      later_count=0
+      while IFS=$'\t' read -r d n kind path; do
+        [[ -n "$d" ]] || continue
+        [[ -n "$bound" && "$d" > "$bound" ]] || continue
+        later_count=$((later_count + 1))
+        [[ "$kind" == "SPEC" || "$kind" == "REVIEW" ]] || continue
+        if [[ -z "$later_date" || "$d" < "$later_date" ]]; then
+          later_date="$d"
+          later_seq="$n"
+        elif [[ "$d" == "$later_date" ]] && ((n < later_seq)); then
+          later_seq="$n"
+        fi
+      done <<<"$catalog"
+      if [[ -n "$later_date" ]]; then
+        new_ids="$(retro_recorded_ids "$existing_retro")"$'\n'"$slug/$later_date/$later_seq"
+        new_id="$(retro_frontmatter_field "$existing_retro" session_id | sed -n '1p')"
+        [[ -n "$new_id" ]] || new_id="$(printf '%s\n' "$new_ids" | sed -n '1p')"
+        new_date="$(retro_date_of "$existing_retro")"
+        tmp="$(mktemp "$retro_dir/.append.XXXXXX")"
+        {
+          rewrite_frontmatter "$existing_retro" "$new_date" "$new_id" "$new_ids"
+          printf '\n'
+          append_session_line "$existing_retro" "$later_date" | sed -e '1{/^$/d;}'
+        } >"$tmp"
+        install_retro "$tmp" "$existing_retro"
+        printf 'append: %s\n' "$existing_retro" >&2
+        printf 'later-work: %s: %s file(s) dated after %s were added after the RETRO; distill only them\n' "$slug" "$later_count" "$bound" >&2
+        printf 'next-decision: %s\n' "$(next_decision "$existing_retro")" >&2
+        print_result appended "$existing_retro"
+        exit 0
+      fi
+    fi
   else
     # 同じタイトルの後続セッション: 既存 RETRO に追記する（上書きしない）。
     # 名前と session_date は記録したセッションの最古の開始日にする。
@@ -940,12 +932,7 @@ if [[ "$sid_nnn" =~ ^[0-9]+$ && "$sid_date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; 
         date_title="$t"
       fi
     fi
-    in_this=0
-    if [[ -n "$session_start" && "$d" == "$session_start" ]]; then
-      in_this=1
-    elif [[ -n "$session_start" && "$d" > "$session_start" ]] && { [[ -z "$next_start" ]] || [[ "$d" < "$next_start" ]]; }; then
-      in_this=1
-    fi
+    in_this=1
     if [[ "$in_this" -eq 1 && -n "$t" ]]; then
       if [[ -z "$any_nnn" ]] || ((n < any_nnn)) || { ((n == any_nnn)) && [[ "$d" < "$any_date" ]]; }; then
         any_nnn="$n"
