@@ -63,12 +63,10 @@
 # defaults); an empty value deletes the key. The script holds no strength
 # table: the PdM labels each model against the baseline.
 # range <role> prints min=, max=, origin= (stored or default), baseline=,
-# source= (session, config, or none), and apply= (yes or no). The baseline is
-# the running PdM model when the host exposes it (pi: PI_PROVIDER/PI_MODEL;
-# claude: ANTHROPIC_MODEL; cursor: none), else the pdm value of the host
-# (pi: pdm_provider/pdm_model; cursor: pdm_cursor_model; claude:
-# pdm_claude_model). When that is unset or inherit, baseline=none and
-# apply=no: the range is not applied.
+# baseline_effort=, source= (snapshot or none), and apply= (yes or no). The
+# baseline is the ichy-mode start snapshot (see pdm-baseline capture in
+# ichy-mode). models.conf pdm values are not used. When the snapshot has no
+# concrete model, baseline=none and apply=no: the range is not applied.
 #
 # candidates is pi only. It reads `pi --list-models` (line 1 is the header) and
 # prints model names, not invented ids. One name is one line, with the providers
@@ -877,30 +875,127 @@ cmd_launch() {
   fi
 }
 
-# The baseline for the strength range: the running PdM model when the host
-# exposes it, else the pdm value of the host. Prints "<baseline>\t<source>",
-# or "none\tnone" when neither is a concrete value.
-strength_baseline() {
-  local p m
+pdm_baseline_agent_session_key() {
+  if [[ -n "${CURSOR_SESSION_ID:-}" ]]; then
+    printf '%s' "$CURSOR_SESSION_ID"
+    return 0
+  fi
+  if [[ -n "${PI_SESSION_ID:-}" ]]; then
+    printf '%s' "$PI_SESSION_ID"
+    return 0
+  fi
+  printf ''
+}
+
+pdm_baseline_repo_root() {
+  if [[ -n "${ICHY_PDM_BASELINE_REPO:-}" ]]; then
+    printf '%s\n' "$ICHY_PDM_BASELINE_REPO"
+    return 0
+  fi
+  git rev-parse --show-toplevel 2>/dev/null || printf ''
+}
+
+pdm_baseline_tmp_root() {
+  local tmp_root="${TMPDIR:-/tmp}"
+  while [[ "$tmp_root" == */ ]]; do
+    tmp_root="${tmp_root%/}"
+  done
+  [[ -n "$tmp_root" ]] || tmp_root="/tmp"
+  printf '%s' "$tmp_root"
+}
+
+pdm_baseline_deterministic_snapshot_path() {
+  local repo key tmp_root
+  repo="$(pdm_baseline_repo_root)"
+  [[ -n "$repo" ]] || return 1
+  tmp_root="$(pdm_baseline_tmp_root)"
+  key="$(pdm_baseline_agent_session_key)"
+  if [[ -z "$key" ]]; then
+    key="$(printf '%s' "$repo" | tr '/:' '_')"
+  else
+    key="$(printf '%s/%s' "$repo" "$key" | tr '/:' '_')"
+  fi
+  printf '%s/pistack-pdm-baseline-%s' "$tmp_root" "$key"
+}
+
+# Path for read (show / range). Requires ICHY_MODE_PDM_BASELINE_FILE when there is no agent session id.
+pdm_baseline_snapshot_path() {
+  if [[ -n "${ICHY_MODE_PDM_BASELINE_FILE:-}" ]]; then
+    printf '%s' "$ICHY_MODE_PDM_BASELINE_FILE"
+    return 0
+  fi
+  if [[ -n "$(pdm_baseline_agent_session_key)" ]]; then
+    pdm_baseline_deterministic_snapshot_path
+    return $?
+  fi
+  return 1
+}
+
+# Path for capture (write). Without session id, allocates a unique file unless ICHY_MODE_PDM_BASELINE_FILE is set.
+pdm_baseline_capture_path() {
+  local repo prefix path
+  if [[ -n "${ICHY_MODE_PDM_BASELINE_FILE:-}" ]]; then
+    printf '%s' "$ICHY_MODE_PDM_BASELINE_FILE"
+    return 0
+  fi
+  if [[ -n "$(pdm_baseline_agent_session_key)" ]]; then
+    pdm_baseline_deterministic_snapshot_path
+    return $?
+  fi
+  repo="$(pdm_baseline_repo_root)"
+  [[ -n "$repo" ]] || return 1
+  prefix="$(printf '%s' "$repo" | tr '/:' '_')"
+  path="$(mktemp -p "$(pdm_baseline_tmp_root)" "pistack-pdm-baseline-${prefix}.XXXXXX")" || return 1
+  printf '%s' "$path"
+}
+
+# Read snapshot file. Prints baseline= and effort= lines to stdout.
+pdm_baseline_read_file() {
+  local path line
+  path="$(pdm_baseline_snapshot_path)" || return 1
+  [[ -f "$path" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      baseline=*|effort=*) printf '%s\n' "$line" ;;
+    esac
+  done <"$path"
+}
+
+pdm_baseline_from_env() {
+  local b
+  b="${ICHY_MODE_PDM_BASELINE:-}"
+  [[ -n "$b" ]] || return 1
+  is_inherit "$b" && return 1
+  [[ "$b" == none ]] && return 1
+  check_token "$b" || return 1
+  printf 'baseline=%s\n' "$b"
+  if [[ -n "${ICHY_MODE_PDM_BASELINE_EFFORT:-}" ]] && is_thinking "${ICHY_MODE_PDM_BASELINE_EFFORT}"; then
+    printf 'effort=%s\n' "${ICHY_MODE_PDM_BASELINE_EFFORT}"
+  else
+    printf 'effort=\n'
+  fi
+}
+
+pdm_baseline_lookup() {
+  if pdm_baseline_read_file >/dev/null 2>&1; then
+    pdm_baseline_read_file
+    return 0
+  fi
+  pdm_baseline_from_env
+}
+
+# At ichy-mode start: read the live PdM model once (not models.conf).
+session_pdm_model_for_capture() {
+  local p m slug="$1"
   case "$HOST" in
     pi)
       m="${PI_MODEL:-}"
       p="${PI_PROVIDER:-}"
       if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
         if [[ -n "$p" ]] && ! is_inherit "$p" && check_token "$p"; then
-          printf '%s/%s\tsession\n' "$p" "$m"
+          printf '%s/%s' "$p" "$m"
         else
-          printf '%s\tsession\n' "$m"
-        fi
-        return 0
-      fi
-      m="$(read_value pdm model || true)"
-      p="$(read_value pdm provider || true)"
-      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
-        if [[ -n "$p" ]] && ! is_inherit "$p" && check_token "$p"; then
-          printf '%s/%s\tconfig\n' "$p" "$m"
-        else
-          printf '%s\tconfig\n' "$m"
+          printf '%s' "$m"
         fi
         return 0
       fi
@@ -908,29 +1003,151 @@ strength_baseline() {
     claude)
       m="${ANTHROPIC_MODEL:-}"
       if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
-        printf '%s\tsession\n' "$m"
-        return 0
-      fi
-      m="$(read_value pdm claude_model || true)"
-      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
-        printf '%s\tconfig\n' "$m"
+        printf '%s' "$m"
         return 0
       fi
       ;;
     cursor)
-      # Cursor exposes no env with the running model.
-      m="$(read_value pdm cursor_model || true)"
-      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
-        printf '%s\tconfig\n' "$m"
+      if [[ -n "$slug" ]] && ! is_inherit "$slug" && check_token "$slug"; then
+        printf '%s' "$slug"
         return 0
       fi
       ;;
   esac
+  return 1
+}
+
+session_pdm_effort_for_capture() {
+  local slug="$1" e effort_sh
+  case "$HOST" in
+    pi)
+      e="${PI_REASONING_LEVEL:-}"
+      if [[ -n "$e" ]] && is_thinking "$e"; then
+        printf '%s' "$e"
+      fi
+      ;;
+    cursor)
+      [[ -n "$slug" ]] || return 0
+      effort_sh="${ICHY_EFFORT_SLUG_SH:-}"
+      if [[ -z "$effort_sh" ]]; then
+        effort_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../ichy-mode/scripts" && pwd)/effort-slug.sh"
+      fi
+      if [[ -x "$effort_sh" ]] || [[ -f "$effort_sh" ]]; then
+        e="$(bash "$effort_sh" --show --slug "$slug" 2>/dev/null || true)"
+        if [[ -n "$e" ]]; then
+          printf '%s' "$e"
+        fi
+      fi
+      ;;
+  esac
+}
+
+pdm_baseline_capture_to_file() {
+  local slug="" baseline effort path tmp
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --slug)
+        [[ $# -ge 2 ]] || die "pdm-baseline capture: --slug needs a value"
+        slug="$2"; shift 2 ;;
+      *) die "pdm-baseline capture: unknown option: $1" ;;
+    esac
+  done
+  if ! path="$(pdm_baseline_capture_path)"; then
+    die "pdm-baseline capture: not in a git repository (set ICHY_PDM_BASELINE_REPO)"
+  fi
+  tmp="${path}.tmp.$$"
+  if baseline="$(session_pdm_model_for_capture "$slug")"; then
+    effort="$(session_pdm_effort_for_capture "$slug")"
+    {
+      printf 'baseline=%s\n' "$baseline"
+      printf 'effort=%s\n' "${effort:-}"
+    } >"$tmp"
+    apply=yes
+  else
+    printf 'baseline=none\neffort=\n' >"$tmp"
+    apply=no
+    baseline=none
+    effort=""
+  fi
+  mv -f "$tmp" "$path"
+  printf 'baseline=%s\n' "$baseline"
+  printf 'effort=%s\n' "${effort:-}"
+  printf 'apply=%s\n' "$apply"
+  printf 'snapshot=%s\n' "$path"
+}
+
+cmd_pdm_baseline() {
+  local sub="${1:-}"
+  shift || true
+  case "$sub" in
+    capture)
+      if [[ "${ICHY_MODE_SUBAGENT:-}" == "1" ]]; then
+        printf 'pdm-baseline capture: refusing nested capture\n' >&2
+        exit 3
+      fi
+      pdm_baseline_capture_to_file "$@"
+      ;;
+    show)
+      if ! pdm_baseline_lookup >/dev/null 2>&1; then
+        printf 'baseline=none\n'
+        printf 'effort=\n'
+        printf 'apply=no\n'
+        return 0
+      fi
+      pdm_baseline_lookup
+      local b
+      b="$(pdm_baseline_lookup | sed -n 's/^baseline=//p')"
+      if [[ -n "$b" && "$b" != none ]] && check_token "$b" && ! is_inherit "$b"; then
+        printf 'apply=yes\n'
+      else
+        printf 'apply=no\n'
+      fi
+      ;;
+    *)
+      die "pdm-baseline needs capture or show"
+      ;;
+  esac
+}
+
+# The baseline for the strength range: ichy-mode start snapshot only.
+# Prints "<baseline>\t<source>", or "none\tnone" when there is no snapshot.
+strength_baseline() {
+  local b lines
+  if lines="$(pdm_baseline_read_file 2>/dev/null)"; then
+    b="$(printf '%s\n' "$lines" | sed -n 's/^baseline=//p' | head -n1)"
+    if [[ -n "$b" && "$b" != none ]] && ! is_inherit "$b" && check_token "$b"; then
+      printf '%s\tsnapshot\n' "$b"
+    else
+      printf 'none\tnone\n'
+    fi
+    return 0
+  fi
+  if [[ -n "${ICHY_MODE_PDM_BASELINE:-}" ]] && ! is_inherit "${ICHY_MODE_PDM_BASELINE}" &&
+    [[ "${ICHY_MODE_PDM_BASELINE}" != none ]] && check_token "${ICHY_MODE_PDM_BASELINE}"; then
+    printf '%s\tsnapshot\n' "${ICHY_MODE_PDM_BASELINE}"
+    return 0
+  fi
   printf 'none\tnone\n'
 }
 
+strength_baseline_effort() {
+  local e lines
+  if lines="$(pdm_baseline_read_file 2>/dev/null)"; then
+    e="$(printf '%s\n' "$lines" | sed -n 's/^effort=//p' | head -n1)"
+    if [[ -n "$e" ]] && is_thinking "$e"; then
+      printf '%s\n' "$e"
+    fi
+    return 0
+  fi
+  if [[ -n "${ICHY_MODE_PDM_BASELINE_EFFORT:-}" ]] && is_thinking "${ICHY_MODE_PDM_BASELINE_EFFORT}"; then
+    printf '%s\n' "${ICHY_MODE_PDM_BASELINE_EFFORT}"
+    return 0
+  fi
+  return 0
+}
+
 cmd_range() {
-  local role smin smax origin line baseline source apply
+  local role smin smax origin line baseline source apply beffort
   [[ $# -ge 1 ]] || die "range needs a role (implementer|reviewer|techlead|staff)"
   role="$1"
   shift
@@ -952,8 +1169,9 @@ cmd_range() {
   source="${line#*$'\t'}"
   apply=yes
   [[ "$source" != "none" ]] || apply=no
-  printf 'min=%s\nmax=%s\norigin=%s\nbaseline=%s\nsource=%s\napply=%s\n' \
-    "$smin" "$smax" "$origin" "$baseline" "$source" "$apply"
+  beffort="$(strength_baseline_effort || true)"
+  printf 'min=%s\nmax=%s\norigin=%s\nbaseline=%s\nbaseline_effort=%s\nsource=%s\napply=%s\n' \
+    "$smin" "$smax" "$origin" "$baseline" "${beffort:-}" "$source" "$apply"
 }
 
 show_strength_section() {
@@ -970,8 +1188,11 @@ show_strength_section() {
     printf '%-12s %s..%s (%s)\n' "$role" "$smin" "$smax" "$mark"
   done
   line="$(strength_baseline)"
+  beffort="$(strength_baseline_effort || true)"
   if [[ "${line#*$'\t'}" == "none" ]]; then
-    printf '基準: なし（PdM のモデルが取れず pdm も inherit なので、幅を適用しない）\n'
+    printf '基準: なし（開始時スナップショットが無いので、幅を適用しない）\n'
+  elif [[ -n "${beffort:-}" ]]; then
+    printf '基準: %s %s (%s)\n' "${line%%$'\t'*}" "$beffort" "${line#*$'\t'}"
   else
     printf '基準: %s (%s)\n' "${line%%$'\t'*}" "${line#*$'\t'}"
   fi
@@ -1685,6 +1906,7 @@ case "$cmd" in
   unset) cmd_unset "$@" ;;
   launch) cmd_launch "$@" ;;
   range) cmd_range "$@" ;;
+  pdm-baseline) cmd_pdm_baseline "$@" ;;
   validate) cmd_validate ;;
   candidates) cmd_candidates "$@" ;;
   -h | --help)

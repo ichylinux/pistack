@@ -77,7 +77,11 @@
 | 子起動時のエフォート | [ADR-011](effort.md#adr-011-強さの幅は-pi-のロール別-minmax-2フィールドに保存する) | 強さの幅は [pi] のロール別 min/max 2フィールドに保存する | accepted | effort.md |
 | 子起動時のエフォート | [ADR-012](effort.md#adr-012-強さの幅は-arena-では補助スクリプトの出力を---pick-に渡す) | 強さの幅は arena では補助スクリプトの出力を --pick に渡す | accepted | effort.md |
 | 子起動時のエフォート | [ADR-013](effort.md#adr-013-範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける) | 範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける | accepted | effort.md |
-| 子起動時のエフォート | [ADR-014](effort.md#adr-014-基準モデルは実行中のセッションモデル、設定の-pdm-値、適用しないの順で取る) | 基準モデルは実行中のセッションモデル、設定の pdm 値、適用しないの順で取る | accepted | effort.md |
+| 子起動時のエフォート | [ADR-014](effort.md#adr-014-基準モデルは実行中のセッションモデル、設定の-pdm-値、適用しないの順で取る) | 基準モデルは実行中のセッションモデル、設定の pdm 値、適用しないの順で取る | superseded | effort.md |
+| 子起動時のエフォート | [ADR-015](effort.md#adr-015-pdm-基準は-ichy-mode-の実行ごとに開始時のモデルとエフォートを-capture-して固定する) | PdM 基準は ichy-mode の実行ごとに開始時のモデルとエフォートを capture して固定する | accepted | effort.md |
+| 子起動時のエフォート | [ADR-016](effort.md#adr-016-pdm-のエフォートは基準点として記録・表示するだけで、幅の判定に使わない) | PdM のエフォートは基準点として記録・表示するだけで、幅の判定に使わない | accepted | effort.md |
+| 子起動時のエフォート | [ADR-017](effort.md#adr-017-基準の取得に-modelsconf-の-pdm-値や実行中の-env-を使わず、スナップショットが無ければ-applyno) | 基準の取得に models.conf の pdm 値や実行中の env を使わず、スナップショットが無ければ apply=no | accepted | effort.md |
+| 子起動時のエフォート | [ADR-018](effort.md#adr-018-セッション-id-の無いホストでは-snapshot-のパスを呼び出しごとに-ichy_mode_pdm_baseline_file-で前置する) | セッション ID の無いホストでは snapshot のパスを呼び出しごとに ICHY_MODE_PDM_BASELINE_FILE で前置する | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |

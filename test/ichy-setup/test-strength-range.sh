@@ -7,8 +7,9 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 S="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
+export TMPDIR="$tmpd"
 # 実行環境の PdM モデルの env を外し、ホストは pi に固定する。
-unset PI_PROVIDER PI_MODEL ANTHROPIC_MODEL
+unset PI_PROVIDER PI_MODEL ANTHROPIC_MODEL ICHY_MODE_SUBAGENT CURSOR_SESSION_ID PI_SESSION_ID ICHY_MODE_PDM_BASELINE_FILE
 export ICHY_SETUP_HOST=pi
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 
@@ -81,33 +82,43 @@ if grep -q '^implementer_strength_' "$ICHY_SETUP_CONFIG"; then
   fail "an empty value deletes the key"
 fi
 
-# --- AC-004: the baseline ----------------------------------------------------
+# --- AC-004: the baseline snapshot ------------------------------------------
 : >"$ICHY_SETUP_CONFIG"
-assert_eq "pp/mm" "$(range_field reviewer baseline PI_PROVIDER=pp PI_MODEL=mm)" "pi uses the running model"
-assert_eq session "$(range_field reviewer source PI_PROVIDER=pp PI_MODEL=mm)" "pi session source"
-assert_eq yes "$(range_field reviewer apply PI_PROVIDER=pp PI_MODEL=mm)" "a baseline applies the range"
-assert_eq "mm" "$(range_field reviewer baseline PI_MODEL=mm)" "pi without a provider prints the model"
-assert_eq none "$(range_field reviewer baseline)" "no env and no pdm value means no baseline"
+assert_eq none "$(range_field reviewer baseline)" "no snapshot means no baseline"
 assert_eq no "$(range_field reviewer apply)" "no baseline does not apply the range"
 bash "$S" set pdm --provider cp --model cm >/dev/null
-assert_eq "cp/cm" "$(range_field reviewer baseline)" "pi falls back to pdm_provider/pdm_model"
-assert_eq config "$(range_field reviewer source)" "pi config source"
-assert_eq "pp/mm" "$(range_field reviewer baseline PI_PROVIDER=pp PI_MODEL=mm)" "the running model wins over the config"
-bash "$S" set pdm --inherit >/dev/null
-assert_eq none "$(range_field reviewer baseline)" "pdm inherit means no baseline"
-assert_eq no "$(range_field reviewer apply)" "pdm inherit does not apply the range"
-# Claude Code
-assert_eq "claude-x" "$(range_field reviewer baseline ICHY_SETUP_HOST=claude ANTHROPIC_MODEL=claude-x)" "claude uses ANTHROPIC_MODEL"
-assert_eq none "$(range_field reviewer baseline ICHY_SETUP_HOST=claude)" "claude without env or pdm value has no baseline"
-ICHY_SETUP_HOST=claude bash "$S" set pdm --claude-model claude-cfg >/dev/null
-assert_eq "claude-cfg" "$(range_field reviewer baseline ICHY_SETUP_HOST=claude)" "claude falls back to pdm_claude_model"
-assert_eq config "$(range_field reviewer source ICHY_SETUP_HOST=claude)" "claude config source"
-# Cursor は実行中のモデルの env が無い。PI_MODEL があっても使わない
-assert_eq none "$(range_field reviewer baseline ICHY_SETUP_HOST=cursor PI_MODEL=mm)" "cursor has no session env"
-ICHY_SETUP_HOST=cursor bash "$S" set pdm --cursor-model gpt-cfg >/dev/null
-assert_eq "gpt-cfg" "$(range_field reviewer baseline ICHY_SETUP_HOST=cursor)" "cursor uses pdm_cursor_model"
-ICHY_SETUP_HOST=cursor bash "$S" set pdm --cursor-model inherit >/dev/null
-assert_eq no "$(range_field reviewer apply ICHY_SETUP_HOST=cursor)" "cursor pdm inherit does not apply the range"
+assert_eq none "$(range_field reviewer baseline)" "models.conf pdm is not used"
+assert_eq no "$(range_field reviewer apply)" "config pdm does not apply the range"
+export ICHY_MODE_PDM_BASELINE=pp/mm
+export ICHY_MODE_PDM_BASELINE_EFFORT=high
+assert_eq "pp/mm" "$(range_field reviewer baseline)" "snapshot env baseline"
+assert_eq snapshot "$(range_field reviewer source)" "snapshot source"
+assert_eq yes "$(range_field reviewer apply)" "a snapshot applies the range"
+assert_eq high "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "snapshot effort"
+assert_eq "pp/mm" "$(range_field reviewer baseline PI_PROVIDER=other PI_MODEL=other)" "snapshot beats live PI_MODEL"
+unset ICHY_MODE_PDM_BASELINE ICHY_MODE_PDM_BASELINE_EFFORT
+assert_eq no "$(ICHY_MODE_PDM_BASELINE=none range_field reviewer apply)" "env none does not apply the range"
+assert_eq none "$(ICHY_MODE_PDM_BASELINE=none range_field reviewer source)" "env none means no snapshot source"
+mkdir -p "$tmpd/repo"
+export ICHY_PDM_BASELINE_REPO="$tmpd/repo"
+export PI_PROVIDER=pp PI_MODEL=mm PI_REASONING_LEVEL=high
+cap_out="$(bash "$S" pdm-baseline capture)"
+export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_out" | sed -n 's/^snapshot=//p')"
+unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
+assert_eq "pp/mm" "$(range_field reviewer baseline)" "capture file baseline"
+assert_eq snapshot "$(range_field reviewer source)" "capture file source"
+assert_eq high "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "capture file effort"
+mkdir -p "$tmpd/repo-cursor"
+ICHY_PDM_BASELINE_REPO="$tmpd/repo-cursor" ICHY_SETUP_HOST=cursor PI_MODEL=mm bash "$S" pdm-baseline capture >/dev/null
+assert_eq none "$(ICHY_PDM_BASELINE_REPO=$tmpd/repo-cursor ICHY_MODE_PDM_BASELINE_FILE= range_field reviewer baseline ICHY_SETUP_HOST=cursor)" "cursor without slug has no baseline"
+cap_cursor="$(ICHY_PDM_BASELINE_REPO="$tmpd/repo-cursor" ICHY_SETUP_HOST=cursor bash "$S" pdm-baseline capture --slug gpt-cfg)"
+export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_cursor" | sed -n 's/^snapshot=//p')"
+assert_eq "gpt-cfg" "$(ICHY_PDM_BASELINE_REPO=$tmpd/repo-cursor range_field reviewer baseline ICHY_SETUP_HOST=cursor)" "cursor capture with --slug"
+cap_claude="$(ICHY_SETUP_HOST=claude ANTHROPIC_MODEL=claude-x bash "$S" pdm-baseline capture)"
+export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_claude" | sed -n 's/^snapshot=//p')"
+assert_eq "claude-x" "$(range_field reviewer baseline ICHY_SETUP_HOST=claude)" "claude capture"
+unset ICHY_PDM_BASELINE_REPO ICHY_MODE_PDM_BASELINE_FILE
+export ICHY_SETUP_HOST=pi
 
 # --- AC-005: range / unset / validate / show ---------------------------------
 expect_status 2 "range refuses pdm" range pdm
@@ -135,9 +146,12 @@ ec=$?
 set -e
 assert_eq 2 "$ec" "--inherit with --strength-min is refused"
 assert_eq "$(printf '[pi]\nreviewer_provider=x\nreviewer_model=y')" "$(cat "$tmpd/inh.conf")" "a refused --inherit leaves the conf unchanged"
-show="$(env PI_PROVIDER=pp PI_MODEL=mm bash "$S" show)"
+export ICHY_MODE_PDM_BASELINE=pp/mm
+export ICHY_MODE_PDM_BASELINE_EFFORT=high
+show="$(bash "$S" show)"
 assert_contains "$show" "strength（PdM のモデルを基準にした強さの幅" "show has the strength section"
 assert_contains "$show" "reviewer     same..stronger (default)" "show prints the reviewer default"
-assert_contains "$show" "基準: pp/mm (session)" "show prints the baseline"
+assert_contains "$show" "基準: pp/mm high (snapshot)" "show prints the baseline with effort"
+unset ICHY_MODE_PDM_BASELINE ICHY_MODE_PDM_BASELINE_EFFORT
 
 echo "test-strength-range: OK"

@@ -139,10 +139,51 @@ slug: "effort"
 ## ADR-014 基準モデルは実行中のセッションモデル、設定の pdm 値、適用しないの順で取る
 
 - id: ADR-014
-- status: accepted
+- status: superseded
+- superseded-by: ADR-015
 - source: pdm基準のモデル強度幅 D-006
 - 背景: 実行中の PdM モデルを取れるかはホストで違う。
 - 決定: pi は PI_MODEL（PI_PROVIDER があれば provider/model）、Claude Code は ANTHROPIC_MODEL、取れなければホスト別の pdm 設定値。それも未設定か inherit なら apply=no で幅を適用しない。Cursor は実行中モデルの env が無いので設定値（pdm_cursor_model）を使う。
 - 理由: ユーザ確定（実モデルが取れればそれ、取れなければ設定値、inherit なら適用しない）。Cursor はこの規則の「取れなければ設定値」に当たる。
 - 影響: ichy-models.sh range <role> が baseline= / source=session|config|none / apply= を出す。Claude Code で ANTHROPIC_MODEL が実際に入るかは実機未確認（入らなければ設定値へ落ちる）。
+
+## ADR-015 PdM 基準は ichy-mode の実行ごとに開始時のモデルとエフォートを capture して固定する
+
+- id: ADR-015
+- status: accepted
+- source: pdm基準の開始時スナップショット D-001
+- 背景: 強さの幅の基準が、実行中のモデル（/model で変わる）や models.conf の pdm 値へのフォールバックで揺れていた。同じセッションを再開したときの扱いも決まっていなかった。
+- 決定: スナップショットは slug 単位で保存しない。ichy-mode の実行ごとに、開始時（origin 取得の直後）の PdM のモデルとエフォートを pdm-baseline.sh capture で取り、その実行の間は /model の変更に追従しない。再開は新しい実行として取り直す。
+- 理由: ユーザが確定で選んだ（基準は開始時のモデルとエフォートで確定し、実行中に変わっても動かさない）。slug 単位で保存し使い回す案と、再開時に更新する案は選ばなかった。
+- 影響: ichy-models.sh range は source=snapshot だけを使う。models.conf には保存しない。子（ICHY_MODE_SUBAGENT=1）の capture は拒否する。
+
+## ADR-016 PdM のエフォートは基準点として記録・表示するだけで、幅の判定に使わない
+
+- id: ADR-016
+- status: accepted
+- source: pdm基準の開始時スナップショット D-002
+- 背景: 基準にエフォートを含めるとき、子のエフォート選択や上下限の判定にどう効かせるかが未定だった。
+- 決定: baseline_effort= として記録・表示するだけにする。上下限の判定はモデルの3水準のまま、子の effort は従来どおり起動ごとの難易度判断（上限 high）。
+- 理由: ユーザの確定回答。子のエフォートも PdM 基準で縛る案は設定が増えるため選ばれなかった。
+- 影響: strength-range.sh の判定は変わらない。range の出力と skills/ichy-setup/SKILL.md の出力行に baseline_effort= が増えた。
+
+## ADR-017 基準の取得に models.conf の pdm 値や実行中の env を使わず、スナップショットが無ければ apply=no
+
+- id: ADR-017
+- status: accepted
+- source: pdm基準の開始時スナップショット D-003
+- 背景: 旧実装は実行中モデル（source=session）→ models.conf の pdm（source=config）→ inherit なら apply=no の順で基準を決めていた。
+- 決定: pdm 値も実行中の env も参照しない。スナップショットが無い、または baseline=none なら apply=no。
+- 理由: ユーザ合意でフォールバックは不要とされた。基準が揺れる原因を除くため。
+- 影響: models.conf の pdm フィールド自体は残す。
+
+## ADR-018 セッション ID の無いホストでは snapshot のパスを呼び出しごとに ICHY_MODE_PDM_BASELINE_FILE で前置する
+
+- id: ADR-018
+- status: accepted
+- source: pdm基準の開始時スナップショット D-004
+- 背景: 当初の鍵は $TMPDIR のリポジトリ（＋セッション ID）単位で、セッション ID の無いホストでは同じリポジトリの並行実行が上書きし合った。mktemp と export で直すと、Bash 呼び出しごとにシェルが別プロセスになるホストでは export が後続の range / filter に届かず、幅が一度も適用されない回帰になった。
+- 決定: capture はセッション ID が無いとき mktemp の別ファイルに書き、PdM は range / strength-range.sh filter / quota-fallback.sh select / arena の各呼び出しに ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" を前置する。shared/hosts.md と skills/ichy-mode/SKILL.md に同じ内容で一本化した。
+- 理由: 前置はシェル状態の持ち越しに依存しないので、ホスト実機の挙動に関係なく別プロセスで apply=yes になる。並行実行もファイルが別なので混ざらない。
+- 影響: PdM の手順が増える（呼び出しごとの前置）。テストは ICHY_MODE_PDM_BASELINE_FILE を外した別プロセス経路と A/B の並行 capture を assert する。
 

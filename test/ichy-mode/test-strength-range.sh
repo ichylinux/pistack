@@ -14,10 +14,13 @@ SETUP="$ROOT/skills/ichy-setup/SKILL.md"
 HOSTS="$ROOT/shared/hosts.md"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
+export TMPDIR="$tmpd"
 
-unset PI_PROVIDER PI_MODEL ANTHROPIC_MODEL PI_SESSION_ID
+unset PI_PROVIDER PI_MODEL ANTHROPIC_MODEL PI_SESSION_ID ICHY_MODE_SUBAGENT CURSOR_SESSION_ID ICHY_MODE_PDM_BASELINE_FILE
 export ICHY_SETUP_HOST=pi
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
+export ICHY_MODE_PDM_BASELINE=pdm
+unset ICHY_MODE_PDM_BASELINE_EFFORT
 : >"$ICHY_SETUP_CONFIG"
 
 fail() {
@@ -72,8 +75,9 @@ assert_eq 0 "$sec" "nearest exits 0"
 assert_eq "b/eq" "$(cat "$tmpd/sr.out")" "same is nearer than weaker to the baseline"
 
 # 基準が無ければ（apply=no）列をそのまま出す
+mkdir -p "$tmpd/no-baseline-repo"
 set +e
-bash "$SR" filter --role reviewer --entries 'a/weak,b/eq' --label a/weak=weaker >"$tmpd/sr.out" 2>"$tmpd/sr.err"
+ICHY_PDM_BASELINE_REPO="$tmpd/no-baseline-repo" ICHY_MODE_PDM_BASELINE= ICHY_MODE_PDM_BASELINE_FILE= bash "$SR" filter --role reviewer --entries 'a/weak,b/eq' --label a/weak=weaker >"$tmpd/sr.out" 2>"$tmpd/sr.err"
 sec=$?
 set -e
 assert_eq 0 "$sec" "apply=no exits 0"
@@ -220,17 +224,25 @@ sel_missing 'pay-a/eq' --strength pay-a/eq=same --strength inherit=same
 assert_eq 0 "$qec" "an in-range inherit is still taken when the failed price is unknown"
 assert_eq inherit "$qout" "inherit when it is in range and prices are unknown"
 # 基準が無ければ（apply=no）--strength があっても従来どおり
-unset PI_PROVIDER PI_MODEL
+unset PI_PROVIDER PI_MODEL ICHY_MODE_PDM_BASELINE
 sel 'sub-b/strong,pay-a/eq' --strength sub-b/strong=stronger --strength pay-a/eq=same
+export ICHY_MODE_PDM_BASELINE=pdm
 assert_eq $'provider=sub-b\nmodel=strong\nthinking=high' "$qout" "apply=no keeps the old selection"
 
 # --- AC-010: documents -------------------------------------------------------
 has "$HOSTS" '## PdM 基準の強さの幅' "hosts.md has the strength section"
 has "$HOSTS" '`weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準' "hosts.md names the three labels"
 has "$HOSTS" '`reviewer` と `techlead` は `same`〜`stronger`、`implementer` と `staff` は `weaker`〜`same`' "hosts.md has the defaults"
-has "$HOSTS" '| pi | `PI_MODEL`（`PI_PROVIDER` があれば `provider/model`） |' "hosts.md names the pi baseline env"
-has "$HOSTS" '| Claude Code | `ANTHROPIC_MODEL` |' "hosts.md names the claude baseline env"
+has "$HOSTS" 'pdm-baseline.sh capture' "hosts.md names the capture command"
+has "$HOSTS" '`source=snapshot`' "hosts.md uses snapshot source"
 has "$HOSTS" '`baseline=none` `source=none` `apply=no` で、幅を適用しない' "hosts.md does not apply without a baseline"
+has "$HOSTS" '`models.conf` の pdm 値は参照しない' "hosts.md does not fall back to config pdm"
+has "$MODE" 'pdm-baseline.sh capture' "ichy-mode documents baseline capture"
+has "$HOSTS" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>' "hosts.md documents the prefixed range call"
+has "$HOSTS" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter' "hosts.md documents the prefixed filter call"
+has "$HOSTS" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/quota-fallback.sh select' "hosts.md documents the prefixed fallback call"
+has "$MODE" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>' "ichy-mode documents the prefixed range call"
+has "$MODE" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter' "ichy-mode documents the prefixed filter call"
 has "$HOSTS" '基準点に最も近い要素' "hosts.md falls back to the nearest entry"
 has "$HOSTS" '- 子の起動時のプール選出:' "hosts.md applies the range to pool selection"
 has "$HOSTS" '- arena 候補:' "hosts.md applies the range to arena candidates"
