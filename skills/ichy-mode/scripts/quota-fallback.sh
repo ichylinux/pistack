@@ -9,7 +9,7 @@
 #       [--effort <level>]
 #       [--exclude <provider/model|inherit>]... [--state <file>]
 #       [--models-store <path>] [--cursor-list <path>] [--list-models <path>]
-#       [--auth <path>]
+#       [--auth <path>] [--strength <provider/model|inherit>=<weaker|same|stronger>]...
 #   quota-fallback.sh clear --state <file>
 #
 # --state <file> keeps the exclusions of one launch sequence (one child step)
@@ -64,6 +64,14 @@
 # cursor levels come from cursor-sdk-model-list.json reasoning_effort values.
 # Other providers use thinkingLevelMap keys whose value is not null.
 # A model with no level information keeps --effort.
+# --strength labels a list entry against the PdM model (the caller judges
+# it; no strength table lives here). With one or more labels, the entries
+# strength-range.sh filter does not print for the role are skipped in both
+# passes, and the implicit inherit at the end is skipped too when inherit
+# is labelled out of range. The range is taken over the entries left after
+# the exclusions (state, --exclude, the failed pair); when none of them is
+# in range, the ones nearest the baseline stay. Without --strength, or when
+# the role range does not apply (no baseline), selection is unchanged.
 #
 # Exit: 0 chosen / 1 unset / 2 usage / 3 prerequisite / 4 stop.
 set -euo pipefail
@@ -421,11 +429,23 @@ cmd_select() {
   local list_ready=0 have_failed_price=0 get_ec
   local role_model="" role_provider="" role_model_ec=0 role_provider_ec=0
   local subscription_rate_limit=0
+  local -a strength_labels=()
+  local strength_allowed="" strength_on=0
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --subscription-rate-limit)
         subscription_rate_limit=1
+        shift
+        ;;
+      --strength)
+        [[ $# -ge 2 && -n "$2" ]] || die "--strength needs a value"
+        strength_labels+=("$2")
+        shift 2
+        ;;
+      --strength=*)
+        [[ -n "${1#*=}" ]] || die "--strength needs a value"
+        strength_labels+=("${1#*=}")
         shift
         ;;
       --role)
@@ -692,13 +712,52 @@ cmd_select() {
   }
 
   finish_inherit() {
-    if same_resolved_failed || is_excluded "inherit"; then
+    if same_resolved_failed || is_excluded "inherit" || ! strength_ok inherit; then
       stop_select
     fi
     state_add chosen inherit
     printf 'inherit\n'
     state_attempt
     exit 0
+  }
+
+  # Strength range: strength-range.sh decides which entries stay. The list
+  # gets an inherit at the end when it has none, because inherit is the
+  # implicit last resort.
+  if [[ ${#strength_labels[@]} -gt 0 ]]; then
+    local sr_entries sr_ec one
+    local -a sr_args=()
+    sr_entries="$(printf '%s' "$fallback" | tr -d '[:space:]')"
+    case ",$sr_entries," in
+      *,inherit,*) ;;
+      *) sr_entries="$sr_entries,inherit" ;;
+    esac
+    sr_args=(filter --role "$role" --entries "$sr_entries")
+    for one in "${strength_labels[@]}"; do
+      sr_args+=(--label "$one")
+    done
+    for one in ${excludes[@]+"${excludes[@]}"}; do
+      sr_args+=(--exclude "$one")
+    done
+    if [[ -n "$failed_provider" && -n "$failed_model" ]]; then
+      sr_args+=(--exclude "$failed_provider/$failed_model")
+    fi
+    set +e
+    strength_allowed="$(bash "$script_dir/strength-range.sh" "${sr_args[@]}" 2>"$tmp_dir/strength.err")"
+    sr_ec=$?
+    set -e
+    if [[ "$sr_ec" -eq 1 ]]; then
+      stop_select
+    elif [[ "$sr_ec" -ne 0 ]]; then
+      cat "$tmp_dir/strength.err" >&2
+      die "invalid --strength"
+    fi
+    strength_on=1
+  fi
+
+  strength_ok() { # <provider/model|inherit>
+    [[ "$strength_on" -eq 1 ]] || return 0
+    printf '%s\n' "$strength_allowed" | grep -qxF -- "$1"
   }
 
   ensure_list() {
@@ -764,6 +823,18 @@ cmd_select() {
     [[ "$kind" == "subscription" ]]
   }
 
+  # Without a strength range a dead end stops; with one, it hands over to the
+  # next tier.
+  try_inherit() {
+    if [[ "$strength_on" -eq 1 ]] && { same_resolved_failed || is_excluded "inherit" || ! strength_ok inherit; }; then
+      return 1
+    fi
+    finish_inherit
+  }
+
+  # One selection pass over the entries strength_ok allows. It exits on a
+  # pick and returns 1 when nothing in this tier can be taken.
+  pass_select() {
   # Subscription first: the concrete entries in front of the first inherit.
   # Anything this pass cannot settle is left to the list-order pass below.
   rest="$fallback"
@@ -780,7 +851,7 @@ cmd_select() {
     model="${entry#*/}"
     check_token "$prov" || continue
     check_token "$model" || continue
-    if is_excluded "$prov/$model" || ! in_list "$prov" "$model" || is_same_variant "$prov" "$model"; then
+    if is_excluded "$prov/$model" || ! strength_ok "$prov/$model" || ! in_list "$prov" "$model" || is_same_variant "$prov" "$model"; then
       continue
     fi
     # Same provider shares the usage limit that just hit; leave it to list order.
@@ -822,9 +893,10 @@ cmd_select() {
     [[ -n "$entry" ]] || die "invalid fallback"
     if [[ "$entry" == "inherit" ]]; then
       if same_resolved_failed; then
+        [[ "$strength_on" -eq 1 ]] && return 1
         stop_select
       fi
-      if ! is_excluded "inherit"; then
+      if ! is_excluded "inherit" && strength_ok inherit; then
         state_add chosen inherit
         printf 'inherit\n'
         state_attempt
@@ -837,6 +909,8 @@ cmd_select() {
       check_token "$prov" || die "invalid fallback: $entry"
       check_token "$model" || die "invalid fallback: $entry"
       if is_excluded "$prov/$model"; then
+        :
+      elif ! strength_ok "$prov/$model"; then
         :
       elif ! in_list "$prov" "$model"; then
         :
@@ -875,6 +949,25 @@ cmd_select() {
     fi
     [[ -n "$rest" ]] || break
   done
+  try_inherit
+  }
+
+  if [[ "$strength_on" -eq 1 ]]; then
+    # Tier 1: the entries in range (or the nearest when none is in range).
+    # Then every other entry, nearest to the baseline first, one per tier.
+    local sr_n sr_ordered sr_first="$strength_allowed"
+    sr_n=$(( $(printf '%s' "$sr_entries" | tr -cd ',' | wc -c) + 1 ))
+    sr_ordered="$(bash "$script_dir/strength-range.sh" "${sr_args[@]}" --count "$sr_n" 2>/dev/null)" || stop_select
+    pass_select || true
+    while IFS= read -r one; do
+      [[ -n "$one" ]] || continue
+      printf '%s\n' "$sr_first" | grep -qxF -- "$one" && continue
+      strength_allowed="$one"
+      pass_select || true
+    done <<<"$sr_ordered"
+    stop_select
+  fi
+  pass_select || true
   finish_inherit
 }
 

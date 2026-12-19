@@ -73,6 +73,11 @@
 | 子起動時のエフォート | [ADR-007](effort.md#adr-007-課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする) | 課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする | accepted | effort.md |
 | 子起動時のエフォート | [ADR-008](effort.md#adr-008-プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通）) | プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通） | accepted | effort.md |
 | 子起動時のエフォート | [ADR-009](effort.md#adr-009-arena-の候補と利用上限の代替列にもサブスク優先を適用する) | arena の候補と利用上限の代替列にもサブスク優先を適用する | accepted | effort.md |
+| 子起動時のエフォート | [ADR-010](effort.md#adr-010-強さは3水準の相対ラベルを-pdm-が起動ごとに付け、順序表を持たない) | 強さは3水準の相対ラベルを PdM が起動ごとに付け、順序表を持たない | accepted | effort.md |
+| 子起動時のエフォート | [ADR-011](effort.md#adr-011-強さの幅は-pi-のロール別-minmax-2フィールドに保存する) | 強さの幅は [pi] のロール別 min/max 2フィールドに保存する | accepted | effort.md |
+| 子起動時のエフォート | [ADR-012](effort.md#adr-012-強さの幅は-arena-では補助スクリプトの出力を---pick-に渡す) | 強さの幅は arena では補助スクリプトの出力を --pick に渡す | accepted | effort.md |
+| 子起動時のエフォート | [ADR-013](effort.md#adr-013-範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける) | 範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける | accepted | effort.md |
+| 子起動時のエフォート | [ADR-014](effort.md#adr-014-基準モデルは実行中のセッションモデル、設定の-pdm-値、適用しないの順で取る) | 基準モデルは実行中のセッションモデル、設定の pdm 値、適用しないの順で取る | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |

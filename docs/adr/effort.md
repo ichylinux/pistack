@@ -96,3 +96,53 @@ slug: "effort"
 - 理由: arena をスクリプトで並べ替えると強さを見ずに弱いサブスクが強い payg を押し出し、強さの比較を親に残す分担に反する。代替列を PdM が --exclude で操作すると state と attempt の数え方が崩れるため、価格差で「同程度」を判定している内側で先取りする。
 - 影響: arena.sh と quota-fallback.sh が課金種別を読む。inherit より後ろは先取りしない。同じ provider の候補を先取りすると同じ上限で再び失敗するため除く。
 
+## ADR-010 強さは3水準の相対ラベルを PdM が起動ごとに付け、順序表を持たない
+
+- id: ADR-010
+- status: accepted
+- source: pdm基準のモデル強度幅 D-001
+- 背景: ロールごとの上下限で候補を絞るには強さの比較が要る。ADR-008 は順序表を持たず強さの比較を親の判断に残すと決めていた。
+- 決定: ラベルは weaker / same / stronger の3水準（基準点は same）。PdM がプールの各要素にラベルを付けて渡し、strength-range.sh はラベルと幅の比較だけを行う。モデル名からの推定はしない。
+- 理由: ADR-008 の「比較は親の判断」を保つため（ユーザ確定）。
+- 影響: ラベルの妥当性は自動テストできない残余になる。ラベルの無い要素は範囲内として残し、--strength を一切渡さなければ従来動作になる。
+
+## ADR-011 強さの幅は [pi] のロール別 min/max 2フィールドに保存する
+
+- id: ADR-011
+- status: accepted
+- source: pdm基準のモデル強度幅 D-002
+- 背景: 上下限をどこで設定・上書きできるようにするかで実装範囲が変わる。
+- 決定: <role>_strength_min / <role>_strength_max を既定セクション [pi] に置くホスト共通フィールドとし、ichy-models.sh set --strength-min / --strength-max で設定する。ichy-setup の対話手順は変えない。pdm には設定できない。未設定時は既定値を返すので get の「未設定は exit 1」の契約は幅フィールドだけ例外にする。
+- 理由: fallback と同じホスト共通フィールドの既存パターンに合わせる。<role>_strength=weaker..same の1フィールド案は、片側だけの設定・解除がしにくいので却下した。
+- 影響: set / get / unset / validate / show と新コマンド range が増えた。set --inherit と --strength-* の併用は exit 2 にする。
+
+## ADR-012 強さの幅は arena では補助スクリプトの出力を --pick に渡す
+
+- id: ADR-012
+- status: accepted
+- source: pdm基準のモデル強度幅 D-003
+- 背景: 上下限は子の起動・arena 候補・利用上限の代替列のすべてに適用する（ユーザ確定）。
+- 決定: arena.sh に幅を内蔵せず、strength-range.sh filter --count N の出力を arena.sh candidates --pick に渡す。範囲内を列順で先に、足りない分を基準点に近い順で足す。
+- 理由: arena.sh に幅を内蔵すると、ラベルを arena.sh に渡す新しい契約が増えるため。
+- 影響: arena.sh は変更なし。PdM の手順（SKILL.md）に組み立て方を書く。
+
+## ADR-013 範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける
+
+- id: ADR-013
+- status: accepted
+- source: pdm基準のモデル強度幅 D-004
+- 背景: 初回実装では、利用上限の代替列で「範囲内」を除外だけで判定していた。一覧に無い・同じ variant・価格差が大きいなどで後段が飛ばす候補も範囲内に数え、範囲外を全部落として停止（exit 4）していた。
+- 決定: 代替列の選出を段に分ける。範囲内の候補を通常の規則で試し、採れなければ範囲外を基準点に近い順（同距離は列順）に同じ規則で1件ずつ試し、暗黙の inherit は最後に試す。すべて尽きたときだけ停止する。
+- 理由: ユーザ確定の「範囲内に候補が無いときは基準点に最も近い候補へフォールバックする（範囲外でも選んで起動を続ける）」を代替列でも満たすため。
+- 影響: quota-fallback.sh select --strength E=L が増えた。--strength なし、または基準が取れず apply=no のときは従来と同じ結果。
+
+## ADR-014 基準モデルは実行中のセッションモデル、設定の pdm 値、適用しないの順で取る
+
+- id: ADR-014
+- status: accepted
+- source: pdm基準のモデル強度幅 D-006
+- 背景: 実行中の PdM モデルを取れるかはホストで違う。
+- 決定: pi は PI_MODEL（PI_PROVIDER があれば provider/model）、Claude Code は ANTHROPIC_MODEL、取れなければホスト別の pdm 設定値。それも未設定か inherit なら apply=no で幅を適用しない。Cursor は実行中モデルの env が無いので設定値（pdm_cursor_model）を使う。
+- 理由: ユーザ確定（実モデルが取れればそれ、取れなければ設定値、inherit なら適用しない）。Cursor はこの規則の「取れなければ設定値」に当たる。
+- 影響: ichy-models.sh range <role> が baseline= / source=session|config|none / apply= を出す。Claude Code で ANTHROPIC_MODEL が実際に入るかは実機未確認（入らなければ設定値へ落ちる）。
+

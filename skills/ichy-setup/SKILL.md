@@ -45,6 +45,8 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 設定例（実在のモデル ID ではない）: `implementer_fallback=<provider>/<model>,inherit`
 - `pool` / `cursor_pool` / `claude_pool` は、ロールごとの候補の列である（対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は持てない）。要素の書式（`provider/model` か slug か）は、ホストごとに HOSTS.md のモデル節に従う。具体値だけを書く（`inherit` は不可）。先頭が一次（既定）になり、子を起動するたびに PdM が難易度でこの列から1件を選ぶ。列の無いロールは単一値をそのまま使う。列があるときは、単一値も先頭から決まる。`provider/model` の要素の `@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。プールは effort を持たない（列があるロールの thinking は未設定で、起動ごとに PdM が決める）。`pi --list-models` に無い要素は、列を返すときに外れる（保存値は書き換えない）。空文字と `unset` は列を消す。置き場所、arena での使い方（候補は列の先頭3件）、judge の選び方、選出は HOSTS.md を見る。
 - 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>, <provider>/<model>`、`implementer_claude_pool=<slug>, <slug>`
+- `strength_min` / `strength_max` は、PdM のモデルを基準にした子のロールの強さの下限と上限である（対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は基準なので持てない）。値は `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で、`inherit` は不可。下限が上限より上になる組は拒否する。全ホスト共通の値で、`set <role> --strength-min <ラベル> --strength-max <ラベル>` で書き、空文字で既定に戻す。未設定のときの既定は `reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same` で、`get` は保存値か既定を exit 0 で返す。対話の手順（下の「手順」）では聞かない。頼まれたときだけ `set` で書く。置き場所と基準モデルの取り方は HOSTS.md を見る。
+- 設定例: `reviewer_strength_min=same`、`reviewer_strength_max=stronger`
 - `inherit` は予約値（同名の model / slug は設定できない）。
 - 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。`techlead` も同じで、未設定なら `reviewer` にフォールバックせず親を継承する。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。
 
@@ -136,13 +138,14 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `host` | 検出したホスト id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示（ホストはパスを変えない） |
 | `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1。`inherit` も未設定と同じ exit 1。`fallback` の `inherit` だけは exit 0 で `inherit` を返す）。プール系のフィールド（`pool` と、ホスト固有の列）は列をそのまま返す（PdM が難易度で選ぶ元）。ホスト固有の単一値は、列があるとき列の先頭を返す |
-| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]` | 値を書き込む。プール系のフラグは候補の列（空文字で解除。`pdm` には exit 2 で拒否）。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可）。`--fallback` は代替列で、空文字はそのキーを消す |
-| `unset <role> [--host H]` | そのロールのキーを消す（ホスト固有のモデル slug と、`pool` / `cursor_pool` / `claude_pool` を含む） |
+| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--strength-min L] [--strength-max L] [--inherit] [--check] [--host H]` | 値を書き込む。`--strength-min` / `--strength-max` は強さの幅（`weaker` / `same` / `stronger`。空文字で既定。`pdm` と逆転は exit 2）。プール系のフラグは候補の列（空文字で解除。`pdm` には exit 2 で拒否）。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可）。`--fallback` は代替列で、空文字はそのキーを消す |
+| `unset <role> [--host H]` | そのロールのキーを消す（ホスト固有のモデル slug と、`pool` / `cursor_pool` / `claude_pool`、`strength_min` / `strength_max` を含む） |
+| `range <role>` | 強さの幅と基準を表示する（`min=` / `max=` / `origin=` / `baseline=` / `source=` / `apply=`。`pdm` は exit 2。基準の取り方は `HOSTS.md` を見る） |
 | `launch <role> [--host H]` | そのホスト向けのモデル指定を表示（未設定なら `inherit`。詳細は `HOSTS.md`） |
 | `validate [--host H]` | 設定ファイルの全セクションを検証（不正なら exit 2） |
 | `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider は同じ行）。`--provider` はその provider の実モデル ID。`--name` はそのモデル名の実候補（provider とモデル ID）。`--annotate` は `--name` と一緒に使い、3列目に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。一覧 CLI が無いホスト、一覧コマンドの不在、一覧コマンドの失敗は exit 3。出どころは `HOSTS.md` のモデル節に従う |
 
-フィールドは `provider` / `model` / `thinking` / `fallback` / `pool` / `cursor_pool` / `claude_pool` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。どのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない。`pool` の要素は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・一覧 CLI の無いホスト）。
+フィールドは `provider` / `model` / `thinking` / `fallback` / `pool` / `cursor_pool` / `claude_pool` / `strength_min` / `strength_max` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。`strength_min` / `strength_max` 以外のどのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない。`pool` の要素は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・一覧 CLI の無いホスト）。
 
 ## ADR の翻訳設定
 

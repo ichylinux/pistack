@@ -133,8 +133,29 @@ Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧�
 - 課金種別の推定: 既知サブスク provider 表にある provider は、auth.json に関係なく `subscription`。表は pi の `docs/subscriptions.md` の一覧すべて（`openai` / `openai-codex` / `github-copilot` / `google-ai-ultra` / `kimi-coding` / `meta` / `xai` / `opencode-go` / `zai` / `zai-coding-cn` / `qwen-token-plan` / `qwen-token-plan-cn` / `qwen-token-plan-individual` / `qwen-token-plan-individual-cn` / `xiaomi-token-plan-ams` / `xiaomi-token-plan-sgp` / `xiaomi-token-plan-cn`）と `claude-code` / `cursor` である。`commandcode` は表に無いので、`api_key` なら payg である。表に無い provider は auth.json で決め、そのエントリの `type` が `oauth` なら `subscription`、それ以外・エントリ無し・auth.json が無いときは `payg`。auth.json は `--auth`、無ければ `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json`。読むのは `type` だけで、鍵は出さない。
 - slug プール: Cursor / Claude Code の slug プールは、全要素が同じ課金種別とみなす。`model-billing.sh` を呼ばず、実質は従来の難易度だけの選択になる。
 - エフォート: 選んだ1件のあと、「子起動時のエフォート」と同じく、その起動だけ難易度でエフォートを替える（上限 `high`）。
+- 強さの幅: 下の「PdM 基準の強さの幅」で列を絞ってから、難易度とサブスク優先で選ぶ。
 - ADR との関係: `docs/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、列の中から選ぶ場合に限って変わる。列の外のモデルは選ばない。ADR の文言は PdM が `ichy-adr` で更新する。
-- arena との関係: arena の候補は、従来どおり列の先頭3件（pi は `implementer_pool`、Cursor は `implementer_cursor_pool`）を既定とする。サブスク優先は候補にも当てはまる。列にサブスクと payg が混ざるときだけ、PdM は先頭3件の payg の要素を列の残りにある同程度の強さのサブスクの要素に入れ替え、`arena.sh prepare` / `candidates` に `--pick "<要素>,<要素>[,<要素>]"` で渡す。`--pick` の要素は列の中にあり、重複せず、件数は `min(3, 列の件数)` でなければならず、違反は exit 1（worktree もブランチも作らない）。judge の選び方は変えない（親と別 provider の制約が優先）。Claude Code は arena を起動しない。
+- arena との関係: 強さの幅で絞った候補（「PdM 基準の強さの幅」）を起点にする。arena の候補は、従来どおり列の先頭3件（pi は `implementer_pool`、Cursor は `implementer_cursor_pool`）を既定とする。サブスク優先は候補にも当てはまる。列にサブスクと payg が混ざるときだけ、PdM は先頭3件の payg の要素を列の残りにある同程度の強さのサブスクの要素に入れ替え、`arena.sh prepare` / `candidates` に `--pick "<要素>,<要素>[,<要素>]"` で渡す。`--pick` の要素は列の中にあり、重複せず、件数は `min(3, 列の件数)` でなければならず、違反は exit 1（worktree もブランチも作らない）。judge の選び方は変えない（親と別 provider の制約が優先）。Claude Code は arena を起動しない。
+
+## PdM 基準の強さの幅
+
+PdM のモデルをセッションの基準点とし、子のロール（`implementer` / `reviewer` / `techlead` / `staff`）ごとに、基準から見た強さの下限と上限を決める。フロンティアか非フロンティアかで区分けしない。
+
+- ラベル: `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準。順序は `weaker` < `same` < `stronger`。強さの順序表は持たない。各要素にどのラベルを付けるかは PdM の判断である。
+- 保存: `models.conf` の既定セクション `[pi]` の `<role>_strength_min` / `<role>_strength_max`。3ホスト共通の値で、どのホストでも `ichy-models.sh set <role> --strength-min <ラベル> --strength-max <ラベル>` で書ける（空文字で既定に戻す）。`pdm` には書けない（exit 2）。下限が上限より上になる組は exit 2。
+- 既定（未設定のとき）: `reviewer` と `techlead` は `same`〜`stronger`、`implementer` と `staff` は `weaker`〜`same`。`get <role> strength_min|strength_max` は保存値か既定を返す。
+- 基準モデル: `ichy-models.sh range <role>` が `min=` / `max=` / `origin=` / `baseline=` / `source=` / `apply=` を出す。実行中の PdM モデルが取れればそれを使い（`source=session`）、取れなければ `models.conf` の pdm 値（`source=config`）、それも未設定か `inherit` なら `baseline=none` `source=none` `apply=no` で、幅を適用しない。
+
+| ホスト | 実行中のモデル（`session`） | 設定値（`config`） |
+| --- | --- | --- |
+| pi | `PI_MODEL`（`PI_PROVIDER` があれば `provider/model`） | `[pi]` の `pdm_provider` / `pdm_model` |
+| Cursor | 取れる env が無い | `[cursor]` の `pdm_cursor_model` |
+| Claude Code | `ANTHROPIC_MODEL` | `[claude]` の `pdm_claude_model` |
+
+- 絞り方: `bash <ichy-mode-dir>/scripts/strength-range.sh filter --role <role> --entries "<列>" --label "<要素>=<ラベル>" ...` が、範囲内の要素（ラベルを付けなかった要素を含む）を列順で出す。範囲内が1件も無いときは、基準点に最も近い要素（`same` が距離 0、`weaker` / `stronger` が距離 1）へフォールバックして出す。stderr に `strength-range: mode=<off|in-range|nearest>`。`apply=no` なら列をそのまま出す。`--count <n>` は範囲内を先に、足りない分を基準点に近い順で足して `min(n, 件数)` 件を出す。列に無い要素へのラベル、不正なラベル、重複は exit 2、出す要素が無いときは exit 1。
+- 子の起動時のプール選出: 列（`pool` / `cursor_pool` / `claude_pool`）を `filter` で絞り、その出力の中から難易度とサブスク優先で1件を選ぶ。判断が付かないときは出力の先頭。`filter` が 0 以外で終わったときは、幅を使わず従来どおり選ぶ。
+- arena 候補: `filter --role implementer --count 3` の出力をサブスク優先の入れ替えの起点にし、`arena.sh prepare` / `candidates` に `--pick` で渡す。出力が列の先頭3件と同じなら `--pick` を省いてよい。
+- 利用上限の代替列（pi）: `quota-fallback.sh select` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける（`inherit` にも付けてよい）。範囲外の要素は先取りと列順の両方で飛ばす。範囲内で採れる候補が無いときは、範囲外の候補を基準点に近い順に試し、最後に暗黙の inherit を試す。`--strength` を付けないとき、または `apply=no` のときは従来どおり。
 
 ## arena
 
@@ -276,7 +297,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's`）も終端とする。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
 
-代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。代替列でも、サブスクを先に採る（「難易度でプールから選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
+代替列は `models.conf` の `[pi]` `<role>_fallback`。カンマ区切りの `provider/model`。`inherit` も置ける。並びが探索順。`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。未設定が既定で、未設定なら再起動は起きない。代替列でも、サブスクを先に採る（「難易度でプールから選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
 設定例（実在のモデル ID ではない）:
 
@@ -292,8 +313,8 @@ bash <skill-dir>/scripts/quota-fallback.sh select --role <implementer|reviewer|s
   --failed-provider "<失敗した起動の provider>" --failed-model "<失敗した起動の model>" \
   --resolved-provider "<親の provider>" --resolved-model "<親の model>" \
   --effort "<失敗した起動に渡した段>" \
-  --state "<cwd>/.pistack/claims/fallback-<slug>-<ステップ>.state"
-  [--subscription-rate-limit]
+  --state "<cwd>/.pistack/claims/fallback-<slug>-<ステップ>.state" \
+  [--strength "<要素>=<weaker|same|stronger>"]... [--subscription-rate-limit]
 ```
 
 stderr に `dispatch: subscription-rate-limit` があるときは、上のコマンドに `--subscription-rate-limit` を付ける。

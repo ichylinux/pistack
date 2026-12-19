@@ -4,10 +4,11 @@
 #   ichy-models.sh show [--host pi|cursor|claude]
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
-#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback|pool|cursor_pool|claude_pool> [--host H]
-#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--inherit] [--check] [--host H]
+#   ichy-models.sh get <role> <provider|model|thinking|effort|cursor_model|claude_model|fallback|pool|cursor_pool|claude_pool|strength_min|strength_max> [--host H]
+#   ichy-models.sh set <role> [--provider P] [--model M] [--thinking L|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--strength-min L] [--strength-max L] [--inherit] [--check] [--host H]
 #   ichy-models.sh unset <role> [--host H]
 #   ichy-models.sh launch <role> [--host pi|cursor|claude]
+#   ichy-models.sh range <role> [--host pi|cursor|claude]
 #   ichy-models.sh validate [--host H]
 #   ichy-models.sh candidates [--name N] [--provider P] [--annotate] [--host H]
 #
@@ -52,6 +53,23 @@
 # <role> cursor_pool|claude_pool prints the stored list as is, so the caller
 # can choose an entry. pdm never has a pool.
 #
+# strength_min / strength_max bound how strong a child role's model may be,
+# relative to the PdM model (the baseline). The labels are weaker, same, and
+# stronger, in that order. They live in the default section and apply on every
+# host. An unset key reads as the role default: reviewer and techlead are
+# same..stronger, implementer and staff are weaker..same. get prints the stored
+# value or the default and exits 0; pdm has no range (get exits 1, set exits 2).
+# set refuses an unknown label, inherit, and a min above the max (counting the
+# defaults); an empty value deletes the key. The script holds no strength
+# table: the PdM labels each model against the baseline.
+# range <role> prints min=, max=, origin= (stored or default), baseline=,
+# source= (session, config, or none), and apply= (yes or no). The baseline is
+# the running PdM model when the host exposes it (pi: PI_PROVIDER/PI_MODEL;
+# claude: ANTHROPIC_MODEL; cursor: none), else the pdm value of the host
+# (pi: pdm_provider/pdm_model; cursor: pdm_cursor_model; claude:
+# pdm_claude_model). When that is unset or inherit, baseline=none and
+# apply=no: the range is not applied.
+#
 # candidates is pi only. It reads `pi --list-models` (line 1 is the header) and
 # prints model names, not invented ids. One name is one line, with the providers
 # that offer it on that same line. --provider prints that provider's real model
@@ -75,7 +93,9 @@
 set -euo pipefail
 
 ROLES="pdm implementer reviewer techlead staff"
-FIELDS="provider model thinking cursor_model claude_model fallback pool cursor_pool claude_pool"
+FIELDS="provider model thinking cursor_model claude_model fallback pool cursor_pool claude_pool strength_min strength_max"
+# Strength labels relative to the PdM model, weakest first.
+STRENGTH_LABELS="weaker same stronger"
 HOSTS="pi cursor claude"
 THINKING_LEVELS="off minimal low medium high xhigh max"
 # A stored value that means "inherit the parent session".
@@ -193,6 +213,39 @@ is_thinking() {
 
 is_inherit() { # <value>
   [[ "$1" == "$INHERIT" ]]
+}
+
+is_strength_field() { # <field>
+  [[ "$1" == "strength_min" || "$1" == "strength_max" ]]
+}
+
+strength_rank() { # <label>; prints 0, 1, or 2
+  case "$1" in
+    weaker) printf '0\n' ;;
+    same) printf '1\n' ;;
+    stronger) printf '2\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+strength_default() { # <role> <strength_min|strength_max>
+  case "$1:$2" in
+    reviewer:strength_min | techlead:strength_min) printf 'same\n' ;;
+    reviewer:strength_max | techlead:strength_max) printf 'stronger\n' ;;
+    implementer:strength_min | staff:strength_min) printf 'weaker\n' ;;
+    implementer:strength_max | staff:strength_max) printf 'same\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+# The stored label, or the role default. pdm has none.
+strength_value() { # <role> <strength_min|strength_max>
+  local v
+  if v="$(read_value "$1" "$2")"; then
+    printf '%s\n' "$v"
+    return 0
+  fi
+  strength_default "$1" "$2"
 }
 
 section_of_field() { # <field>
@@ -752,6 +805,7 @@ cmd_show() {
       show_slug_section claude claude_model ICHY_MODE_CLAUDE_MODEL 'このホストでは使わない' claude_pool
       ;;
   esac
+  show_strength_section
   # pi 以外は slug で PdM を起動するので、pi の --model 例を出さない。
   if [[ "$HOST" == "cursor" || "$HOST" == "claude" ]]; then
     show_pdm_slug_line "$HOST"
@@ -823,6 +877,106 @@ cmd_launch() {
   fi
 }
 
+# The baseline for the strength range: the running PdM model when the host
+# exposes it, else the pdm value of the host. Prints "<baseline>\t<source>",
+# or "none\tnone" when neither is a concrete value.
+strength_baseline() {
+  local p m
+  case "$HOST" in
+    pi)
+      m="${PI_MODEL:-}"
+      p="${PI_PROVIDER:-}"
+      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
+        if [[ -n "$p" ]] && ! is_inherit "$p" && check_token "$p"; then
+          printf '%s/%s\tsession\n' "$p" "$m"
+        else
+          printf '%s\tsession\n' "$m"
+        fi
+        return 0
+      fi
+      m="$(read_value pdm model || true)"
+      p="$(read_value pdm provider || true)"
+      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
+        if [[ -n "$p" ]] && ! is_inherit "$p" && check_token "$p"; then
+          printf '%s/%s\tconfig\n' "$p" "$m"
+        else
+          printf '%s\tconfig\n' "$m"
+        fi
+        return 0
+      fi
+      ;;
+    claude)
+      m="${ANTHROPIC_MODEL:-}"
+      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
+        printf '%s\tsession\n' "$m"
+        return 0
+      fi
+      m="$(read_value pdm claude_model || true)"
+      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
+        printf '%s\tconfig\n' "$m"
+        return 0
+      fi
+      ;;
+    cursor)
+      # Cursor exposes no env with the running model.
+      m="$(read_value pdm cursor_model || true)"
+      if [[ -n "$m" ]] && ! is_inherit "$m" && check_token "$m"; then
+        printf '%s\tconfig\n' "$m"
+        return 0
+      fi
+      ;;
+  esac
+  printf 'none\tnone\n'
+}
+
+cmd_range() {
+  local role smin smax origin line baseline source apply
+  [[ $# -ge 1 ]] || die "range needs a role (implementer|reviewer|techlead|staff)"
+  role="$1"
+  shift
+  [[ $# -eq 0 ]] || die "unknown option: $1"
+  is_role "$role" || die "unknown role: $role (expected: $ROLES)"
+  [[ "$role" != "pdm" ]] || die "pdm has no strength range (the PdM model is the baseline)"
+  smin="$(strength_value "$role" strength_min)"
+  smax="$(strength_value "$role" strength_max)"
+  strength_rank "$smin" >/dev/null || die "invalid ${role}_strength_min: $smin"
+  strength_rank "$smax" >/dev/null || die "invalid ${role}_strength_max: $smax"
+  [[ "$(strength_rank "$smin")" -le "$(strength_rank "$smax")" ]] ||
+    die "invalid $role: strength min above max ($smin..$smax)"
+  origin=default
+  if read_value "$role" strength_min >/dev/null || read_value "$role" strength_max >/dev/null; then
+    origin=stored
+  fi
+  line="$(strength_baseline)"
+  baseline="${line%%$'\t'*}"
+  source="${line#*$'\t'}"
+  apply=yes
+  [[ "$source" != "none" ]] || apply=no
+  printf 'min=%s\nmax=%s\norigin=%s\nbaseline=%s\nsource=%s\napply=%s\n' \
+    "$smin" "$smax" "$origin" "$baseline" "$source" "$apply"
+}
+
+show_strength_section() {
+  local role smin smax mark line
+  printf '\nstrength（PdM のモデルを基準にした強さの幅。weaker < same < stronger。全ホスト共通）\n'
+  for role in $ROLES; do
+    [[ "$role" != "pdm" ]] || continue
+    smin="$(strength_value "$role" strength_min)"
+    smax="$(strength_value "$role" strength_max)"
+    mark="default"
+    if read_value "$role" strength_min >/dev/null || read_value "$role" strength_max >/dev/null; then
+      mark="stored"
+    fi
+    printf '%-12s %s..%s (%s)\n' "$role" "$smin" "$smax" "$mark"
+  done
+  line="$(strength_baseline)"
+  if [[ "${line#*$'\t'}" == "none" ]]; then
+    printf '基準: なし（PdM のモデルが取れず pdm も inherit なので、幅を適用しない）\n'
+  else
+    printf '基準: %s (%s)\n' "${line%%$'\t'*}" "${line#*$'\t'}"
+  fi
+}
+
 cmd_get() {
   local role field value
   [[ $# -ge 2 ]] || die "get needs <role> <field>"
@@ -831,6 +985,13 @@ cmd_get() {
   [[ "$field" == "effort" ]] && field="thinking"
   is_role "$role" || die "unknown role: $role (expected: $ROLES)"
   is_field "$field" || die "unknown field: $field (expected: $FIELDS)"
+  if is_strength_field "$field"; then
+    [[ "$role" != "pdm" ]] || exit 1
+    value="$(strength_value "$role" "$field")" || exit 1
+    strength_rank "$value" >/dev/null || die "invalid ${role}_${field}: $value"
+    printf '%s\n' "$value"
+    return 0
+  fi
   case "$field" in
     pool | provider | model | thinking)
       if read_value "$role" pool >/dev/null; then read_model_list || true; fi
@@ -864,6 +1025,7 @@ cmd_set() {
   local clp_set=0 clp_val="" clp=""
   local p m t c d f pl cpl dpl pi_bin check_provider fb_norm fb_rest fb_entry fb_prov fb_model
   local need_pi concrete_model concrete_fb pl_set pl_val
+  local smin_set=0 smin_val="" smax_set=0 smax_val="" smin smax
 
   [[ $# -ge 1 && "$1" != -* ]] || die "set needs a role (pdm|implementer|reviewer|techlead|staff)"
   role="$1"
@@ -988,6 +1150,28 @@ cmd_set() {
         pl_set=1
         shift
         ;;
+      --strength-min)
+        [[ $# -ge 2 ]] || die "--strength-min needs a value"
+        smin_val="$2"
+        smin_set=1
+        shift 2
+        ;;
+      --strength-min=*)
+        smin_val="${1#*=}"
+        smin_set=1
+        shift
+        ;;
+      --strength-max)
+        [[ $# -ge 2 ]] || die "--strength-max needs a value"
+        smax_val="$2"
+        smax_set=1
+        shift 2
+        ;;
+      --strength-max=*)
+        smax_val="${1#*=}"
+        smax_set=1
+        shift
+        ;;
       --inherit)
         i_set=1
         shift
@@ -1006,8 +1190,26 @@ cmd_set() {
     esac
   done
 
-  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $i_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 ]] ||
-    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --cursor-pool / --claude-model / --claude-pool / --fallback / --pool / --inherit)"
+  [[ $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $i_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 || $smin_set -eq 1 || $smax_set -eq 1 ]] ||
+    die "nothing to set (use --provider / --model / --thinking / --effort / --cursor-model / --cursor-pool / --claude-model / --claude-pool / --fallback / --pool / --strength-min / --strength-max / --inherit)"
+  # The range is relative to the PdM model, so pdm itself has none.
+  if [[ "$role" == "pdm" && ( $smin_set -eq 1 || $smax_set -eq 1 ) ]]; then
+    die "pdm has no strength range (the PdM model is the baseline)"
+  fi
+  if [[ $smin_set -eq 1 && -n "$smin_val" ]]; then
+    strength_rank "$smin_val" >/dev/null || die "invalid strength: $smin_val (expected: $STRENGTH_LABELS)"
+  fi
+  if [[ $smax_set -eq 1 && -n "$smax_val" ]]; then
+    strength_rank "$smax_val" >/dev/null || die "invalid strength: $smax_val (expected: $STRENGTH_LABELS)"
+  fi
+  if [[ $smin_set -eq 1 || $smax_set -eq 1 ]]; then
+    if [[ $smin_set -eq 1 && -n "$smin_val" ]]; then smin="$smin_val"; elif [[ $smin_set -eq 1 ]]; then smin="$(strength_default "$role" strength_min)"; else smin="$(strength_value "$role" strength_min)"; fi
+    if [[ $smax_set -eq 1 && -n "$smax_val" ]]; then smax="$smax_val"; elif [[ $smax_set -eq 1 ]]; then smax="$(strength_default "$role" strength_max)"; else smax="$(strength_value "$role" strength_max)"; fi
+    strength_rank "$smin" >/dev/null || die "invalid stored ${role}_strength_min: $smin"
+    strength_rank "$smax" >/dev/null || die "invalid stored ${role}_strength_max: $smax"
+    [[ "$(strength_rank "$smin")" -le "$(strength_rank "$smax")" ]] ||
+      die "strength min ($smin) is above max ($smax)"
+  fi
   # pdm cannot change mid-run, so it never has a pool (ichy-setup: the four child roles only).
   if [[ "$role" == "pdm" && ( $pl_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 ) ]]; then
     die "pdm has no pool (use --model / --cursor-model / --claude-model for the parent)"
@@ -1018,7 +1220,7 @@ cmd_set() {
   if [[ $clp_set -eq 1 && -n "$clp_val" ]]; then
     clp="$(normalize_slug_list "$clp_val")" || die "invalid claude pool: $clp_val"
   fi
-  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 ) ]]; then
+  if [[ $i_set -eq 1 && ( $p_set -eq 1 || $m_set -eq 1 || $t_set -eq 1 || $c_set -eq 1 || $d_set -eq 1 || $f_set -eq 1 || $pl_set -eq 1 || $smin_set -eq 1 || $smax_set -eq 1 ) ]]; then
     die "--inherit cannot be combined with field options"
   fi
   if [[ $i_set -eq 1 && $check -eq 1 ]]; then
@@ -1165,6 +1367,8 @@ cmd_set() {
   if [[ $clp_set -eq 1 ]]; then write_value "$role" claude_pool "$clp"; fi
   if [[ $d_set -eq 1 ]]; then write_value "$role" claude_model "$d"; fi
   if [[ $f_set -eq 1 ]]; then write_value "$role" fallback "$f"; fi
+  if [[ $smin_set -eq 1 ]]; then write_value "$role" strength_min "$smin_val"; fi
+  if [[ $smax_set -eq 1 ]]; then write_value "$role" strength_max "$smax_val"; fi
   if [[ $i_set -eq 1 ]]; then
     # Record the intent in the current host's section only.
     if [[ "$HOST" == "cursor" ]]; then
@@ -1187,8 +1391,12 @@ cmd_set() {
   pl="$(read_value "$role" pool || true)"
   cpl="$(read_value "$role" cursor_pool || true)"
   dpl="$(read_value "$role" claude_pool || true)"
-  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s fallback=%s pool=%s cursor_pool=%s claude_pool=%s\n' \
+  printf 'updated %s: provider=%s model=%s effort=%s cursor_model=%s claude_model=%s fallback=%s pool=%s cursor_pool=%s claude_pool=%s' \
     "$role" "${p:--}" "${m:--}" "${t:--}" "${c:--}" "${d:--}" "${f:--}" "${pl:--}" "${cpl:--}" "${dpl:--}"
+  if [[ "$role" != "pdm" ]]; then
+    printf ' strength=%s..%s' "$(strength_value "$role" strength_min)" "$(strength_value "$role" strength_max)"
+  fi
+  printf '\n'
 }
 
 cmd_unset() {
@@ -1201,14 +1409,14 @@ cmd_unset() {
     printf 'no settings: %s\n' "$file"
     return 0
   fi
-  for field in provider model thinking cursor_model claude_model fallback pool cursor_pool claude_pool; do
+  for field in provider model thinking cursor_model claude_model fallback pool cursor_pool claude_pool strength_min strength_max; do
     write_value "$role" "$field" ""
   done
   printf 'cleared %s: %s\n' "$role" "$file"
 }
 
 validate_file() { # <file>
-  local file role p m t c d fb pl cpl dpl errors
+  local file role p m t c d fb pl cpl dpl errors smin smax
   file="$1"
   if [[ ! -f "$file" ]]; then
     printf 'no config: %s\n' "$file"
@@ -1259,6 +1467,23 @@ validate_file() { # <file>
     fi
     if [[ -n "$dpl" ]] && ! normalize_slug_list "$dpl" >/dev/null; then
       printf 'invalid %s_claude_pool: %s\n' "$role" "$dpl" >&2
+      errors=$((errors + 1))
+    fi
+    if [[ "$role" != "pdm" ]]; then
+      smin="$(strength_value "$role" strength_min)"
+      smax="$(strength_value "$role" strength_max)"
+      if ! strength_rank "$smin" >/dev/null; then
+        printf 'invalid %s_strength_min: %s\n' "$role" "$smin" >&2
+        errors=$((errors + 1))
+      elif ! strength_rank "$smax" >/dev/null; then
+        printf 'invalid %s_strength_max: %s\n' "$role" "$smax" >&2
+        errors=$((errors + 1))
+      elif [[ "$(strength_rank "$smin")" -gt "$(strength_rank "$smax")" ]]; then
+        printf 'invalid %s: strength min above max (%s..%s)\n' "$role" "$smin" "$smax" >&2
+        errors=$((errors + 1))
+      fi
+    elif read_value pdm strength_min >/dev/null || read_value pdm strength_max >/dev/null; then
+      printf 'invalid pdm: pdm has no strength range\n' >&2
       errors=$((errors + 1))
     fi
     if [[ -n "$p" ]] && ! is_inherit "$p" && [[ -z "$m" ]]; then
@@ -1459,6 +1684,7 @@ case "$cmd" in
   set) cmd_set "$@" ;;
   unset) cmd_unset "$@" ;;
   launch) cmd_launch "$@" ;;
+  range) cmd_range "$@" ;;
   validate) cmd_validate ;;
   candidates) cmd_candidates "$@" ;;
   -h | --help)
