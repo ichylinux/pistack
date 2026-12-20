@@ -19,8 +19,9 @@ export TMPDIR="$tmpd"
 unset PI_PROVIDER PI_MODEL ANTHROPIC_MODEL PI_SESSION_ID ICHY_MODE_SUBAGENT CURSOR_SESSION_ID ICHY_MODE_PDM_BASELINE_FILE
 export ICHY_SETUP_HOST=pi
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
-export ICHY_MODE_PDM_BASELINE=pdm
-unset ICHY_MODE_PDM_BASELINE_EFFORT
+snap_pdm="$tmpd/snap-pdm"
+printf 'baseline=pdm\neffort=\n' >"$snap_pdm"
+export ICHY_MODE_PDM_BASELINE_FILE="$snap_pdm"
 : >"$ICHY_SETUP_CONFIG"
 
 fail() {
@@ -77,7 +78,7 @@ assert_eq "b/eq" "$(cat "$tmpd/sr.out")" "same is nearer than weaker to the base
 # 基準が無ければ（apply=no）列をそのまま出す
 mkdir -p "$tmpd/no-baseline-repo"
 set +e
-ICHY_PDM_BASELINE_REPO="$tmpd/no-baseline-repo" ICHY_MODE_PDM_BASELINE= ICHY_MODE_PDM_BASELINE_FILE= bash "$SR" filter --role reviewer --entries 'a/weak,b/eq' --label a/weak=weaker >"$tmpd/sr.out" 2>"$tmpd/sr.err"
+ICHY_PDM_BASELINE_REPO="$tmpd/no-baseline-repo" ICHY_MODE_PDM_BASELINE_FILE= bash "$SR" filter --role reviewer --entries 'a/weak,b/eq' --label a/weak=weaker >"$tmpd/sr.out" 2>"$tmpd/sr.err"
 sec=$?
 set -e
 assert_eq 0 "$sec" "apply=no exits 0"
@@ -224,9 +225,9 @@ sel_missing 'pay-a/eq' --strength pay-a/eq=same --strength inherit=same
 assert_eq 0 "$qec" "an in-range inherit is still taken when the failed price is unknown"
 assert_eq inherit "$qout" "inherit when it is in range and prices are unknown"
 # 基準が無ければ（apply=no）--strength があっても従来どおり
-unset PI_PROVIDER PI_MODEL ICHY_MODE_PDM_BASELINE
+unset PI_PROVIDER PI_MODEL ICHY_MODE_PDM_BASELINE_FILE
 sel 'sub-b/strong,pay-a/eq' --strength sub-b/strong=stronger --strength pay-a/eq=same
-export ICHY_MODE_PDM_BASELINE=pdm
+export ICHY_MODE_PDM_BASELINE_FILE="$snap_pdm"
 assert_eq $'provider=sub-b\nmodel=strong\nthinking=high' "$qout" "apply=no keeps the old selection"
 
 # --- AC-010: documents -------------------------------------------------------

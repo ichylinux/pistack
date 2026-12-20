@@ -467,7 +467,14 @@ assert_status 0 "$sec" "staff is an accepted role"
 assert_eq "inherit" "$(cat "$tmpd/sel.out")" "staff fallback inherit is adopted"
 assert_not_contains "$(cat "$tmpd/sel.err")" "unknown role" "staff is not an unknown role"
 usage="$(bash "$Q" --help 2>&1)"
-assert_contains "$usage" 'pdm|implementer|reviewer|techlead|staff' "usage lists staff"
+assert_contains "$usage" 'implementer|reviewer|techlead|staff' "usage lists staff"
+assert_not_contains "$usage" 'pdm' "usage no longer lists pdm"
+set +e
+bash "$Q" select --role pdm --state "$tmpd/pdm.state" >"$tmpd/pdm.out" 2>"$tmpd/pdm.err"
+pdm_ec=$?
+set -e
+assert_status 2 "$pdm_ec" "pdm is not a role"
+assert_contains "$(cat "$tmpd/pdm.err")" "unknown role: pdm" "pdm is rejected as an unknown role"
 
 write_fb 'prov-a/model-close'
 run_select --failed-provider prov-a --failed-model model-a \

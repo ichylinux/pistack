@@ -3,7 +3,7 @@
 #
 #   quota-fallback.sh match [--file <path>] [--failed-provider <p>]
 #       [--auth <path>] [--emit-kind]
-#   quota-fallback.sh select --role <pdm|implementer|reviewer|techlead|staff>
+#   quota-fallback.sh select --role <implementer|reviewer|techlead|staff>
 #       [--failed-provider <p>] [--failed-model <m>] [--subscription-rate-limit]
 #       [--resolved-provider <p>] [--resolved-model <m>]
 #       [--effort <level>]
@@ -569,8 +569,8 @@ cmd_select() {
   done
 
   case "$role" in
-    pdm | implementer | reviewer | techlead | staff) ;;
-    *) die "unknown role: ${role:-<empty>} (expected pdm|implementer|reviewer|techlead|staff)" ;;
+    implementer | reviewer | techlead | staff) ;;
+    *) die "unknown role: ${role:-<empty>} (expected implementer|reviewer|techlead|staff)" ;;
   esac
   if [[ -n "$effort" ]] && ! is_level "$effort"; then
     die "invalid effort: $effort"

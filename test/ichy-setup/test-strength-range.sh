@@ -51,7 +51,7 @@ assert_eq weaker "$(bash "$S" get implementer strength_min)" "implementer defaul
 assert_eq same "$(bash "$S" get implementer strength_max)" "implementer default max"
 assert_eq weaker "$(bash "$S" get staff strength_min)" "staff default min"
 assert_eq same "$(bash "$S" get staff strength_max)" "staff default max"
-expect_status 1 "pdm has no strength range on get" get pdm strength_min
+expect_status 2 "pdm is not a role on get" get pdm strength_min
 
 # --- AC-001: set writes the role fields in the default section ---------------
 bash "$S" set implementer --strength-min same --strength-max stronger >"$tmpd/set.out"
@@ -71,7 +71,7 @@ before="$(cat "$ICHY_SETUP_CONFIG")"
 expect_status 2 "min above max is refused" set reviewer --strength-min stronger --strength-max weaker
 expect_status 2 "an unknown label is refused" set reviewer --strength-min huge
 expect_status 2 "inherit is not a strength label" set reviewer --strength-min inherit
-expect_status 2 "pdm cannot hold a range" set pdm --strength-min same
+expect_status 2 "pdm is not a role on set" set pdm --strength-min same
 expect_status 2 "a max below the default min is refused" set reviewer --strength-max weaker
 assert_eq "$before" "$(cat "$ICHY_SETUP_CONFIG")" "refused sets do not touch the file"
 # 空文字で既定に戻る
@@ -86,19 +86,29 @@ fi
 : >"$ICHY_SETUP_CONFIG"
 assert_eq none "$(range_field reviewer baseline)" "no snapshot means no baseline"
 assert_eq no "$(range_field reviewer apply)" "no baseline does not apply the range"
-bash "$S" set pdm --provider cp --model cm >/dev/null
+printf 'pdm_provider=cp\npdm_model=cm\n' >"$ICHY_SETUP_CONFIG"
 assert_eq none "$(range_field reviewer baseline)" "models.conf pdm is not used"
 assert_eq no "$(range_field reviewer apply)" "config pdm does not apply the range"
+: >"$ICHY_SETUP_CONFIG"
+# env だけでは基準にならない（スナップショットが無いとき、show / range とも）
 export ICHY_MODE_PDM_BASELINE=pp/mm
 export ICHY_MODE_PDM_BASELINE_EFFORT=high
-assert_eq "pp/mm" "$(range_field reviewer baseline)" "snapshot env baseline"
+assert_eq none "$(range_field reviewer baseline)" "env baseline is ignored without a snapshot"
+assert_eq none "$(range_field reviewer source)" "env baseline gives no snapshot source"
+assert_eq no "$(range_field reviewer apply)" "env baseline does not apply the range"
+assert_eq "" "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "env effort is ignored without a snapshot"
+assert_contains "$(bash "$S" show)" "基準: なし" "show ignores the env baseline"
+assert_eq "baseline=none"$'\n'"effort="$'\n'"apply=no" "$(bash "$S" pdm-baseline show)" "pdm-baseline show ignores the env baseline"
+unset ICHY_MODE_PDM_BASELINE ICHY_MODE_PDM_BASELINE_EFFORT
+snap_env="$tmpd/snap-env"
+printf 'baseline=pp/mm\neffort=high\n' >"$snap_env"
+export ICHY_MODE_PDM_BASELINE_FILE="$snap_env"
+assert_eq "pp/mm" "$(range_field reviewer baseline)" "snapshot baseline"
 assert_eq snapshot "$(range_field reviewer source)" "snapshot source"
 assert_eq yes "$(range_field reviewer apply)" "a snapshot applies the range"
 assert_eq high "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "snapshot effort"
 assert_eq "pp/mm" "$(range_field reviewer baseline PI_PROVIDER=other PI_MODEL=other)" "snapshot beats live PI_MODEL"
-unset ICHY_MODE_PDM_BASELINE ICHY_MODE_PDM_BASELINE_EFFORT
-assert_eq no "$(ICHY_MODE_PDM_BASELINE=none range_field reviewer apply)" "env none does not apply the range"
-assert_eq none "$(ICHY_MODE_PDM_BASELINE=none range_field reviewer source)" "env none means no snapshot source"
+unset ICHY_MODE_PDM_BASELINE_FILE
 mkdir -p "$tmpd/repo"
 export ICHY_PDM_BASELINE_REPO="$tmpd/repo"
 export PI_PROVIDER=pp PI_MODEL=mm PI_REASONING_LEVEL=high
@@ -146,12 +156,11 @@ ec=$?
 set -e
 assert_eq 2 "$ec" "--inherit with --strength-min is refused"
 assert_eq "$(printf '[pi]\nreviewer_provider=x\nreviewer_model=y')" "$(cat "$tmpd/inh.conf")" "a refused --inherit leaves the conf unchanged"
-export ICHY_MODE_PDM_BASELINE=pp/mm
-export ICHY_MODE_PDM_BASELINE_EFFORT=high
+export ICHY_MODE_PDM_BASELINE_FILE="$snap_env"
 show="$(bash "$S" show)"
 assert_contains "$show" "strength（PdM のモデルを基準にした強さの幅" "show has the strength section"
 assert_contains "$show" "reviewer     same..stronger (default)" "show prints the reviewer default"
 assert_contains "$show" "基準: pp/mm high (snapshot)" "show prints the baseline with effort"
-unset ICHY_MODE_PDM_BASELINE ICHY_MODE_PDM_BASELINE_EFFORT
+unset ICHY_MODE_PDM_BASELINE_FILE
 
 echo "test-strength-range: OK"

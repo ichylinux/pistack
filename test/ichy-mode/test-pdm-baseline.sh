@@ -101,4 +101,67 @@ assert_eq none "$(printf '%s\n' "$none_show" | sed -n 's/^baseline=//p')" "show 
 assert_eq "" "$(printf '%s\n' "$none_show" | sed -n 's/^effort=//p')" "show ignores stale effort env for a none snapshot"
 assert_eq no "$(printf '%s\n' "$none_show" | sed -n 's/^apply=//p')" "show apply=no agrees with range"
 
+# --- Cursor: --slug が無ければ title hook の状態ファイルの model を読む ---
+cur_repo="$tmpd/repo-cur"
+mkdir -p "$cur_repo"
+cur_cap() { # <session id> [capture args...]
+  local sid="$1"
+  shift
+  CURSOR_SESSION_ID="$sid" ICHY_PDM_BASELINE_REPO="$cur_repo" ICHY_SETUP_HOST=cursor bash "$S" pdm-baseline capture "$@"
+}
+field() { printf '%s\n' "$1" | sed -n "s/^$2=//p"; }
+state="$tmpd/pistack-hook-title-cursor-sess_1"
+printf '{"active":null,"running":false,"model":"claude-opus-5-5-xhigh","overlays":[]}' >"$state"
+out="$(cur_cap sess:1)"
+assert_eq claude-opus-5-5-xhigh "$(field "$out" baseline)" "cursor capture reads the hook state model"
+assert_eq yes "$(field "$out" apply)" "cursor hook model applies"
+assert_eq xhigh "$(field "$out" effort)" "cursor effort comes from the slug suffix"
+out="$(cur_cap sess:1 --slug gpt-5-high)"
+assert_eq gpt-5-high "$(field "$out" baseline)" "--slug beats the hook state"
+printf '{"active":null,"running":false,"model":"inherit","overlays":[]}' >"$state"
+out="$(cur_cap sess:1)"
+assert_eq none "$(field "$out" baseline)" "an inherit hook model gives baseline=none"
+assert_eq no "$(field "$out" apply)" "an inherit hook model gives apply=no"
+printf '{"active":null,"running":false,"model":"","overlays":[]}' >"$state"
+assert_eq no "$(field "$(cur_cap sess:1)" apply)" "an empty hook model gives apply=no"
+rm -f "$state"
+assert_eq no "$(field "$(cur_cap sess:1)" apply)" "a missing hook state file gives apply=no"
+assert_eq none "$(field "$(cur_cap sess:1)" baseline)" "a missing hook state file gives baseline=none"
+
+# --- 実 hook（pistack-title.mjs）が書いた状態ファイルを capture が読む ---
+if command -v node >/dev/null 2>&1; then
+  HOOK="$ROOT/hooks/pistack-title.mjs"
+  hook_tmp="$tmpd/hook-tmp"
+  mkdir -p "$hook_tmp"
+  hook_in='{"hook_event_name":"sessionStart","conversation_id":"conv/9:z","model":"claude-opus-5-5-high","workspace_roots":["'"$cur_repo"'"]}'
+  printf '%s' "$hook_in" | env -u PI_CODING_AGENT -u AI_AGENT TMPDIR="$hook_tmp" node "$HOOK" >/dev/null 2>&1 || true
+  hook_state="$(ls "$hook_tmp"/pistack-hook-title-cursor-* 2>/dev/null | head -n1 || true)"
+  if [[ -n "$hook_state" ]]; then
+    out="$(TMPDIR="$hook_tmp" cur_cap conv/9:z)"
+    assert_eq claude-opus-5-5-high "$(field "$out" baseline)" "capture reads the model the real hook wrote"
+    assert_eq yes "$(field "$out" apply)" "real hook model applies"
+    # overlay 側の model は拾わない
+    printf '{"active":null,"running":false,"model":"gpt-5","overlays":[{"key":"k","skill":"s","model":"other-model"}]}' >"$hook_state"
+    out="$(TMPDIR="$hook_tmp" cur_cap conv/9:z)"
+    assert_eq gpt-5 "$(field "$out" baseline)" "capture ignores overlay models"
+  else
+    echo "test-pdm-baseline: hook wrote no state file for this input; hook integration not exercised" >&2
+    exit 1
+  fi
+else
+  echo "test-pdm-baseline: node not found; skipping hook integration"
+fi
+
+# --- スナップショットが無いとき、env は基準にならない（show / range / lookup） ---
+unset ICHY_MODE_PDM_BASELINE_FILE
+nosnap_env=(env -u ICHY_MODE_PDM_BASELINE_FILE ICHY_MODE_PDM_BASELINE=old-model ICHY_MODE_PDM_BASELINE_EFFORT=high)
+ns_show="$("${nosnap_env[@]}" bash "$PB" show)"
+assert_eq none "$(field "$ns_show" baseline)" "no snapshot: show ignores the env baseline"
+assert_eq no "$(field "$ns_show" apply)" "no snapshot: show apply=no"
+ns_range="$("${nosnap_env[@]}" bash "$S" range reviewer)"
+assert_eq none "$(field "$ns_range" baseline)" "no snapshot: range ignores the env baseline"
+assert_eq none "$(field "$ns_range" source)" "no snapshot: range source none"
+assert_eq no "$(field "$ns_range" apply)" "no snapshot: range apply=no"
+assert_eq "" "$(field "$ns_range" baseline_effort)" "no snapshot: range ignores the env effort"
+
 echo "test-pdm-baseline: OK"

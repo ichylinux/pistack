@@ -68,12 +68,10 @@ assert_eq "$tmpd/models.conf" "$(bash "$S" path)" "path honors ICHY_SETUP_CONFIG
 # --- missing config: show/get behave, nothing is created -------------------
 out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
 assert_contains "$out" "status: missing" "show reports a missing config"
-assert_contains "$out" "pdm" "show lists pdm"
 assert_contains "$out" "implementer" "show lists implementer"
 assert_contains "$out" "reviewer" "show lists reviewer"
 assert_contains "$out" "techlead" "show lists techlead"
 assert_contains "$out" "staff" "show lists staff"
-assert_contains "$out" "PdM: 設定なし" "show explains the pdm fallback"
 [[ ! -e "$tmpd/models.conf" ]] || fail "show must not create the config"
 
 expect_status 1 "get on a missing config exits 1" get reviewer model
@@ -120,7 +118,8 @@ assert_contains "$(bash "$S" validate)" "ok:" "staff settings validate"
 setup_skill="$(cat "$ROOT/skills/ichy-setup/SKILL.md")"
 assert_contains "$setup_skill" '判断がスクリプトに寄っていて、モデルが担うのは出力の読み取りと報告だけ' "staff admission line"
 assert_contains "$setup_skill" 'cleanup は不可逆削除と削除コミットを行うため、軽い作業ではなく、判断がスクリプト側にあるので staff に載せる' "cleanup reason is on the staff row"
-assert_contains "$setup_skill" 'pdm` → `implementer` → `reviewer` → `techlead` → `staff`' "question order ends with staff"
+assert_contains "$setup_skill" 'implementer` → `reviewer` → `techlead` → `staff`' "question order ends with staff"
+assert_not_contains "$setup_skill" 'pdm` → `implementer`' "question order has no pdm"
 section="$(awk '
   /^\[pi\]/ { s = "pi" }
   /^\[cursor\]/ { s = "cursor" }
@@ -129,9 +128,9 @@ section="$(awk '
 assert_eq "pi" "$section" "model is stored in the pi section"
 
 # --- model-only role is valid; launch omits provider ----------------------
-bash "$S" set pdm --model "anthropic/claude-sonnet-5" --effort low >/dev/null
-expect_status 1 "model-only role has no provider" get pdm provider
-assert_eq "pi --model anthropic/claude-sonnet-5 --thinking low" "$(bash "$S" launch pdm)" "launch line for model-only role"
+bash "$S" set techlead --model "anthropic/claude-sonnet-5" --effort low >/dev/null
+expect_status 1 "model-only role has no provider" get techlead provider
+assert_eq "pi --model anthropic/claude-sonnet-5 --thinking low" "$(bash "$S" launch techlead)" "launch line for model-only role"
 
 # --- --field=value form and clearing a single field -----------------------
 bash "$S" set implementer --provider=impl --model=impl-model --thinking=medium >/dev/null
@@ -144,8 +143,6 @@ assert_eq "impl-model" "$(get_value implementer model)" "clearing thinking keeps
 out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
 assert_contains "$out" "status: found" "show reports an existing config"
 assert_contains "$out" "deepseek/x" "show lists the reviewer model"
-assert_contains "$out" "anthropic/claude-sonnet-5" "show lists the pdm model"
-assert_contains "$out" "PdM 起動コマンド: pi --model anthropic/claude-sonnet-5 --thinking low" "show prints the pdm launch command"
 
 # --- comments and other roles survive a write ----------------------------
 printf '# hand-written comment\n' >>"$tmpd/models.conf"
@@ -250,14 +247,14 @@ set -e
 assert_status 3 "$ec" "--check without pi exits 3"
 assert_contains "$(cat "$tmpd/chk2.err")" "pi not found" "--check explains the missing pi"
 
-ICHY_PI="$tmpd/bin/pi" bash "$S" set pdm --model beta-model --check >/dev/null ||
+ICHY_PI="$tmpd/bin/pi" bash "$S" set techlead --model beta-model --check >/dev/null ||
   fail "--check without provider accepts any listed provider"
-assert_eq "beta-model" "$(get_value pdm model)" "--check works for a model-only role"
+assert_eq "beta-model" "$(get_value techlead model)" "--check works for a model-only role"
 
 # --- launch と show は壊れた保存値をコマンド行にしない ---
-printf 'pdm_model=$(id)\n' >"$tmpd/poison-launch.conf"
+printf 'techlead_model=$(id)\n' >"$tmpd/poison-launch.conf"
 set +e
-ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" bash "$S" launch pdm >"$tmpd/launch.out" 2>"$tmpd/launch.err"
+ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" bash "$S" launch techlead >"$tmpd/launch.out" 2>"$tmpd/launch.err"
 ec=$?
 set -e
 assert_status 2 "$ec" "launch rejects an invalid stored model"
@@ -269,7 +266,6 @@ ec=$?
 set -e
 assert_status 0 "$ec" "show still prints the table for an invalid value"
 assert_not_contains "$(cat "$tmpd/show.out")" 'pi --model $(id)' "show does not print a shell command"
-assert_contains "$(cat "$tmpd/show.out")" 'skipped' "show says the launch command was skipped"
 
 export ICHY_SETUP_CONFIG="$tmpd/cursor.conf"
 
@@ -279,20 +275,8 @@ assert_eq "cursor-model: inherit" "$out" "unset cursor_model inherits the parent
 
 out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
 assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence"
-assert_contains "$out" "pdm -" "show prints - for an unset cursor_model"
-assert_contains "$out" "PdM: 設定なし" "missing pi model still uses the pi fallback text"
-# pi 以外のホストでは PdM の案内を slug にする（pi の --model 例を出さない）
-assert_contains "$(ICHY_SETUP_HOST=cursor bash "$S" show)" "PdM: cursor-model: inherit" \
-  "cursor host show uses the cursor slug guidance"
-ICHY_SETUP_CONFIG="$tmpd/pdm-claude.conf" ICHY_SETUP_HOST=claude \
-  bash "$S" set pdm --claude-model claude-opus-5-5 >/dev/null
-out="$(ICHY_SETUP_CONFIG="$tmpd/pdm-claude.conf" ICHY_SETUP_HOST=claude bash "$S" show)"
-assert_contains "$out" "PdM: claude-model: claude-opus-5-5" "claude host show prints the pdm slug"
-assert_not_contains "$out" "ichy-models.sh set pdm --model" \
-  "claude host show does not offer the pi model example"
-
-expect_status 2 "provider still requires a pi model" set pdm --provider only --cursor-model claude-opus-5-5-xhigh --host cursor
-expect_status 1 "failed set does not write cursor_model" get pdm cursor_model
+expect_status 2 "provider still requires a pi model" set techlead --provider only --cursor-model claude-opus-5-5-xhigh --host cursor
+expect_status 1 "failed set does not write cursor_model" get techlead cursor_model
 [[ ! -e "$tmpd/cursor.conf" ]] || fail "rejected set must not create the config"
 
 expect_status 2 "--cursor-model needs a value" set implementer --cursor-model
@@ -345,9 +329,9 @@ assert_status 2 "$ec" "launch --host cursor rejects an invalid stored slug"
 assert_not_contains "$(cat "$tmpd/launchc.out")" "cursor-model:" "launch does not print an invalid slug"
 assert_contains "$(cat "$tmpd/launchc.err")" "invalid" "launch explains the bad cursor_model"
 
-printf 'pdm_model=anthropic/claude-sonnet-5\npdm_cursor_model=has space\n' >"$tmpd/mix.conf"
+printf 'techlead_model=anthropic/claude-sonnet-5\ntechlead_cursor_model=has space\n' >"$tmpd/mix.conf"
 set +e
-ICHY_SETUP_CONFIG="$tmpd/mix.conf" bash "$S" launch pdm >"$tmpd/launchp.out" 2>"$tmpd/launchp.err"
+ICHY_SETUP_CONFIG="$tmpd/mix.conf" bash "$S" launch techlead >"$tmpd/launchp.out" 2>"$tmpd/launchp.err"
 ec=$?
 set -e
 assert_status 2 "$ec" "launch rejects an invalid stored cursor_model"
@@ -358,7 +342,6 @@ ICHY_SETUP_CONFIG="$tmpd/mix.conf" ICHY_SETUP_HOST=pi bash "$S" show >"$tmpd/sho
 ec=$?
 set -e
 assert_status 0 "$ec" "show still prints when cursor_model is invalid"
-assert_contains "$(cat "$tmpd/showc.out")" "skipped" "show skips the pi launch command"
 assert_not_contains "$(cat "$tmpd/showc.out")" "pi --model anthropic/claude-sonnet-5" "show does not print the pi command when cursor_model is invalid"
 assert_contains "$(cat "$tmpd/showc.out")" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show keeps the cursor precedence line"
 
@@ -377,8 +360,8 @@ expect_status 1 "unset clears cursor_model" get reviewer cursor_model
 expect_status 1 "unset still clears model" get reviewer model
 assert_not_contains "$(cat "$tmpd/cursor.conf")" "reviewer_cursor_model=" "unset removes the cursor_model key"
 
-expect_status 2 "--check needs a pi model" set pdm --cursor-model claude-opus-5-5-xhigh --check --host cursor
-expect_status 1 "--check does not write cursor_model when it fails" get pdm cursor_model
+expect_status 2 "--check needs a pi model" set techlead --cursor-model claude-opus-5-5-xhigh --check --host cursor
+expect_status 1 "--check does not write cursor_model when it fails" get techlead cursor_model
 
 cat >"$tmpd/bin/agent" <<'FAKE'
 #!/usr/bin/env bash
@@ -393,9 +376,9 @@ exit 99
 FAKE
 chmod +x "$tmpd/bin/cursor"
 
-PATH="$tmpd/bin:$PATH" bash "$S" set pdm --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null ||
+PATH="$tmpd/bin:$PATH" bash "$S" set techlead --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null ||
   fail "set --cursor-model should not call agent or cursor"
-assert_eq "claude-opus-5-5-xhigh" "$(get_value pdm cursor_model)" "cursor_model written without an agent CLI"
+assert_eq "claude-opus-5-5-xhigh" "$(get_value techlead cursor_model)" "cursor_model written without an agent CLI"
 
 PATH="$tmpd/bin:$PATH" ICHY_PI="$tmpd/bin/pi" bash "$S" set implementer \
   --provider alpha --model alpha-model --cursor-model claude-opus-5-5-xhigh --check --host cursor >/dev/null ||
@@ -406,8 +389,6 @@ assert_eq "pi --provider alpha --model alpha-model" "$(bash "$S" launch implemen
 assert_eq "cursor-model: claude-opus-5-5-xhigh" "$(bash "$S" launch implementer --host cursor)" "cursor launch prints only the slug"
 
 out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
-assert_contains "$out" "PdM: 設定なし" "cursor_model alone does not invent a pi launch command"
-assert_contains "$out" "pdm claude-opus-5-5-xhigh" "show lists the pdm cursor_model"
 assert_contains "$out" "implementer claude-opus-5-5-xhigh" "show lists the implementer cursor_model"
 assert_contains "$out" "reviewer -" "show prints - after unset"
 assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence after writes"
@@ -483,12 +464,11 @@ assert_eq "keep-me" "$(get_value reviewer model)" "cursor --inherit keeps the pi
 assert_contains "$body" "implementer_model=inherit" "cursor --inherit does not touch other roles"
 
 # 項目指定の inherit は --inherit と同じ値を書く
-ICHY_SETUP_HOST=pi bash "$S" set pdm --provider inherit --model inherit --thinking inherit >/dev/null
-assert_contains "$(cat "$tmpd/inherit.conf")" "pdm_model=inherit" "flag form stores inherit"
-assert_eq "pi" "$(bash "$S" launch pdm)" "flag form is omitted from the launch line"
-assert_contains "$(ICHY_SETUP_HOST=pi bash "$S" show)" "PdM: 親を継承" "show explains the inherited pdm"
-ICHY_SETUP_HOST=cursor bash "$S" set pdm --cursor-model inherit >/dev/null
-assert_contains "$(cat "$tmpd/inherit.conf")" "pdm_cursor_model=inherit" "flag form stores cursor inherit"
+ICHY_SETUP_HOST=pi bash "$S" set techlead --provider inherit --model inherit --thinking inherit >/dev/null
+assert_contains "$(cat "$tmpd/inherit.conf")" "techlead_model=inherit" "flag form stores inherit"
+assert_eq "pi" "$(bash "$S" launch techlead)" "flag form is omitted from the launch line"
+ICHY_SETUP_HOST=cursor bash "$S" set techlead --cursor-model inherit >/dev/null
+assert_contains "$(cat "$tmpd/inherit.conf")" "techlead_cursor_model=inherit" "flag form stores cursor inherit"
 
 # 部分的な継承: model は具体値、effort だけ継承
 ICHY_SETUP_HOST=pi bash "$S" set implementer --model solo/m --thinking inherit >/dev/null
@@ -508,13 +488,13 @@ sic="$(ICHY_PI="$tmpd/nope-pi" bash "$S" set implementer --provider inherit --mo
 assert_contains "$(cat "$tmpd/inherit.conf")" "implementer_model=inherit" "--check still writes the inherit marker"
 
 # validate は inherit を正当値として扱う
-printf 'pdm_provider=inherit\npdm_model=inherit\npdm_thinking=inherit\n' >"$tmpd/inh-ok.conf"
+printf 'techlead_provider=inherit\ntechlead_model=inherit\ntechlead_thinking=inherit\n' >"$tmpd/inh-ok.conf"
 out="$(ICHY_SETUP_CONFIG="$tmpd/inh-ok.conf" bash "$S" validate)"
 assert_eq "ok: $tmpd/inh-ok.conf" "$out" "validate accepts inherited values"
-printf 'pdm_provider=inherit\n' >"$tmpd/inh-provider.conf"
+printf 'techlead_provider=inherit\n' >"$tmpd/inh-provider.conf"
 out="$(ICHY_SETUP_CONFIG="$tmpd/inh-provider.conf" bash "$S" validate)"
 assert_eq "ok: $tmpd/inh-provider.conf" "$out" "an inherited provider needs no model"
-assert_eq "pi" "$(ICHY_SETUP_CONFIG="$tmpd/inh-provider.conf" bash "$S" launch pdm)" "an inherited provider alone launches pi"
+assert_eq "pi" "$(ICHY_SETUP_CONFIG="$tmpd/inh-provider.conf" bash "$S" launch techlead)" "an inherited provider alone launches pi"
 
 # unset は inherit マーカーも消す（既存の意味を保つ）
 ICHY_SETUP_HOST=pi bash "$S" set reviewer --inherit >/dev/null
@@ -530,10 +510,10 @@ assert_contains "$body" "reviewer_cursor_model=slug-1" "pi --inherit leaves curs
 assert_eq "slug-1" "$(get_value reviewer cursor_model)" "pi --inherit keeps cursor_model readable"
 
 # 保存した cursor_model=inherit は未設定と区別して表示する
-ICHY_SETUP_HOST=cursor bash "$S" set pdm --cursor-model inherit >/dev/null
+ICHY_SETUP_HOST=cursor bash "$S" set techlead --cursor-model inherit >/dev/null
 show="$(ICHY_SETUP_HOST=cursor bash "$S" show)"
-assert_contains "$show" $'pdm inherit\n' "cursor show prints the stored inherit cell"
-assert_eq "cursor-model: inherit" "$(bash "$S" launch pdm --host cursor)" "stored cursor inherit is the launch value"
+assert_contains "$show" $'techlead inherit\n' "cursor show prints the stored inherit cell"
+assert_eq "cursor-model: inherit" "$(bash "$S" launch techlead --host cursor)" "stored cursor inherit is the launch value"
 
 # 具体 provider + model=inherit は拒否し、ファイルを変えない
 rm -f "$tmpd/pair.conf"
@@ -596,8 +576,6 @@ out="$(ICHY_SETUP_HOST=claude bash "$S" show)"
 assert_contains "$out" "[claude] claude_model（Task の model、このホストで使う）" "claude show marks the claude section as used"
 assert_contains "$out" "[pi] provider / model / effort（このホストでは使わない）" "claude show marks the pi section as unused"
 assert_contains "$out" "[cursor] cursor_model（Task の model、このホストでは使わない）" "claude show marks the cursor section as unused"
-assert_contains "$out" "PdM: claude-model:" "claude show ends with the claude slug guidance"
-assert_not_contains "$out" "ichy-models.sh set pdm --model" "claude show does not suggest the pi model flag"
 
 # 別ホストのセクションを指す slug フィールドは書き込み先を明示しない限り拒否する（exit 2）
 reject_case() { # <host> <expected> <args...>
@@ -656,7 +634,7 @@ note_case claude "provider/model/thinking are not used on the claude host (use -
 
 # pi フィールドだけを書いても [claude] の見出しは作る（空の節でも読める）
 printf '' >"$tmpd/pi-only.conf"
-ICHY_SETUP_CONFIG="$tmpd/pi-only.conf" ICHY_SETUP_HOST=pi bash "$S" set pdm --model anthro/x >/dev/null
+ICHY_SETUP_CONFIG="$tmpd/pi-only.conf" ICHY_SETUP_HOST=pi bash "$S" set techlead --model anthro/x >/dev/null
 grep -q '^\[claude\]$' "$tmpd/pi-only.conf" || fail "pi-only set must keep the claude heading"
 
 bash "$S" set reviewer --claude-model=claude-opus-5-5 --host claude >/dev/null
@@ -825,9 +803,9 @@ ec=$?
 set -e
 assert_status 1 "$ec" "failed fallback --check does not write"
 ICHY_PI="$tmpd/nope-pi" ICHY_SETUP_CONFIG="$tmpd/fb-inh.conf" \
-  bash "$S" set pdm --fallback inherit --check >/dev/null ||
+  bash "$S" set techlead --fallback inherit --check >/dev/null ||
   fail "--check must skip an inherit-only fallback when pi is missing"
-assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$tmpd/fb-inh.conf" bash "$S" get pdm fallback)" \
+assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$tmpd/fb-inh.conf" bash "$S" get techlead fallback)" \
   "inherit-only fallback is stored without --check calling pi"
 
 ICHY_SETUP_CONFIG="$tmpd/fb-note.conf" ICHY_SETUP_HOST=claude \
@@ -1033,5 +1011,44 @@ ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/pool-check.conf" \
 ec=$?
 set -e
 assert_status 2 "$ec" "--check still rejects an unlisted single model beside a pool"
+
+# --- pdm はロールではない: 既存の pdm_* は読み込み時に消え、書き戻されない ---
+mig="$tmpd/pdm-mig.conf"
+printf '# keep\n[pi]\npdm_provider=pp\npdm_model=pm\nreviewer_model=rm\n[cursor]\npdm_cursor_model=slug\nreviewer_cursor_model=rs\n[claude]\npdm_claude_model=cl\n' >"$mig"
+ICHY_SETUP_CONFIG="$mig" bash "$S" validate >/dev/null 2>&1
+assert_not_contains "$(cat "$mig")" "pdm_" "migration removes every pdm_* key"
+assert_contains "$(cat "$mig")" "reviewer_model=rm" "migration keeps other keys"
+assert_contains "$(cat "$mig")" "reviewer_cursor_model=rs" "migration keeps the cursor keys"
+assert_contains "$(cat "$mig")" "# keep" "migration keeps comments"
+sum1="$(cksum <"$mig")"
+touch -d '2001-01-01' "$mig"
+ICHY_SETUP_CONFIG="$mig" bash "$S" show >/dev/null 2>&1
+assert_eq "$sum1" "$(cksum <"$mig")" "migration is idempotent"
+assert_eq "2001-01-01" "$(date -r "$mig" +%F)" "no pdm key means no rewrite"
+ICHY_SETUP_CONFIG="$mig" bash "$S" set reviewer --model rm2 >/dev/null
+assert_not_contains "$(cat "$mig")" "pdm_" "set does not regenerate pdm keys"
+show="$(ICHY_SETUP_CONFIG="$mig" ICHY_SETUP_HOST=pi bash "$S" show)"
+assert_not_contains "$show" "PdM 起動コマンド" "show has no PdM launch line"
+assert_not_contains "$show" "PdM:" "show has no PdM guidance"
+assert_not_contains "$show" "pdm " "show has no pdm row"
+for h in cursor claude; do
+  assert_not_contains "$(ICHY_SETUP_CONFIG="$mig" ICHY_SETUP_HOST=$h bash "$S" show)" "PdM:" "$h show has no PdM line"
+done
+for cmd in "set pdm --model x" "unset pdm" "launch pdm" "get pdm model" "range pdm"; do
+  set +e
+  ICHY_SETUP_CONFIG="$mig" bash "$S" $cmd >/dev/null 2>"$tmpd/pdm.err"
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "$cmd is refused"
+  assert_contains "$(cat "$tmpd/pdm.err")" "unknown role: pdm" "$cmd names the unknown role"
+done
+assert_not_contains "$(cat "$mig")" "pdm_" "refused pdm commands write nothing"
+# split file 移行（ICHY_SETUP_CONFIG なし）でも pdm_* は消える
+mdir="$tmpd/mig-dir"
+mkdir -p "$mdir"
+printf 'pdm_model=x\nreviewer_model=y\n' >"$mdir/models.conf"
+assert_contains "$(env -u ICHY_SETUP_CONFIG ICHY_SETUP_CONFIG_DIR="$mdir" bash "$S" show 2>&1)" "removed pdm_*" "config dir migration reports the removal"
+assert_not_contains "$(cat "$mdir/models.conf")" "pdm_" "config dir migration removes pdm keys"
+assert_contains "$(cat "$mdir/models.conf")" "reviewer_model=y" "config dir migration keeps other keys"
 
 echo "test-ichy-models: OK"

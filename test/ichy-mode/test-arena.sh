@@ -120,16 +120,29 @@ cur="$tmpd/cursor.conf"
 cat >"$cur" <<'CFG'
 [pi]
 [cursor]
-pdm_cursor_model=claude-sonnet-4
 implementer_cursor_pool=claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4
 reviewer_cursor_pool=claude-haiku-4,gpt-5-mini
 CFG
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" candidates)"
 want="$(printf '%s\n%s\n%s' 'claude-sonnet-4' 'gpt-5' 'gemini-2.5-pro')"
 [[ "$got" == "$want" ]] || fail "cursor candidates should be the first 3 slugs: $got"
-judge="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge)"
+# 親が分からない（スナップショットも --parent も無い）と exit 3。[pdm] cursor_model は読まない
+printf '[cursor]\npdm_cursor_model=claude-sonnet-4\n' >"$tmpd/cursor-pdmkey.conf"
+cat "$cur" >>"$tmpd/cursor-pdmkey.conf"
+set +e
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/no-such-snapshot" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-pdmkey.conf" bash "$ARENA" pick-judge >/dev/null 2>&1; ec=$?
+set -e
+[[ "$ec" -eq 3 ]] || fail "cursor judge must not read pdm cursor_model (exit $ec)"
+printf 'baseline=none\neffort=\n' >"$tmpd/snap-none"
+set +e
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-none" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge >/dev/null 2>&1; ec=$?
+set -e
+[[ "$ec" -eq 3 ]] || fail "a none snapshot gives no parent (exit $ec)"
+# --parent が無ければ開始時スナップショットの baseline を親にする
+printf 'baseline=claude-sonnet-4\neffort=\n' >"$tmpd/snap-claude"
+judge="$(ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-claude" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge)"
 [[ "$judge" == "$(printf 'provider=openai\nmodel=gpt-5-mini\nthinking=')" ]] \
-  || fail "cursor judge should be another vendor than the pdm slug (claude): $judge"
+  || fail "cursor judge should be another vendor than the snapshot slug (claude): $judge"
 set +e
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent gpt-5 >/dev/null 2>&1; ec=$?
 set -e
@@ -156,7 +169,7 @@ ARENA_FILE="$(bash "$NEW_ARENA" --session "$REVIEW")"
 [[ "$(basename "$ARENA_FILE")" == "2026-12-08-arena-test-003-ARENA.md" ]] || fail "ARENA numbering: $ARENA_FILE"
 
 # AC-015（続き）: cursor でも prepare / tasks / finish が動き、候補の worktree は残らない
-curprep="$(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo")"
+curprep="$(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo" --parent claude-sonnet-4)"
 currun="$(printf '%s\n' "$curprep" | sed -n 's/^run=//p')"
 [[ -d "$currun" ]] || fail "cursor prepare should make a run dir"
 curtasks="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" tasks --run "$currun" --arena "$ARENA_FILE" --spec "$SPEC")"
@@ -165,6 +178,17 @@ curtasks="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" tasks 
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" finish --run "$currun" --arena "$ARENA_FILE" >/dev/null
 curid="$(basename "$currun")"
 [[ -z "$(git -C "$repo" branch --list "arena/$curid*")" ]] || fail "cursor finish should remove its arena branches"
+
+# --parent が無い cursor の prepare は開始時スナップショットの baseline を親にする（前置が要る）
+set +e
+(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo" >/dev/null 2>&1); ec=$?
+set -e
+[[ "$ec" -eq 3 ]] || fail "cursor prepare without --parent or snapshot should exit 3 (got $ec)"
+snapprep="$(cd "$repo" && ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-claude" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo")" \
+  || fail "cursor prepare with a snapshot should succeed"
+snaprun="$(printf '%s\n' "$snapprep" | sed -n 's/^run=//p')"
+[[ -d "$snaprun" ]] || fail "cursor prepare with a snapshot should make a run dir"
+ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" finish --run "$snaprun" --arena "$ARENA_FILE" >/dev/null
 
 # frame / judge / graft は sync の dispatch を通る（スタブが記録する）
 PI_PROVIDER=openai bash "$ARENA" frame --run "$run" --arena "$ARENA_FILE" --title "arena test" --review "$REVIEW" >/dev/null
