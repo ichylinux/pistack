@@ -56,7 +56,6 @@ pistack/
 ./scripts/link.sh --dry-run   # 確認
 ./scripts/link.sh             # リンク
 ./scripts/link.sh --unlink    # 解除
-./scripts/verify.sh           # 機械検証（外部 URL は --links）
 ```
 
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）
@@ -70,11 +69,6 @@ pistack/
 - hook の登録は node で行う。node が無いときは登録を飛ばして警告を出す。登録は何度実行しても1件ずつで、他の hook と設定キーは残す。`--unlink` は自分の登録だけを外す。設定ファイルが JSON として読めないときは書き換えず exit 1
 - ホスト差分（呼び出し記法、子の起動方法、Task のパラメータ、モデル解決、ネスト禁止、リンク先）は `shared/hosts.md` が正本。各スキルは同じディレクトリの `HOSTS.md`（symlink）を読む
 - Pi への反映には `/reload`（または再起動）が必要。エディタで `/skill:` まで打つと候補に出る。
-- `scripts/verify.sh` は bash 3.2（macOS 既定）でも動く必要がある（bash 4+ 構文は `verify.sh` が FAIL させる。空配列の `"${arr[@]}"` は `set -u` 下で 3.2 ではエラー）。拡張の回帰テストは node 22.6+（TypeScript stripping）を要求する。手元で確かめるには:
-
-  ```bash
-  ./scripts/verify-bash32.sh   # docker 必須。コンテナ内で verify.sh を実行する
-  ```
 
 Cursor 向けの補足:
 

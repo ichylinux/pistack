@@ -56,7 +56,6 @@ Session files are kept in `sessions/`, and RETRO files go in its sibling `retros
 ./scripts/link.sh --dry-run   # check
 ./scripts/link.sh             # link
 ./scripts/link.sh --unlink    # unlink
-./scripts/verify.sh           # machine checks (external URLs with --links)
 ```
 
 - Skills: `~/.agents/skills/<name>` (changeable with `PI_SKILLS_DIR`) → registered as `/skill:<name>` (`enableSkillCommands` defaults to true)
@@ -70,11 +69,6 @@ Session files are kept in `sessions/`, and RETRO files go in its sibling `retros
 - Hook registration uses node. Without node it is skipped with a warning. Running it again still leaves one entry per event, and other hooks and settings keys are kept. `--unlink` removes only its own entries. If a settings file is not valid JSON, it is left untouched and the script exits 1
 - Host differences (invocation syntax, how child processes are started, Task parameters, model resolution, no-nesting, link targets) are defined in `shared/hosts.md`. Each skill reads the `HOSTS.md` (a symlink) in its own directory
 - To apply changes to Pi, run `/reload` (or restart). Typing `/skill:` in the editor shows it as a completion candidate.
-- `scripts/verify.sh` must also run under bash 3.2 (the macOS default). Bash 4+ syntax makes `verify.sh` FAIL, and under `set -u` an empty array expansion `"${arr[@]}"` is an error in bash 3.2. The extension regression tests require node 22.6+ (TypeScript stripping). To check this locally:
-
-  ```bash
-  ./scripts/verify-bash32.sh   # requires docker. Runs verify.sh inside a container
-  ```
 
 Notes for Cursor:
 

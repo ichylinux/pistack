@@ -306,7 +306,6 @@ EOF
 case_bash32_wired() {
   local s="$ROOT/scripts/verify-bash32.sh"
   [[ -x "$s" ]] || fail "scripts/verify-bash32.sh missing or not executable"
-  grep -qF 'scripts/verify-bash32.sh' "$ROOT/README.md" || fail "README must reference scripts/verify-bash32.sh"
   grep -qF './scripts/verify-bash32.sh' "$ROOT/.github/workflows/verify.yml" \
     || fail "workflow must run ./scripts/verify-bash32.sh"
   if grep -q 'docker run' "$ROOT/.github/workflows/verify.yml"; then
