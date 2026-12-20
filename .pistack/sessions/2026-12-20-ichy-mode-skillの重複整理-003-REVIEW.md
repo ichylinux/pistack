@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "git diff main...HEAD（913e606）: skills/ichy-*/SKILL.md、test/ichy-mode/*.sh、test/ichy-setup/test-pool-docs.sh、SPEC 002"
 scope: "全件（振る舞い互換、契約文の残存、ゆるめたテストの要点、verify.sh の環境要因の主張）"
 severity: { critical: 0, high: 0, medium: 1 }
-status: fixed
+status: superseded
 supersedes: []
 ---
 
