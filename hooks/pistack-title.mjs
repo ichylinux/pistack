@@ -21,8 +21,13 @@
  *     次の hook までの間は Claude Code のタイトルが見えることがある。
  *   - 「実行中のスキル」は `/skill-<name>`・`/<name>` の送信、`Skill` ツール、`SKILL.md` の
  *     read による近似である（pi の拡張と同じ考え方）。
- *   - 親のモデルは hook 入力の `model`（Claude は主に SessionStart）から取る。セッション中に
- *     `/model` で変えても、入力に `model` が来るまで古い値のままである。
+ *   - 親のモデルは hook 入力の `model`、effort は hook 入力の `effort.level`（無ければ
+ *     `CLAUDE_EFFORT`、`CLAUDE_CODE_EFFORT_LEVEL`）から取る。`/model` や `/effort` で変えた値は
+ *     次の hook 入力で反映される。
+ *   - Claude Code は Agent を既定でバックグラウンド起動する。PostToolUse は起動直後に来て
+ *     `tool_response` の `isAsync` / `status: async_launched` がそれを示すので、そのときは
+ *     PostToolUse で子の表示を消さず、`SubagentStop` で `agent_id` が一致する子を消す。
+ *     同期の Agent 呼び出しは従来どおり PostToolUse で消す。
  *   - pi がホストのとき（`PI_CODING_AGENT=true` または `AI_AGENT=pi`）は何もしない。pi の
  *     cursor / claude-code provider はローカルのエージェント実行環境を子として起動するが、
  *     その中でもこの hooks 設定が走る（実測: `~/.claude/hooks/pistack-title.mjs` が pi の env を
@@ -127,7 +132,7 @@ function stateFile(host, input) {
 }
 
 function emptyState() {
-  return { active: null, running: false, model: "", overlays: [] };
+  return { active: null, running: false, model: "", effort: "", overlays: [] };
 }
 
 function readState(file) {
@@ -145,10 +150,17 @@ function readState(file) {
     if (typeof parsed.active === "string") state.active = parsed.active;
     state.running = parsed.running === true;
     if (typeof parsed.model === "string") state.model = parsed.model;
+    if (typeof parsed.effort === "string") state.effort = parsed.effort;
     if (Array.isArray(parsed.overlays)) {
-      state.overlays = parsed.overlays.filter(
-        (o) => o && typeof o.key === "string" && typeof o.skill === "string" && typeof o.model === "string",
-      );
+      state.overlays = parsed.overlays
+        .filter((o) => o && typeof o.key === "string" && typeof o.skill === "string" && typeof o.model === "string")
+        .map((o) => {
+          const overlay = { key: o.key, skill: o.skill, model: o.model };
+          if (typeof o.agentId === "string" && o.agentId) overlay.agentId = o.agentId;
+          if (o.background === true) overlay.background = true;
+          if (typeof o.expires === "number") overlay.expires = o.expires;
+          return overlay;
+        });
     }
     return state;
   } catch {
@@ -349,7 +361,8 @@ function parentLabel(host, state) {
   let provider = "anthropic";
   if (isTruthyEnv("CLAUDE_CODE_USE_BEDROCK")) provider = "bedrock";
   else if (isTruthyEnv("CLAUDE_CODE_USE_VERTEX")) provider = "vertex";
-  const effort = sanitize(process.env.CLAUDE_CODE_EFFORT_LEVEL);
+  const effort =
+    sanitize(state.effort) || sanitize(process.env.CLAUDE_EFFORT) || sanitize(process.env.CLAUDE_CODE_EFFORT_LEVEL);
   return effort ? `${provider}/${model} ${effort}` : `${provider}/${model}`;
 }
 
@@ -532,6 +545,18 @@ function isAgentTool(name) {
   return name === "Agent" || name === "Task";
 }
 
+/** PostToolUse の tool_response が非同期起動（バックグラウンドの子）を示すか。 */
+function isAsyncAgentResponse(value) {
+  if (!value || typeof value !== "object") return false;
+  if (value.isAsync === true) return true;
+  return typeof value.status === "string" && value.status === "async_launched";
+}
+
+function agentIdFromResponse(value) {
+  if (!value || typeof value !== "object" || typeof value.agentId !== "string") return "";
+  return sanitize(value.agentId);
+}
+
 /**
  * pi がホストか。pi は自分と子プロセスに `PI_CODING_AGENT=true` と `AI_AGENT=pi` を入れる。
  * provider（pi-cursor-sdk など）が起動する子のエージェント実行環境もこの env を継承するので、
@@ -571,6 +596,10 @@ function update(input, host, event, file, skillsDir, skills) {
   let writeTitle = true;
 
   if (typeof input.model === "string" && sanitize(input.model)) state.model = sanitize(input.model);
+  if (input.effort && typeof input.effort === "object" && typeof input.effort.level === "string") {
+    const effort = sanitize(input.effort.level);
+    if (effort) state.effort = effort;
+  }
 
   switch (event) {
     case "SessionStart": {
@@ -582,7 +611,8 @@ function update(input, host, event, file, skillsDir, skills) {
     }
     case "UserPromptSubmit": {
       state.running = true;
-      state.overlays = [];
+      // 実行中のバックグラウンドの子は残し、起動前に取り残された表示だけ消す
+      state.overlays = state.overlays.filter((o) => o.background === true);
       const name = inSubagent ? null : skillFromPrompt(input.prompt, skills);
       if (name) state.active = name;
       break;
@@ -598,16 +628,30 @@ function update(input, host, event, file, skillsDir, skills) {
         const model = sanitize(toolInput.model) || "inherit";
         const key = toolUseKey(input);
         state.overlays = state.overlays.filter((o) => o.key !== key);
-        state.overlays.push({ key, skill: toolInput.subagent_type, model, expires: now + OVERLAY_MAX_AGE_MS });
+        const overlay = { key, skill: toolInput.subagent_type, model, expires: now + OVERLAY_MAX_AGE_MS };
+        if (toolInput.run_in_background === true) overlay.background = true;
+        state.overlays.push(overlay);
       }
       break;
     }
     case "PostToolUse": {
       state.running = true;
       const tool = typeof input.tool_name === "string" ? input.tool_name : "";
+      const toolInput = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
       if (isAgentTool(tool)) {
         const key = toolUseKey(input);
-        state.overlays = state.overlays.filter((o) => o.key !== key);
+        const asyncLaunch = isAsyncAgentResponse(input.tool_response) || toolInput.run_in_background === true;
+        if (asyncLaunch) {
+          const agentId = agentIdFromResponse(input.tool_response);
+          state.overlays = state.overlays.map((o) => {
+            if (o.key !== key) return o;
+            const next = { ...o, background: true };
+            if (agentId) next.agentId = agentId;
+            return next;
+          });
+        } else {
+          state.overlays = state.overlays.filter((o) => o.key !== key);
+        }
       }
       if (!inSubagent) {
         const name = skillFromReadPath(input.tool_input, cwd, skillsDir, skills);
@@ -615,9 +659,27 @@ function update(input, host, event, file, skillsDir, skills) {
       }
       break;
     }
+    case "SubagentStop": {
+      const agentId = typeof input.agent_id === "string" ? sanitize(input.agent_id) : "";
+      const agentType = typeof input.agent_type === "string" ? sanitize(input.agent_type) : "";
+      const before = state.overlays.length;
+      if (agentId) state.overlays = state.overlays.filter((o) => o.agentId !== agentId);
+      // PostToolUse より先に SubagentStop が来た起動待ち（agentId 未記録）は、同じ skill のものだけ落とす
+      if (state.overlays.length === before && agentType) {
+        for (let i = state.overlays.length - 1; i >= 0; i -= 1) {
+          const o = state.overlays[i];
+          if (o.background === true && !o.agentId && o.skill === agentType) {
+            state.overlays.splice(i, 1);
+            break;
+          }
+        }
+      }
+      break;
+    }
     case "Stop": {
       state.running = false;
-      state.overlays = [];
+      // バックグラウンドの子は止まるまで出す。同期の子の残りだけ消す
+      state.overlays = state.overlays.filter((o) => o.background === true);
       break;
     }
     case "SessionEnd": {

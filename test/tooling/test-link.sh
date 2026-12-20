@@ -91,7 +91,7 @@ count_hooks() {
   ' "$1" "$2"
 }
 
-claude_expect="PostToolUse=1 PreToolUse=1 SessionEnd=1 SessionStart=1 Stop=1 UserPromptSubmit=1"
+claude_expect="PostToolUse=1 PreToolUse=1 SessionEnd=1 SessionStart=1 Stop=1 SubagentStop=1 UserPromptSubmit=1"
 cursor_expect="beforeSubmitPrompt=1 postToolUse=1 preToolUse=1 sessionEnd=1 sessionStart=1 stop=1"
 [[ "$(count_hooks claude "$CLAUDE_SETTINGS_FILE")" == "$claude_expect" ]] || fail "claude hooks: $(count_hooks claude "$CLAUDE_SETTINGS_FILE")"
 [[ "$(count_hooks cursor "$CURSOR_HOOKS_FILE")" == "$cursor_expect" ]] || fail "cursor hooks: $(count_hooks cursor "$CURSOR_HOOKS_FILE")"

@@ -237,7 +237,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 `dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。保存した slug ではない。
 
-ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同じ呼び出しの終了後の hook で親に戻す。値は報告と同じく、渡した slug である。
+ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致する子を消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
 
 ### 委譲の一言
 

@@ -24,7 +24,7 @@ export PISTACK_TITLE_TTY="$OUT"
 # hook は本物のホスト（Claude Code / Cursor）から呼ばれる前提で試験する。pi の中で
 # 試験を走らせると pi の env が漏れるので、pi の目印は外す（hook は pi がホストなら何もしない）。
 unset PI_CODING_AGENT AI_AGENT || true
-unset TMUX STY CLAUDE_CODE_EFFORT_LEVEL ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX || true
+unset TMUX STY CLAUDE_EFFORT CLAUDE_CODE_EFFORT_LEVEL ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX || true
 
 ESC=$'\033'
 BEL=$'\007'
@@ -113,6 +113,85 @@ expect_out "$(title "● CC - proj · ichy-adr")" "subagent read keeps parent sk
 reset_out
 run_hook "$(claude s3 PostToolUse "\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ROOT/README.md\"}")"
 expect_out "$(title "● CC - proj · ichy-adr")" "other read keeps skill"
+
+# AC-004b: Claude Code の Agent（バックグラウンド起動）は PostToolUse で消さず SubagentStop で戻す
+run_hook "$(claude s4b SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+run_hook "$(claude s4b UserPromptSubmit '"prompt":"/skill-ichy-mode 実装して"')"
+reset_out
+run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg1","tool_input":{"subagent_type":"ichy-execute","prompt":"x"}')"
+expect_out "$(title "● CC - proj · ichy-execute inherit")" "background Agent overlay"
+reset_out
+run_hook "$(claude s4b PostToolUse '"tool_name":"Agent","tool_use_id":"bg1","tool_input":{"subagent_type":"ichy-execute"},"tool_response":{"isAsync":true,"status":"async_launched","agentId":"agent-bg1"}')"
+expect_out "$(title "● CC - proj · ichy-execute inherit")" "async Agent launch keeps overlay"
+reset_out
+run_hook "$(claude s4b PreToolUse '"tool_name":"Bash","tool_input":{}')"
+expect_out "$(title "● CC - proj · ichy-execute inherit")" "background overlay survives tool hooks"
+reset_out
+run_hook "$(claude s4b SubagentStop '"agent_id":"other","agent_type":"ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-execute inherit")" "unrelated SubagentStop keeps overlay"
+reset_out
+run_hook "$(claude s4b SubagentStop '"agent_id":"agent-bg1","agent_type":"ichy-execute"')"
+expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "SubagentStop returns to parent"
+# tool_input の run_in_background でも PostToolUse で消さない。agent_id が無いときは agent_type で戻す
+reset_out
+run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg2","tool_input":{"subagent_type":"ichy-fix","run_in_background":true}')"
+reset_out
+run_hook "$(claude s4b PostToolUse '"tool_name":"Agent","tool_use_id":"bg2","tool_input":{"subagent_type":"ichy-fix","run_in_background":true}')"
+expect_out "$(title "● CC - proj · ichy-fix inherit")" "run_in_background keeps overlay"
+reset_out
+run_hook "$(claude s4b SubagentStop '"agent_id":"unknown","agent_type":"ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "SubagentStop without agentId falls back to skill"
+# 並行するバックグラウンドの子は、1つ止まっても残りを出す
+reset_out
+run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg3","tool_input":{"subagent_type":"ichy-execute","model":"sonnet"}')"
+run_hook "$(claude s4b PostToolUse '"tool_name":"Agent","tool_use_id":"bg3","tool_input":{"subagent_type":"ichy-execute"},"tool_response":{"isAsync":true,"status":"async_launched","agentId":"agent-bg3"}')"
+run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg4","tool_input":{"subagent_type":"ichy-fix"}')"
+reset_out
+run_hook "$(claude s4b PostToolUse '"tool_name":"Agent","tool_use_id":"bg4","tool_input":{"subagent_type":"ichy-fix"},"tool_response":{"isAsync":true,"status":"async_launched","agentId":"agent-bg4"}')"
+expect_out "$(title "● CC - proj · ichy-fix inherit")" "parallel background shows newest"
+reset_out
+run_hook "$(claude s4b SubagentStop '"agent_id":"agent-bg3","agent_type":"ichy-execute"')"
+expect_out "$(title "● CC - proj · ichy-fix inherit")" "stopping one background keeps the other"
+reset_out
+run_hook "$(claude s4b SubagentStop '"agent_id":"agent-bg4","agent_type":"ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "all background children stopped"
+
+# バックグラウンドの子は Stop と次のプロンプトでも残り、SubagentStop で親に戻る
+reset_out
+run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg5","tool_input":{"subagent_type":"ichy-execute"}')"
+reset_out
+run_hook "$(claude s4b PostToolUse '"tool_name":"Agent","tool_use_id":"bg5","tool_input":{"subagent_type":"ichy-execute"},"tool_response":{"isAsync":true,"agentId":"agent-bg5"}')"
+reset_out
+run_hook "$(claude s4b Stop '')"
+expect_out "$(title "● CC - proj · ichy-execute inherit")" "Stop keeps a background child"
+reset_out
+run_hook "$(claude s4b SubagentStop '"agent_id":"agent-bg5","agent_type":"ichy-execute"')"
+expect_out "$(title "✓ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "SubagentStop after Stop returns waiting parent"
+reset_out
+run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg6","tool_input":{"subagent_type":"ichy-execute"}')"
+reset_out
+run_hook "$(claude s4b PostToolUse '"tool_name":"Agent","tool_use_id":"bg6","tool_input":{"subagent_type":"ichy-execute"},"tool_response":{"isAsync":true,"agentId":"agent-bg6"}')"
+reset_out
+run_hook "$(claude s4b UserPromptSubmit '"prompt":"hello"')"
+expect_out "$(title "● CC - proj · ichy-execute inherit")" "next prompt keeps a background child"
+reset_out
+run_hook "$(claude s4b SubagentStop '"agent_id":"agent-bg6","agent_type":"ichy-execute"')"
+expect_out "$(title "● CC - proj · ichy-mode anthropic/claude-opus-4-5")" "background child ends while parent runs"
+
+# 入力の effort.level を表示し、環境変数より優先する。無い入力では CLAUDE_EFFORT、CLAUDE_CODE_EFFORT_LEVEL に落ちる
+reset_out
+CLAUDE_CODE_EFFORT_LEVEL=low run_hook "$(claude s4e SessionStart '"source":"startup","model":"claude-opus-4-5","effort":{"level":"medium"}')"
+reset_out
+run_hook "$(claude s4e UserPromptSubmit '"prompt":"/ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-fix anthropic/claude-opus-4-5 medium")" "input effort"
+reset_out
+run_hook "$(claude s4e PreToolUse '"tool_name":"Bash","tool_input":{},"effort":{"level":"high"}')"
+expect_out "$(title "● CC - proj · ichy-fix anthropic/claude-opus-4-5 high")" "effort change"
+reset_out
+CLAUDE_EFFORT=xhigh CLAUDE_CODE_EFFORT_LEVEL=low run_hook "$(claude s4f SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+reset_out
+CLAUDE_EFFORT=xhigh CLAUDE_CODE_EFFORT_LEVEL=low run_hook "$(claude s4f UserPromptSubmit '"prompt":"/ichy-fix"')"
+expect_out "$(title "● CC - proj · ichy-fix anthropic/claude-opus-4-5 xhigh")" "CLAUDE_EFFORT fallback"
 
 # AC-004: Agent の起動前と終了後で子の表示を出し、親へ戻す
 run_hook "$(claude s4 SessionStart '"source":"startup","model":"claude-opus-4-5"')"

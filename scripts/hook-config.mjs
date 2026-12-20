@@ -25,6 +25,7 @@ const CLAUDE_EVENTS = [
   ["UserPromptSubmit", null],
   ["PreToolUse", "*"],
   ["PostToolUse", "*"],
+  ["SubagentStop", null],
   ["Stop", null],
   ["SessionEnd", null],
 ];
