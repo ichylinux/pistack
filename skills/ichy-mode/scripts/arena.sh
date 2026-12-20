@@ -159,17 +159,18 @@ candidate_entries() {
 
 # pick_judge [parent]: prints provider= model= thinking= for the first reviewer
 # entry from another provider (pi: PI_PROVIDER; cursor: the vendor of the parent
-# slug, given as <parent> or the pdm cursor_model). Exit 3 when none is found or
+# slug, given as <parent> or the start snapshot baseline). Exit 3 when none is found or
 # the parent is unknown.
 pick_judge() {
   local parent_arg="${1:-}" parent e prov model thinking list
   if [[ "$(arena_host)" == "cursor" ]]; then
     parent="$parent_arg"
     if [[ -z "$parent" ]]; then
-      parent="$("$MODELS" get pdm cursor_model 2>/dev/null || true)"
+      parent="$("$MODELS" range implementer 2>/dev/null | sed -n 's/^baseline=//p' | head -n1 || true)"
+      [[ "$parent" != none ]] || parent=""
     fi
     if [[ -z "$parent" || "$parent" == inherit ]]; then
-      echo "arena: the parent slug is unknown (pass --parent <slug>, or set pdm cursor_model)" >&2
+      echo "arena: the parent slug is unknown (pass --parent <slug>; no start snapshot baseline)" >&2
       return 3
     fi
     parent="$(slug_vendor "$parent")"

@@ -175,7 +175,7 @@ slug: "effort"
 - 背景: 旧実装は実行中モデル（source=session）→ models.conf の pdm（source=config）→ inherit なら apply=no の順で基準を決めていた。
 - 決定: pdm 値も実行中の env も参照しない。スナップショットが無い、または baseline=none なら apply=no。
 - 理由: ユーザ合意でフォールバックは不要とされた。基準が揺れる原因を除くため。
-- 影響: models.conf の pdm フィールド自体は残す。
+- 影響: models.conf の pdm フィールドは削除され、pdm ロールも ichy-setup から外れた（setup の ADR-017）。スナップショットが無いときは env も参照せず、show / range / lookup は baseline=none / source=none / apply=no を返す。
 
 ## ADR-018 セッション ID の無いホストでは snapshot のパスを呼び出しごとに ICHY_MODE_PDM_BASELINE_FILE で前置する
 
@@ -186,4 +186,14 @@ slug: "effort"
 - 決定: capture はセッション ID が無いとき mktemp の別ファイルに書き、PdM は range / strength-range.sh filter / quota-fallback.sh select / arena の各呼び出しに ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" を前置する。shared/hosts.md と skills/ichy-mode/SKILL.md に同じ内容で一本化した。
 - 理由: 前置はシェル状態の持ち越しに依存しないので、ホスト実機の挙動に関係なく別プロセスで apply=yes になる。並行実行もファイルが別なので混ざらない。
 - 影響: PdM の手順が増える（呼び出しごとの前置）。テストは ICHY_MODE_PDM_BASELINE_FILE を外した別プロセス経路と A/B の並行 capture を assert する。
+
+## ADR-019 Cursor の capture は title hook の状態ファイルの model を基準にする
+
+- id: ADR-019
+- status: accepted
+- source: pdm基準の取得とpdm設定の整理 D-003
+- 背景: Cursor では --slug 無しに基準を取れなかった。
+- 決定: --slug を優先し、無ければ ${TMPDIR:-/tmp}/pistack-hook-title-cursor-<CURSOR_SESSION_ID の / と : を _ に> の JSON の model を使う。無い・空・inherit なら baseline=none apply=no。エフォートは slug 接尾辞から。
+- 理由: hook が既に現在モデルを状態ファイルに残しており、hook 側を変えずに Cursor でも基準を取れる。
+- 影響: ファイル名の作り方と JSON から model を抜く sed が hook の実装に依存する。実 hook に状態ファイルを書かせて capture で読む integration テスト（overlay の model を拾わない確認込み、node が無ければ skip）で固定した。
 

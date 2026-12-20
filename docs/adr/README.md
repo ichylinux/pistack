@@ -33,6 +33,7 @@
 | arena | [ADR-004](arena.md#adr-004-arena-は「始める前に止まる」「壊れた候補を先へ渡さない」「候補のコミットを取りこぼさない」を-arenash-側で機械的に守る) | arena は「始める前に止まる」「壊れた候補を先へ渡さない」「候補のコミットを取りこぼさない」を arena.sh 側で機械的に守る | accepted | arena.md |
 | arena | [ADR-005](arena.md#adr-005-cursor-の-arena-手順は-skillmd-ではなく-hostsmd（sharedhostsmd）に置く) | Cursor の arena 手順は SKILL.md ではなく HOSTS.md（shared/hosts.md）に置く | accepted | arena.md |
 | arena | [ADR-006](arena.md#adr-006-cursor-の候補が主作業ツリーを書き換えていないことを、状態の文字列だけでなく差分のハッシュでも確かめる) | Cursor の候補が主作業ツリーを書き換えていないことを、状態の文字列だけでなく差分のハッシュでも確かめる | accepted | arena.md |
+| arena | [ADR-007](arena.md#adr-007-arena-の-cursor-judge-は-pdm-設定ではなく開始時スナップショットの-baseline-を親にする) | arena の Cursor judge は pdm 設定ではなく開始時スナップショットの baseline を親にする | accepted | arena.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
@@ -82,6 +83,7 @@
 | 子起動時のエフォート | [ADR-016](effort.md#adr-016-pdm-のエフォートは基準点として記録・表示するだけで、幅の判定に使わない) | PdM のエフォートは基準点として記録・表示するだけで、幅の判定に使わない | accepted | effort.md |
 | 子起動時のエフォート | [ADR-017](effort.md#adr-017-基準の取得に-modelsconf-の-pdm-値や実行中の-env-を使わず、スナップショットが無ければ-applyno) | 基準の取得に models.conf の pdm 値や実行中の env を使わず、スナップショットが無ければ apply=no | accepted | effort.md |
 | 子起動時のエフォート | [ADR-018](effort.md#adr-018-セッション-id-の無いホストでは-snapshot-のパスを呼び出しごとに-ichy_mode_pdm_baseline_file-で前置する) | セッション ID の無いホストでは snapshot のパスを呼び出しごとに ICHY_MODE_PDM_BASELINE_FILE で前置する | accepted | effort.md |
+| 子起動時のエフォート | [ADR-019](effort.md#adr-019-cursor-の-capture-は-title-hook-の状態ファイルの-model-を基準にする) | Cursor の capture は title hook の状態ファイルの model を基準にする | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |
@@ -176,15 +178,16 @@
 | ichy-setup のホスト別設定 | [ADR-005](setup.md#adr-005-汎用ロール-staff-を新設し、cleanup-を-staff-に移す) | 汎用ロール staff を新設し、cleanup を staff に移す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-006](setup.md#adr-006-staff-の入居条件は判断の所在であり、作業の軽重ではない) | staff の入居条件は判断の所在であり、作業の軽重ではない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-007](setup.md#adr-007-ロールを足すときはモデル値も同時に決め、実投入は-pdm-に任せる) | ロールを足すときはモデル値も同時に決め、実投入は PdM に任せる | accepted | setup.md |
-| ichy-setup のホスト別設定 | [ADR-008](setup.md#adr-008-難易度選択のプールを持てるのは子の4ロールで、pdm-は外す) | 難易度選択のプールを持てるのは子の4ロールで、pdm は外す | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-008](setup.md#adr-008-難易度選択のプールを持てるのは子の4ロールで、pdm-は外す) | 難易度選択のプールを持てるのは子の4ロールで、pdm は外す | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-009](setup.md#adr-009-claude-code-のプールは難易度選択にだけ使い、arena-は起動しないまま) | Claude Code のプールは難易度選択にだけ使い、arena は起動しないまま | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-010](setup.md#adr-010-claude-code-のプールは-claude_pool-として-cursor_pool-と対称に作る) | Claude Code のプールは claude_pool として cursor_pool と対称に作る | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-011](setup.md#adr-011-プールがあるロールの単一値フィールドは、プールの先頭を返す) | プールがあるロールの単一値フィールドは、プールの先頭を返す | accepted | setup.md |
-| ichy-setup のホスト別設定 | [ADR-012](setup.md#adr-012-ichy-setup-はロールごとの1問で候補を複数選べるようにする) | ichy-setup はロールごとの1問で候補を複数選べるようにする | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-012](setup.md#adr-012-ichy-setup-はロールごとの1問で候補を複数選べるようにする) | ichy-setup はロールごとの1問で候補を複数選べるようにする | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-013](setup.md#adr-013-launch-の既定ホストを検出したホストにする) | launch の既定ホストを検出したホストにする | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-014](setup.md#adr-014-modelsconf-のモデル候補はロールごとのプール-role_pool-に統一し、一次モデルは先頭エントリで決める（要素は-providermodel-だけ）) | models.conf のモデル候補はロールごとのプール `<role>_pool` に統一し、一次モデルは先頭エントリで決める（要素は provider/model だけ） | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-015](setup.md#adr-015-実在しないプール要素は、保存時に拒否せず、列を返す時点で外す) | 実在しないプール要素は、保存時に拒否せず、列を返す時点で外す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-016](setup.md#adr-016-使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する) | 使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-017](setup.md#adr-017-modelsconf-の-pdm_-を移行で削除し、ichy-setup-から-pdm-ロールを外す) | models.conf の pdm_* を移行で削除し、ichy-setup から pdm ロールを外す | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |

@@ -68,7 +68,8 @@ slug: "setup"
 ## ADR-008 難易度選択のプールを持てるのは子の4ロールで、pdm は外す
 
 - id: ADR-008
-- status: accepted
+- status: superseded
+- superseded-by: ADR-017
 - source: 難易度でプールからモデルを選ぶ D-002
 - 背景: プールを持てるロールの範囲で、ichy-setup の質問と PdM の選択規則の範囲が変わる。
 - 決定: 子の4ロール（implementer / reviewer / techlead / staff）だけがプールを持てる。pdm に `--pool` / `--cursor-pool` / `--claude-pool` を書くと（空文字でも）exit 2 で拒否する。ichy-setup でも pdm は単一選択にする。
@@ -108,7 +109,8 @@ slug: "setup"
 ## ADR-012 ichy-setup はロールごとの1問で候補を複数選べるようにする
 
 - id: ADR-012
-- status: accepted
+- status: superseded
+- superseded-by: ADR-017
 - source: 難易度でプールからモデルを選ぶ D-006
 - 背景: 単一値とプールを別の質問にするか、同じ質問にするかの選択があった。
 - 決定: 1問で複数選択を許し、2件以上ならプール、1件なら単一値として書く（そのロールのプールは空にする）。pdm は単一選択。
@@ -158,3 +160,13 @@ slug: "setup"
 - 決定: `get <role> pool` は exit 1 とし、provider / model / thinking は単一値（無ければ親の継承）から解決する。
 - 理由: 既存の「列が無いロールは単一値を使う」規則にそろえ、空の列という3つ目の状態を作らないためである。
 - 影響: 一覧が exit 0 でヘッダだけを返すときも確認できた扱いになり、全要素が外れて警告なしに単一値または親へ落ちる。この振る舞いはテストで固定した。
+## ADR-017 models.conf の pdm_* を移行で削除し、ichy-setup から pdm ロールを外す
+
+- id: ADR-017
+- status: accepted
+- source: pdm基準の取得とpdm設定の整理 D-001
+- 背景: PdM の強さの基準は ichy-mode 開始時のスナップショットから決まり、models.conf の pdm_* は基準に使われないのに設定できた。
+- 決定: 既存の pdm_* キーを読み込み時の移行で削除し、ichy-setup は pdm を聞かず書き込まない。show の PdM 起動コマンド・PdM slug 行と launch pdm も無くす。set|get|unset|launch|validate|range pdm は unknown role: pdm で exit 2。
+- 理由: キーを消すだけでは ichy-setup が pdm を聞いて書き戻す。残して無視する案・unset の案内だけ出す案はユーザ判断で却下（確定）。
+- 影響: 移行は config_path から呼ぶ（ICHY_SETUP_CONFIG 指定時も）。変更があるときだけ mktemp + mv で原子的に書き換え、他の行とコメントは保ち、stderr に1行通知する（既存の split file 移行と同じ流儀）。2回目は書き換えない。pdm をロールとして受けていた quota-fallback.sh も unknown role: pdm で拒否するよう揃えた。
+

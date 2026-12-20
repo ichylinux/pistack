@@ -65,3 +65,13 @@ slug: "arena"
 - 理由: `git status --short` の比較だけでは、すでに変更済みのファイルへの書き込みが同じ出力になり検出できない。Task の戻りには終了コードが無いので、失敗の定義を書かないと判定できない。
 - 影響: 未追跡ファイルへの書き込みは、まだ検出できない（申し送り参照）。実機の Task 挙動はスタブ以外で確認しない。
 
+## ADR-007 arena の Cursor judge は pdm 設定ではなく開始時スナップショットの baseline を親にする
+
+- id: ADR-007
+- status: accepted
+- source: pdm基準の取得とpdm設定の整理 D-004
+- 背景: arena.sh pick-judge / prepare の Cursor は [pdm] cursor_model を親にしていた。
+- 決定: --parent が無ければスナップショットの baseline を親にし、読めなければ exit 3。
+- 理由: pdm の設定は models.conf から削除され、PdM の基準はスナップショットだけになったため。
+- 影響: prepare も内部で pick-judge を呼ぶので、セッション ID が無い Cursor では prepare にも ICHY_MODE_PDM_BASELINE_FILE=<snapshot> の前置が要る。SKILL.md / shared/hosts.md をこの挙動に合わせ、test-arena と test-pool-docs で固定した。
+

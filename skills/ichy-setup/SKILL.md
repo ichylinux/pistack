@@ -13,13 +13,12 @@ description: Configure the provider, model, and effort (thinking level) for each
 
 | ロール | 使うスキル | 適用方法 |
 | --- | --- | --- |
-| `pdm` | `ichy-mode` 本体（親） | 次に PdM を起動するときのモデル引数（実行中は `/model` で変える） |
 | `implementer` | `ichy-execute` / `ichy-fix` | 子起動時の provider / model / effort、またはホスト固有のモデル slug |
 | `reviewer` | `ichy-review` | 同左 |
 | `techlead` | `ichy-retrospective` | 同左 |
 | `staff` | `ichy-cleanup` | 同左。入居条件は、判断がスクリプトに寄っていて、モデルが担うのは出力の読み取りと報告だけ。cleanup は不可逆削除と削除コミットを行うため、軽い作業ではなく、判断がスクリプト側にあるので staff に載せる。 |
 
-5ロールとも、モデルの指定方法（provider / model / effort か、ホスト固有のモデル slug か）は `HOSTS.md` に従う。`pdm` は親、`implementer` は `ichy-execute` / `ichy-fix`、`reviewer` は `ichy-review`、`techlead` は `ichy-retrospective`、`staff` は `ichy-cleanup`。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
+4ロールとも、モデルの指定方法（provider / model / effort か、ホスト固有のモデル slug か）は `HOSTS.md` に従う。PdM（`ichy-mode` 本体）はロールではなく、設定しない（強さの基準は `ichy-mode` 開始時のスナップショットだけで、`models.conf` の `pdm_*` は読まない。既存の `pdm_*` は読み込み時に消える）。`implementer` は `ichy-execute` / `ichy-fix`、`reviewer` は `ichy-review`、`techlead` は `ichy-retrospective`、`staff` は `ichy-cleanup`。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
 
 設定は**1ファイル**。`show` の `host:` が今のホストで、書き込み先は `HOSTS.md` のモデル節に従う。
 
@@ -43,9 +42,9 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、子起動は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
 - `fallback` は利用上限の代替列である。カンマ区切りの `<provider>/<model>` と `inherit` を、探索順に書く。未設定が既定で、未設定なら子の起動は現状のまま何もしない。値 `inherit` は列の1件なので、`get` は exit 0 で `inherit` を返す。空文字はそのキーを消す。`launch` の argv には入れない。置き場所と選出は HOSTS.md を見る。
 - 設定例（実在のモデル ID ではない）: `implementer_fallback=<provider>/<model>,inherit`
-- `pool` / `cursor_pool` / `claude_pool` は、ロールごとの候補の列である（対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は持てない）。要素の書式（`provider/model` か slug か）は、ホストごとに HOSTS.md のモデル節に従う。具体値だけを書く（`inherit` は不可）。先頭が一次（既定）になり、子を起動するたびに PdM が難易度でこの列から1件を選ぶ。列の無いロールは単一値をそのまま使う。列があるときは、単一値も先頭から決まる。`provider/model` の要素の `@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。プールは effort を持たない（列があるロールの thinking は未設定で、起動ごとに PdM が決める）。`pi --list-models` に無い要素は、列を返すときに外れる（保存値は書き換えない）。空文字と `unset` は列を消す。置き場所、arena での使い方（候補は列の先頭3件）、judge の選び方、選出は HOSTS.md を見る。
+- `pool` / `cursor_pool` / `claude_pool` は、ロールごとの候補の列である（対象は `implementer` / `reviewer` / `techlead` / `staff`）。要素の書式（`provider/model` か slug か）は、ホストごとに HOSTS.md のモデル節に従う。具体値だけを書く（`inherit` は不可）。先頭が一次（既定）になり、子を起動するたびに PdM が難易度でこの列から1件を選ぶ。列の無いロールは単一値をそのまま使う。列があるときは、単一値も先頭から決まる。`provider/model` の要素の `@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。プールは effort を持たない（列があるロールの thinking は未設定で、起動ごとに PdM が決める）。`pi --list-models` に無い要素は、列を返すときに外れる（保存値は書き換えない）。空文字と `unset` は列を消す。置き場所、arena での使い方（候補は列の先頭3件）、judge の選び方、選出は HOSTS.md を見る。
 - 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>, <provider>/<model>`、`implementer_claude_pool=<slug>, <slug>`
-- `strength_min` / `strength_max` は、PdM のモデルを基準にした子のロールの強さの下限と上限である（対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は基準なので持てない）。値は `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で、`inherit` は不可。下限が上限より上になる組は拒否する。全ホスト共通の値で、`set <role> --strength-min <ラベル> --strength-max <ラベル>` で書き、空文字で既定に戻す。未設定のときの既定は `reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same` で、`get` は保存値か既定を exit 0 で返す。対話の手順（下の「手順」）では聞かない。頼まれたときだけ `set` で書く。置き場所と基準モデルの取り方は HOSTS.md を見る。
+- `strength_min` / `strength_max` は、PdM のモデルを基準にした子のロールの強さの下限と上限である（対象は `implementer` / `reviewer` / `techlead` / `staff`）。値は `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で、`inherit` は不可。下限が上限より上になる組は拒否する。全ホスト共通の値で、`set <role> --strength-min <ラベル> --strength-max <ラベル>` で書き、空文字で既定に戻す。未設定のときの既定は `reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same` で、`get` は保存値か既定を exit 0 で返す。対話の手順（下の「手順」）では聞かない。頼まれたときだけ `set` で書く。置き場所と基準モデルの取り方は HOSTS.md を見る。
 - 設定例: `reviewer_strength_min=same`、`reviewer_strength_max=stronger`
 - `inherit` は予約値（同名の model / slug は設定できない）。
 - 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。`techlead` も同じで、未設定なら `reviewer` にフォールバックせず親を継承する。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。
@@ -65,19 +64,19 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - `show` の `host:` をそのまま使う。書き込み先は `HOSTS.md` のモデル節に従う。明示フラグの扱いも同じ節に従う。
    - 検出が実態と違うとユーザが言ったときだけホストの上書きを付ける（値は `HOSTS.md` を見る。この確認のために質問を増やさない）。
 3. **ロールごとに1問ずつ聞く**
-   - 順序は `pdm` → `implementer` → `reviewer` → `techlead` → `staff`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（5ロールをまとめて聞かない）。
-   - 質問の本文は3行以内: (a) そのロールが何をするか（`pdm`=ichy-mode 本体 / `implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review / `techlead`=ichy-retrospective / `staff`=ichy-cleanup）、(b) 現在値。
+   - 順序は `implementer` → `reviewer` → `techlead` → `staff`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（4ロールをまとめて聞かない）。
+   - 質問の本文は3行以内: (a) そのロールが何をするか（`implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review / `techlead`=ichy-retrospective / `staff`=ichy-cleanup）、(b) 現在値。
    - 候補の行はコードブロック（```` ```text ````）に入れる。裸で書くとマークダウンの番号付きリストとして描画され、番号が振り直されて `*` の行が崩れる。番号は**縦に1行1件**（例: `*2. ` / ` 3. `）。1行に2件以上並べない。「変更しない」とは書かない（いまの設定を変えない、と読めて紛らわしいため）。
    - いまの設定と同じ候補には、番号の前に `*` を付ける。付かない行は桁を揃えるため空白1つで始める。現在値が未設定か `inherit` なら、`親継承` の行に `*` を付ける。プールがあるときは、現在のプールの各要素のモデル名が一致する行に `*` を付ける（要素の数だけ `*` がありうる）。
    - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。ホスト間で model id を写さない。
    - effort は聞かない。プールの要素に `@<effort>` を付けない（要素の `@` はモデル ID の一部として読まれる）。単一値は、ユーザが確定する値に `@<effort>` を書いたときだけ `--thinking` に渡す。
-   - プールを持てるロール（`implementer` / `reviewer` / `techlead` / `staff`）は、第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（選んだ順がプールの順）。質問の本文にその旨を書く。`pdm` はプールを持てないので1件で終わる。
+   - プールを持てるロール（`implementer` / `reviewer` / `techlead` / `staff`）は、第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（選んだ順がプールの順）。質問の本文にその旨を書く。
    - 選択は番号をカンマで並べて行う。プールの要素になる値（`provider/モデルID` か slug）は、選んだものだけである。どちらの聞き方かは `HOSTS.md` のモデル節に従う。
    - 一覧 CLI があるホストでは2段で確定する。モデル名は `candidates` が作り、スキルは作り直さない。
-     1. 第1段は `candidates` のモデル名を全件、番号付きで出す。最後の番号を `親継承` にする。プールを持てるロールでは、番号をカンマで並べて複数選べる（例: `25, 46, 9`）。選んだ順がプールの順である。`pdm` は1件だけ選ぶ。現在のプール（無ければ単一値）の各要素のモデル名を含む行に `*` を付ける。
-     2. 選ばれたモデル名ごとに、選んだ順に第2段を出す。`candidates --name "<選んだモデル名>" --annotate` の実候補を全件、同じ番号の形で出す。3列目（家族と種類）は注記として `composer-2.5:slow  [composer-2-5, slow]` のように同じ行に添える。候補は減らさない（別表記·:fast·:slow·@300k もすべて出す）。プールを持てるロールでは、この段も番号をカンマで並べて複数選べる（例: ` 1, 5`）。選ばれた `provider/モデルID` がそのままプールの要素になる。`pdm` は1件だけ選ぶ。第2段に `親継承` は置かない。`*` は、現在のプールの要素と同じ provider とモデル ID の組に付ける。同じモデル ID を別の provider から選んでよい（例: provider A の `opus` と provider B の `opus`）。完全に同じ `provider/モデルID` の重複だけを取り除く（先に選んだものを残す）。
-     3. 同じモデル名を第1段で複数回選んでもよい（その回数だけ第2段を出し、異なる provider を拾える）。`pdm` は単一選択のまま、1件確定したところで終わる。それ以外は、全モデル名の第2段が終わったところで、確定した順にプールとして書き込む。第1段で `親継承` を選んだら、そのロールは親継承で終わる（第2段を出さない）。
-   - 一覧 CLI が無いホストは2段にしない。`candidates` は使わない（コマンドは前提不足で止まる）。slug を推測して並べない。1メッセージで slug を書いてもらう。プールを持てるロールでは、slug をカンマ区切りで複数書ける（書いた順がプールの順）。`pdm` は1件だけ書いてもらう。最初の質問の番号は `親継承` だけである。
+     1. 第1段は `candidates` のモデル名を全件、番号付きで出す。最後の番号を `親継承` にする。プールを持てるロールでは、番号をカンマで並べて複数選べる（例: `25, 46, 9`）。選んだ順がプールの順である。現在のプール（無ければ単一値）の各要素のモデル名を含む行に `*` を付ける。
+     2. 選ばれたモデル名ごとに、選んだ順に第2段を出す。`candidates --name "<選んだモデル名>" --annotate` の実候補を全件、同じ番号の形で出す。3列目（家族と種類）は注記として `composer-2.5:slow  [composer-2-5, slow]` のように同じ行に添える。候補は減らさない（別表記·:fast·:slow·@300k もすべて出す）。プールを持てるロールでは、この段も番号をカンマで並べて複数選べる（例: ` 1, 5`）。選ばれた `provider/モデルID` がそのままプールの要素になる。第2段に `親継承` は置かない。`*` は、現在のプールの要素と同じ provider とモデル ID の組に付ける。同じモデル ID を別の provider から選んでよい（例: provider A の `opus` と provider B の `opus`）。完全に同じ `provider/モデルID` の重複だけを取り除く（先に選んだものを残す）。
+     3. 同じモデル名を第1段で複数回選んでもよい（その回数だけ第2段を出し、異なる provider を拾える）。全モデル名の第2段が終わったところで、確定した順にプールとして書き込む。第1段で `親継承` を選んだら、そのロールは親継承で終わる（第2段を出さない）。
+   - 一覧 CLI が無いホストは2段にしない。`candidates` は使わない（コマンドは前提不足で止まる）。slug を推測して並べない。1メッセージで slug を書いてもらう。プールを持てるロールでは、slug をカンマ区切りで複数書ける（書いた順がプールの順）。最初の質問の番号は `親継承` だけである。
    - ユーザが「おまかせ」「残りも同じで」と言ったら、以降のロールは同じ値で埋めて質問を打ち切る。
 4. **値を決める（質問の中で）**
    - ユーザが値を指定したらそれを使う。推測でモデル ID や slug を作らない。
@@ -92,10 +91,10 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    bash <skill-dir>/scripts/ichy-models.sh set <role> --inherit
    bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> ""
    ```
-   - 2つは別々に実行する（`--inherit` とプールのフラグは1回に併記できないため）。プールが無いロールでも2つ目は何もしないので、そのまま実行する。`pdm` では実行しない（プールを持てない）。
+   - 2つは別々に実行する（`--inherit` とプールのフラグは1回に併記できないため）。プールが無いロールでも2つ目は何もしないので、そのまま実行する。
    - `--inherit` は選択中のホストのセクションに親継承を記録する（フィールドは `HOSTS.md` のモデル節を見る）。値の指定（`--provider` など）とは併用できない。
    - `unset` は従来どおりキーを消す。継承の記録を残すのは `--inherit` だけ。
-   候補を2件以上確定したら、確定した順にプール（列）として書く。どのフラグを使うかは、検出ホストのモデル節（HOSTS.md）に従う。1件なら単一値として書き、同じロールのプールを空にする（プールが残ると先頭が一次として読まれるため）。空にする指定と単一値の指定は、1回の実行にまとめる。空にする指定は `pdm` では実行しない（プールを持てない）。
+   候補を2件以上確定したら、確定した順にプール（列）として書く。どのフラグを使うかは、検出ホストのモデル節（HOSTS.md）に従う。1件なら単一値として書き、同じロールのプールを空にする（プールが残ると先頭が一次として読まれるため）。空にする指定と単一値の指定は、1回の実行にまとめる。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> "<要素>, <要素>"
    bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> "" --<単一値のフラグ> "<値>"
@@ -122,7 +121,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - `--check` が確認対象の不在で exit 3 になったら、ユーザに一言断って `--check` なしで書き、`show` で結果を見せる（黙って飛ばさない）。ホスト固有のモデル slug の確認には使わない。`inherit` は検証対象が無いので `--check` を付けない。
 6. **確認して伝える**
    - 再度 `show` を実行し、設定したロールの行が意図どおりか確認する。
-   - 設定は次回の子起動から効く。PdM は実行中に変えられないので、`show` の起動コマンド（または `/model`）を案内する。
+   - 設定は次回の子起動から効く。PdM のモデルは設定項目ではない（実行中は `/model` で変える）。
    - ホストごとの反映先と `launch` の使い方は `HOSTS.md` を見る。
    - `validate` で3セクションの整合を確認できる。
 
@@ -134,14 +133,14 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 | コマンド | 用途 |
 | --- | --- |
-| `show [--host H]` | 検出したホスト、設定パス、ロール表、PdM 起動コマンド、各セクションのモデル slug を表示 |
+| `show [--host H]` | 検出したホスト、設定パス、ロール表、各セクションのモデル slug を表示 |
 | `host` | 検出したホスト id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示（ホストはパスを変えない） |
 | `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1。`inherit` も未設定と同じ exit 1。`fallback` の `inherit` だけは exit 0 で `inherit` を返す）。プール系のフィールド（`pool` と、ホスト固有の列）は列をそのまま返す（PdM が難易度で選ぶ元）。ホスト固有の単一値は、列があるとき列の先頭を返す |
-| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--strength-min L] [--strength-max L] [--inherit] [--check] [--host H]` | 値を書き込む。`--strength-min` / `--strength-max` は強さの幅（`weaker` / `same` / `stronger`。空文字で既定。`pdm` と逆転は exit 2）。プール系のフラグは候補の列（空文字で解除。`pdm` には exit 2 で拒否）。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可）。`--fallback` は代替列で、空文字はそのキーを消す |
+| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--strength-min L] [--strength-max L] [--inherit] [--check] [--host H]` | 値を書き込む。`--strength-min` / `--strength-max` は強さの幅（`weaker` / `same` / `stronger`。空文字で既定。逆転は exit 2）。プール系のフラグは候補の列（空文字で解除）。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可）。`--fallback` は代替列で、空文字はそのキーを消す |
 | `unset <role> [--host H]` | そのロールのキーを消す（ホスト固有のモデル slug と、`pool` / `cursor_pool` / `claude_pool`、`strength_min` / `strength_max` を含む） |
-| `range <role>` | 強さの幅と基準を表示する（`min=` / `max=` / `origin=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。`pdm` は exit 2。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
-| `launch <role> [--host H]` | そのホスト向けのモデル指定を表示（未設定なら `inherit`。詳細は `HOSTS.md`） |
+| `range <role>` | 強さの幅と基準を表示する（`min=` / `max=` / `origin=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
+| `launch <role> [--host H]` | そのホスト向けのモデル指定を表示（未設定なら `inherit`。詳細は `HOSTS.md`。`pdm` は不明なロールとして exit 2） |
 | `validate [--host H]` | 設定ファイルの全セクションを検証（不正なら exit 2） |
 | `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider は同じ行）。`--provider` はその provider の実モデル ID。`--name` はそのモデル名の実候補（provider とモデル ID）。`--annotate` は `--name` と一緒に使い、3列目に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。一覧 CLI が無いホスト、一覧コマンドの不在、一覧コマンドの失敗は exit 3。出どころは `HOSTS.md` のモデル節に従う |
 
@@ -178,7 +177,7 @@ bash <skill-dir>/scripts/adr-config.sh show --root <repo>
 - 候補を数件に絞ること。一覧 CLI があるホストでは `candidates` の全件を出す。
 - effort を聞くこと。プールの要素に `@<effort>` を付けること。
 - 一覧 CLI が無いホストの slug を推測して並べること。
-- `pdm` で番号をカンマで並べて複数選ぶこと（`pdm` はプールを持てないので1件だけ）。
+- PdM（`pdm`）を設定対象として聞く・書き込むこと（PdM はロールではない）。
 - プールを持てるロール（`implementer` / `reviewer` / `techlead` / `staff`）で、複数選べることを伝えずに第1段で1件だけ聞くこと。第2段でも複数選べることを伝えること。
 - 同じモデル名の第2段で、別の provider の候補を選ぶことを禁じること（同じモデルを2つの provider から選ぶ等）。同じ `provider/モデルID` の重複だけを取り除く。
 - いまの設定に `*` を付けずに候補を並べる（どれが現在値か分からなくなる）。

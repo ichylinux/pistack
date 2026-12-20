@@ -5,7 +5,7 @@
 #   pdm-baseline.sh show
 #
 # capture overwrites the runtime snapshot for this repo and agent session.
-# It does not write models.conf. Cursor needs --slug when the host exposes no model env.
+# It does not write models.conf. Cursor uses --slug, else the model the title hook saved.
 # Exit: 0 ok / 2 usage or validation / 3 nested (ICHY_MODE_SUBAGENT=1 on capture)
 set -euo pipefail
 

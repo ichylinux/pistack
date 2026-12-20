@@ -117,7 +117,7 @@ Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧�
 
 ## 難易度でプールから選ぶ
 
-ロールの候補の列（プール）から、子を起動するたびに難易度で1件を選ぶ。対象は `implementer` / `reviewer` / `techlead` / `staff`。`pdm` は対象外（実行中に替えられない）。
+ロールの候補の列（プール）から、子を起動するたびに難易度で1件を選ぶ。対象は `implementer` / `reviewer` / `techlead` / `staff`。PdM はロールではなく対象外（実行中に替えられない）。
 
 | ホスト | 列のフィールド | 列の中身 | 渡し方 |
 | --- | --- | --- | --- |
@@ -142,19 +142,19 @@ Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧�
 PdM のモデルをセッションの基準点とし、子のロール（`implementer` / `reviewer` / `techlead` / `staff`）ごとに、基準から見た強さの下限と上限を決める。フロンティアか非フロンティアかで区分けしない。
 
 - ラベル: `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準。順序は `weaker` < `same` < `stronger`。強さの順序表は持たない。各要素にどのラベルを付けるかは PdM の判断である。
-- 保存: `models.conf` の既定セクション `[pi]` の `<role>_strength_min` / `<role>_strength_max`。3ホスト共通の値で、どのホストでも `ichy-models.sh set <role> --strength-min <ラベル> --strength-max <ラベル>` で書ける（空文字で既定に戻す）。`pdm` には書けない（exit 2）。下限が上限より上になる組は exit 2。
+- 保存: `models.conf` の既定セクション `[pi]` の `<role>_strength_min` / `<role>_strength_max`。3ホスト共通の値で、どのホストでも `ichy-models.sh set <role> --strength-min <ラベル> --strength-max <ラベル>` で書ける（空文字で既定に戻す）。PdM はロールではないので `pdm` は書けない（不明なロールで exit 2）。下限が上限より上になる組は exit 2。
 - 既定（未設定のとき）: `reviewer` と `techlead` は `same`〜`stronger`、`implementer` と `staff` は `weaker`〜`same`。`get <role> strength_min|strength_max` は保存値か既定を返す。
-- 基準モデル: `ichy-models.sh range <role>` が `min=` / `max=` / `origin=` / `baseline=` / `baseline_effort=` / `source=` / `apply=` を出す。基準は ichy-mode 開始時に `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` で取ったスナップショットだけを使う（`source=snapshot`）。実行中に `/model` 等で変わっても更新しない。`models.conf` の pdm 値は参照しない。capture が stdout に出す `snapshot=` の絶対パスを `<snapshot>` とし、読み取りは呼び出しごとに `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置して渡す（例: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`）。export には頼らず、前の呼び出しのシェル状態を持ち越さない。エージェントセッション ID（上の「セッション ID」）があるときは capture の出力を前置しなくても `$TMPDIR` の `pistack-pdm-baseline-<repo>_<id>` から読めるが、ID が無いホストでは capture が実行ごとに `mktemp` の別ファイルを作るので、必ずこの env を前置する。スナップショットが無い、または開始時に concrete なモデルが取れなければ `baseline=none` `source=none` `apply=no` で、幅を適用しない。スナップショットが存在するときは `ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` の env を基準にもエフォートにも使わない。PdM のエフォートは `baseline_effort=` に記録・表示するだけで、幅の判定はモデルの3水準のまま。
+- 基準モデル: `ichy-models.sh range <role>` が `min=` / `max=` / `origin=` / `baseline=` / `baseline_effort=` / `source=` / `apply=` を出す。基準は ichy-mode 開始時に `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` で取ったスナップショットだけを使う（`source=snapshot`）。実行中に `/model` 等で変わっても更新しない。`models.conf` の pdm 値は参照しない。capture が stdout に出す `snapshot=` の絶対パスを `<snapshot>` とし、読み取りは呼び出しごとに `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置して渡す（例: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`）。export には頼らず、前の呼び出しのシェル状態を持ち越さない。エージェントセッション ID（上の「セッション ID」）があるときは capture の出力を前置しなくても `$TMPDIR` の `pistack-pdm-baseline-<repo>_<id>` から読めるが、ID が無いホストでは capture が実行ごとに `mktemp` の別ファイルを作るので、必ずこの env を前置する。スナップショットが無い、または開始時に concrete なモデルが取れなければ `baseline=none` `source=none` `apply=no` で、幅を適用しない。スナップショットが無いときも、`ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` の env は基準にもエフォートにも使わない（show / range / lookup のすべて）。PdM のエフォートは `baseline_effort=` に記録・表示するだけで、幅の判定はモデルの3水準のまま。
 
 | ホスト | 開始時の取得（`capture`） |
 | --- | --- |
 | pi | `PI_MODEL`（`PI_PROVIDER` があれば `provider/model`）。エフォートは `PI_REASONING_LEVEL` |
-| Cursor | `--slug` で渡す親のモデル slug（env に無い）。エフォートは slug の接尾辞 |
+| Cursor | `--slug` があればその slug。無ければ title hook（`hooks/pistack-title.mjs`）の状態ファイル `${TMPDIR:-/tmp}/pistack-hook-title-cursor-<`CURSOR_SESSION_ID` の `/` と `:` を `_` にしたもの>` の JSON の `model`。状態ファイルが無い・`model` が無い・`inherit` なら `baseline=none` `apply=no`。エフォートは slug の接尾辞 |
 | Claude Code | `ANTHROPIC_MODEL` |
 
 - 絞り方: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role <role> --entries "<列>" --label "<要素>=<ラベル>" ...` が、範囲内の要素（ラベルを付けなかった要素を含む）を列順で出す。範囲内が1件も無いときは、基準点に最も近い要素（`same` が距離 0、`weaker` / `stronger` が距離 1）へフォールバックして出す。stderr に `strength-range: mode=<off|in-range|nearest>`。`apply=no` なら列をそのまま出す。`--count <n>` は範囲内を先に、足りない分を基準点に近い順で足して `min(n, 件数)` 件を出す。列に無い要素へのラベル、不正なラベル、重複は exit 2、出す要素が無いときは exit 1。
 - 子の起動時のプール選出: 列（`pool` / `cursor_pool` / `claude_pool`）を `filter` で絞り、その出力の中から難易度とサブスク優先で1件を選ぶ。判断が付かないときは出力の先頭。`filter` が 0 以外で終わったときは、幅を使わず従来どおり選ぶ。
-- arena 候補: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` と `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role implementer --count 3 --entries "<列>" --label "<要素>=<ラベル>" ...` の出力をサブスク優先の入れ替えの起点にし、`arena.sh prepare` / `candidates` に `--pick` で渡す。`arena.sh` 自体はスナップショットを読まない（前置が必要なのは上の `range` と `filter` だけ）。出力が列の先頭3件と同じなら `--pick` を省いてよい。
+- arena 候補: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` と `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role implementer --count 3 --entries "<列>" --label "<要素>=<ラベル>" ...` の出力をサブスク優先の入れ替えの起点にし、`arena.sh prepare` / `candidates` に `--pick` で渡す。`arena.sh` の `prepare` / `pick-judge` は `--parent` が無いときだけスナップショットを読む（Cursor では `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する。`candidates` は読まない）。出力が列の先頭3件と同じなら `--pick` を省いてよい。
 - 利用上限の代替列（pi）: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/quota-fallback.sh select ...` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける（`inherit` にも付けてよい）。範囲外の要素は先取りと列順の両方で飛ばす。範囲内で採れる候補が無いときは、範囲外の候補を基準点に近い順に試し、最後に暗黙の inherit を試す。`--strength` を付けないとき、または `apply=no` のときは従来どおり。
 
 ## arena
@@ -164,7 +164,7 @@ arena の候補の列、judge の選び方、子の起動の仕方はホスト�
 | ホスト | 候補の列 | judge の選び方 | 候補・子の起動 | arena |
 | --- | --- | --- | --- | --- |
 | pi | `[pi]` の `implementer_pool`（先頭3件。`--pick` で入れ替え） | `reviewer_pool` のうち `PI_PROVIDER` と違う provider の最初のエントリ | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
-| cursor | `[cursor]` の `implementer_cursor_pool`（slug の列、先頭3件） | `[cursor]` の `reviewer_cursor_pool` のうち、親の slug（`--parent`、無ければ `[pdm]` の `cursor_model`）と vendor が違う最初の slug | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
+| cursor | `[cursor]` の `implementer_cursor_pool`（slug の列、先頭3件） | `[cursor]` の `reviewer_cursor_pool` のうち、親の slug（`--parent`、無ければ開始時スナップショットの `baseline`。読めなければ exit 3）と vendor が違う最初の slug | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
 | claude | なし | なし。Claude Code のモデルは全部 Anthropic なので、別ベンダーの judge が存在しない | — | 起動しない（exit 3） |
 
 vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o1*` / `o3*` / `o4*` / `codex*` → openai、`gemini*` → google、`grok*` → xai、それ以外は最初の区切りまで）。
@@ -175,7 +175,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 ### Cursor の arena 手順
 
-`ichy-mode` の SKILL.md の手順 0〜9 のうち、3〜7 を次に置き換える。0 と 2 は `--parent` を付け、1・8・9 は SKILL.md のとおり。親の slug は `[pdm]` の `cursor_model`、または起動に使った親のモデル slug（`--parent`）。`arena.sh` の `frame` / `fanout` / `judge` / `graft` は cursor では exit 1 になる。
+`ichy-mode` の SKILL.md の手順 0〜9 のうち、3〜7 を次に置き換える。0 と 2 は `--parent` を付け、1・8・9 は SKILL.md のとおり。親の slug は `--parent`、無ければ開始時スナップショットの `baseline`（`--parent` を付けない `pick-judge` と `prepare` は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する）。`arena.sh` の `frame` / `fanout` / `judge` / `graft` は cursor では exit 1 になる。
 
 - C0（手順 0）: `arena.sh pick-judge --parent <親 slug>`。出力の `model=` が judge の slug。exit 3 なら止める。
 - C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug>`。slug プールは全要素が同じ課金種別なので、`--pick` は付けない（先頭3件）。

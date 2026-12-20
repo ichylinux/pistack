@@ -54,11 +54,11 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
 
 子（実装者・レビューワ）のモデルの族と provider は `ichy-setup` のロール設定に従う。ロールにプール（候補の列）があれば、子を起動するたびに、その列の中から難易度で1件を選ぶ（列の外は選ばない。同程度の強さならサブスクの要素を選ぶ。判断が付かないときは先頭）。エフォートは保存値を既定にし、子を起動する手順でその起動だけ替える。解決の優先順と、ホストごとのフィールド名と、選んだエフォートの渡し方は `HOSTS.md` を見る。
 
-- ロール対応: `execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。`pdm` はこのプロセス自身。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
+- ロール対応: `execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。PdM はこのプロセス自身で、ロールではない。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
 - 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
 - 設定は1つの `pistack/models.conf`。`ichy-setup` がどのセクションに書くかは `HOSTS.md` のモデル解決の優先順に従う。
 - 強さの幅: このプロセス（PdM）のモデルをセッションの基準点とする。子のロールごとに、基準から見た強さの下限と上限を `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で持つ。既定は `reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`。フロンティアか非フロンティアかで区分けしない。幅と基準は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` で読む（`apply=no` なら幅を適用しない）。保存先と基準モデルの取り方は `HOSTS.md` の「PdM 基準の強さの幅」に従う。
-- PdM 自身のモデルは実行中に変えられない。`ichy-models.sh show` が出す起動コマンドと現在のセッションが違う場合だけ、1行でユーザに知らせる（勝手に再起動しない）。
+- PdM 自身のモデルは設定項目ではない（`models.conf` に `pdm` は無い）。実行中に変えられず、強さの基準は開始時のスナップショットだけである。
 
 1ステップの起動先は1つだけ決める。同じステップで複数ホストは使わない。起動先・子の種別・`model` の決め方は `HOSTS.md` に従う。モデルは、ロールにプールがあればその列から難易度で1件を選ぶ。エフォートは、子を起動する手順の判断で、その起動に限り替える。
 
@@ -118,7 +118,7 @@ ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range
 ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback.sh select ... --strength "<要素>=<ラベル>" ...
 ```
 
-`arena.sh prepare` / `candidates` 自体はスナップショットを読まない。その前に行う `range implementer` と `strength-range.sh filter --role implementer --count 3` に同じ前置を付ける。強さの幅を読むときは `ichy-models.sh range <role>` がこのスナップショットだけを使う（`HOSTS.md`「PdM 基準の強さの幅」）。
+`arena.sh prepare` / `pick-judge` は `--parent` が無いときだけスナップショットの `baseline` を親にする（`--parent` を付ければ読まない）。`candidates` は読まない。その前に行う `range implementer` と `strength-range.sh filter --role implementer --count 3` に同じ前置を付ける。強さの幅を読むときは `ichy-models.sh range <role>` がこのスナップショットだけを使う（`HOSTS.md`「PdM 基準の強さの幅」）。
 
 ## 選択肢の提示
 
@@ -473,7 +473,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 - **手順**（PdM が順に実行する。`<skill-dir>` はこのスキル）:
   0. `bash <skill-dir>/scripts/arena.sh pick-judge`。exit 3 なら ARENA も worktree も作らず、回帰で人に返して止める。
   1. `bash <skill-dir>/scripts/new-arena-file.sh --session <同じ slug の最新 SPEC か REVIEW の絶対パス>`。出力は ARENA の絶対パス。
-  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd> [--pick "<要素>,<要素>[,<要素>]"]`。候補の選び方は子起動と同じサブスク優先に従う。implementer のプールにサブスクと payg の要素が混ざるときだけ（課金種別の決め方は `HOSTS.md`）、先頭3件のうち payg の要素を、列の残りにある同程度の強さのサブスクの要素に入れ替え、その順で `--pick` に渡す（件数は先頭から取る件数と同じ）。混ざらないとき、同程度のサブスクが無いとき、判断が付かないとき、列を読めないときは `--pick` を省く（先頭3件）。強さの幅は候補にも適用する。`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` が `apply=yes` なら、implementer の列の各要素にラベルを付けて `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role implementer --count 3 --entries "<列>" --label "<要素>=<ラベル>" ...` を実行し、その出力を候補の起点にする（範囲内を先に、足りない分は基準点に近い順）。`arena.sh prepare` 自体には前置を付けない（読むのは上の `range` と `filter` だけ）。出力が先頭3件と違えば、サブスク優先の入れ替えを済ませた順で `--pick` に渡す。judge は従来どおり（親と別 provider が優先）。`run=<dir>` を出す（候補の worktree とブランチを作る。作る前に候補の列と judge を確かめる）。exit 1 なら、ARENA の `status: running` を `status: skipped` に書き換えて、回帰で人に返して止める（候補は無いので finish は不要）。
+  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd> [--pick "<要素>,<要素>[,<要素>]"]`。候補の選び方は子起動と同じサブスク優先に従う。implementer のプールにサブスクと payg の要素が混ざるときだけ（課金種別の決め方は `HOSTS.md`）、先頭3件のうち payg の要素を、列の残りにある同程度の強さのサブスクの要素に入れ替え、その順で `--pick` に渡す（件数は先頭から取る件数と同じ）。混ざらないとき、同程度のサブスクが無いとき、判断が付かないとき、列を読めないときは `--pick` を省く（先頭3件）。強さの幅は候補にも適用する。`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` が `apply=yes` なら、implementer の列の各要素にラベルを付けて `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role implementer --count 3 --entries "<列>" --label "<要素>=<ラベル>" ...` を実行し、その出力を候補の起点にする（範囲内を先に、足りない分は基準点に近い順）。`arena.sh prepare` は `--parent` を付けないとき（`HOSTS.md` の arena 手順）だけ `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する。前置も `--parent` も無いと親の slug が決まらず exit 3 になる。出力が先頭3件と違えば、サブスク優先の入れ替えを済ませた順で `--pick` に渡す。judge は従来どおり（親と別 provider が優先）。`run=<dir>` を出す（候補の worktree とブランチを作る。作る前に候補の列と judge を確かめる）。exit 1 なら、ARENA の `status: running` を `status: skipped` に書き換えて、回帰で人に返して止める（候補は無いので finish は不要）。
   3. `bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>`。techlead が1回、ルーブリック（3〜6項目）を ARENA の `## Frame` に書く。
   4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>`。候補（手順 2 で決めた最大3件。`--pick` が無ければプールの先頭から）を並列に起動し、全部が終わるまで待つ。候補ごとの `status` が出る。**候補の1件でも `status` が 0 でないとき（exit 非0 を含む）は、6 と 7 を行わず、`collect`（5）と `finish`（8）だけ行って、回帰で人に返して止める**（FR-015: 候補が揃わない）。
   5. `bash <skill-dir>/scripts/arena.sh collect --run <dir>`。候補ごとの変更を `c<n>.patch` に書く（HEAD ではなく、prepare で記録したベース commit との差分。候補がコミットしても取りこぼさない）。
