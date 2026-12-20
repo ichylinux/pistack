@@ -120,8 +120,9 @@ insert_before_fence_close() {
 
 check_exception_scope() {
   # 例外は最初の子より後の子だけである。出す依頼の最初の子を例外に含めない。
-  has_text "$1" '`レビューして` 単独、`解決済みを掃除して`、`振り返り`、序盤ゲートの打ち切り（`abandoned`）、`choose` の停止そのもの、子の再起動、最初の子より後に起動する `review` / `fix` / `retro` / `cleanup` の子の直前は、この判定より優先する明示の例外である。' '席を外せる一言'
-  lacks_text "$1" '子の再起動、`review` / `fix` / `retro` / `cleanup` の各子の直前は' '席を外せる一言'
+  has_text "$1" 'この判定より優先する明示の例外である。' '席を外せる一言'
+  has_text "$1" '最初の子より後に起動する `review` / `fix` / `retro` / `cleanup` の子の直前には重ねて出さない。' '席を外せる一言'
+  lacks_text "$1" '`review` / `fix` / `retro` / `cleanup` の各子の直前' '席を外せる一言'
   has_text "$1" '`レビューして直して` の最初の子（`review`）と、`指摘に対応して` の最初の子（`fix`）の直前には出す。' '席を外せる一言'
 }
 
@@ -182,13 +183,11 @@ has_text "$seat" '`choose` の停止そのものでは出さない。' '席を�
 lacks_text "$seat" '`choose` で子を起動しないときも出さない。' '席を外せる一言'
 has_text "$seat" '子を起動せずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。' '席を外せる一言'
 has_text "$seat" '子の再起動では出さない。' '席を外せる一言'
-has_text "$seat" '`review` / `fix` / `retro` / `cleanup` の各子の直前には重ねて出さない。' '席を外せる一言'
 
-has_text "$steps" 'そのセッションで最初に子を起動する直前に、下の「席を外せる一言」を1回だけユーザへ出す。' '手順'
-has_text "$steps" '自分でやったステップのあとでも、そのセッションで最初に子を起動する直前なら出す。' '手順'
+# 手順は、最初の子の直前に席節を1回指す行だけを持つ（条件の正本は席節）。
+has_text "$steps" 'そのセッションで最初に子を起動する直前の一文は、下の「席を外せる一言」に従う。' '手順'
+require_count "$steps" '席を外せる一言' 1 '手順'
 lacks_text "$steps" '自分でやったステップのあとでも出す。' '手順'
-has_text "$steps" '出す条件と出さない経路はその節に従う。' '手順'
-has_text "$steps" '席を外せる一言は「席を外せる一言」の節に従う。' '手順'
 lacks_text "$steps" '自分でやるときは出さない。' '手順'
 
 has_text "$sessions" 'ASK が無い resume と、題名の無い `続き` でも、最初の子を起動する直前の一文は「席を外せる一言」に従う。' '未完了セッション'
@@ -204,8 +203,8 @@ expect_drop_fails '席を外せる一言' "$seat" 'ASK が無い resume、題名
 expect_drop_fails '席を外せる一言' "$seat" 'この判定より優先する明示の例外である。'
 expect_drop_fails '席を外せる一言' "$seat" '子を起動せずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。'
 expect_drop_fails '席を外せる一言' "$seat" '自分でやったステップのあとでも、そのセッションで最初に起動する子の直前には出す。'
-qualified='最初の子より後に起動する `review` / `fix` / `retro` / `cleanup` の子の直前は'
-expect_scope_mutation_fails '無限定の例外要約' "${seat/"$qualified"/'`review` / `fix` / `retro` / `cleanup` の各子の直前は'}"
+qualified='最初の子より後に起動する `review` / `fix` / `retro` / `cleanup` の子の直前'
+expect_scope_mutation_fails '無限定の例外' "${seat/"$qualified"/'`review` / `fix` / `retro` / `cleanup` の各子の直前'}"
 expect_scope_mutation_fails '最初の子に出す行の欠落' "${seat/'`レビューして直して` の最初の子（`review`）と、`指摘に対応して` の最初の子（`fix`）の直前には出す。'/}"
 expect_count_drop_fails "$gate" 'この段では出さない' 2 '序盤ゲート'
 expect_drop_fails '序盤ゲート' "$gate" '席を外せる一言も出さない。未回答の項目を報告する。'

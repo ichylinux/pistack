@@ -4,7 +4,7 @@ slug: "ichy-mode-skillの重複整理"
 number: 001
 date: 2026-12-20
 interviewer: "agent"
-status: ready
+status: done
 ---
 
 # ASK: ichy-mode SKILLの重複整理

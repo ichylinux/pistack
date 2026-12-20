@@ -201,7 +201,9 @@ rules_have_exception=1
 if ! printf '%s\n' "$steps" | grep -qF -- "$exception"; then
   rules_have_exception=0
 fi
-if ! printf '%s\n' "$pick_sec" | grep -qF -- "$exception"; then
+# 例外の全文は手順1だけにあり、未完了セッションは手順1を指す。
+pointer='`振り返り` の例外は手順の1に従う'
+if ! printf '%s\n' "$pick_sec" | grep -qF -- "$pointer"; then
   rules_have_exception=0
 fi
 if [[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 0 ]]; then
@@ -212,17 +214,15 @@ if [[ "$list_has_retro" -eq 0 && "$rules_have_exception" -eq 1 ]]; then
 fi
 [[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 1 ]] || fail "手順の規則 busy でも子を起動せず: 一覧と例外が揃っていない"
 
-require_same_line() { # <text> <rule fragment> <fail label>
-  local line
+require_same_line() { # <text> <rule fragment> <fail label> [<expected>]
+  local line want="${4:-$exception}"
   line="$(printf '%s\n' "$1" | grep -F -- "$2" || true)"
   [[ -n "$line" ]] || fail "$3: 規則の行が無い"
-  printf '%s\n' "$line" | grep -qF -- "$exception" || fail "$3: 振り返りを選んだときの例外が同じ行に無い"
+  printf '%s\n' "$line" | grep -qF -- "$want" || fail "$3: 振り返りを選んだときの例外が同じ行に無い"
 }
 require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 busy でも子を起動せず'
-require_same_line "$steps" 'choose` では起動しない' '手順の規則 choose では起動しない'
-require_same_line "$steps" 'busy` と `choose` では子を起動しない' '手順の規則 busy と choose では子を起動しない'
-require_same_line "$pick_sec" 'choose` は止まる' '未完了セッションの規則 choose は止まる'
-require_same_line "$pick_sec" '子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。' '未完了セッションの規則 busy では子を起動しない'
+require_same_line "$pick_sec" 'choose` は止まる' '未完了セッションの規則 choose は止まる' "$pointer"
+require_same_line "$pick_sec" '子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。' '未完了セッションの規則 busy では子を起動しない' "$pointer"
 
 # 手順1は振り返りを受け、序盤ゲートを走らせない
 has_text "$steps" '`振り返り` は、一覧にあるときはその番号で受け、自由記述が `振り返り` のときもその依頼として受ける。' '手順1'

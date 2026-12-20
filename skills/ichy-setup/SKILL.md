@@ -35,8 +35,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - セクションとフィールド名は `HOSTS.md` のモデル節を見る。`get` と `set` はそのフィールドのセクションを読む。
 - 旧い分割設定ファイル（`models-*.conf`）は初回に `models.conf` へ畳み、消す。見出しの無い行は、モデル slug をそのセクション、それ以外を既定セクションとして読む。
 - 形式は `role_field=value` の行（例: `reviewer_model=<model>`）。**source しない**。値は安全な文字種に限定して検証する。
-- `provider` を設定するときは `model` も必須（ホストの制約。詳細は `HOSTS.md`）。ただし `provider=inherit` は model を要求しない。
-- provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。
+- provider を具体値にするなら model も具体値にする（ホストの制約。詳細は `HOSTS.md`）。provider を継承するなら `--provider inherit` で、model を要求しない。
 - ホスト固有のモデル slug は1つ書く（例は `HOSTS.md` のモデル表を見る）。空白や括弧付きのパラメータは不可。ホスト固有のモデル slug 用フラグは provider と model を要求しない。ホスト間で model id を写さない。
 - 空文字を渡すとそのキーを消す（例: `--provider "" --model ""`、ホスト固有のモデル slug を空にする）。ロール単位で消すなら `unset`。
 - 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、子起動は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
@@ -68,7 +67,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - 質問の本文は3行以内: (a) そのロールが何をするか（`implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review / `techlead`=ichy-retrospective / `staff`=ichy-cleanup）、(b) 現在値。
    - 候補の行はコードブロック（```` ```text ````）に入れる。裸で書くとマークダウンの番号付きリストとして描画され、番号が振り直されて `*` の行が崩れる。番号は**縦に1行1件**（例: `*2. ` / ` 3. `）。1行に2件以上並べない。「変更しない」とは書かない（いまの設定を変えない、と読めて紛らわしいため）。
    - いまの設定と同じ候補には、番号の前に `*` を付ける。付かない行は桁を揃えるため空白1つで始める。現在値が未設定か `inherit` なら、`親継承` の行に `*` を付ける。プールがあるときは、現在のプールの各要素のモデル名が一致する行に `*` を付ける（要素の数だけ `*` がありうる）。
-   - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。ホスト間で model id を写さない。
+   - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。
    - effort は聞かない。プールの要素に `@<effort>` を付けない（要素の `@` はモデル ID の一部として読まれる）。単一値は、ユーザが確定する値に `@<effort>` を書いたときだけ `--thinking` に渡す。
    - プールを持てるロール（`implementer` / `reviewer` / `techlead` / `staff`）は、第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（選んだ順がプールの順）。質問の本文にその旨を書く。
    - 選択は番号をカンマで並べて行う。プールの要素になる値（`provider/モデルID` か slug）は、選んだものだけである。どちらの聞き方かは `HOSTS.md` のモデル節に従う。
@@ -117,7 +116,6 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - `--thinking` は `--effort` でもよい。
    - provider が不要（`provider/model` 形式の model を使う等）なら `--provider` を省く。
    - 項目単位で継承する（model は決め打ち、effort だけ親）なら、その項目に `inherit` を渡す（例: `--thinking inherit`）。
-   - provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。
    - `--check` が確認対象の不在で exit 3 になったら、ユーザに一言断って `--check` なしで書き、`show` で結果を見せる（黙って飛ばさない）。ホスト固有のモデル slug の確認には使わない。`inherit` は検証対象が無いので `--check` を付けない。
 6. **確認して伝える**
    - 再度 `show` を実行し、設定したロールの行が意図どおりか確認する。
