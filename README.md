@@ -97,7 +97,7 @@ Claude Code 向けの補足:
 ● π - pistack · ichy-execute cursor/grok-4.7@500k high  # ichy-mode の子の実行中（overlay が優先）
 ```
 
-- 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ（`gsd-*` など他のスキルは出さない）。スキルがリンクされていないセッションでは出ない
+- 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。スキルがリンクされていないセッションでは出ない
 - モデルは `ctx.model` の provider / id と `ctx.thinkingLevel` から `<provider>/<model> <effort>` に組む。thinking level が空なら `<provider>/<model>` だけで、末尾に空白は残さない。model が無い、または provider / id が空のときは `<base> · <skill>` のままにする。制御文字は落としてから入れる。`/model` と Ctrl+P（`model_select`）、思考レベルの変更（`thinking_level_select`）はその場で書き直す
 - pi が展開する `/skill:<name>` を送ったとき（run が始まってから出すので、認証エラーなどで実行されなかった入力では出ない）と、モデルがその `SKILL.md` の read に成功したとき（暗黙起動）に出す。失敗した read では出ない
 - エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名とモデルを出したままにする。先頭の記号だけ `●` から `✓` に変わる。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名とモデルを `●` で書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。UI があり stdout が TTY のとき、プロセスで最初の `session_start` でタイトルスタックへ `CSI 22 t` を1回だけ書き、終了時（`session_shutdown` の reason が `quit`）は pi の既定タイトルを書いたあと `CSI 23 t` を1回だけ書く。対応する端末では pi の起動前のタイトルに戻る。異常終了では戻らない。対応しない端末ではシーケンスは無視され、終了時に書いた既定タイトルが残る。`/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと UI が無いときはシーケンスを書かない
