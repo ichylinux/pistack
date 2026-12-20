@@ -4,7 +4,7 @@ slug: "ichy-mode-skillの重複整理"
 number: 001
 date: 2026-12-20
 interviewer: "agent"
-status: in-progress
+status: ready
 ---
 
 # ASK: ichy-mode SKILLの重複整理
@@ -58,6 +58,15 @@ status: in-progress
 - なぜ聞くか: 削った文を固定するテストの更新方針が決まるため
 - 選択肢: 1. 期待値を直すだけ / 2. 期待値を直し、再発防止のテストも足す / 3. 期待値を直し、文言の固定をゆるめる
 - 回答: 期待値を直し、文言の固定をゆるめる：期待値を直したうえで、文言を丸ごと固定しているテストを、要点の語だけを見る形に変える
+- 確度: 確定
+- 反映先: SPEC
+- 備考: なし
+
+### Q-004 完了の合格条件
+
+- なぜ聞くか: 完了の観測が決まるため
+- 選択肢: 1. verify.sh の pass だけ / 2. verify.sh と行数の目標 / 3. verify.sh と重複の解消
+- 回答: scripts/verify.sh の pass だけ：行数の目標は置かない
 - 確度: 確定
 - 反映先: SPEC
 - 備考: なし
