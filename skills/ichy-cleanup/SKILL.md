@@ -44,7 +44,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `ASK not done (status=<status>)` は「`done` でない ASK が残るセッション」。SPEC / REVIEW があってもなくても同じ。対話が未完了なので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す。
      - `abandoned`（序盤ゲートを打ち切った ASK）も `in-progress` も `ready`（ヒアリングを終え、実装を待つ ASK）も、status の無い ASK も `done` ではない。このセッションは cleanup のどの実行でも消えず、フラグでも消せない。`abandoned` はタスクメモ（`list-in-progress-asks.sh`）にも出ない。SPEC の無い `ready` はタスクメモに出る。
      - `ready` の ASK は、`ichy-execute` がその ASK から SPEC を作ったときに `done` になる。
-     - 同じ slug の SPEC がある `ready` の ASK は、その ASK から SPEC を作った `ichy-execute`、または利用者が `finalize-ask.sh <ask> --status done` で `done` にする（開き直してタスクメモから進めない）。閉じる前に、その SPEC がこの ASK から作られたものかを確かめる。cleanup は ASK の status を書き換えない。
+     - 同じ slug の SPEC がある `ready` の ASK は、その ASK から SPEC を作った `ichy-execute`、または利用者が `finalize-ask.sh <ask> --status done` で `done` にする（開き直してタスクメモから進めない）。閉じる前に、その SPEC がこの ASK から作られたものかを確かめる。
      - 解除するには、`finalize-ask.sh <ask> --status in-progress` で開き直してタスクメモから回答を終える（`--status done` は未回答の `Q-###` が残る間は拒否される）か、人が ASK を整理する（回答を記録して `done` にする、不要な ASK を消す）。cleanup は ASK の status を書き換えない。
    - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
    - `RETRO date mismatch (retro=<date> session=<date>); run fix-retro-start-date.sh` は「slug の RETRO はあるが、開始日が S < d <= E でずれている」。slug ごとに `fix: <slug>: RETRO start date <d> -> <S>: bash <fix-retro-start-date.sh> <開始ファイル>` の行を要約行の前に出す。このコマンドは RETRO を変えず、蒸留が要る範囲を報告する（exit 3）。開始ファイルを名指しして `ichy-retrospective` を起動し、蒸留と `--distilled` の書き換えを済ませてから cleanup をやり直す。cleanup は RETRO を書き換えない。

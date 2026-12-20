@@ -62,7 +62,7 @@ has "$HOSTS" '`@` はモデル ID の一部である（例: `cursor/claude-opus-
 has "$HOSTS" '`pi --list-models` に無い要素を外して返す' "hosts.md drops unlisted pool entries on read"
 has "$HOSTS" '保存された列をそのまま返す' "hosts.md keeps the stored pool without a model list"
 has "$HOSTS" '`set --check` は要素の実在で拒否しない' "hosts.md says --check does not refuse pool entries"
-has "$MODE" '`@` はモデル ID の一部である（エフォートは持たない）' "ichy-mode reads @ as part of the model id"
+has "$MODE" '列の要素、ホストごとの渡し方は `HOSTS.md`' "ichy-mode leaves the pool entry format to hosts.md"
 has "$SETUP" '一覧 CLI が無いホストの slug を推測して並べること' "ichy-setup forbids invented slug lists"
 has "$SETUP" '同じモデル ID を別の provider から選んでよい' "ichy-setup allows one model id from several providers"
 has "$SETUP" '完全に同じ `provider/モデルID` の重複だけを取り除く' "ichy-setup drops only exact duplicates"
@@ -84,7 +84,8 @@ has "$MODE" '子を起動する直前に、ロールのプールを読む' "ichy
 has "$MODE" 'この起動の難易度で1件を選ぶ' "ichy-mode picks one pool entry by difficulty"
 has "$MODE" '判断が付かないとき、または列を読めないときは先頭（保存値）' "ichy-mode falls back to the primary"
 has "$MODE" '列の外のモデルは選ばない' "ichy-mode never picks outside the pool"
-has "$MODE" 'get <role> claude_pool' "ichy-mode names the claude pool read"
+has "$MODE" '`HOSTS.md` の「難易度でプールから選ぶ」' "ichy-mode points to the host pool read"
+has "$HOSTS" 'get <role> claude_pool' "hosts.md names the claude pool read"
 
 # AC-011: shared/hosts.md（SKILL.md の HOSTS.md は symlink）
 has "$HOSTS" '## 難易度でプールから選ぶ' "hosts.md has the pool selection section"

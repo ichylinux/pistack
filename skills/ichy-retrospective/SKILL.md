@@ -5,7 +5,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 # ichy-retrospective
 
-セッション（その slug に現存する SPEC / REVIEW の最古の日付を開始日とし、現存するファイルは1セッションとして扱う）から、次の作業に効く知識だけを蒸留して **RETRO** に残す。**同じタイトル（同じ slug）の RETRO は1本**であり、後のセッションはその RETRO に追記する。決定は将来 ADR に切り出せる形（背景・決定・理由・影響）で書く。セッションのファイルは削除しない。削除は `ichy-cleanup` の責務。
+セッション（その slug に現存する SPEC / REVIEW の最古の日付を開始日とし、現存するファイルは1セッションとして扱う）から、次の作業に効く知識だけを蒸留して **RETRO** に残す。**同じタイトル（同じ slug）の RETRO は1本**であり、後のセッションはその RETRO に追記する。決定は将来 ADR に切り出せる形（背景・決定・理由・影響）で書く。セッションのファイルの削除は `ichy-cleanup` の責務である。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -45,9 +45,8 @@ description: Distill a finished ichy session into a retrospective — decisions 
 3. **蒸留する**
    - 5分類に分ける。決定は `D-###` を振り、「背景・決定・理由・影響」を埋める。影響は差分・テスト・運用・互換への波及を書く。
    - 学びは「次に同じ状況でどうするか」が分かる形にする。再利用パターンは手順か判断の型にする。想定外は、期待と実際と次回の備えを書く。申し送りは次に担当する人が最初に読むことにする。
-   - 理由がセッションから書けない決定は `D-###` にしない。決定文だけを並べても ADR の材料にならない。そういう決定は学び・再利用パターン・申し送りのどれかに寄せる。
+   - 理由が書けない決定（原則）は、学び・再利用パターン・申し送りのどれかに寄せる。決定文だけを並べても ADR の材料にならない。
    - セッションに無い決定・理由を足さない。1行で書けるものは1行にする。ASK の未確定（確度 `暫定` / `未回答`）は確定として書かない。
-   - 本文にセッションのファイルパスとファイル名を書かない。消えたファイルを開かないと意味が通らない文にしない。
 4. **保存する**
    ```bash
    bash <skill-dir>/scripts/new-retro-file.sh "<セッションのファイル>" --porcelain [--force]
@@ -74,7 +73,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
      ```bash
      bash scripts/commit-mode.sh
      ```
-   - stdout が `none` または `resolved` のときは、コミットもプッシュもしない。依頼があったときだけ行う。`resolved` では、残0件でセッションが完了したときに PdM（ichy-mode）が RETRO を含めて1コミットにする。
+   - stdout が `none` または `resolved` のときは、原則のとおりコミットもプッシュもしない。
    - stdout が `pr` のときは、今回保存または `--force` で更新した RETRO だけをコミットし、プッシュし、既定ブランチ向けのプルリクエストを作る。main へ入れるにはプルリクエストが必要である。対象が 0 件、またはすべて skip で差分が無いときは作らない。ブランチ名と PR の作り方は、その実行環境が定めるものに従う。
    - 保存に失敗したセッションのファイルは含めない。保存できた分はプルリクエストに含めてよい。要約では失敗を成功にしない。
 6. **報告する**（12行以内）
@@ -100,7 +99,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | ASK が `status: abandoned` / `in-progress` / `ready` | 材料に含める（確度を書く） | 未確定の決定を確定として書かない |
 
 - RETRO の名前と `session_date` は、その RETRO が記録したセッションのうち最古の開始日（現存する SPEC / REVIEW の最古の日付と、その日の SPEC / REVIEW のうち最小 `NNN`。ASK は材料であり、開始日・タイトル・NNN を決めない。SPEC / REVIEW が1件も無いセッションだけ、最古の ASK 日付とその日の最小 NNN の ASK で開始点を決める）と slug で決まる。`session_id` はその最古のセッションの値で、`sessions` は記録した全セッションの値である。同 slug でセッション開始日が違っても同じ RETRO に追記する。別の日付で始まった同 slug のセッションを上書きしない。RETRO の作成後に後日の SPEC / REVIEW が足されたときは、その分を後続セッションとして追記する（`later-work:`）。開始ファイルが残ったまま開始点が下がっても、同じ日付でより小さい NNN が後から足されたときだけ、記録済みの `session_id` を正として同じセッションとみなす（`session_date` も初回の値のまま）。開始ファイルを消した残りは別セッションであり、追記になる。ファイル一覧を残すと、cleanup で消えるファイルへの参照になる。
-- 新しい RETRO にセッションのファイルパスもファイル名も書かない。`sources` も書かない。
+- 新しい RETRO に `sources` を書かない（ファイルパスとファイル名は原則のとおり書かない）。
 - 既存 RETRO を上書きするのは `--force` を明示したときだけである。`--force` は、そのセッションだけを記録した RETRO の再蒸留にだけ効く。2セッション以上を記録した RETRO は `refusing to overwrite a merged RETRO` で拒否する。記録していないセッションには `--force` は効かず、追記になる。
 - `session_id` の無い旧 RETRO の `sources` 交差は、「同一セッション」と「同名ファイルを作り直した別セッション」を区別できない（既知の限界）。迷ったら上書きせず skipped として報告する。`sessions` も `session_id` も無い旧 RETRO を統合・追記するときは、`<slug>/<その session_date>/0`（開始ファイル不明の印）として `sessions` に記録する。統合では、統合する旧 RETRO すべての `sources` の和集合を残す。`sources` が残っていれば、元のセッションはその後も `sources` の交差で記録済みと判定する（再実行で二重に追記しない）。新しい RETRO はこの交差を使わない。旧 RETRO の開始ファイルが消えている場合は、RETRO の frontmatter に `session_id` を手で足してから `--force` する。足す値は、残っている SPEC / REVIEW のうち最小 NNN の日付と NNN で作る `<slug>/<その日付>/<その NNN>`（スクリプトが今回作る値）で、`session_date` も同じ日付に揃える。記録済みの `session_date` の日付に SPEC / REVIEW が残っているなら、その日付とその日付の最小 NNN を使う。そのファイルは対象の日付に限らず、同じ slug の SPEC / REVIEW から探す。
 - セッションのファイルは削除しない。ASK も SPEC / REVIEW も残す。RETRO は、分割された同タイトルの RETRO を統合したときの統合元だけが消える。
