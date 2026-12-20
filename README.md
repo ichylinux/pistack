@@ -187,7 +187,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の ADR �
 
 ### ichy-setup
 
-PdM、実装者、レビューワが使うモデルと thinking level を設定する。プロジェクトの `.pistack/config` に ADR の原本の言語と、翻訳版の言語・保存先を書く。モデル設定とは別である。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
+実装者、レビューワなど子のロールが使うモデルと thinking level を設定する。プロジェクトの `.pistack/config` に ADR の原本の言語と、翻訳版の言語・保存先を書く。モデル設定とは別である。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
 
 [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
 

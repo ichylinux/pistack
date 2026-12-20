@@ -187,7 +187,7 @@ Reviews code, diffs, documents, and designs. Details are kept in the report, and
 
 ### ichy-setup
 
-Sets the models and thinking levels used by the PdM, the implementer, and the reviewer. It writes the ADR canonical language and the translation language and directory to the project's `.pistack/config`. This is separate from the model settings. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup`, and in Claude Code `/skill-ichy-setup`.
+Sets the models and thinking levels used by the child roles (implementer, reviewer, and so on). It writes the ADR canonical language and the translation language and directory to the project's `.pistack/config`. This is separate from the model settings. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup`, and in Claude Code `/skill-ichy-setup`.
 
 [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
 
