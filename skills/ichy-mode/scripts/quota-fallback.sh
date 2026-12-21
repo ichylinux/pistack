@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Detect a terminal usage-limit failure and choose the next fallback model.
+# Detect a terminal usage-limit failure and choose the next model from the list.
 #
 #   quota-fallback.sh match [--file <path>] [--failed-provider <p>]
 #       [--auth <path>] [--emit-kind]
@@ -32,18 +32,21 @@
 # is not a pattern. --emit-kind prints one line to stdout on exit 0: terminal
 # or subscription_rate. --auth is passed to model-billing.sh.
 #
-# select reads <role>_fallback from ichy-models.sh (ICHY_SETUP_CONFIG).
+# select reads the [pi] model list (`ichy-models.sh get pool`,
+# ICHY_SETUP_CONFIG) and treats it as the candidates, with an implicit
+# inherit at the end. --role only picks the strength range.
 # Exit 0 prints either "inherit" or provider/model/thinking.
-# Exit 1 when fallback is unset. Exit 2 on usage or a bad value.
+# Exit 1 when the list is unset. Exit 2 on usage or a bad value.
 # Exit 3 when pi, python3, or the model list is required and missing.
 # Exit 4 stops: inherit would rerun the failed model, or nothing remains.
 # The order is the list order. inherit is adopted unless its resolved
-# provider and model both equal the failed pair, in which case selection stops.
-# --resolved-* is the parent provider and model. When the role has a concrete
-# model, inherit resolves to that model and, if it is concrete, that provider
-# (empty when the provider is unset or inherit). Otherwise inherit resolves
-# to --resolved-*. Empty --failed-* uses that resolved pair as the model
-# that just failed, because that launch passed no explicit provider or model.
+# provider and model both equal the failed pair, inherit is excluded, or the
+# resolved pair is excluded (a failed or chosen line of the state, or
+# --exclude), in which case selection stops. Every path ends in this one rule.
+# --resolved-* is the parent provider and model, and inherit resolves to it
+# (models.conf holds no role model). Empty --failed-* uses that resolved pair
+# as the model that just failed, because that launch passed no explicit
+# provider or model.
 # A concrete candidate is skipped when it is excluded, absent from
 # pi --list-models (line 1 is the header), the same provider with the same
 # base id (@256k, @500k, @300k, @1m, a trailing -fast, and :fast, :slow,
@@ -56,7 +59,8 @@
 # candidate whose billing cannot be read counts as payg. --auth is passed to
 # model-billing.sh.
 # A failed output price of 0 or missing, including a provider the price
-# file does not contain, makes the rest of the list inherit.
+# file does not contain, ends the search: no concrete entry can be compared,
+# and the inherit rule above decides.
 # Prices come from models-store.json cost.output. Effort stays as --effort
 # unless the candidate's supported levels omit it; the nearest level is then
 # used, and a tie takes the earlier level in:
@@ -65,13 +69,20 @@
 # Other providers use thinkingLevelMap keys whose value is not null.
 # A model with no level information keeps --effort.
 # --strength labels a list entry against the PdM model (the caller judges
-# it; no strength table lives here). With one or more labels, the entries
-# strength-range.sh filter does not print for the role are skipped in both
-# passes, and the implicit inherit at the end is skipped too when inherit
-# is labelled out of range. The range is taken over the entries left after
-# the exclusions (state, --exclude, the failed pair); when none of them is
-# in range, the ones nearest the baseline stay. Without --strength, or when
-# the role range does not apply (no baseline), selection is unchanged.
+# it; no strength table lives here). Every label, inherit included, is
+# checked before anything is selected or written to the state: the entry is
+# inherit or a list entry, the label is weaker, same or stronger, and no
+# entry is labelled twice; otherwise exit 2. With one or more labels, the
+# entries strength-range.sh filter does not print for the role are skipped in
+# both passes of a tier. The concrete entries are tried tier by tier: the
+# ones in range (or the nearest when none is in range), then the others, one
+# tier per distance to the baseline (same is 0 away, weaker and stronger are
+# 1 away), nearest first; subscription first applies inside each tier. The
+# implicit inherit is tried once, after every concrete tier, by the inherit
+# rule above; its label does not change the selection. The range is taken
+# over the entries left after the exclusions (state, --exclude, the failed
+# pair). Without --strength, or when the role range does not apply (no
+# baseline), selection is unchanged.
 #
 # Exit: 0 chosen / 1 unset / 2 usage / 3 prerequisite / 4 stop.
 set -euo pipefail
@@ -427,7 +438,6 @@ cmd_select() {
   local script_dir models_sh fallback rest entry prov model ex
   local facts failed_price="" cand_price cand_levels thinking tmp_dir=""
   local list_ready=0 have_failed_price=0 get_ec
-  local role_model="" role_provider="" role_model_ec=0 role_provider_ec=0
   local subscription_rate_limit=0
   local -a strength_labels=()
   local strength_allowed="" strength_on=0
@@ -630,45 +640,57 @@ cmd_select() {
   trap 'rm -rf "$tmp_dir"' EXIT
 
   set +e
-  fallback="$("$models_sh" get "$role" fallback 2>"$tmp_dir/get.err")"
+  fallback="$("$models_sh" get pool 2>"$tmp_dir/get.err")"
   get_ec=$?
   set -e
   if [[ "$get_ec" -eq 1 ]]; then
-    printf 'quota-fallback: fallback is unset\n' >&2
+    printf 'quota-fallback: the model list is unset\n' >&2
     exit 1
   fi
   if [[ "$get_ec" -ne 0 ]]; then
     cat "$tmp_dir/get.err" >&2
-    die "cannot read fallback"
+    die "cannot read the model list"
+  fi
+
+  # Every --strength label, inherit included, is checked here, before a
+  # selection is made or the state is written: <entry>=<label>, the entry is
+  # inherit or one whole list entry (compared one by one, never as a
+  # pattern), the label is weaker, same or stronger, and no entry is labelled
+  # twice. Only the checked, trimmed <entry>=<label> pairs go on: every later
+  # step reads these, not the raw arguments.
+  if [[ ${#strength_labels[@]} -gt 0 ]]; then
+    local sl_entry sl_label sl_seen=$'\n' one sl_e sl_found
+    local -a sl_list=() sl_norm=()
+    while IFS= read -r sl_e || [[ -n "$sl_e" ]]; do
+      [[ -z "$sl_e" ]] || sl_list+=("$sl_e")
+    done < <(printf '%s\n' "$fallback" | tr -d '[:blank:]\r' | tr ',' '\n')
+    for one in "${strength_labels[@]}"; do
+      [[ "$one" == *=* ]] || die "invalid --strength (expected <entry>=<label>): $one"
+      sl_entry="$(trim "${one%=*}")"
+      sl_label="$(trim "${one##*=}")"
+      [[ -n "$sl_entry" ]] || die "invalid --strength (empty entry): $one"
+      [[ "$sl_entry" != *[[:space:]]* ]] || die "invalid --strength (space in the entry): $one"
+      case "$sl_label" in
+        weaker | same | stronger) ;;
+        *) die "invalid --strength label: ${sl_label:-<empty>} (expected: weaker same stronger)" ;;
+      esac
+      if [[ "$sl_entry" != "inherit" ]]; then
+        sl_found=0
+        for sl_e in ${sl_list[@]+"${sl_list[@]}"}; do
+          [[ "$sl_e" == "$sl_entry" ]] && sl_found=1
+        done
+        [[ "$sl_found" -eq 1 ]] || die "invalid --strength: $sl_entry is not in the model list"
+      fi
+      [[ "$sl_seen" != *$'\n'"$sl_entry"$'\n'* ]] || die "invalid --strength: $sl_entry is labelled twice"
+      sl_seen="$sl_seen$sl_entry"$'\n'
+      sl_norm+=("$sl_entry=$sl_label")
+    done
+    strength_labels=("${sl_norm[@]}")
   fi
 
   # A restart that prints inherit passes no explicit provider or model, so
-  # the pair that actually runs is the role config when its model is concrete,
-  # and the parent otherwise. An empty failed pair is that same launch.
-  role_model=""
-  role_provider=""
-  set +e
-  role_model="$("$models_sh" get "$role" model 2>"$tmp_dir/model.err")"
-  role_model_ec=$?
-  set -e
-  if [[ "$role_model_ec" -eq 0 && -n "$role_model" ]]; then
-    set +e
-    role_provider="$("$models_sh" get "$role" provider 2>"$tmp_dir/provider.err")"
-    role_provider_ec=$?
-    set -e
-    if [[ "$role_provider_ec" -eq 0 && -n "$role_provider" ]]; then
-      resolved_provider="$role_provider"
-    elif [[ "$role_provider_ec" -eq 1 ]]; then
-      resolved_provider=""
-    else
-      cat "$tmp_dir/provider.err" >&2
-      die "cannot read role provider"
-    fi
-    resolved_model="$role_model"
-  elif [[ "$role_model_ec" -ne 1 ]]; then
-    cat "$tmp_dir/model.err" >&2
-    die "cannot read role model"
-  fi
+  # the pair that actually runs is the parent (--resolved-*). An empty failed
+  # pair is that same launch.
   if [[ -z "$failed_provider" ]]; then
     failed_provider="$resolved_provider"
   fi
@@ -687,12 +709,6 @@ cmd_select() {
     [[ -n "$state_file" ]] || return 0
     printf 'attempt=%s\n' "$(awk -F'\t' '$1 == "chosen" { n++ } END { print n + 0 }' "$state_file")"
   }
-  if [[ -n "$state_file" && -n "$failed_provider" && -n "$failed_model" ]]; then
-    excludes+=("$failed_provider/$failed_model")
-    if ! grep -qxF "failed"$'\t'"$failed_provider/$failed_model" "$state_file" 2>/dev/null; then
-      state_add failed "$failed_provider/$failed_model"
-    fi
-  fi
 
   is_excluded() {
     local item="$1" one
@@ -711,8 +727,15 @@ cmd_select() {
     exit 4
   }
 
+  # The one final rule for inherit, from every path: it stops when inherit
+  # would rerun the failed pair, when inherit is excluded, or when the parent
+  # pair it resolves to already failed or was chosen in this sequence. Its
+  # strength label plays no part.
   finish_inherit() {
-    if same_resolved_failed || is_excluded "inherit" || ! strength_ok inherit; then
+    if same_resolved_failed || is_excluded "inherit"; then
+      stop_select
+    fi
+    if [[ -n "$resolved_provider" && -n "$resolved_model" ]] && is_excluded "$resolved_provider/$resolved_model"; then
       stop_select
     fi
     state_add chosen inherit
@@ -727,13 +750,12 @@ cmd_select() {
   if [[ ${#strength_labels[@]} -gt 0 ]]; then
     local sr_entries sr_ec one
     local -a sr_args=()
-    sr_entries="$(printf '%s' "$fallback" | tr -d '[:space:]')"
-    case ",$sr_entries," in
-      *,inherit,*) ;;
-      *) sr_entries="$sr_entries,inherit" ;;
-    esac
+    # inherit stays out of the filter: the groups and distances come from the
+    # concrete entries alone, and inherit is judged last on its own.
+    sr_entries="$(printf '%s' "$fallback" | tr -d '[:space:]' | tr ',' '\n' | grep -vxF inherit | paste -sd, -)" || true
     sr_args=(filter --role "$role" --entries "$sr_entries")
     for one in "${strength_labels[@]}"; do
+      [[ "${one%%=*}" != "inherit" ]] || continue
       sr_args+=(--label "$one")
     done
     for one in ${excludes[@]+"${excludes[@]}"}; do
@@ -742,12 +764,17 @@ cmd_select() {
     if [[ -n "$failed_provider" && -n "$failed_model" ]]; then
       sr_args+=(--exclude "$failed_provider/$failed_model")
     fi
-    set +e
-    strength_allowed="$(bash "$script_dir/strength-range.sh" "${sr_args[@]}" 2>"$tmp_dir/strength.err")"
-    sr_ec=$?
-    set -e
+    if [[ -z "$sr_entries" ]]; then
+      strength_allowed=""
+      sr_ec=1
+    else
+      set +e
+      strength_allowed="$(bash "$script_dir/strength-range.sh" "${sr_args[@]}" 2>"$tmp_dir/strength.err")"
+      sr_ec=$?
+      set -e
+    fi
     if [[ "$sr_ec" -eq 1 ]]; then
-      stop_select
+      strength_allowed=""
     elif [[ "$sr_ec" -ne 0 ]]; then
       cat "$tmp_dir/strength.err" >&2
       die "invalid --strength"
@@ -755,9 +782,29 @@ cmd_select() {
     strength_on=1
   fi
 
+  # The state changes only after every check that can refuse the input
+  # (the --strength labels above, and the strength filter).
+  if [[ -n "$state_file" && -n "$failed_provider" && -n "$failed_model" ]]; then
+    excludes+=("$failed_provider/$failed_model")
+    if ! grep -qxF "failed"$'\t'"$failed_provider/$failed_model" "$state_file" 2>/dev/null; then
+      state_add failed "$failed_provider/$failed_model"
+    fi
+  fi
+
+  # inherit is never part of a tier; it is judged once, last (finish_inherit).
   strength_ok() { # <provider/model|inherit>
     [[ "$strength_on" -eq 1 ]] || return 0
+    [[ "$1" != "inherit" ]] || return 0
     printf '%s\n' "$strength_allowed" | grep -qxF -- "$1"
+  }
+
+  # 0 for same or no label, 1 for weaker or stronger (labels were checked).
+  label_distance() { # <provider/model>
+    local one l=""
+    for one in "${strength_labels[@]}"; do
+      [[ "$(trim "${one%=*}")" == "$1" ]] && l="$(trim "${one##*=}")"
+    done
+    if [[ -z "$l" || "$l" == "same" ]]; then printf '0\n'; else printf '1\n'; fi
   }
 
   ensure_list() {
@@ -823,10 +870,11 @@ cmd_select() {
     [[ "$kind" == "subscription" ]]
   }
 
-  # Without a strength range a dead end stops; with one, it hands over to the
-  # next tier.
+  # Without a strength range a dead end ends in inherit. With one, a tier
+  # never takes inherit: every concrete tier (in range, then out of range)
+  # is tried first, and inherit is judged once after them.
   try_inherit() {
-    if [[ "$strength_on" -eq 1 ]] && { same_resolved_failed || is_excluded "inherit" || ! strength_ok inherit; }; then
+    if [[ "$strength_on" -eq 1 ]]; then
       return 1
     fi
     finish_inherit
@@ -892,16 +940,7 @@ cmd_select() {
     fi
     [[ -n "$entry" ]] || die "invalid fallback"
     if [[ "$entry" == "inherit" ]]; then
-      if same_resolved_failed; then
-        [[ "$strength_on" -eq 1 ]] && return 1
-        stop_select
-      fi
-      if ! is_excluded "inherit" && strength_ok inherit; then
-        state_add chosen inherit
-        printf 'inherit\n'
-        state_attempt
-        exit 0
-      fi
+      [[ "$strength_on" -eq 1 ]] || finish_inherit
     else
       [[ "$entry" == */* ]] || die "invalid fallback: $entry"
       prov="${entry%%/*}"
@@ -954,18 +993,27 @@ cmd_select() {
 
   if [[ "$strength_on" -eq 1 ]]; then
     # Tier 1: the entries in range (or the nearest when none is in range).
-    # Then every other entry, nearest to the baseline first, one per tier.
-    local sr_n sr_ordered sr_first="$strength_allowed"
-    sr_n=$(( $(printf '%s' "$sr_entries" | tr -cd ',' | wc -c) + 1 ))
-    sr_ordered="$(bash "$script_dir/strength-range.sh" "${sr_args[@]}" --count "$sr_n" 2>/dev/null)" || stop_select
-    pass_select || true
-    while IFS= read -r one; do
-      [[ -n "$one" ]] || continue
-      printf '%s\n' "$sr_first" | grep -qxF -- "$one" && continue
-      strength_allowed="$one"
+    # Then the other entries, one tier per distance to the baseline (nearest
+    # first), so subscription first works inside each tier.
+    local sr_first="$strength_allowed" sr_d sr_group
+    if [[ -n "$strength_allowed" ]]; then
       pass_select || true
-    done <<<"$sr_ordered"
-    stop_select
+    fi
+    for sr_d in 0 1; do
+      sr_group=""
+      while IFS= read -r one; do
+        [[ -n "$one" && "$one" != "inherit" ]] || continue
+        printf '%s\n' "$sr_first" | grep -qxF -- "$one" && continue
+        [[ "$(label_distance "$one")" == "$sr_d" ]] || continue
+        sr_group="$sr_group$one"$'\n'
+      done < <(printf '%s\n' "$sr_entries" | tr ',' '\n')
+      if [[ -n "$sr_group" ]]; then
+        strength_allowed="$sr_group"
+        pass_select || true
+      fi
+    done
+    # The implicit inherit, once, after every concrete candidate.
+    finish_inherit
   fi
   pass_select || true
   finish_inherit

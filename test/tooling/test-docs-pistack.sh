@@ -41,7 +41,7 @@ retro_adr004="$(awk '
   /^## ADR-004 / { on = 1; next }
   /^## / && on { exit }
   on && /^- 影響:/ { print; exit }
-' docs/adr/retrospective.md)"
+' .pistack/adr/retrospective.md)"
 [[ -n "$retro_adr004" ]] || fail "retrospective ADR-004 impact line missing"
 case "$retro_adr004" in
   *'`KEEP`（git 追跡）'*) fail "retrospective ADR-004 impact still says git-tracked KEEP" ;;
@@ -54,7 +54,7 @@ case "$retro_adr004" in
   *'git 追跡は削除条件ではない'*) ;;
   *) fail "retrospective ADR-004 impact should say git tracking is not a delete condition" ;;
 esac
-lacks docs/adr/retrospective.md '`KEEP`（git 追跡）'
+lacks .pistack/adr/retrospective.md '`KEEP`（git 追跡）'
 lacks skills/ichy-retrospective/SKILL.md 'git 追跡のため KEEP'
 has skills/ichy-retrospective/SKILL.md '解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない'
 
@@ -62,7 +62,7 @@ retro_adr004_decision="$(awk '
   /^## ADR-004 / { on = 1; next }
   /^## / && on { exit }
   on && /^- 決定:/ { print; exit }
-' docs/adr/retrospective.md)"
+' .pistack/adr/retrospective.md)"
 [[ -n "$retro_adr004_decision" ]] || fail "retrospective ADR-004 decision line missing"
 case "$retro_adr004_decision" in
   *'no RETRO` で `KEEP` になるセッション'*) ;;
@@ -72,7 +72,7 @@ case "$retro_adr004_decision" in
   *'`DELETE` 行と `no RETRO` の `KEEP` 行を読む'*) ;;
   *) fail "retrospective ADR-004 decision should enumerate DELETE and no RETRO KEEP lines" ;;
 esac
-lacks docs/adr/retrospective.md 'DELETE 行を読むだけにする'
+lacks .pistack/adr/retrospective.md 'DELETE 行を読むだけにする'
 
 for doc in README.md skills/*/SKILL.md; do
   lacks "$doc" 'NEW_REVIEW_TMP_DIR'
@@ -118,7 +118,7 @@ grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' shared/hosts
 host_hits="$(grep -nF 'tmp/pistack' shared/hosts.md)"
 host_n="$(printf '%s\n' "$host_hits" | grep -c . || true)"
 [[ "$host_n" -eq 1 ]] || fail "shared/hosts.md should mention tmp/pistack once (got $host_n)"
-[[ "$host_hits" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] || fail "the only tmp/pistack mention in shared/hosts.md should be the historical Q-003 citation (got $host_hits)"
+[[ "$host_hits" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] || fail "the only tmp/pistack mention in shared/hosts.md should be the historical nesting-guard citation (got $host_hits)"
 
 has skills/ichy-execute/SKILL.md 'YYYY-MM-DD-<slug>-<NNN>-SPEC.md'
 lacks skills/ichy-execute/SKILL.md 'docs/specs/YYYY-MM-DD-<slug>.md'
@@ -214,8 +214,8 @@ has skills/ichy-cleanup/SKILL.md '明示パス'
 has skills/ichy-cleanup/SKILL.md 'not a report name'
 lacks skills/ichy-cleanup/SKILL.md '明示パスを渡したときを除く'
 
-has skills/ichy-setup/SKILL.md '--inherit'
-has skills/ichy-setup/SKILL.md 'role_field=inherit'
+has skills/ichy-setup/SKILL.md '一覧なし'
+lacks skills/ichy-setup/SKILL.md 'role_field=inherit'
 
 intro_name=""
 intro_lines=0
@@ -260,7 +260,7 @@ done < README.md
 flush_intro
 [[ "$intro_seen" -eq 1 ]] || fail "README skill list has no entries"
 
-diagram_md="${DOCS_PISTACK_DIAGRAM:-docs/adr/diagram.md}"
+diagram_md="${DOCS_PISTACK_DIAGRAM:-.pistack/adr/diagram.md}"
 adr004_impact="$(awk '
   /^## ADR-004 / { on = 1; next }
   /^## / && on { exit }
@@ -290,7 +290,7 @@ if [[ -z "${DOCS_PISTACK_DIAGRAM:-}" ]]; then
       next
     }
     { print }
-  ' docs/adr/diagram.md >"$work/diagram.md"
+  ' .pistack/adr/diagram.md >"$work/diagram.md"
   grep -qF -- '- 影響: 図の7依頼は、動かす順序と一致する。' "$work/diagram.md" \
     || fail "negative ADR-004 copy was not written"
   status=0

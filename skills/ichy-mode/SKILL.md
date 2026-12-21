@@ -21,13 +21,13 @@ PdM はユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-f
 
 ## ADR
 
-`docs/adr` は決定を記録した ADR である。依頼の判断に要るときだけ、PdM が読んでよい。
+`.pistack/adr` は決定を記録した ADR である。依頼の判断に要るときだけ、PdM が読んでよい。
 
 セッション終了時の RETRO が、そのとき既に見ている ADR と矛盾または乖離するなら、そのセッションの `cleanup --apply` が成功したあと、PdM はその RETRO の絶対パスだけを対象に `ichy-adr` をインラインで実行する。手順は `ichy-adr` の SKILL.md に従う。他の RETRO は処理しない。子には渡さない。ユーザへの乖離の報告はしない。`残` に乖離の行は書かない。報告するためだけに ADR を読み直さない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。実行に失敗したときは、その失敗を `残` に1行書く。実行したときは、報告の `実行` と `結果` にその結果を書く。モデル行には足さない。
 
 ADR を更新するのは `ichy-adr` である。このスキルの役割には加えない。ユーザが RETRO を ADR へまとめるときは、`ichy-adr` を明示して実行する。
 
-`commit-mode.sh` が `resolved` のときは、そのセッションで PdM が実行した `ichy-adr` が更新した `docs/adr` のファイルも「セッション完了のコミット」に含める。
+`commit-mode.sh` が `resolved` のときは、そのセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイルも「セッション完了のコミット」に含める。
 
 ## セッション完了のコミット
 
@@ -40,11 +40,11 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
   - `振り返り`: `retro` が作成または追記したタイトルの `cleanup --apply` が成功した。`振り返り` が消せたタイトルは解決済み（残0件）とみなす。
   - `state=must-fix` / `question` / `regression` / `unclosed` のとき、retro を起動しなかったとき、retro が失敗したとき、cleanup に進まなかったとき、`cleanup --apply` が失敗したときはコミットしない。他の依頼（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`）でもコミットしない。
 - 対象の控え: `session-scope.sh` は slug の SPEC / REVIEW の引用から `in` を決めるので、`cleanup --apply` のあとでは使えない。`cleanup --apply` を子に渡す直前に、プロジェクトルートで `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` を実行し、`in` 行と `out` 行を控える。控えは `mktemp` で作ったファイルに stdout をそのまま保存する。`振り返り` では、cleanup に渡す slug ごとに実行し、slug ごとに別のファイルへ控える。
-- 対象: 控えた `in` 行のパス、その slug の RETRO（`retro` が返した絶対パス）、同じセッションで PdM が実行した `ichy-adr` が更新した `docs/adr` のファイル。`in` 行のうち `.pistack/sessions/` のセッションファイル自身は、cleanup が消して削除コミットするので外す。`out` 行のパスはコミットせず、報告の `範囲外` に書く（対象に入れた RETRO は書かない）。
+- 対象: 控えた `in` 行のパス、その slug の RETRO（`retro` が返した絶対パス）、同じセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイル。`in` 行のうち `.pistack/sessions/` のセッションファイル自身は、cleanup が消して削除コミットするので外す。`out` 行のパスはコミットせず、報告の `範囲外` に書く（対象に入れた RETRO は書かない）。
 - 複数 slug: `振り返り` で複数 slug を控えるとき、対象はすべての slug の `in` の和集合とする。`範囲外` は、どの slug でも `in` にならなかった `out` のパスだけである。
 - 安全弁: 控えた `in` にセッションファイル以外のパスが1件も無く、`out` に `.pistack/` 以外のパスがあるときはコミットしない。`結果` に `コミット=なし（in に実装の変更が無い）` と書き、`残` に `out` の件数を1行書く。RETRO だけのコミットを成功として報告しない。
 - 時点: `cleanup --apply` の成功のあと、`ichy-adr` を実行したときはそのあとに1回だけコミットする。
-- 手順: プロジェクトルートで `bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" --add <RETRO の絶対パス> [--add <docs/adr のファイル> ...]` を1回実行する。`--scope` は控えたファイルで、slug ごとに1つ渡す。スクリプトは控えから対象、`範囲外`、安全弁を上の規則で決める。そのうえで `git --literal-pathspecs add -A -- <対象>` を実行する。`git --literal-pathspecs diff --cached --quiet -- <対象>` が exit 0（差分なし）ならコミットしない。差分があるときだけ `git --literal-pathspecs commit -m "<件名>" -- <対象>` で1コミットにする。pathspec を literal にするので、`[` `*` `?` を含むパスが範囲外のパスに一致しない。先にステージ済みの範囲外の変更は index に残り、コミットに入らない。対象を付けない `git add -A`、`git commit -a`、`--no-verify` は使わない。
+- 手順: プロジェクトルートで `bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...]` を1回実行する。`--scope` は控えたファイルで、slug ごとに1つ渡す。スクリプトは控えから対象、`範囲外`、安全弁を上の規則で決める。そのうえで `git --literal-pathspecs add -A -- <対象>` を実行する。`git --literal-pathspecs diff --cached --quiet -- <対象>` が exit 0（差分なし）ならコミットしない。差分があるときだけ `git --literal-pathspecs commit -m "<件名>" -- <対象>` で1コミットにする。pathspec を literal にするので、`[` `*` `?` を含むパスが範囲外のパスに一致しない。先にステージ済みの範囲外の変更は index に残り、コミットに入らない。対象を付けない `git add -A`、`git commit -a`、`--no-verify` は使わない。
 - スクリプトの出力: `out` TAB `<パス>` の行が `範囲外` である。`commit=<短いハッシュ>` TAB `<件名>` はコミットした。`commit=none` TAB `reason=no-diff` は差分なし。`commit=none` TAB `reason=no-implementation` TAB `out=<n>` は安全弁で、`残` に書く `out` の件数は n である。exit 0 以外はコミットの失敗である。
 - 件名: 既存の規約に合わせる（例: `feat(ichy-mode): ...` / `fix(ichy-mode): ...` / `docs(ichy): ...`）。件名はそのセッションの内容を短く表す日本語にする。
 - 失敗: コミットが失敗したとき（フックの失敗を含む）は成功として報告しない。`残` に1行書く。`--no-verify` で通さない。
@@ -52,15 +52,15 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
 
 ## モデルとホスト
 
-子（実装者・レビューワ）のモデルの族と provider は `ichy-setup` のロール設定に従う。ロールにプール（候補の列）があれば、子を起動するたびに、その列の中から難易度で1件を選ぶ（列の外は選ばない。同程度の強さならサブスクの要素を選ぶ。判断が付かないときは先頭）。エフォートは保存値を既定にし、子を起動する手順でその起動だけ替える。解決の優先順と、ホストごとのフィールド名と、選んだエフォートの渡し方は `HOSTS.md` を見る。
+子（実装者・レビューワ）のモデルは、`ichy-setup` が設定するホストごとの「利用可能なモデルの一覧」1本から選ぶ。ロールごとのモデル設定は無い。子を起動するたびに、一覧をその子のロールの強さの幅で絞り、その中から難易度で1件を選ぶ（一覧の外は選ばない。同程度の強さならサブスクの要素を選ぶ。判断が付かないときは絞った結果の先頭）。一覧が空か未設定なら、子は全員このプロセス（PdM）のモデルを継承する。エフォートも子を起動するたびに判断する（判断が付かないときは開始時エフォート）。解決の優先順と、ホストごとのフィールド名と、選んだ値の渡し方は `HOSTS.md` を見る。
 
-- ロール対応: `execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。PdM はこのプロセス自身で、ロールではない。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
-- 設定の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
-- 設定は1つの `pistack/models.conf`。`ichy-setup` がどのセクションに書くかは `HOSTS.md` のモデル解決の優先順に従う。
-- 強さの幅: このプロセス（PdM）のモデルをセッションの基準点とする。子のロールごとに、基準から見た強さの下限と上限を `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で持つ。既定は `reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`。フロンティアか非フロンティアかで区分けしない。幅と基準は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` で読む（`apply=no` なら幅を適用しない）。保存先と基準モデルの取り方は `HOSTS.md` の「PdM 基準の強さの幅」に従う。
+- ロール対応（強さの幅を選ぶためだけに使う）: `execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。PdM はこのプロセス自身で、ロールではない。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
+- 一覧の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。子を起動するたびに読む一覧は `bash <ichy-setup-dir>/scripts/ichy-models.sh list`（選択中ホストの一覧。未設定は exit 1）。
+- 設定は1つの `pistack/models.conf`。書式は v1（`version=1`）で、`version=1` が無い旧形式 v0 は読まれない。旧形式の一覧は ichy-setup で v1 として作り直す。ホストごとのセクションとキーは `HOSTS.md` のモデル解決の優先順に従う。
+- 強さの幅: このプロセス（PdM）のモデルをセッションの基準点とする。子のロールごとに、基準から見た強さの下限と上限を `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で持つ。幅は既定値に固定で、設定しない。`reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`。フロンティアか非フロンティアかで区分けしない。幅と基準は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` で読む（`apply=no` なら幅を適用しない）。保存先と基準モデルの取り方は `HOSTS.md` の「PdM 基準の強さの幅」に従う。
 - PdM 自身のモデルは設定項目ではない（`models.conf` に `pdm` は無い）。実行中に変えられず、強さの基準は開始時のスナップショットだけである。
 
-1ステップの起動先は1つだけ決める。同じステップで複数ホストは使わない。起動先・子の種別・`model` の決め方は `HOSTS.md` に従う。モデルは、ロールにプールがあればその列から難易度で1件を選ぶ。エフォートは、子を起動する手順の判断で、その起動に限り替える。
+1ステップの起動先は1つだけ決める。同じステップで複数ホストは使わない。起動先・子の種別・`model` の決め方は `HOSTS.md` に従う。モデルは、一覧があれば、強さの幅で絞った中から難易度で1件を選ぶ。エフォートは、子を起動する手順の判断で、その起動ごとに決める。
 
 `<skill-dir>` は、親が読んでいるこの ichy-mode の SKILL.md から解決する。ワーカーの SKILL.md は同じ `skills/<name>/SKILL.md` で、その絶対パスを子に渡す。子にホームディレクトリを探させない。
 
@@ -114,11 +114,13 @@ stdout は `baseline=` / `effort=` / `apply=` / `snapshot=` の行である。`a
 ```bash
 ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/pdm-baseline.sh show
 ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>
-ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role <role> --entries "<列>" --label "<要素>=<ラベル>" ...
+ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role <role> --entries "<一覧>" --label "<要素>=<ラベル>" ...
 ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback.sh select ... --strength "<要素>=<ラベル>" ...
 ```
 
-`arena.sh prepare` / `pick-judge` は `--parent` が無いときだけスナップショットの `baseline` を親にする（`--parent` を付ければ読まない）。`candidates` は読まない。その前に行う `range implementer` と `strength-range.sh filter --role implementer --count 3` に同じ前置を付ける。強さの幅を読むときは `ichy-models.sh range <role>` がこのスナップショットだけを使う（`HOSTS.md`「PdM 基準の強さの幅」）。
+`effort=` の値（`range` の `baseline_effort=`）は、子のエフォートの判断が付かないときの既定である。
+
+`arena.sh prepare` / `pick-judge` は `--parent` が無いときだけスナップショットの `baseline` を親にする（`--parent` を付ければ読まない）。`candidates` は読まない。その前に行う `range implementer` / `range reviewer` と `strength-range.sh filter --role implementer` / `strength-range.sh filter --role reviewer` に同じ前置を付ける。強さの幅を読むときは `ichy-models.sh range <role>` がこのスナップショットだけを使う（`HOSTS.md`「PdM 基準の強さの幅」）。
 
 ## 選択肢の提示
 
@@ -241,12 +243,12 @@ ASK の行も振り返り対象も0件の `no open session` では、番号付�
    - レビュータイトルを1つ決める。`振り返り` のレビュータイトルは `振り返り` で固定する。再開ファイルの `title` も、序盤ゲートのタイトルも、依頼の主題の短縮も使わない。それ以外は、再開するファイルのフロントマター `title` があれば、それを使う。変えない。無ければ、序盤ゲートで決めたタイトルを使う。それも無ければ依頼の主題を短く表す（例: `ログイン機能レビュー`）。ユーザが指定したらそれを使う。`execute` に渡す仕様タイトルと揃える。
 3. **サブエージェントを起動する**
    - ホスト判定・子の起動方法・`model` の渡し方は `HOSTS.md` に従う。同じステップで複数ホストは使わない。ホスト判定は、最初の子を起動する前に `bash <ichy-setup-dir>/scripts/ichy-models.sh host` を1回実行し、その1行の出力を使う（`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パス）。env の表を手で評価しない。
-   - 子を起動するとき、保存されたエフォートがあっても、その起動に固定しない。保存値は、その子として普通の難易度のときの既定である。対象は `execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけである。ロール名だけではエフォートを決めない。その起動の中身で親が難易度を判断し、エフォートだけを選ぶ。モデルの族と provider は変えない（プールの列の中から選ぶ場合を除く）。`models.conf` は書き換えない。
-   - 子を起動する直前に、ロールのプールを読む（列の読み方、列の要素、ホストごとの渡し方は `HOSTS.md` の「難易度でプールから選ぶ」）。列があれば、その列の中から、この起動の難易度で1件を選ぶ。判断が付かないとき、または列を読めないときは先頭（保存値）を使う。列の外のモデルは選ばない。列が無いロールは単一値を使う。`pdm` は列を持たない。選んだ1件を、その起動に渡す値にする。エフォートは、次の項目の規則で、この起動ごとに選ぶ。
-   - 強さの幅: 列があるとき、選ぶ前に `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` を読む。`apply=yes` なら、列の各要素に基準（`baseline=`）から見たラベル（`weaker` / `same` / `stronger`）を付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role <role> --entries "<列>" --label "<要素>=<ラベル>" ...` を実行する。その出力の中から、難易度とサブスク優先で1件を選ぶ。範囲内の要素が無いときは、スクリプトが基準点に最も近い要素を出す（範囲外でも選んで起動を続ける）。ラベルは親の判断であり、強さの順序表は作らない。判断が付かない要素にはラベルを付けない（範囲内として残る）。`apply=no`、またはスクリプトが 0 以外で終わったときは、幅を使わず従来どおり選ぶ。
-   - サブスク優先: 列の中から選ぶとき、同程度の強さならサブスクの要素を選ぶ。要素の課金種別は、その provider を `bash <skill-dir>/scripts/model-billing.sh <provider>` に渡して得る（stdout の1行が `subscription` か `payg`）。強さと難易度は親が判断する。スクリプトは課金種別だけを返し、強さの順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。判断が付かないとき、または列を読めないときは先頭（保存値）を使う。`model-billing.sh` が 0 以外で終わったときは、課金種別を使わず従来どおり選ぶ（難易度だけ。付かなければ先頭）。全ホスト共通の規則である。課金種別の推定と、slug の列の扱いは `HOSTS.md` の「難易度でプールから選ぶ」に従う。
-   - 明らかに軽い子は下げる。明らかに重い子は、`high` を上限に、そのモデルが持つ段の範囲で上げる。判断が付かないときは保存値にする。何段動かすかの表は作らない。親の判断である。例は判断を消さない。軽い例は、ドライランだけの cleanup、箇所が明らかな小さい fix、差分が小さい再レビュー、短いセッションの retro である。重い例は、新規の仕様と実装、広い差分のレビュー、同じ指摘が残った再修正、ホスト差分とスクリプトとテストにまたがる変更である。
-   - 使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は、保存されていない限り親が選ばない。親が選ぶ段の上限は `high` である。`xhigh` と `max` は選ばない。保存値が `xhigh` または `max` でも、その起動では `high` を選ぶ。解決したモデルにエフォートの段が無いとき（継承、または段の無いモデル名）は、族を推測して名前を作らない。そのまま起動する。末尾の `fast` はエフォートではない。エフォートは `fast` の直前のトークンであり、`fast` は残す。選んだ値の渡し方は `HOSTS.md` に従う。
+   - 子を起動するとき、エフォートはその起動の中身で親が判断して選ぶ。エフォートは設定に保存しない。対象は `execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけである。ロール名だけではエフォートを決めない。モデルの族と provider は変えない（一覧の中から選ぶ場合を除く）。`models.conf` は書き換えない。
+   - 子を起動する直前に、`bash <ichy-setup-dir>/scripts/ichy-models.sh list` で一覧を読む（一覧の要素とホストごとの渡し方は `HOSTS.md` の「難易度で一覧から選ぶ」）。一覧があれば、次の項目の強さの幅で絞った中から、この起動の難易度で1件を選ぶ。判断が付かないときは絞った結果の先頭を使う。一覧の外のモデルは選ばない。一覧が無い（exit 1）、または読めないときは、モデルを渡さず親を継承する。`pdm` は一覧から選ばない。選んだ1件を、その起動に渡す値にする。エフォートは、下の項目の規則で、この起動ごとに選ぶ。
+   - 強さの幅: 一覧があるとき、選ぶ前に `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` を読む。`apply=yes` なら、一覧の各要素に基準（`baseline=`）から見たラベル（`weaker` / `same` / `stronger`）を付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role <role> --entries "<一覧>" --label "<要素>=<ラベル>" ...` を実行する。その出力の中から、難易度とサブスク優先で1件を選ぶ。範囲内の要素が無いときは、スクリプトが基準点に最も近い要素を出す（範囲外でも選んで起動を続ける）。ラベルは親の判断であり、強さの順序表は作らない。判断が付かない要素にはラベルを付けない（範囲内として残る）。`apply=no`、またはスクリプトが 0 以外で終わったときは、幅を使わず一覧から選ぶ。
+   - サブスク優先: 一覧の中から選ぶとき、同程度の強さならサブスクの要素を選ぶ。要素の課金種別は、その provider を `bash <skill-dir>/scripts/model-billing.sh <provider>` に渡して得る（stdout の1行が `subscription` か `payg`）。強さと難易度は親が判断する。スクリプトは課金種別だけを返し、強さの順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。判断が付かないときは絞った結果の先頭を使う。`model-billing.sh` が 0 以外で終わったときは、課金種別を使わず従来どおり選ぶ（難易度だけ。付かなければ先頭）。全ホスト共通の規則である。課金種別の推定と、slug の一覧の扱いは `HOSTS.md` の「難易度で一覧から選ぶ」に従う。
+   - 明らかに軽い子は下げる。明らかに重い子は、`high` を上限に、そのモデルが持つ段の範囲で上げる。判断が付かないときは開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）にする。開始時エフォートも無ければ、エフォートを渡さない。開始時エフォートを使う起動の渡し方（開始時が `off` なら、実行中に変わった親の段も渡さない）は `HOSTS.md` の「子起動時のエフォート」に従う。何段動かすかの表は作らない。親の判断である。例は判断を消さない。軽い例は、ドライランだけの cleanup、箇所が明らかな小さい fix、差分が小さい再レビュー、短いセッションの retro である。重い例は、新規の仕様と実装、広い差分のレビュー、同じ指摘が残った再修正、ホスト差分とスクリプトとテストにまたがる変更である。
+   - 使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は親が選ばない。親が選ぶ段の上限は `high` である。`xhigh` と `max` は選ばない。開始時エフォートが `xhigh` または `max` でも、その起動では `high` を選ぶ。解決したモデルにエフォートの段が無いとき（継承、または段の無いモデル名）は、族を推測して名前を作らない。そのまま起動する。末尾の `fast` はエフォートではない。エフォートは `fast` の直前のトークンであり、`fast` は残す。選んだ値の渡し方は `HOSTS.md` に従う。
    - そのステップを起動する直前に、自分でやるかを判断する。依頼は権限であり、必ず自分でやる義務ではない。判断の対象は、そのステップだけである。ロール名だけでは決めない。難易度の見方は、上のエフォート判断と同じである。自分でやった方が効率的なら、ユーザに確認せず自分でやる。上の軽い例は、自分でやってよい側の例である。上の重い例は、子に渡す側の例である。何段動かすかの表は作らない。判断が付かないときは子に渡す。ユーザへの確認は、この自分でやるかどうかの判断にはしない。自分でやったステップは子を起動しない。自分でやるときも、そのステップの子が作る成果物と完了条件に従う。ループの起動条件（must-fix、retro、cleanup）は変えない。子を起動するときのエフォート選択は残す。前提不足で子を起動できないときは、この判断をせず、失敗時の代行禁止に従う。
    - そのセッションで最初に子を起動する直前の一文は、下の「席を外せる一言」に従う。
    - 子を起動する直前ごとに、下の「委譲の一言」を1文ユーザへ出す。担当ロール、ステップ、その起動の provider・model・エフォートを含める。値の取り方は「委譲の一言」の節と `HOSTS.md` に従う。
@@ -389,7 +391,7 @@ ASK が無い resume、題名の無い `続き`、`choose` の選択後の resum
 PdM 自身が行うステップ（子を起動しない）では出さない。打ち切り、`choose` の停止、子を起動せずに止まる場合も出さない。
 
 一文に入れるのは、担当ロール名（`implementer` / `reviewer` / `techlead` / `staff`）、ステップ名（`execute` / `review` / `fix` / `retro` / `cleanup`）、その起動の provider・model・エフォートである。
-値は、その起動に実際に渡す値である。報告のモデル行と同じ書式（`<provider>/<model> <effort>`、model が空なら `inherit`、effort が空なら付けない）と、同じ取り方に従う。取り方の正本は `HOSTS.md` の「サブエージェントのモデル表示」の「委譲の一言」である。保存値ではなく、その起動でエフォートを替えたあとの値である。子が自分で書いたモデルは使わない。
+値は、その起動に実際に渡す値である。報告のモデル行と同じ書式（`<provider>/<model> <effort>`、model が空なら `inherit`、effort が空なら付けない）と、同じ取り方に従う。取り方の正本は `HOSTS.md` の「サブエージェントのモデル表示」の「委譲の一言」である。一覧の値そのものではなく、その起動で選んだモデルとエフォートである。子が自分で書いたモデルは使わない。
 文言は固定しない。PdM がその場で1文にする。
 この一文は、最終の12行報告には入れない。
 
@@ -462,23 +464,23 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 
 ## arena
 
-回帰（`regression`）で周を止める前に、候補を並列に実装させ、1回だけ判定して統合する。参考元は pstack の arena（Frame / Fan out / Cross-judge / Pick / Graft / Verify）。候補の列と判定者はプールから取る。arena 専用の設定行は作らない。
+回帰（`regression`）で周を止める前に、候補を並列に実装させ、1回だけ判定して統合する。参考元は pstack の arena（Frame / Fan out / Cross-judge / Pick / Graft / Verify）。候補と判定者はホストの一覧から取る。arena 専用の設定行は作らない。
 
 - **発動**: `review`（初回または再レビュー）の最新 REVIEW に `--regression` が1件以上ある周。PdM がタスク内容から最初から arena を指示してもよい（その場合は、最初の `execute` のあとの回帰の周で行うのと同じ手順を、新規実装に対して行う）。
-- **不発**（人に返して止める）: `arena.sh pick-judge` が exit 3（親と別 provider の reviewer が無い）、または `arena.sh prepare` が exit 1（implementer のプールが2件未満）。このときは従来どおり回帰で止める。
+- **不発**（人に返して止める）: `arena.sh pick-judge` が exit 3（reviewer の幅に入った要素が無い、またはその中に親と別 provider が無い）、または `arena.sh prepare` が exit 1（一覧が2件未満、または implementer の幅に入った要素が2件未満）。このときは従来どおり回帰で止める。
 - **手順**（PdM が順に実行する。`<skill-dir>` はこのスキル）:
-  0. `bash <skill-dir>/scripts/arena.sh pick-judge`。exit 3 なら ARENA も worktree も作らず、回帰で人に返して止める。
+  0. judge の元を決める。`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range reviewer` が `apply=yes` なら、一覧の各要素にラベルを付けて `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role reviewer --entries "<一覧>" --label "<要素>=<ラベル>" ...` を実行する。stderr が `strength-range: mode=in-range` のときだけ、その出力をカンマでつないだ列を `<judge-from>` とする。`mode=nearest`（範囲内が1件も無い）やスクリプトが 0 以外のときは、`<judge-from>` を空にして `--judge-from ""` を渡す（`arena.sh` は空の列を exit 3 にする。一覧全体には戻らない）。`--judge-from` を省いて一覧全体から選ぶのは `apply=no`（基準が無い）ときだけである。`bash <skill-dir>/scripts/arena.sh pick-judge [--judge-from "<judge-from>"]`。exit 3 なら ARENA も worktree も作らず、回帰で人に返して止める。
   1. `bash <skill-dir>/scripts/new-arena-file.sh --session <同じ slug の最新 SPEC か REVIEW の絶対パス>`。出力は ARENA の絶対パス。
-  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd> [--pick "<要素>,<要素>[,<要素>]"]`。候補の選び方は子起動と同じサブスク優先に従う。implementer のプールにサブスクと payg の要素が混ざるときだけ（課金種別の決め方は `HOSTS.md`）、先頭3件のうち payg の要素を、列の残りにある同程度の強さのサブスクの要素に入れ替え、その順で `--pick` に渡す（件数は先頭から取る件数と同じ）。混ざらないとき、同程度のサブスクが無いとき、判断が付かないとき、列を読めないときは `--pick` を省く（先頭3件）。強さの幅は候補にも適用する。`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` が `apply=yes` なら、implementer の列の各要素にラベルを付けて `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role implementer --count 3 --entries "<列>" --label "<要素>=<ラベル>" ...` を実行し、その出力を候補の起点にする（範囲内を先に、足りない分は基準点に近い順）。`arena.sh prepare` は `--parent` を付けないとき（`HOSTS.md` の arena 手順）だけ `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する。前置も `--parent` も無いと親の slug が決まらず exit 3 になる。出力が先頭3件と違えば、サブスク優先の入れ替えを済ませた順で `--pick` に渡す。judge は従来どおり（親と別 provider が優先）。`run=<dir>` を出す（候補の worktree とブランチを作る。作る前に候補の列と judge を確かめる）。exit 1 なら、ARENA の `status: running` を `status: skipped` に書き換えて、回帰で人に返して止める（候補は無いので finish は不要）。
-  3. `bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>`。techlead が1回、ルーブリック（3〜6項目）を ARENA の `## Frame` に書く。
-  4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>`。候補（手順 2 で決めた最大3件。`--pick` が無ければプールの先頭から）を並列に起動し、全部が終わるまで待つ。候補ごとの `status` が出る。**候補の1件でも `status` が 0 でないとき（exit 非0 を含む）は、6 と 7 を行わず、`collect`（5）と `finish`（8）だけ行って、回帰で人に返して止める**（FR-015: 候補が揃わない）。
+  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd> [--judge-from "<judge-from>"] [--pick "<要素>,<要素>[,<要素>]"]`。候補は一覧を implementer の幅で絞った最大3件である。幅の外の要素で件数を埋めない。`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` が `apply=yes` なら、一覧の各要素にラベルを付けて `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role implementer --entries "<一覧>" --label "<要素>=<ラベル>" ...` を実行する（`--count` は付けない。`--count` は範囲内が足りないと幅の外で埋める）。stderr が `strength-range: mode=in-range` のときだけ、その出力の先頭3件を候補の起点にする。`mode=nearest`（範囲内が1件も無い）やスクリプトが 0 以外のときは `--pick ""`（空。exit 1 で不発）を渡す。候補の選び方は子起動と同じサブスク優先に従う。起点にサブスクと payg の要素が混ざるときだけ（課金種別の決め方は `HOSTS.md`）、payg の要素を、一覧の残りにある同程度の強さで implementer の幅に入るサブスクの要素に入れ替える。その順で `--pick` に渡す（件数は2件以上 `min(3, 一覧の件数)` 以下。起点が1件なら1件のまま渡し、`prepare` が exit 1 で不発にする）。`apply=yes` で強さの判断が付かない要素は、ラベルを付けずに `filter` に渡す（範囲内として残る）。課金種別の判断が付かないときは、起点を入れ替えずにそのまま `--pick` に渡す。一覧を読めないときは `--pick ""`（空。exit 1 で不発）を渡す。`--pick` を省いて一覧の先頭3件を使うのは、`apply=no` のときと、渡す列が一覧の先頭3件と完全に一致するときだけである。`--judge-from` は手順 0 と同じ列を渡す。`arena.sh prepare` は `--parent` を付けないとき（`HOSTS.md` の arena 手順）だけ `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する。前置も `--parent` も無いと親の slug が決まらず exit 3 になる。judge は親と別 provider が優先で、`prepare` が選んだ judge を run dir に残し、手順 6 がそれを使う。`run=<dir>` を出す（候補の worktree とブランチを作る。作る前に候補の列と judge を確かめる）。exit 1 なら、ARENA の `status: running` を `status: skipped` に書き換えて、回帰で人に返して止める（候補は無いので finish は不要）。
+  3. `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>`。techlead が1回、ルーブリック（3〜6項目）を ARENA の `## Frame` に書く。モデルは、通常の子の起動と同じく一覧を techlead の幅で絞って選んだ1件を、この1回だけ渡す（一覧が無ければ渡さない）。段は、この起動の判断で選んだ値を渡す。渡さなければ `arena.sh` が開始時エフォート（`baseline_effort=`。`xhigh` / `max` は `high`）を使う。モデルと段の渡し方は `HOSTS.md` の「arena」の節に従う。
+  4. `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス> [--efforts "<段>,<段>[,<段>]"]`。候補（手順 2 で決めた最大3件。`--pick` が無ければ一覧の先頭から）を並列に起動し、全部が終わるまで待つ。`--efforts` は候補の順に、候補ごとに判断した段を並べる（判断が付かない候補は空にする）。空の候補と `--efforts` を省いたときは開始時エフォートを使い、上限 `high` を掛ける。候補ごとの `status` が出る。**候補の1件でも `status` が 0 でないとき（exit 非0 を含む）は、6 と 7 を行わず、`collect`（5）と `finish`（8）だけ行って、回帰で人に返して止める**（FR-015: 候補が揃わない）。
   5. `bash <skill-dir>/scripts/arena.sh collect --run <dir>`。候補ごとの変更を `c<n>.patch` に書く（HEAD ではなく、prepare で記録したベース commit との差分。候補がコミットしても取りこぼさない）。
-  6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <タイトル>`。親と別 provider の reviewer が1回、採点と base の推薦を ARENA の `## ジャッジ` に書く（REVIEW は作らない）。
-  7. `bash <skill-dir>/scripts/arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル>`。implementer が1回、統合役として主作業ツリーで候補の良い部分を寄せ集める。結果は未コミットの変更として残り、統合ノートは `## 統合`、検証は `## 検証と残回帰` に書く。
+  6. `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <タイトル>`。モデルは `prepare` が残した judge である（PdM は渡さない）。段は手順 3 と同じ。親と別 provider の reviewer が1回、採点と base の推薦を ARENA の `## ジャッジ` に書く（REVIEW は作らない）。
+  7. `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル>`。モデルは一覧を implementer の幅で絞って選んだ1件を、この1回だけ渡す（一覧が無ければ渡さない）。段は手順 3 と同じ。implementer が1回、統合役として主作業ツリーで候補の良い部分を寄せ集める。結果は未コミットの変更として残り、統合ノートは `## 統合`、検証は `## 検証と残回帰` に書く。
   8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`。候補の diff stat とパッチを ARENA の `## 候補差分` に記録し、候補の worktree とブランチを消す。手順の途中で失敗したときも、候補が残らないように `finish` を最後に実行する。
   9. 同じタイトルで `review`（再レビュー）。
 - **ホスト**: 候補の列、judge の選び方、子の起動の仕方はホストごとに違う。`HOSTS.md` の「arena」の節に従う。子を起動する手順 3〜7 は、そこに書かれた手順に置き換わる（0 と 2 には `--parent` を足す）。起動しないホストでは arena を始めず、回帰で人に返す。
-- **子の扱い**: arena の子（frame / judge / graft / 候補）も、起動の直前に「委譲の一言」を出す。エフォートは起動ごとの判断に従う（`ichy-setup` の保存値が既定）。子は RETRO / REVIEW / SPEC を作らない。成果物は各子の指示した節と、主作業ツリーの変更だけである。
+- **子の扱い**: arena の子（frame / judge / graft / 候補）も、起動の直前に「委譲の一言」を出す。エフォートは起動ごとの判断に従う（判断が付かないときは開始時エフォート）。子は RETRO / REVIEW / SPEC を作らない。成果物は各子の指示した節と、主作業ツリーの変更だけである。
 - **結果**:
   - 再レビューの `--regression` が0件のとき、通常ループに戻る（`--must-fix` の規則と retro / cleanup は従来どおり）。
   - 1件以上残るとき、REVIEW は `partial` のまま、regression は残したまま、regression の ID とタイトルを残に書いて人に返して止める。retro も cleanup も起動しない。ARENA は残る（統合ノートと候補差分の記録）。
@@ -516,13 +518,13 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 
 ## 利用上限
 
-子が利用上限で終了したとき、代替列が設定されていれば、PdM が次の候補を1つ選んで同じ子を再起動する。利用上限とは、終了コードが 5 で、かつ stderr に `dispatch: usage limit` があるときだけである。終了コードが 5 でもその行が無ければ、子の失敗であり、再起動しない。検出、代替列、選出は HOSTS.md の「利用上限」を見る。代替列でも、価格で同程度と判定される候補のうちサブスクを先に採る。この判定は選出のスクリプトが行い、PdM は課金種別を自分で判定しない。強さの幅も代替列に適用する。そのロールの `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` が `apply=yes` なら、PdM は代替列の各要素（`inherit` を含めてよい）に基準から見たラベルを付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback.sh select ...` を呼び、`select` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける。範囲外の候補はスクリプトが飛ばし、範囲内で採れる候補が無いときは、範囲外の候補を基準点に近い順に試して、範囲外でも選んで起動を続ける。
+子が利用上限で終了したとき、一覧が設定されていれば、PdM が同じ一覧から次の候補を1つ選んで同じ子を再起動する。利用上限とは、終了コードが 5 で、かつ stderr に `dispatch: usage limit` があるときだけである。終了コードが 5 でもその行が無ければ、子の失敗であり、再起動しない。検出、候補、選出は HOSTS.md の「利用上限」を見る。候補は一覧から失敗したモデルを除いたもので、最後は暗黙の inherit（親の継承）である。代替でも、価格で同程度と判定される候補のうちサブスクを先に採る。この判定は選出のスクリプトが行い、PdM は課金種別を自分で判定しない。強さの幅も代替に適用する。そのロールの `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` が `apply=yes` なら、PdM は一覧の各要素（`inherit` を含めてよい）に基準から見たラベルを付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback.sh select ...` を呼び、`select` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける。範囲外の候補はスクリプトが飛ばし、範囲内で採れる候補が無いときは、範囲外の候補を基準点に近い順に試して（距離が同じ候補はまとめ、その中でサブスクを先に採る）、範囲外でも選んで起動を続ける。
 
-代替列が未設定なら何もしない。終了は通常の子の失敗として扱う。
+一覧が未設定なら何もしない。終了は通常の子の失敗として扱う。
 
-選出に渡す `--resolved-*` は親の provider と model である。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model である。ロールの model が具体値ならそれを使い、provider も具体値ならそれを使う（未設定または inherit なら空）。ロールの model が未設定または inherit なら親を使う。`--failed-*` は、失敗した起動に実際に渡した provider と model である。空のときは、この解決値を失敗したモデルとして扱う。解決した provider と model が失敗モデルと両方一致するときは、再起動しない。
+選出に渡す `--resolved-*` は親の provider と model である。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model であり、常に親である（ロールのモデル設定は無い）。`--failed-*` は、失敗した起動に実際に渡した provider と model である。空のときは、この解決値を失敗したモデルとして扱う。解決した provider と model が失敗モデルと両方一致するときは、再起動しない。その組がこの起動列で既に失敗しているとき（state か `--exclude` で除外済み）も、再起動しない。
 
-再起動は代替列の候補ごとに1回である。選出が 0 以外を返したときは再起動しない。4 は候補なしの正常な停止である。1、2、3 は失敗であり、stderr を報告して止まる。列を尽きたときも、それ以上再起動しない。子の失敗として報告して止まる。
+再起動は候補ごとに1回である。選出が 0 以外を返したときは再起動しない。4 は候補なしの正常な停止である。1、2、3 は失敗であり、stderr を報告して止まる。列を尽きたときも、それ以上再起動しない。子の失敗として報告して止まる。
 
 この回数は、序盤ゲートの「同じ子を1回だけ再起動」とは別である。そちらの回数は消費しない。序盤ゲートの再起動も、この回数を消費しない。
 
@@ -544,7 +546,7 @@ review と fix の最大3周には数えない。
 | 前提不足（子を起動できない） | **PdM がこのプロセスで代行しない**。環境を直すかユーザに返す |
 | ネスト起動 | PdM の呼び方が誤り。1段だけに直す |
 | タイムアウト | 部分的なレポートを確認し、再実行するかユーザに判断を返す |
-| 利用上限 | stderr に `dispatch: usage limit` があるときだけ「利用上限」に従う。行が無ければ再起動しない。代替列が無ければ通常の失敗として止まる。勝手にモデルを選ばない |
+| 利用上限 | stderr に `dispatch: usage limit` があるときだけ「利用上限」に従う。行が無ければ再起動しない。一覧が無ければ通常の失敗として止まる。勝手にモデルを選ばない |
 | その他 | 子の stderr tail を1〜3行に要約して報告。勝手にリトライを繰り返さない |
 
 - 前提不足（exit 3、ワーカー定義が揃わない）で子を起動できないときの代行禁止は、起動直前の難易度判断ではない。軽いステップでも、子を起動できないときは自分でやらない。
@@ -562,7 +564,7 @@ review と fix の最大3周には数えない。
 - origin の取得が exit 0 でないあとに子を起動すること。合わせられない作業ツリーを動かすこと。
 - ワーカーに origin を取得させること。分岐したブランチのコミットを捨てて先端に合わせること。
 - `ichy-ask` を子として起動すること。子の起動に `ask` を渡すこと。
-- 子を起動する直前の「委譲の一言」を省くこと。子を起動しないステップで「委譲の一言」を出すこと。委譲の一言に保存値を書くこと、子が自分で書いたモデルを書くこと。
+- 子を起動する直前の「委譲の一言」を省くこと。子を起動しないステップで「委譲の一言」を出すこと。委譲の一言に一覧の値をそのまま書くこと、子が自分で書いたモデルを書くこと。
 - サブエージェントの出力をそのまま貼る、レポートを読まずに「完了」と言う。
 - 子の代わりにテストスイートや検証コマンドを実行して、子の完了を確かめること。子の検証が足りないときに PdM が代行すること。
 - レビュータイトルを途中で変える（セッションが分裂し、`superseded` と採番が壊れる）。
@@ -591,7 +593,7 @@ review と fix の最大3周には数えない。
 - 順序は「依頼 → 結果 → 実行」である。結論を先に読ませ、経過（何を何回動かしたか）はそのあとに置く。
 - 「モデル」は専用の1行である。結果の行に付けない。起動した役割だけを、起動した順に ` / ` でつなぐ。
 - 各値は `<provider>/<model> <effort>` である。model が空なら `inherit` とし、effort があれば空白で続ける。provider が空で model があるときは `inherit/<model>` とする。effort が空なら付けない。
-- 子が自分で書いたモデルは使わない。書くのは保存値ではなく、その起動に実際に渡した値である。値の取り方は HOSTS.md を見る。
+- 子が自分で書いたモデルは使わない。書くのは一覧の値ではなく、その起動に実際に渡した値である。値の取り方は HOSTS.md を見る。
 - 利用上限で代替して再起動したときは、`残` にその事実を1行書く。その行のモデルは、再起動に実際に渡した値である。
 - `結果` の最後に、「セッション完了のコミット」の結果を `コミット=<短いハッシュ 件名 / なし（理由）>` として書く。`resolved` 以外、条件を満たさないとき、差分が無いときは `なし` と理由を書く。失敗したときは `なし` とし、`残` に1行書く。
 - テストと検証の結果は、そのステップの子の要約から引く。PdM が実行したようには書かない。

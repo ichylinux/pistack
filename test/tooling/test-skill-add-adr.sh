@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# スキル追加の手順が README から消え、docs/adr の決定に残っていることを固定する。
+# スキル追加の手順が README から消え、.pistack/adr の決定に残っていることを固定する。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -14,9 +14,9 @@ has() {
   grep -qF -- "$2" "$1" || fail "$1 should mention: $2"
 }
 
-adr="docs/adr/skill-add.md"
+adr=".pistack/adr/skill-add.md"
 readme="README.md"
-index="docs/adr/README.md"
+index=".pistack/adr/README.md"
 
 [[ -f "$adr" ]] || fail "missing $adr"
 has "$adr" 'genre: "スキルの追加"'

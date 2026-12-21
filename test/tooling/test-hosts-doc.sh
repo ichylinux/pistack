@@ -30,8 +30,8 @@ need 'CLAUDECODE' 'the claude host env'
 need 'disallowedTools: Agent' 'the nesting guard'
 need 'ICHY_MODE_CURSOR_MODEL' 'the cursor model env'
 need 'ICHY_MODE_CLAUDE_MODEL' 'the claude model env'
-need 'cursor_model' 'the cursor model field'
-need 'claude_model' 'the claude model field'
+need 'cursor_pool' 'the cursor model list field'
+need 'claude_pool' 'the claude model list field'
 need '~/.claude/skills' 'the claude skills directory'
 need '~/.claude/agents' 'the claude agents directory'
 need '~/.agents/skills' 'the pi skills directory'
@@ -42,7 +42,14 @@ need 'dispatch.sh' 'the pi child spawn'
 need 'Agent' 'the claude child tool'
 need '子のツール集合' 'the child tool set row'
 need '--tools' 'the pi child tool policy'
-need 'ASK Q-003' 'the Q-003 rationale'
+# ネスト禁止の経緯は理由と出典を持ち、セッションのローカル ID（Q-### / R-###）を持たない
+history="$(grep -F -- '- 経緯:' "$DOC" | grep -F 'disallowedTools: Agent' || true)"
+[[ -n "$history" ]] || fail "shared/hosts.md is missing the nesting-guard history"
+[[ "$history" == *'Cursor のパーサ都合'* ]] || fail "the nesting-guard history must keep its reason"
+[[ "$history" == *'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md'* ]] || fail "the nesting-guard history must keep its citation"
+if grep -qE '(^|[^A-Za-z])(Q|R)-[0-9]{3}' "$DOC"; then
+  fail "shared/hosts.md must not hold a session-local question or finding id"
+fi
 need 'ICHY_SETUP_HOST' 'the host override env'
 need 'TERM_PROGRAM' 'the Cursor terminal signal'
 need 'CURSOR_TRACE_ID' 'the Cursor trace env'
@@ -229,7 +236,7 @@ check_spawn_section() { # <file>
   # pi の行は明示 env から書き、[pi] と親の PI_* を続ける（cursor / claude の行と揃える）。
   local pi_line
   pi_line="$(printf '%s\n' "$s" | grep -E '^[[:space:]]*-[[:space:]]*`pi`')"
-  printf '%s\n' "$pi_line" | grep -qF -- 'ICHY_MODE_PROVIDER' || { echo "the pi line must list ICHY_MODE_PROVIDER before [pi]" >&2; return 1; }
+  printf '%s\n' "$pi_line" | grep -qF -- 'ICHY_MODE_PROVIDER' || { echo "the pi line must list ICHY_MODE_PROVIDER" >&2; return 1; }
   printf '%s\n' "$pi_line" | grep -qF -- 'PI_' || { echo "the pi line must fall back to the parent PI_*" >&2; return 1; }
   # 環境不足の規則はツール欠如を含み、pi には掛からないと書く。
   local shortage
@@ -253,7 +260,7 @@ if check_spawn_section "$tmp/no-missing-tool.md" 2>/dev/null; then
 fi
 
 # pi の行から明示 env を消した fixture は FAIL する
-sed 's/モデルは `ICHY_MODE_PROVIDER` \/ `ICHY_MODE_MODEL` \/ `ICHY_MODE_THINKING`、なければ `\[pi\]`/モデルは `[pi]`/' "$DOC" >"$tmp/no-pi-env.md"
+sed 's/モデルは `ICHY_MODE_PROVIDER` \/ `ICHY_MODE_MODEL` \/ `ICHY_MODE_THINKING`（PdM が/モデルは（PdM が/' "$DOC" >"$tmp/no-pi-env.md"
 if check_spawn_section "$tmp/no-pi-env.md" 2>/dev/null; then
   fail "checker accepted a pi line without the explicit model env"
 fi

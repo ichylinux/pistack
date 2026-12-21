@@ -15,7 +15,7 @@
 #   --verbose            Print the argv and the child's stderr tail.
 #   --label <text>       Show <text> instead of the model label in the stderr
 #                        line and the title state (parallel candidates use the
-#                        pool name, e.g. `implementer_pool #1`).
+#                        pool name, e.g. `pool #1`).
 #   --async              Start the child in the background and return at once.
 #                        Prints `dispatch-async: <out_dir>` on stdout and exits 0.
 #                        The child's stdout / stderr go to <out_dir>/stdout and
@@ -29,11 +29,16 @@
 # list, and ICHY_MODE_SUBAGENT=1 so it cannot dispatch another subagent.
 #
 # Model (first match wins): ICHY_MODE_PROVIDER / ICHY_MODE_MODEL /
-# ICHY_MODE_THINKING, then the ichy-setup role config (execute/fix=implementer,
-# a role pool's first usable entry counts as its provider/model (no thinking),
-# review=reviewer, cleanup=staff, retro=techlead), then the parent's PI_PROVIDER / PI_MODEL /
-# PI_REASONING_LEVEL. ICHY_MODE_PI_ARGS appends raw argv (words split, globs not
-# expanded); ICHY_PI overrides pi.
+# ICHY_MODE_THINKING (the PdM passes the entry it picked from the ichy-setup
+# model list and the effort it chose), then the parent's PI_PROVIDER /
+# PI_MODEL. Effort without ICHY_MODE_THINKING: the start effort of the
+# ichy-mode snapshot (`ichy-models.sh range` baseline_effort; xhigh and max
+# become high, off and none pass no level), and only when the snapshot has no
+# start effort, the parent's PI_REASONING_LEVEL. models.conf holds no role settings, so an
+# empty or missing list means the child inherits the parent. cfg_role is the
+# strength-range role of the step (execute/fix=implementer, review=reviewer,
+# cleanup=staff, retro=techlead). ICHY_MODE_PI_ARGS appends raw argv (words
+# split, globs not expanded); ICHY_PI overrides pi.
 #
 # A real run also prints one stderr line before the child starts:
 # `dispatch: model <role> <skill> <label>` (same resolution; inherit when the
@@ -45,9 +50,9 @@
 #
 # Exit: 0 ok / 2 usage / 3 prerequisite missing (pi or the target SKILL.md) /
 #       4 nested dispatch / 5 usage limit / 124 timeout / otherwise the child.
-# Usage limit is exit 5 only when the role fallback is set and readable and
-# the child stderr matches a terminal pattern. stderr then gains
-# `dispatch: usage limit`. An unset or unreadable fallback keeps the child
+# Usage limit is exit 5 only when the [pi] model list (pool) is set and
+# readable and the child stderr matches a terminal pattern. stderr then gains
+# `dispatch: usage limit`. An unset or unreadable list keeps the child
 # status. 0 and 124 stay even when the pattern matches. Any other child
 # status, including 2, 3, 4, and 5, can become 5. Exit 5 without that line
 # is the child's own failure.
@@ -82,7 +87,7 @@ fi
 trap remove_dispatch_snapshot EXIT
 
 usage() {
-  sed -n '2,49p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  sed -n '2,55p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
 }
 
 # Dispatch is flat: a subagent may not start another one.
@@ -205,7 +210,7 @@ case "$role" in
     ;;
 esac
 
-# Map the dispatch role onto an ichy-setup role for model settings.
+# Map the dispatch role onto the role whose strength range applies.
 case "$role" in
   execute | fix) cfg_role="implementer" ;;
   retro) cfg_role="techlead" ;;
@@ -239,12 +244,12 @@ skill_dir="$skills_root/$skill"
   exit 3
 }
 
-# ichy-setup is optional: a missing script simply means no role config.
+# ichy-setup is optional: a missing script simply means no model list.
 models_sh="$script_dir/../../ichy-setup/scripts/ichy-models.sh"
-config_get() { # <role> <field>; prints the value, fails when unset
+config_get() { # <field>; prints the value, fails when unset
   local out
   [[ -x "$models_sh" ]] || return 1
-  if ! out="$("$models_sh" get "$1" "$2" 2>/dev/null)"; then
+  if ! out="$("$models_sh" get "$1" 2>/dev/null)"; then
     return 1
   fi
   [[ -n "$out" ]] || return 1
@@ -319,18 +324,12 @@ args=(--mode text --print --no-session --no-mcp --no-approve --no-skills)
 args+=(--append-system-prompt "$sys_prompt")
 args+=(--tools "read,bash,edit,write,grep,find,ls")
 
-# precedence: explicit ICHY_MODE_* > ichy-setup role config > inherited PI_*
+# precedence: explicit ICHY_MODE_* > inherited PI_*
 provider=""
 model=""
 if [[ -n "${ICHY_MODE_MODEL:-}" ]]; then
   provider="${ICHY_MODE_PROVIDER:-}"
   model="$ICHY_MODE_MODEL"
-elif model="$(config_get "$cfg_role" model)"; then
-  if [[ -n "${ICHY_MODE_PROVIDER:-}" ]]; then
-    provider="$ICHY_MODE_PROVIDER"
-  else
-    provider="$(config_get "$cfg_role" provider || true)"
-  fi
 elif [[ -n "${PI_MODEL:-}" ]]; then
   if [[ -n "${ICHY_MODE_PROVIDER:-}" ]]; then
     provider="$ICHY_MODE_PROVIDER"
@@ -351,12 +350,21 @@ if [[ -n "$model" ]]; then
   fi
   args+=(--model "$model")
 fi
+# The start effort recorded by the ichy-mode snapshot (empty without one).
+start_effort() {
+  [[ -f "$models_sh" ]] || return 0
+  bash "$models_sh" range implementer 2>/dev/null | sed -n 's/^baseline_effort=//p' | head -n1 || true
+}
+
 thinking="${ICHY_MODE_THINKING:-}"
 if [[ -z "$thinking" ]]; then
-  thinking="$(config_get "$cfg_role" thinking || true)"
-fi
-if [[ -z "$thinking" && -n "${PI_REASONING_LEVEL:-}" ]]; then
-  thinking="$PI_REASONING_LEVEL"
+  start="$(start_effort)"
+  case "$start" in
+    "") thinking="${PI_REASONING_LEVEL:-}" ;;
+    off | none) thinking="" ;;
+    xhigh | max) thinking="high" ;;
+    *) thinking="$start" ;;
+  esac
 fi
 if [[ -n "$thinking" ]]; then
   args+=(--thinking "$thinking")
@@ -606,8 +614,8 @@ if [[ -f "$marker" ]]; then
 fi
 
 # A usage limit is exit 5 plus the stderr line `dispatch: usage limit`.
-# That happens only when this role has a readable fallback list and the
-# child stderr matches a terminal pattern. An unset or unreadable list
+# That happens only when the [pi] model list is readable (the restart picks
+# from it) and the child stderr matches a terminal pattern. An unset or unreadable list
 # keeps the child status. 0 and 124 are never rewritten. Any other child
 # status, including 2, 3, 4, and 5, can become 5. Exit 5 without the line
 # is the child's own failure, not a usage limit.
@@ -616,12 +624,9 @@ subscription_rate_limit=0
 if [[ "$status" -ne 0 && "$status" -ne 124 && -s "$stderr_file" ]]; then
   quota_sh="$script_dir/quota-fallback.sh"
   if [[ -f "$quota_sh" ]]; then
-    fb="$(config_get "$cfg_role" fallback || true)"
+    fb="$(config_get pool || true)"
     if [[ -n "$fb" ]]; then
       match_provider="$provider"
-      if [[ -z "$match_provider" ]]; then
-        match_provider="$(config_get "$cfg_role" provider || true)"
-      fi
       set +e
       match_kind="$(bash "$quota_sh" match --file "$stderr_file" \
         --failed-provider "$match_provider" --emit-kind 2>/dev/null)"

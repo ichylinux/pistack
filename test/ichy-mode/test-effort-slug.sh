@@ -164,10 +164,10 @@ skill_body="$(cat "$skill_doc")"
 for needle in \
   'execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけ' \
   'ロール名だけではエフォートを決めない' \
-  '普通の難易度のときの既定' \
+  'エフォートは設定に保存しない' \
   '明らかに軽い子は下げる' \
   'そのモデルが持つ段の範囲で上げる' \
-  '判断が付かないときは保存値' \
+  '判断が付かないときは開始時エフォート' \
   '何段動かすかの表は作らない' \
   'ドライランだけの cleanup' \
   '箇所が明らかな小さい fix' \
@@ -178,7 +178,7 @@ for needle in \
   '同じ指摘が残った再修正' \
   'ホスト差分とスクリプトとテストにまたがる変更' \
   'off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`' \
-  'off` と `none` は、保存されていない限り親が選ばない' \
+  'off` と `none` は親が選ばない' \
   '親が選ぶ段の上限は `high` である' \
   '`xhigh` と `max` は選ばない' \
   '族を推測して名前を作らない' \
@@ -188,7 +188,7 @@ for needle in \
   'fast` は残す' \
   'モデルの族と provider は変えない' \
   'models.conf` は書き換えない' \
-  '保存値ではなく、その起動に実際に渡した値'
+  '一覧の値ではなく、その起動に実際に渡した値'
 do
   assert_contains "$skill_body" "$needle" "SKILL mentions: $needle"
 done
@@ -211,8 +211,8 @@ model_section="$(awk '
 ' "$hosts_doc")"
 [[ -n "$model_section" ]] || fail "missing the model section"
 assert_contains "$model_section" \
-  '保存した値は、その子として普通の難易度のときの既定であり、その起動のエフォートを固定しない。' \
-  "model section says the saved value is the default"
+  '`dispatch.sh` は `models.conf` からモデルもエフォートも解決しない' \
+  "model section says no model or effort is resolved from the config"
 
 effort_section="$(awk '
   $0 == "## 子起動時のエフォート" { f = 1; next }
@@ -224,8 +224,10 @@ for needle in \
   'ICHY_MODE_THINKING' \
   '命令の前置' \
   'export しない' \
-  '優先順（明示 env > 設定 > 親の `PI_REASONING_LEVEL`）は変えない' \
-  '未設定で親の値も無いときは thinking を足さない' \
+  '優先順は、明示 env > 開始時エフォート > 親の `PI_REASONING_LEVEL` である' \
+  '`off` / `none` なら段を渡さない（実行中に変わった `PI_REASONING_LEVEL` も渡さない）' \
+  '親の `PI_REASONING_LEVEL` を使うのは、開始時エフォートが記録されていないときだけである' \
+  '選んだ値も開始時エフォートも親の値も無いときは thinking を足さない' \
   'effort-slug.sh' \
   '難易度の判断はスクリプトがしない' \
   'ICHY_MODE_CURSOR_MODEL' \
@@ -250,7 +252,7 @@ assert_not_contains "$(cat "$setup_doc")" "effort-slug.sh" "setup skill does not
 dispatch_doc="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
 dispatch_body="$(cat "$dispatch_doc")"
 assert_contains "$dispatch_body" \
-  'precedence: explicit ICHY_MODE_* > ichy-setup role config > inherited PI_*' \
+  'precedence: explicit ICHY_MODE_* > inherited PI_*' \
   "dispatch precedence comment remains"
 assert_contains "$dispatch_body" "PI_REASONING_LEVEL" "dispatch still names the parent effort"
 

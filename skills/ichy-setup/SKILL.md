@@ -1,26 +1,32 @@
 ---
 name: ichy-setup
-description: Configure the provider, model, and effort (thinking level) for each pistack role, plus the per-host model slug. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file. PdM is ichy-mode, implementer is ichy-execute / ichy-fix, reviewer is ichy-review, staff is ichy-cleanup, and techlead is ichy-retrospective. Use when asked to set or inspect role models (モデルを設定, モデルの設定, ロールごとのモデル, エフォートを変える, PdM のモデル, 実装者のモデル, レビューワのモデル, 使用モデルを確認, ホストのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版).
+description: Configure the list of models pistack may use, one list per host. Roles have no model settings; ichy-mode picks one entry from the list for each child launch, narrowed by the role's fixed strength range relative to the PdM model. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file. Use when asked to set or inspect the models (モデルを設定, モデルの設定, 使えるモデル, モデル一覧, 使用モデルを確認, ホストのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版).
 ---
 
 # ichy-setup
 
-ロールごとに **provider / model / effort** と、ホスト固有のモデル slug を設定する。値は設定ファイルに保存し、`ichy-mode` の子起動が読む。スキル本体は対話で値を決め、決定論的な読み書きはスクリプトに任せる。
+ホストごとに**利用可能なモデルの一覧**を1本だけ設定する。値は設定ファイルに保存し、`ichy-mode` が子を起動するたびに、この一覧から1件を選ぶ。スキル本体は対話で一覧を決め、決定論的な読み書きはスクリプトに任せる。
 
-ホスト差分（判定順、セクション名、フィールド名、モデル解決の優先順、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。この SKILL.md はロールとコマンドの意味だけを持つ。
+ホスト差分（判定順、セクション名、フィールド名、モデル解決の優先順、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。この SKILL.md は一覧とコマンドの意味だけを持つ。
 
-## ロール
+## ロールと一覧
 
-| ロール | 使うスキル | 適用方法 |
+ロールごとのモデル設定は無い。provider / model / effort / slug / 代替列 / 強さの幅を、ロール単位では保存しない。
+
+| ロール | 使うスキル | 強さの幅（PdM 基準。固定） |
 | --- | --- | --- |
-| `implementer` | `ichy-execute` / `ichy-fix` | 子起動時の provider / model / effort、またはホスト固有のモデル slug |
-| `reviewer` | `ichy-review` | 同左 |
-| `techlead` | `ichy-retrospective` | 同左 |
-| `staff` | `ichy-cleanup` | 同左。入居条件は、判断がスクリプトに寄っていて、モデルが担うのは出力の読み取りと報告だけ。cleanup は不可逆削除と削除コミットを行うため、軽い作業ではなく、判断がスクリプト側にあるので staff に載せる。 |
+| `implementer` | `ichy-execute` / `ichy-fix` | `weaker`〜`same` |
+| `reviewer` | `ichy-review` | `same`〜`stronger` |
+| `techlead` | `ichy-retrospective` | `same`〜`stronger` |
+| `staff` | `ichy-cleanup` | `weaker`〜`same` |
 
-4ロールとも、モデルの指定方法（provider / model / effort か、ホスト固有のモデル slug か）は `HOSTS.md` に従う。PdM（`ichy-mode` 本体）はロールではなく、設定しない（強さの基準は `ichy-mode` 開始時のスナップショットだけで、`models.conf` の `pdm_*` は読まない。既存の `pdm_*` は読み込み時に消える）。`implementer` は `ichy-execute` / `ichy-fix`、`reviewer` は `ichy-review`、`techlead` は `ichy-retrospective`、`staff` は `ichy-cleanup`。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。
+- 子のロール差は、PdM（`ichy-mode` 本体）のモデルを基準にした強さの幅だけで表す。幅は既定値に固定で、設定しない。PdM はロールではなく、設定しない（基準は `ichy-mode` 開始時のスナップショット）。
+- PdM は子を起動するたびに、一覧をその子のロールの幅で絞り、難易度とサブスク優先で1件を選ぶ。エフォートも起動ごとに PdM が判断する（判断が付かないときは PdM の開始時エフォート）。
+- 一覧が空か未設定なら、子は全員 PdM のモデルを継承する。
+- 利用上限の代替も同じ一覧から選び直す（失敗したモデルを除き、最後は親の継承）。
+- arena の候補は一覧を `implementer` の幅で絞った最大3件（幅の外で埋めない）、judge は `reviewer` の幅の中から親と別 provider。
 
-設定は**1ファイル**。`show` の `host:` が今のホストで、書き込み先は `HOSTS.md` のモデル節に従う。
+選び方の詳細は `HOSTS.md` の「難易度で一覧から選ぶ」と「PdM 基準の強さの幅」に従う。
 
 ## 設定ファイル
 
@@ -29,28 +35,18 @@ explicit:  ${ICHY_SETUP_CONFIG}
 default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
 ```
 
-- ホスト判定は `ichy-models.sh host`。
-- 判定順（`ICHY_SETUP_HOST` の上書きを含む）は `HOSTS.md` を見る。
-- 通常は質問せず、検出結果を使う。
-- セクションとフィールド名は `HOSTS.md` のモデル節を見る。`get` と `set` はそのフィールドのセクションを読む。
-- 旧い分割設定ファイル（`models-*.conf`）は初回に `models.conf` へ畳み、消す。見出しの無い行は、モデル slug をそのセクション、それ以外を既定セクションとして読む。
-- 形式は `role_field=value` の行（例: `reviewer_model=<model>`）。**source しない**。値は安全な文字種に限定して検証する。
-- provider を具体値にするなら model も具体値にする（ホストの制約。詳細は `HOSTS.md`）。provider を継承するなら `--provider inherit` で、model を要求しない。
-- ホスト固有のモデル slug は1つ書く（例は `HOSTS.md` のモデル表を見る）。空白や括弧付きのパラメータは不可。ホスト固有のモデル slug 用フラグは provider と model を要求しない。ホスト間で model id を写さない。
-- 空文字を渡すとそのキーを消す（例: `--provider "" --model ""`、ホスト固有のモデル slug を空にする）。ロール単位で消すなら `unset`。
-- 親を継承する選択は、キーを消すだけでなく `inherit` として残す。`role_field=inherit` は「親セッションを使う」の記録で、`get` は未設定と同じ exit 1 を返し、子起動は親にフォールバックする。`show` はそのセルを `inherit`、`launch` は argv からその項目を落とす。
-- `fallback` は利用上限の代替列である。カンマ区切りの `<provider>/<model>` と `inherit` を、探索順に書く。未設定が既定で、未設定なら子の起動は現状のまま何もしない。値 `inherit` は列の1件なので、`get` は exit 0 で `inherit` を返す。空文字はそのキーを消す。`launch` の argv には入れない。置き場所と選出は HOSTS.md を見る。
-- 設定例（実在のモデル ID ではない）: `implementer_fallback=<provider>/<model>,inherit`
-- `pool` / `cursor_pool` / `claude_pool` は、ロールごとの候補の列である（対象は `implementer` / `reviewer` / `techlead` / `staff`）。要素の書式（`provider/model` か slug か）は、ホストごとに HOSTS.md のモデル節に従う。具体値だけを書く（`inherit` は不可）。先頭が一次（既定）になり、子を起動するたびに PdM が難易度でこの列から1件を選ぶ。列の無いロールは単一値をそのまま使う。列があるときは、単一値も先頭から決まる。`provider/model` の要素の `@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。プールは effort を持たない（列があるロールの thinking は未設定で、起動ごとに PdM が決める）。`pi --list-models` に無い要素は、列を返すときに外れる（保存値は書き換えない）。空文字と `unset` は列を消す。置き場所、arena での使い方（候補は列の先頭3件）、judge の選び方、選出は HOSTS.md を見る。
-- 設定例（実在のモデル ID ではない）: `implementer_pool=<provider>/<model>, <provider>/<model>`、`implementer_claude_pool=<slug>, <slug>`
-- `strength_min` / `strength_max` は、PdM のモデルを基準にした子のロールの強さの下限と上限である（対象は `implementer` / `reviewer` / `techlead` / `staff`）。値は `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で、`inherit` は不可。下限が上限より上になる組は拒否する。全ホスト共通の値で、`set <role> --strength-min <ラベル> --strength-max <ラベル>` で書き、空文字で既定に戻す。未設定のときの既定は `reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same` で、`get` は保存値か既定を exit 0 で返す。対話の手順（下の「手順」）では聞かない。頼まれたときだけ `set` で書く。置き場所と基準モデルの取り方は HOSTS.md を見る。
-- 設定例: `reviewer_strength_min=same`、`reviewer_strength_max=stronger`
-- `inherit` は予約値（同名の model / slug は設定できない）。
-- 設定がないロールは親セッションを継承する（解決順は `HOSTS.md`）。`techlead` も同じで、未設定なら `reviewer` にフォールバックせず親を継承する。ホスト固有のモデル slug が無いロールは `model` を省き、親のモデルを継承する。
-
-## 優先順位
-
-子起動時のモデル解決の優先順（明示 env > ロール設定 > 親の継承）と、ホストごとの env / フィールド名は `HOSTS.md` を見る。`provider` だけが決まって `model` が無いときの扱いも同じ節に従う。
+- ホスト判定は `ichy-models.sh host`。判定順（上書きを含む）は `HOSTS.md` を見る。通常は質問せず、検出結果を使う。
+- 1ファイルで、ホストごとのセクションにキーが1つずつある（セクションとキーの名前は `HOSTS.md` のモデル節を見る）。
+- 書式はバージョン v1。セクションより前に `version=1` の行を1つ置く。`set` が作るファイルは先頭のヘッダーコメントに続けて `version=1` を書く。`version=1` が無い既存ファイルは旧形式（暗黙の v0）である。
+- 互換性の方針: v0 は互換なし。v1 は v0 の内容（旧ロールのキー・`pdm_*`・旧い分割設定ファイル `models-*.conf`）を一覧として読まず、移行も変換も削除もせず、検査・報告もしない。v1 は `version=1` があるときだけ一覧を返す。
+- v0 の扱い: 設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの v1 ファイルで置き換える（一覧はこのスキルで作り直す）。`unset` は v0 のファイルを書き換えない。`migrate` は廃止したままで、実行すると exit 2 で何も変えない。
+- 未知のバージョン（v0 でも `version=1` でもない）は未対応。読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2。
+- 読み込みは I/O の成否を判定できる操作で全体を読み、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（診断にパス、`validate` は `ok:` を出さない）、`set` / `unset` は exit 2 で何も書かない（`mv` を呼ばず、一時ファイルも残さない）。
+- 一覧はカンマ区切りで、並びは選んだ順。要素の書式（`provider/model` か slug か）は `HOSTS.md` のモデル節に従う。具体値だけを書く（`inherit` は不可）。完全に同じ要素の重複は書き込み時に除く（先のものを残す）。
+- `provider/model` の要素の `@` はモデル ID の一部である（例: `<provider>/<model>@300k`）。一覧は effort を持たない。一覧 CLI に無い要素は、一覧を返すときに外れる（保存値は書き換えない）。
+- 設定例（実在のモデル ID ではない）: `version=1` の下に `pool=<provider>/<model>, <provider>/<model>`、`claude_pool=<slug>, <slug>`
+- **source しない**。値は安全な文字種に限定して検証する。
+- 空文字を渡すとそのキーを消す。`unset` は選択中ホストの一覧を消す。
 
 ## 手順
 
@@ -58,69 +54,41 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh show
    ```
-   - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。表は3セクションを出す。
+   - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。続けて、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅（固定）が出る。
+   - stderr に v0（旧形式）または未対応バージョンの警告が出たら、その設定は読まれていないことと、一覧はこのあと手順3で v1 として作り直すことを伝える。v0 のファイルは `set` が指定した一覧だけの v1 に置き換える（旧い内容は残らない）。旧い分割ファイルには触れない。
 2. **ホストを確定する（質問しない）**
-   - `show` の `host:` をそのまま使う。書き込み先は `HOSTS.md` のモデル節に従う。明示フラグの扱いも同じ節に従う。
+   - `show` の `host:` をそのまま使う。書き込み先は `HOSTS.md` のモデル節に従う。
    - 検出が実態と違うとユーザが言ったときだけホストの上書きを付ける（値は `HOSTS.md` を見る。この確認のために質問を増やさない）。
-3. **ロールごとに1問ずつ聞く**
-   - 順序は `implementer` → `reviewer` → `techlead` → `staff`。**1メッセージで1ロールだけ**聞き、回答が返ってから次を聞く（4ロールをまとめて聞かない）。
-   - 質問の本文は3行以内: (a) そのロールが何をするか（`implementer`=ichy-execute・ichy-fix / `reviewer`=ichy-review / `techlead`=ichy-retrospective / `staff`=ichy-cleanup）、(b) 現在値。
+3. **一覧を1回だけ聞く**
+   - ロール単位では聞かない。このホストの一覧を1回だけ作る。
    - 候補の行はコードブロック（```` ```text ````）に入れる。裸で書くとマークダウンの番号付きリストとして描画され、番号が振り直されて `*` の行が崩れる。番号は**縦に1行1件**（例: `*2. ` / ` 3. `）。1行に2件以上並べない。「変更しない」とは書かない（いまの設定を変えない、と読めて紛らわしいため）。
-   - いまの設定と同じ候補には、番号の前に `*` を付ける。付かない行は桁を揃えるため空白1つで始める。現在値が未設定か `inherit` なら、`親継承` の行に `*` を付ける。プールがあるときは、現在のプールの各要素のモデル名が一致する行に `*` を付ける（要素の数だけ `*` がありうる）。
-   - そのロールで聞く項目は `HOSTS.md` のモデル節で決まる。フィールド名も同じ節を見る。
-   - effort は聞かない。プールの要素に `@<effort>` を付けない（要素の `@` はモデル ID の一部として読まれる）。単一値は、ユーザが確定する値に `@<effort>` を書いたときだけ `--thinking` に渡す。
-   - プールを持てるロール（`implementer` / `reviewer` / `techlead` / `staff`）は、第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（選んだ順がプールの順）。質問の本文にその旨を書く。
-   - 選択は番号をカンマで並べて行う。プールの要素になる値（`provider/モデルID` か slug）は、選んだものだけである。どちらの聞き方かは `HOSTS.md` のモデル節に従う。
+   - いまの一覧にある候補には、番号の前に `*` を付ける。付かない行は桁を揃えるため空白1つで始める。一覧の各要素のモデル名が一致する行に `*` を付ける（要素の数だけ `*` がありうる）。一覧が未設定なら `一覧なし` の行に `*` を付ける。
+   - effort は聞かない。一覧の要素に `@<effort>` を付けない（要素の `@` はモデル ID の一部として読まれる）。
+   - 第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（選んだ順が一覧の順である）。質問の本文にその旨を書く。
+   - 一覧の要素になる値（`provider/モデルID` か slug）は、選んだものだけである。どちらの聞き方かは `HOSTS.md` のモデル節に従う。
    - 一覧 CLI があるホストでは2段で確定する。モデル名は `candidates` が作り、スキルは作り直さない。
-     1. 第1段は `candidates` のモデル名を全件、番号付きで出す。最後の番号を `親継承` にする。プールを持てるロールでは、番号をカンマで並べて複数選べる（例: `25, 46, 9`）。選んだ順がプールの順である。現在のプール（無ければ単一値）の各要素のモデル名を含む行に `*` を付ける。
-     2. 選ばれたモデル名ごとに、選んだ順に第2段を出す。`candidates --name "<選んだモデル名>" --annotate` の実候補を全件、同じ番号の形で出す。3列目（家族と種類）は注記として `composer-2.5:slow  [composer-2-5, slow]` のように同じ行に添える。候補は減らさない（別表記·:fast·:slow·@300k もすべて出す）。プールを持てるロールでは、この段も番号をカンマで並べて複数選べる（例: ` 1, 5`）。選ばれた `provider/モデルID` がそのままプールの要素になる。第2段に `親継承` は置かない。`*` は、現在のプールの要素と同じ provider とモデル ID の組に付ける。同じモデル ID を別の provider から選んでよい（例: provider A の `opus` と provider B の `opus`）。完全に同じ `provider/モデルID` の重複だけを取り除く（先に選んだものを残す）。
-     3. 同じモデル名を第1段で複数回選んでもよい（その回数だけ第2段を出し、異なる provider を拾える）。全モデル名の第2段が終わったところで、確定した順にプールとして書き込む。第1段で `親継承` を選んだら、そのロールは親継承で終わる（第2段を出さない）。
-   - 一覧 CLI が無いホストは2段にしない。`candidates` は使わない（コマンドは前提不足で止まる）。slug を推測して並べない。1メッセージで slug を書いてもらう。プールを持てるロールでは、slug をカンマ区切りで複数書ける（書いた順がプールの順）。最初の質問の番号は `親継承` だけである。
-   - ユーザが「おまかせ」「残りも同じで」と言ったら、以降のロールは同じ値で埋めて質問を打ち切る。
+     1. 第1段は `candidates` のモデル名を全件、番号付きで出す。最後の番号を `一覧なし`（子は全員 PdM のモデルを継承する）にする。番号をカンマで並べて複数選べる（例: `25, 46, 9`）。選んだ順が一覧の順である。
+     2. 選ばれたモデル名ごとに、選んだ順に第2段を出す。`candidates --name "<選んだモデル名>" --annotate` の実候補を全件、同じ番号の形で出す。3列目（家族と種類）は注記として `composer-2.5:slow  [composer-2-5, slow]` のように同じ行に添える。候補は減らさない（別表記·:fast·:slow·@300k もすべて出す）。この段も番号をカンマで並べて複数選べる（例: ` 1, 5`）。選ばれた `provider/モデルID` がそのまま一覧の要素になる。第2段に `一覧なし` は置かない。`*` は、いまの一覧の要素と同じ provider とモデル ID の組に付ける。同じモデル ID を別の provider から選んでよい（例: provider A の `opus` と provider B の `opus`）。完全に同じ `provider/モデルID` の重複だけを取り除く（先に選んだものを残す）。
+     3. 同じモデル名を第1段で複数回選んでもよい（その回数だけ第2段を出し、異なる provider を拾える）。全モデル名の第2段が終わったところで、確定した順に一覧として書き込む。第1段で `一覧なし` を選んだら、一覧を空にして終わる（第2段を出さない）。
+   - 一覧 CLI が無いホストは2段にしない。`candidates` は使わない（コマンドは前提不足で止まる）。slug を推測して並べない。1メッセージで slug をカンマ区切りで書いてもらう（書いた順が一覧の順）。いまの一覧があれば、それをコードブロックで見せる。`一覧なし` と答えたら一覧を空にする。
 4. **値を決める（質問の中で）**
    - ユーザが値を指定したらそれを使う。推測でモデル ID や slug を作らない。
    - 一覧 CLI があるホストの候補は `candidates` の出力を全件使う。数件に絞らない。全件を出す。モデル名の作り直しはしない。
    - 一覧 CLI が無いホストでは、ユーザが書いた slug をそのまま使う。一覧は出さない。
    - どのホストに一覧 CLI があるかは `HOSTS.md` のモデル節に従う。
-   - effort は聞かない。プールの要素には `@<effort>` を付けない。単一値は、ユーザが確定する値に `@<effort>` を明示したときだけ `--thinking` に渡す。明示が無ければ `--thinking` を付けない。明示された段は、設定節が許す段だけを付ける。
-   - `--check` は provider / model の実在確認だけを行う。ホスト固有のモデル slug は対象外。
-5. **書き込む**（各ロールの回答直後でよい）
-   `親継承` を選んだら（`*` が付いていても選び直しとして同じ扱い）、継承したことを設定ファイルに残し、同じロールのプールも空にする（プールが残ると先頭が一次として読まれ、親継承にならないため）。
+5. **書き込む**
+   確定した順に、検出ホストの一覧のフラグ（`HOSTS.md` のモデル節）で1回書く。1件でも一覧として書く。
    ```bash
-   bash <skill-dir>/scripts/ichy-models.sh set <role> --inherit
-   bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> ""
+   bash <skill-dir>/scripts/ichy-models.sh set --<一覧のフラグ> "<要素>, <要素>"
    ```
-   - 2つは別々に実行する（`--inherit` とプールのフラグは1回に併記できないため）。プールが無いロールでも2つ目は何もしないので、そのまま実行する。
-   - `--inherit` は選択中のホストのセクションに親継承を記録する（フィールドは `HOSTS.md` のモデル節を見る）。値の指定（`--provider` など）とは併用できない。
-   - `unset` は従来どおりキーを消す。継承の記録を残すのは `--inherit` だけ。
-   候補を2件以上確定したら、確定した順にプール（列）として書く。どのフラグを使うかは、検出ホストのモデル節（HOSTS.md）に従う。1件なら単一値として書き、同じロールのプールを空にする（プールが残ると先頭が一次として読まれるため）。空にする指定と単一値の指定は、1回の実行にまとめる。
+   `一覧なし` を選んだら、一覧を空にする（子は全員 PdM のモデルを継承する）。
    ```bash
-   bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> "<要素>, <要素>"
-   bash <skill-dir>/scripts/ichy-models.sh set <role> --<プールのフラグ> "" --<単一値のフラグ> "<値>"
+   bash <skill-dir>/scripts/ichy-models.sh set --<一覧のフラグ> ""
    ```
-   値を決めたとき、provider / model は次を実行する。`--thinking` は、ユーザが `@<effort>` を明示したときだけ付ける。
-   ```bash
-   bash <skill-dir>/scripts/ichy-models.sh set <role> \
-     --provider "<provider>" --model "<model>" --check
-   ```
-   利用上限の代替列を書くときは、次を実行する。実在しないモデル ID は推測で書かない。プールの要素に `@<effort>` は付けない。
-   ```bash
-   bash <skill-dir>/scripts/ichy-models.sh set <role> --fallback "<provider>/<model>,inherit"
-   bash <skill-dir>/scripts/ichy-models.sh set <role> --pool "<provider>/<model>, <provider>/<model>"
-   ```
-   ホスト固有のモデル slug を設定するときは、検出ホストのフラグ**1つだけ**で1回実行する。フラグ名は `HOSTS.md` のモデル節に従う。
-   ```bash
-   bash <skill-dir>/scripts/ichy-models.sh set <role> --<slug フラグ> "<slug>"
-   ```
-   - 1回の実行でフラグを1つだけ渡す。他ホストの slug フラグは検出ホストと違うセクションを指すと exit 2 になる（書き込み先を意図するときは `HOSTS.md` のモデル節に従って明示する）。
-   - `--thinking` は `--effort` でもよい。
-   - provider が不要（`provider/model` 形式の model を使う等）なら `--provider` を省く。
-   - 項目単位で継承する（model は決め打ち、effort だけ親）なら、その項目に `inherit` を渡す（例: `--thinking inherit`）。
-   - `--check` が確認対象の不在で exit 3 になったら、ユーザに一言断って `--check` なしで書き、`show` で結果を見せる（黙って飛ばさない）。ホスト固有のモデル slug の確認には使わない。`inherit` は検証対象が無いので `--check` を付けない。
+   - 要素の実在を確かめたいときは `--check` を付ける（`provider/model` の一覧だけ。slug の一覧は確認できない）。`--check` が確認対象の不在で exit 3 になったら、ユーザに一言断って `--check` なしで書き、`show` で結果を見せる（黙って飛ばさない）。
 6. **確認して伝える**
-   - 再度 `show` を実行し、設定したロールの行が意図どおりか確認する。
-   - 設定は次回の子起動から効く。PdM のモデルは設定項目ではない（実行中は `/model` で変える）。
-   - ホストごとの反映先と `launch` の使い方は `HOSTS.md` を見る。
+   - 再度 `show` を実行し、一覧が意図どおりの順か確認する。
+   - 一覧は次回の子起動から効く。PdM のモデルは設定項目ではない（実行中は `/model` で変える）。
    - `validate` で3セクションの整合を確認できる。
 
 ## スクリプト
@@ -131,18 +99,18 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 | コマンド | 用途 |
 | --- | --- |
-| `show [--host H]` | 検出したホスト、設定パス、ロール表、各セクションのモデル slug を表示 |
+| `show [--host H]` | 検出したホスト、設定パス、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅と基準を表示 |
 | `host` | 検出したホスト id だけを表示 |
-| `path [--host H]` | 設定ファイルのパスだけを表示（ホストはパスを変えない） |
-| `get <role> <field> [--host H]` | 値を1つ表示（未設定は exit 1。`inherit` も未設定と同じ exit 1。`fallback` の `inherit` だけは exit 0 で `inherit` を返す）。プール系のフィールド（`pool` と、ホスト固有の列）は列をそのまま返す（PdM が難易度で選ぶ元）。ホスト固有の単一値は、列があるとき列の先頭を返す |
-| `set <role> [--provider P] [--model M] [--thinking L\|--effort L] [--cursor-model S] [--cursor-pool LIST] [--claude-model S] [--claude-pool LIST] [--fallback LIST] [--pool LIST] [--strength-min L] [--strength-max L] [--inherit] [--check] [--host H]` | 値を書き込む。`--strength-min` / `--strength-max` は強さの幅（`weaker` / `same` / `stronger`。空文字で既定。逆転は exit 2）。プール系のフラグは候補の列（空文字で解除）。ホスト固有のモデル slug は provider と model を要求しない。slug フラグが検出ホストと違うセクションを指すときは exit 2（書き込み先は `HOSTS.md` のモデル節に従って明示する）。`--inherit` は選択中のホストのセクションに親継承を記録する（値オプションとは併用不可）。`--fallback` は代替列で、空文字はそのキーを消す |
-| `unset <role> [--host H]` | そのロールのキーを消す（ホスト固有のモデル slug と、`pool` / `cursor_pool` / `claude_pool`、`strength_min` / `strength_max` を含む） |
-| `range <role>` | 強さの幅と基準を表示する（`min=` / `max=` / `origin=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
-| `launch <role> [--host H]` | そのホスト向けのモデル指定を表示（未設定なら `inherit`。詳細は `HOSTS.md`。`pdm` は不明なロールとして exit 2） |
-| `validate [--host H]` | 設定ファイルの全セクションを検証（不正なら exit 2） |
+| `path [--host H]` | 設定ファイルのパスだけを表示 |
+| `list` | 選択中ホストの一覧をカンマ区切りで1行表示（未設定は exit 1。PdM が子を起動するたびに選ぶ元） |
+| `get <pool\|cursor_pool\|claude_pool> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。ロールやロールのフィールドは exit 2 |
+| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--check] [--host H]` | 一覧を書く（空文字で消す）。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ホスト固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせる |
+| `unset [--host H]` | 選択中ホストの一覧を消す |
+| `range <role>` | ロールの強さの幅（固定）と基準を表示する（`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
+| `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（`version=1` が無い v0・未知のバージョン・読めない設定・不正な一覧は exit 2。存在しない設定は `no config` で exit 0） |
 | `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider は同じ行）。`--provider` はその provider の実モデル ID。`--name` はそのモデル名の実候補（provider とモデル ID）。`--annotate` は `--name` と一緒に使い、3列目に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。一覧 CLI が無いホスト、一覧コマンドの不在、一覧コマンドの失敗は exit 3。出どころは `HOSTS.md` のモデル節に従う |
 
-フィールドは `provider` / `model` / `thinking` / `fallback` / `pool` / `cursor_pool` / `claude_pool` / `strength_min` / `strength_max` と、ホスト固有のモデル slug（`effort` は `thinking` の別名。名前は `HOSTS.md` のモデル表）。`strength_min` / `strength_max` 以外のどのフィールドも値 `inherit` を取れる。provider を具体値にするなら model も具体値。provider を継承するなら `--provider inherit`。`--check` は provider / model と、`fallback` の具体エントリの実在確認を見る（`inherit` は検証しない。`pool` の要素は検証しない）。ホスト指定は検出の上書きで、省略時は環境から自動判定する。終了コード: `0` 成功 / `1` 未設定（`get`）/ `2` 引数・検証エラー / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・一覧 CLI の無いホスト）。
+終了コード: `0` 成功 / `1` 未設定（`get` / `list`）/ `2` 引数・検証エラー（`validate` の v0・未知バージョン・読取不可を含む）、設定の読取失敗、または書き込みの失敗（設定のパスが通常のファイル以外のときを含む。何も書かない） / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・一覧 CLI の無いホスト）。
 
 ## ADR の翻訳設定
 
@@ -150,16 +118,16 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 キーは `adr_canonical_lang`、`adr_translation_lang`、`adr_translation_dir` の3つである。3つ揃ったときだけ翻訳設定がある。ファイルが無い、または3キーがすべて無いときは `absent` である。
 
-ロールの質問の途中では聞かない。翻訳設定を頼まれたときだけ、次を実行する。
+一覧の質問の途中では聞かない。翻訳設定を頼まれたときだけ、次を実行する。
 
 ```bash
 bash <skill-dir>/scripts/adr-config.sh set --root <repo> \
-  --canonical-lang ja --translation-lang en --translation-dir docs/adr/en
+  --canonical-lang ja --translation-lang en --translation-dir .pistack/adr/en
 bash <skill-dir>/scripts/adr-config.sh show --root <repo>
 ```
 
 - 言語コードは空でなく、英小文字の短いトークンである。原本と翻訳で同じ言語は拒否する。`ja` と `en` がいま使う値である。
-- 保存先は ADR ディレクトリ `docs/adr` の直下にある別ディレクトリだけである。`docs/adr/en` は許す。絶対パス、`..`、空、`docs/adr` そのもの、その祖先、より深いパス、`docs/adr` の外、`.git` と `.pistack` の配下は拒否する。
+- 保存先は ADR ディレクトリ `.pistack/adr` の直下にある別ディレクトリだけである。`.pistack/adr/en` は許す。絶対パス、`..`、空、`.pistack/adr` そのもの、その祖先（`.pistack` を含む）、より深いパス、`.pistack/adr` の外、`.git` の配下は拒否する。
 - `set` は3つを同時に渡す。`unset` は3キーだけ消し、他の行は残す。
 - `path` は設定ファイルのパスを出す。ファイルが無くても作らない。
 - `get` のフィールドは `canonical_lang`、`translation_lang`、`translation_dir` である。未設定は exit 1。
@@ -168,19 +136,17 @@ bash <skill-dir>/scripts/adr-config.sh show --root <repo>
 ## やらないこと
 
 - 子起動スクリプトや他の SKILL.md を直接編集してモデルを埋め込む（設定はこのスキルに集約する）。
-- ユーザの確認なしに `unset` や上書きをする。
-- 親継承を選んだときにキーを消すだけにする（`--inherit` で `inherit` を記録し、意思をファイルに残す）。
-- 別ホストのセクションの値を暗黙に変える（slug フラグが検出ホストと違うセクションを指すと exit 2。書き込み先を意図するときは `HOSTS.md` のモデル節に従って明示する）。
-- 1メッセージで複数ロールをまとめて聞く（1問1ロールで進める）。
-- 候補を数件に絞ること。一覧 CLI があるホストでは `candidates` の全件を出す。
-- effort を聞くこと。プールの要素に `@<effort>` を付けること。
-- 一覧 CLI が無いホストの slug を推測して並べること。
+- ロールごとにモデルを聞く・書き込むこと（一覧はホストごとに1本。ロール差は固定の強さの幅だけ）。
+- 強さの幅やエフォートを設定として聞く・書き込むこと（幅は固定、エフォートは PdM が起動ごとに決める）。
 - PdM（`pdm`）を設定対象として聞く・書き込むこと（PdM はロールではない）。
-- プールを持てるロール（`implementer` / `reviewer` / `techlead` / `staff`）で、複数選べることを伝えずに第1段で1件だけ聞くこと。第2段でも複数選べることを伝えること。
+- ユーザの確認なしに `unset` や上書きをする。
+- 複数選べることを伝えずに第1段で1件だけ聞くこと。第2段でも複数選べることを伝えること。
 - 同じモデル名の第2段で、別の provider の候補を選ぶことを禁じること（同じモデルを2つの provider から選ぶ等）。同じ `provider/モデルID` の重複だけを取り除く。
-- いまの設定に `*` を付けずに候補を並べる（どれが現在値か分からなくなる）。
+- 候補を数件に絞ること。一覧 CLI があるホストでは `candidates` の全件を出す。
+- effort を聞くこと。一覧の要素に `@<effort>` を付けること。
+- 一覧 CLI が無いホストの slug を推測して並べること。
+- いまの一覧に `*` を付けずに候補を並べる（どれが現在値か分からなくなる）。
 - `--check` の確認対象が無いときに、存在しないモデル ID を書き込む（確認できないときは、その旨を伝える）。
 - ホスト間で model id を写す。ユーザが slug を言っていなければ作らない。同じ要素について聞き直すのは1回だけである。
-- `--check` でホスト固有のモデル slug を確認したことにする。slug の確認に CLI が無い場合は、確認していないと伝える。
 - 設定ファイルを `source` したり、シェル断片を値として書き込む（値はトークンとしてのみ扱う）。
-- 翻訳設定を `models.conf` に書くこと。ロールの質問の途中で翻訳設定を聞くこと。
+- 翻訳設定を `models.conf` に書くこと。一覧の質問の途中で翻訳設定を聞くこと。

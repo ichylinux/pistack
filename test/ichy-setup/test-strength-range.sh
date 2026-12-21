@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ichy-models.sh の強さの幅（strength_min / strength_max）と range の契約テスト。
+# ichy-models.sh の強さの幅（ロールごとに固定）と range の契約テスト。
 # 層: integration（一時の models.conf に対してスクリプトを実行する）。
 set -euo pipefail
 
@@ -9,7 +9,7 @@ tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
 export TMPDIR="$tmpd"
 # 実行環境の PdM モデルの env を外し、ホストは pi に固定する。
-unset PI_PROVIDER PI_MODEL ANTHROPIC_MODEL ICHY_MODE_SUBAGENT CURSOR_SESSION_ID PI_SESSION_ID ICHY_MODE_PDM_BASELINE_FILE
+unset PI_PROVIDER PI_MODEL ANTHROPIC_MODEL CLAUDE_CODE_EFFORT_LEVEL ICHY_MODE_SUBAGENT CURSOR_SESSION_ID PI_SESSION_ID ICHY_MODE_PDM_BASELINE_FILE
 export ICHY_SETUP_HOST=pi
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 
@@ -42,54 +42,41 @@ range_field() { # <role> <field> [env...]
   env "$@" bash "$S" range "$role" | sed -n "s/^$field=//p"
 }
 
-# --- AC-002: role defaults ---------------------------------------------------
-assert_eq same "$(bash "$S" get reviewer strength_min)" "reviewer default min"
-assert_eq stronger "$(bash "$S" get reviewer strength_max)" "reviewer default max"
-assert_eq same "$(bash "$S" get techlead strength_min)" "techlead default min"
-assert_eq stronger "$(bash "$S" get techlead strength_max)" "techlead default max"
-assert_eq weaker "$(bash "$S" get implementer strength_min)" "implementer default min"
-assert_eq same "$(bash "$S" get implementer strength_max)" "implementer default max"
-assert_eq weaker "$(bash "$S" get staff strength_min)" "staff default min"
-assert_eq same "$(bash "$S" get staff strength_max)" "staff default max"
-expect_status 2 "pdm is not a role on get" get pdm strength_min
-
-# --- AC-001: set writes the role fields in the default section ---------------
-bash "$S" set implementer --strength-min same --strength-max stronger >"$tmpd/set.out"
-assert_contains "$(cat "$tmpd/set.out")" "strength=same..stronger" "set reports the range"
-body="$(sed -n '/^\[pi\]/,/^\[cursor\]/p' "$ICHY_SETUP_CONFIG")"
-assert_contains "$body" "implementer_strength_min=same" "min is stored in [pi]"
-assert_contains "$body" "implementer_strength_max=stronger" "max is stored in [pi]"
-assert_eq same "$(bash "$S" get implementer strength_min)" "get prints the stored min"
-assert_eq stronger "$(bash "$S" get implementer strength_max)" "get prints the stored max"
-# どのホストからでも書ける（3ホスト共通の値）
-ICHY_SETUP_HOST=claude bash "$S" set staff --strength-max weaker >/dev/null
-assert_eq weaker "$(ICHY_SETUP_HOST=cursor bash "$S" get staff strength_max)" "the range is shared by every host"
-bash "$S" set staff --strength-max "" >/dev/null
-
-# --- AC-003: refused values leave the file unchanged -------------------------
-before="$(cat "$ICHY_SETUP_CONFIG")"
-expect_status 2 "min above max is refused" set reviewer --strength-min stronger --strength-max weaker
-expect_status 2 "an unknown label is refused" set reviewer --strength-min huge
-expect_status 2 "inherit is not a strength label" set reviewer --strength-min inherit
-expect_status 2 "pdm is not a role on set" set pdm --strength-min same
-expect_status 2 "a max below the default min is refused" set reviewer --strength-max weaker
-assert_eq "$before" "$(cat "$ICHY_SETUP_CONFIG")" "refused sets do not touch the file"
-# 空文字で既定に戻る
-bash "$S" set implementer --strength-min "" --strength-max "" >/dev/null
-assert_eq weaker "$(bash "$S" get implementer strength_min)" "an empty min restores the default"
-assert_eq same "$(bash "$S" get implementer strength_max)" "an empty max restores the default"
-if grep -q '^implementer_strength_' "$ICHY_SETUP_CONFIG"; then
-  fail "an empty value deletes the key"
-fi
+# --- 固定の幅: ロールごとの既定値だけ（models.conf には保存しない） ---------
+assert_eq same "$(range_field reviewer min)" "reviewer min"
+assert_eq stronger "$(range_field reviewer max)" "reviewer max"
+assert_eq same "$(range_field techlead min)" "techlead min"
+assert_eq stronger "$(range_field techlead max)" "techlead max"
+assert_eq weaker "$(range_field implementer min)" "implementer min"
+assert_eq same "$(range_field implementer max)" "implementer max"
+assert_eq weaker "$(range_field staff min)" "staff min"
+assert_eq same "$(range_field staff max)" "staff max"
+# 旧キーは読まない（v0 は読まず、v1 の未知キーも幅に使わない）
+printf '[pi]\nreviewer_strength_min=weaker\nimplementer_strength_max=stronger\n' >"$ICHY_SETUP_CONFIG"
+assert_eq same "$(range_field reviewer min)" "a stored reviewer min is ignored"
+assert_eq same "$(range_field implementer max)" "a stored implementer max is ignored"
+bash "$S" path >/dev/null 2>&1
+grep -q 'strength_' "$ICHY_SETUP_CONFIG" || fail "a read leaves the old strength keys in the file"
+bash "$S" set --pool a/b >/dev/null 2>&1
+grep -q 'version=1' "$ICHY_SETUP_CONFIG" || fail "set on v0 writes version=1"
+if grep -q 'strength_' "$ICHY_SETUP_CONFIG"; then fail "set on v0 drops the old strength keys"; fi
+assert_eq same "$(range_field reviewer min)" "a stored reviewer min is ignored after set"
+printf 'version=1\n[pi]\nreviewer_strength_min=weaker\nimplementer_strength_max=stronger\n' >"$ICHY_SETUP_CONFIG"
+assert_eq same "$(range_field reviewer min)" "a v1 unknown reviewer min is ignored"
+assert_eq same "$(range_field implementer max)" "a v1 unknown implementer max is ignored"
+# 幅は書けない
+expect_status 2 "--strength-min is retired" set --strength-min same
+expect_status 2 "--strength-max is retired" set --strength-max same
+expect_status 2 "get strength_min is retired" get reviewer strength_min
 
 # --- AC-004: the baseline snapshot ------------------------------------------
-: >"$ICHY_SETUP_CONFIG"
+printf 'version=1\n' >"$ICHY_SETUP_CONFIG"
 assert_eq none "$(range_field reviewer baseline)" "no snapshot means no baseline"
 assert_eq no "$(range_field reviewer apply)" "no baseline does not apply the range"
-printf 'pdm_provider=cp\npdm_model=cm\n' >"$ICHY_SETUP_CONFIG"
+printf 'version=1\npdm_provider=cp\npdm_model=cm\n' >"$ICHY_SETUP_CONFIG"
 assert_eq none "$(range_field reviewer baseline)" "models.conf pdm is not used"
 assert_eq no "$(range_field reviewer apply)" "config pdm does not apply the range"
-: >"$ICHY_SETUP_CONFIG"
+printf 'version=1\n' >"$ICHY_SETUP_CONFIG"
 # env だけでは基準にならない（スナップショットが無いとき、show / range とも）
 export ICHY_MODE_PDM_BASELINE=pp/mm
 export ICHY_MODE_PDM_BASELINE_EFFORT=high
@@ -127,39 +114,37 @@ assert_eq "gpt-cfg" "$(ICHY_PDM_BASELINE_REPO=$tmpd/repo-cursor range_field revi
 cap_claude="$(ICHY_SETUP_HOST=claude ANTHROPIC_MODEL=claude-x bash "$S" pdm-baseline capture)"
 export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_claude" | sed -n 's/^snapshot=//p')"
 assert_eq "claude-x" "$(range_field reviewer baseline ICHY_SETUP_HOST=claude)" "claude capture"
+assert_eq "" "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "claude capture without an effort input records none"
+cap_claude="$(ICHY_SETUP_HOST=claude ANTHROPIC_MODEL=claude-sonnet-high bash "$S" pdm-baseline capture)"
+export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_claude" | sed -n 's/^snapshot=//p')"
+assert_eq "" "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "claude capture does not guess the effort from the model name"
+cap_claude="$(ICHY_SETUP_HOST=claude ANTHROPIC_MODEL=claude-x CLAUDE_CODE_EFFORT_LEVEL=medium bash "$S" pdm-baseline capture)"
+export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_claude" | sed -n 's/^snapshot=//p')"
+assert_eq medium "$(CLAUDE_CODE_EFFORT_LEVEL=xhigh bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" \
+  "claude capture keeps the start effort even when the live value changes"
+cap_claude="$(ICHY_SETUP_HOST=claude ANTHROPIC_MODEL=claude-x CLAUDE_CODE_EFFORT_LEVEL=medium bash "$S" pdm-baseline capture --effort low)"
+export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_claude" | sed -n 's/^snapshot=//p')"
+assert_eq low "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "capture --effort wins over the env"
+# モデルが取れなくても、明示した開始時の段は記録する（モデルは推測しない）
+cap_noeff="$(ICHY_SETUP_HOST=claude env -u ANTHROPIC_MODEL bash "$S" pdm-baseline capture --effort medium)"
+assert_contains "$cap_noeff" "baseline=none" "capture without a model records no baseline"
+assert_contains "$cap_noeff" "apply=no" "capture without a model does not apply the range"
+export ICHY_MODE_PDM_BASELINE_FILE="$(printf '%s\n' "$cap_noeff" | sed -n 's/^snapshot=//p')"
+assert_eq none "$(ICHY_SETUP_HOST=claude range_field reviewer baseline)" "range baseline stays none"
+assert_eq medium "$(bash "$S" range reviewer | sed -n 's/^baseline_effort=//p')" "range keeps the start effort without a model"
+assert_eq no "$(range_field reviewer apply)" "range apply is no without a model"
+expect_status 2 "capture refuses an unknown effort" pdm-baseline capture --effort huge
 unset ICHY_PDM_BASELINE_REPO ICHY_MODE_PDM_BASELINE_FILE
 export ICHY_SETUP_HOST=pi
 
-# --- AC-005: range / unset / validate / show ---------------------------------
+# --- range / show ---------------------------------------------------------
 expect_status 2 "range refuses pdm" range pdm
 out="$(bash "$S" range implementer)"
-assert_contains "$out" $'min=weaker\nmax=same\norigin=default' "range prints the default range"
-bash "$S" set implementer --strength-max stronger >/dev/null
-assert_eq stored "$(range_field implementer origin)" "a stored bound makes origin stored"
-bash "$S" unset implementer >/dev/null
-assert_eq same "$(bash "$S" get implementer strength_max)" "unset restores the default range"
-assert_eq default "$(range_field implementer origin)" "unset clears the stored bounds"
-bash "$S" validate >/dev/null || fail "a default range validates"
-printf '[pi]\nreviewer_strength_min=huge\n' >"$tmpd/bad.conf"
-ICHY_SETUP_CONFIG="$tmpd/bad.conf" bash "$S" validate >/dev/null 2>&1 && fail "validate refuses an unknown label"
-printf '[pi]\nstaff_strength_min=stronger\nstaff_strength_max=weaker\n' >"$tmpd/inv.conf"
-ICHY_SETUP_CONFIG="$tmpd/inv.conf" bash "$S" validate >/dev/null 2>&1 && fail "validate refuses min above max"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/inv.conf" bash "$S" range staff >/dev/null 2>&1
-ec=$?
-set -e
-assert_eq 2 "$ec" "range refuses a stored min above max"
-printf '[pi]\nreviewer_provider=x\nreviewer_model=y\n' >"$tmpd/inh.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/inh.conf" bash "$S" set reviewer --inherit --strength-min stronger >/dev/null 2>&1
-ec=$?
-set -e
-assert_eq 2 "$ec" "--inherit with --strength-min is refused"
-assert_eq "$(printf '[pi]\nreviewer_provider=x\nreviewer_model=y')" "$(cat "$tmpd/inh.conf")" "a refused --inherit leaves the conf unchanged"
+assert_contains "$out" $'min=weaker\nmax=same\nbaseline=' "range prints the fixed range"
 export ICHY_MODE_PDM_BASELINE_FILE="$snap_env"
 show="$(bash "$S" show)"
-assert_contains "$show" "strength（PdM のモデルを基準にした強さの幅" "show has the strength section"
-assert_contains "$show" "reviewer     same..stronger (default)" "show prints the reviewer default"
+assert_contains "$show" "strength（PdM のモデルを基準にした子の強さの幅" "show has the strength section"
+assert_contains "$show" "reviewer     same..stronger" "show prints the reviewer range"
 assert_contains "$show" "基準: pp/mm high (snapshot)" "show prints the baseline with effort"
 unset ICHY_MODE_PDM_BASELINE_FILE
 

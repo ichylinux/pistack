@@ -52,7 +52,7 @@ has_text "$delegation" 'その起動の provider・model・エフォート' '委
 has_text "$delegation" '値は、その起動に実際に渡す値である。' '委譲の一言'
 has_text "$delegation" '報告のモデル行と同じ書式' '委譲の一言'
 has_text "$delegation" '`inherit`' '委譲の一言'
-has_text "$delegation" '保存値ではなく、その起動でエフォートを替えたあとの値である。' '委譲の一言'
+has_text "$delegation" '一覧の値そのものではなく、その起動で選んだモデルとエフォートである。' '委譲の一言'
 has_text "$delegation" '子が自分で書いたモデルは使わない。' '委譲の一言'
 has_text "$delegation" '`HOSTS.md` の「サブエージェントのモデル表示」の「委譲の一言」' '委譲の一言'
 has_text "$delegation" '文言は固定しない。' '委譲の一言'
@@ -107,14 +107,14 @@ has_text "$deleg_host" '--dry-run` は子を起動せず' 'hosts 委譲の一言
 has_text "$deleg_host" 'model slug' 'hosts 委譲の一言'
 has_text "$deleg_host" '省略したときは `inherit`' 'hosts 委譲の一言'
 has_text "$deleg_host" 'effort は付けない' 'hosts 委譲の一言'
-has_text "$deleg_host" '保存値ではない' 'hosts 委譲の一言'
+has_text "$deleg_host" '一覧の値ではない' 'hosts 委譲の一言'
 
 # --- AC-003: 席を外せる一言の節は変わっていない（既存テストが本体） -----------
 bash "$ROOT/test/ichy-mode/test-leave-seat.sh" >/dev/null ||
   fail "test-leave-seat.sh must still pass (席を外せる一言 is unchanged)"
 
 # --- AC-005: dispatch.sh --dry-run が前置の値をそのまま出す（pi の値の元） ----
-printf '[pi]\n' >"$tmpd/empty.conf"
+printf 'version=1\n[pi]\n' >"$tmpd/empty.conf"
 out="$(env -u PI_MODEL -u PI_PROVIDER -u PI_REASONING_LEVEL \
   ICHY_SETUP_CONFIG="$tmpd/empty.conf" \
   ICHY_MODE_PROVIDER=prov-a ICHY_MODE_MODEL=model-b ICHY_MODE_THINKING=high \

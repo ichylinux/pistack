@@ -50,9 +50,9 @@ arena_env() {
 }
 
 cat >"$tmpd/arena.conf" <<'CFG'
+version=1
 [pi]
-implementer_pool=openrouter/impl-a,github-copilot/impl-b,openrouter/impl-c,cursor/impl-d,gone/impl-x,github-copilot/impl-e
-reviewer_pool=anthropic/rev-other
+pool=openrouter/impl-a,github-copilot/impl-b,openrouter/impl-c,cursor/impl-d,gone/impl-x,github-copilot/impl-e,anthropic/rev-other
 CFG
 
 got="$(arena_env bash "$ARENA" candidates)"
@@ -74,12 +74,17 @@ bad_pick() { # <pick> <msg>
 bad_pick 'openrouter/impl-a,github-copilot/impl-b,nowhere/zzz' "a pick outside the pool"
 bad_pick 'openrouter/impl-a,github-copilot/impl-b,gone/impl-x' "a pick of an unlisted entry"
 bad_pick 'openrouter/impl-a,openrouter/impl-a,github-copilot/impl-b' "a repeated pick"
-bad_pick 'openrouter/impl-a,github-copilot/impl-b' "two picks from a pool of five"
+bad_pick 'openrouter/impl-a' "one pick (fewer than two in the implementer range)"
+bad_pick '' "an empty pick (no entry in the implementer range)"
 bad_pick 'openrouter/impl-a,github-copilot/impl-b,cursor/impl-d,github-copilot/impl-e' "four picks"
 bad_pick 'openrouter/impl-a,,cursor/impl-d' "an empty pick"
 
+# 範囲内が2件なら、6件の一覧からでも2件だけを候補にする（幅の外で埋めない）
+got="$(arena_env bash "$ARENA" candidates --pick 'github-copilot/impl-b,cursor/impl-d')"
+[[ "$got" == "$(printf '%s\n%s' 'github-copilot/impl-b' 'cursor/impl-d')" ]] || fail "two picks from a list of six stay two: $got"
+
 # 2件のプールは2件を選ぶ
-printf '[pi]\nimplementer_pool=openrouter/impl-a,github-copilot/impl-b\n' >"$tmpd/two.conf"
+printf 'version=1\n[pi]\npool=openrouter/impl-a,github-copilot/impl-b\n' >"$tmpd/two.conf"
 got="$(ICHY_SETUP_CONFIG="$tmpd/two.conf" ICHY_SETUP_HOST=pi ICHY_PI="$tmpd/pi" bash "$ARENA" candidates --pick 'github-copilot/impl-b,openrouter/impl-a')"
 [[ "$got" == "$(printf '%s\n%s' 'github-copilot/impl-b' 'openrouter/impl-a')" ]] || fail "a pool of two takes two picks: $got"
 
@@ -112,10 +117,9 @@ git -C "$repo" worktree prune
 
 # cursor の slug プールでも --pick は列の中の slug を受け付ける
 cat >"$tmpd/cursor.conf" <<'CFG'
+version=1
 [cursor]
-pdm_cursor_model=claude-sonnet-4
-implementer_cursor_pool=claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4
-reviewer_cursor_pool=gpt-5-mini
+cursor_pool=claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,gpt-5-mini
 CFG
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor.conf" bash "$ARENA" candidates --pick 'grok-4,gpt-5,claude-sonnet-4')"
 [[ "$got" == "$(printf '%s\n%s\n%s' grok-4 gpt-5 claude-sonnet-4)" ]] || fail "cursor --pick keeps the given slugs: $got"
@@ -162,8 +166,9 @@ cat >"$tmpd/auth-key.json" <<'JSON'
 {"sub-b": {"type": "api_key"}, "pay-a": {"type": "api_key"}}
 JSON
 
+# The candidates are the [pi] model list; inherit is the implicit last entry.
 write_fb() {
-  printf '[pi]\nimplementer_fallback=%s\n' "$1" >"$tmpd/models.conf"
+  printf 'version=1\n[pi]\npool=%s\n' "$1" >"$tmpd/models.conf"
 }
 
 sel() { # <auth> [extra args...]
@@ -199,14 +204,6 @@ expect_sel $'provider=pay-a\nmodel=close\nthinking=high' "an unreadable billing 
 write_fb 'pay-a/close,sub-b/far'
 sel "$tmpd/auth-sub.json"
 expect_sel $'provider=pay-a\nmodel=close\nthinking=high' "a subscription candidate too far in price is not preferred"
-
-write_fb 'pay-a/close,inherit,sub-b/close2'
-sel "$tmpd/auth-sub.json"
-expect_sel $'provider=pay-a\nmodel=close\nthinking=high' "a subscription candidate after inherit is not taken early"
-
-write_fb 'inherit,sub-b/close2'
-sel "$tmpd/auth-sub.json"
-expect_sel 'inherit' "a leading inherit is still adopted first"
 
 write_fb 'pay-a/close,sub-b/close2'
 set +e
@@ -247,13 +244,13 @@ done
 has "$MODE" 'サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい' "ichy-mode allows payg when needed"
 has "$MODE" '`model-billing.sh` が 0 以外で終わったときは、課金種別を使わず従来どおり選ぶ' "ichy-mode falls back when billing fails"
 has "$MODE" '強さの順序表は作らない' "ichy-mode keeps strength to the parent"
-has "$MODE" 'arena.sh prepare --cwd <cwd> [--pick' "ichy-mode passes --pick in arena step 2"
-has "$HOSTS" '## 難易度でプールから選ぶ' "hosts.md keeps the pool section"
+has "$MODE" 'arena.sh prepare --cwd <cwd> [--judge-from "<judge-from>"] [--pick' "ichy-mode passes --pick in arena step 2"
+has "$HOSTS" '## 難易度で一覧から選ぶ' "hosts.md keeps the list section"
 has "$HOSTS" '3ホスト共通' "hosts.md states the rule for all three hosts"
-has "$HOSTS" 'slug プールは、全要素が同じ課金種別とみなす' "hosts.md treats slug pools as one billing kind"
+has "$HOSTS" 'slug の一覧は、全要素が同じ課金種別とみなす' "hosts.md treats slug lists as one billing kind"
 has "$HOSTS" '`--pick`' "hosts.md names arena --pick"
-has "$HOSTS" 'judge の選び方は変えない' "hosts.md keeps the judge rule"
-has "$HOSTS" '代替列でも、サブスクを先に採る' "hosts.md applies the rule to the fallback list"
+has "$HOSTS" '親と別 provider の制約が優先' "hosts.md keeps the judge rule"
+has "$HOSTS" '代替でも、サブスクを先に採る' "hosts.md applies the rule to the usage-limit restart"
 has "$HOSTS" '`type` が `oauth`' "hosts.md describes the auth.json rule"
 has "$HOSTS" '`commandcode` は表に無い' "hosts.md keeps commandcode out of the known table"
 if grep -qF 'pistack は auth.json や価格の有無から推定しない' "$HOSTS"; then

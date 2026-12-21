@@ -75,6 +75,8 @@ export PATH="$tmpd/bin:$PATH"
 # Isolate the ichy-setup role config from the developer's real settings.
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 export ICHY_MODE_TITLE_STATE="$tmpd/title-state"
+# No start snapshot unless a test names one (a real one would set the effort).
+export ICHY_MODE_PDM_BASELINE_FILE="$tmpd/no-snapshot"
 
 # --- dry-run: role, skill dir, inherited model args -------------------------
 out="$(
@@ -97,23 +99,13 @@ assert_contains "$out" $'arg=--' "dry-run prompt separator"
 assert_contains "$out" $'arg=@' "dry-run task file prompt"
 [[ ! -e "$FAKE_PI_ARGS" ]] || fail "dry-run must not start the child"
 
-# --- per-role model config from ichy-setup --------------------------------
+# --- the model list never picks the child model by itself ------------------
+# models.conf holds one list per host and no role settings. Without explicit
+# ICHY_MODE_* the child inherits the parent, for every step.
 cat >"$tmpd/models.conf" <<'CONF'
-pdm_provider=cfg-pdm-provider
-pdm_model=cfg-pdm-model
-pdm_thinking=low
-implementer_provider=cfg-impl-provider
-implementer_model=cfg-impl-model
-implementer_thinking=medium
-reviewer_provider=cfg-rev-provider
-reviewer_model=cfg-rev-model
-reviewer_thinking=xhigh
-techlead_provider=cfg-tl-provider
-techlead_model=cfg-tl-model
-techlead_thinking=medium
-staff_provider=cfg-staff-provider
-staff_model=cfg-staff-model
-staff_thinking=low
+version=1
+[pi]
+pool=list-a/list-model-a,list-b/list-model-b
 CONF
 
 for case_role in review fix execute cleanup retro; do
@@ -121,54 +113,51 @@ for case_role in review fix execute cleanup retro; do
   case "$case_role" in
     review | fix | retro) case_args+=(--title "Cfg") ;;
   esac
-  out="$(bash "$D" "$case_role" "${case_args[@]}")"
-  if [[ "$case_role" == "execute" || "$case_role" == "fix" ]]; then
-    assert_contains "$out" "cfg_role=implementer" "$case_role cfg role"
-    assert_contains "$out" $'arg=cfg-impl-provider' "$case_role provider from config"
-    assert_contains "$out" $'arg=cfg-impl-model' "$case_role model from config"
-    assert_contains "$out" $'arg=medium' "$case_role effort from config"
-  elif [[ "$case_role" == "retro" ]]; then
-    assert_contains "$out" "cfg_role=techlead" "$case_role cfg role"
-    assert_contains "$out" $'arg=cfg-tl-provider' "$case_role provider from config"
-    assert_contains "$out" $'arg=cfg-tl-model' "$case_role model from config"
-    assert_contains "$out" $'arg=medium' "$case_role effort from config"
-  elif [[ "$case_role" == "cleanup" ]]; then
-    assert_contains "$out" "cfg_role=staff" "$case_role cfg role"
-    assert_contains "$out" $'arg=cfg-staff-provider' "$case_role provider from config"
-    assert_contains "$out" $'arg=cfg-staff-model' "$case_role model from config"
-    assert_contains "$out" $'arg=low' "$case_role effort from config"
-  else
-    assert_contains "$out" "cfg_role=reviewer" "$case_role cfg role"
-    assert_contains "$out" $'arg=cfg-rev-provider' "$case_role provider from config"
-    assert_contains "$out" $'arg=cfg-rev-model' "$case_role model from config"
-    assert_contains "$out" $'arg=xhigh' "$case_role effort from config"
-  fi
+  out="$(
+    PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+      bash "$D" "$case_role" "${case_args[@]}"
+  )"
+  case "$case_role" in
+    execute | fix) assert_contains "$out" "cfg_role=implementer" "$case_role cfg role" ;;
+    retro) assert_contains "$out" "cfg_role=techlead" "$case_role cfg role" ;;
+    cleanup) assert_contains "$out" "cfg_role=staff" "$case_role cfg role" ;;
+    *) assert_contains "$out" "cfg_role=reviewer" "$case_role cfg role" ;;
+  esac
+  assert_contains "$out" $'arg=parent-provider' "$case_role inherits the parent provider"
+  assert_contains "$out" $'arg=parent-model' "$case_role inherits the parent model"
+  assert_contains "$out" $'arg=low' "$case_role inherits the parent effort"
+  assert_not_contains "$out" "list-model-a" "$case_role does not take the list head"
 done
 mode_skill="$(cat "$ROOT/skills/ichy-mode/SKILL.md")"
 assert_contains "$mode_skill" '`cleanup` → `staff`' "mode maps cleanup to staff"
 assert_not_contains "$mode_skill" '`review` / `cleanup` → `reviewer`' "cleanup is not on reviewer"
 
-# --- explicit ICHY_MODE_* beats the role config ----------------------------
+# --- explicit ICHY_MODE_* (the entry the PdM picked) wins -------------------
 out="$(
-  ICHY_MODE_PROVIDER=env-provider ICHY_MODE_MODEL=env-model ICHY_MODE_THINKING=max \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+  ICHY_MODE_PROVIDER=list-b ICHY_MODE_MODEL=list-model-b ICHY_MODE_THINKING=high \
     bash "$D" review --title "Env" --task "env run" --dry-run
 )"
-assert_contains "$out" $'arg=env-provider' "env provider overrides config"
-assert_contains "$out" $'arg=env-model' "env model overrides config"
-assert_contains "$out" $'arg=max' "env effort overrides config"
-assert_not_contains "$out" $'arg=cfg-rev-model' "config model must not leak"
+assert_contains "$out" $'arg=list-b' "env provider is passed"
+assert_contains "$out" $'arg=list-model-b' "env model is passed"
+assert_contains "$out" $'arg=high' "env effort is passed"
+assert_not_contains "$out" $'arg=parent-model' "the parent model must not leak"
 
-# --- provider-only config is ignored (pi needs --model with --provider) ---
-printf 'reviewer_provider=cfg-only-provider\n' >"$tmpd/provider-only.conf"
+# --- old role settings are never read as the child model ------------------
+cat >"$tmpd/old-roles.conf" <<'CONF'
+reviewer_provider=cfg-rev-provider
+reviewer_model=cfg-rev-model
+reviewer_thinking=xhigh
+CONF
 (
   unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
-  ICHY_SETUP_CONFIG="$tmpd/provider-only.conf" \
-    bash "$D" review --title "P" --task "x" --dry-run
-) >"$tmpd/po2.txt" 2>"$tmpd/pe2.txt"
-assert_not_contains "$(cat "$tmpd/po2.txt")" 'arg=cfg-only-provider' "provider-only config is ignored"
-assert_not_contains "$(cat "$tmpd/po2.txt")" $'arg=--provider' "no provider flag without model"
+  ICHY_SETUP_CONFIG="$tmpd/old-roles.conf" bash "$D" review --title "Old" --task "x" --dry-run
+) >"$tmpd/old.txt" 2>/dev/null
+assert_not_contains "$(cat "$tmpd/old.txt")" 'cfg-rev-model' "an old role model is not passed"
+assert_not_contains "$(cat "$tmpd/old.txt")" $'arg=xhigh' "an old role effort is not passed"
+assert_contains "$(cat "$tmpd/old.txt")" $'model=\n' "no model without env or parent"
 
-# --- inherited PI_* is the last resort -------------------------------------
+# --- inherited PI_* is the fallback ---------------------------------------
 out="$(
   ICHY_SETUP_CONFIG="$tmpd/empty.conf" PI_PROVIDER=parent-provider PI_MODEL=parent-model \
     PI_REASONING_LEVEL=minimal bash "$D" review --title "Inherit" --task "x" --dry-run
@@ -177,47 +166,92 @@ assert_contains "$out" $'arg=parent-provider' "parent provider fallback"
 assert_contains "$out" $'arg=parent-model' "parent model fallback"
 assert_contains "$out" $'arg=minimal' "parent effort fallback"
 
-# --- an explicit inherit marker also falls back to the parent -------------
-printf 'reviewer_provider=inherit\nreviewer_model=inherit\nreviewer_thinking=inherit\n' >"$tmpd/inherit.conf"
-(
-  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
-  ICHY_SETUP_CONFIG="$tmpd/inherit.conf" bash "$D" review --title "Inh" --task "x" --dry-run
-) >"$tmpd/inh.txt" 2>/dev/null
-assert_not_contains "$(cat "$tmpd/inh.txt")" 'arg=inherit' "inherit is never passed as argv"
-assert_not_contains "$(cat "$tmpd/inh.txt")" $'arg=--model' "no model flag for an inherited role"
-assert_contains "$(cat "$tmpd/inh.txt")" $'model=\n' "inherit resolves to no model"
-out="$(
-  ICHY_SETUP_CONFIG="$tmpd/inherit.conf" PI_PROVIDER=parent-provider PI_MODEL=parent-model \
-    PI_REASONING_LEVEL=minimal bash "$D" review --title "Inh2" --task "x" --dry-run
-)"
-assert_contains "$out" $'arg=parent-provider' "inherit marker falls back to the parent provider"
-assert_contains "$out" $'arg=parent-model' "inherit marker falls back to the parent model"
-assert_contains "$out" $'arg=minimal' "inherit marker falls back to the parent effort"
+# --- the start effort wins over the current parent effort --------------------
+# Without ICHY_MODE_THINKING the child gets the start effort of the snapshot
+# (capped at high); a start effort of off passes no level, even when the
+# parent has moved to xhigh. The parent effort is used only without one.
+start_run() { # <snapshot effort> [env...]; dry-run review, prints stdout
+  local eff="$1"
+  shift
+  printf 'baseline=parent-provider/parent-model\neffort=%s\n' "$eff" >"$tmpd/snap-effort"
+  env ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-effort" \
+    PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=xhigh "$@" \
+    bash "$D" review --title "Start" --task "x" --dry-run
+}
+for eff in off; do
+  out="$(start_run "$eff")"
+  assert_contains "$out" $'thinking=\n' "a start effort of $eff reports no level"
+  assert_not_contains "$out" $'arg=--thinking' "a start effort of $eff passes no --thinking"
+  assert_not_contains "$out" $'arg=xhigh' "a start effort of $eff does not pass the current xhigh"
+done
+for pair in "xhigh:high" "max:high" "medium:medium" "low:low"; do
+  out="$(start_run "${pair%%:*}")"
+  assert_contains "$out" "thinking=${pair#*:}"$'\n' "a start effort of ${pair%%:*} reports ${pair#*:}"
+  assert_contains "$out" $'arg=--thinking\narg='"${pair#*:}" "a start effort of ${pair%%:*} passes ${pair#*:}"
+  assert_not_contains "$out" $'arg=xhigh' "a start effort of ${pair%%:*} does not pass xhigh"
+done
+out="$(start_run off ICHY_MODE_THINKING=low)"
+assert_contains "$out" $'arg=--thinking\narg=low' "an explicit ICHY_MODE_THINKING still wins over the start effort"
+out="$(start_run "")"
+assert_contains "$out" $'arg=--thinking\narg=xhigh' "without a recorded start effort the parent effort is used"
+# a real run passes the same argv to pi as the dry-run reports
+printf 'baseline=parent-provider/parent-model\neffort=off\n' >"$tmpd/snap-effort"
+ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-effort" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=xhigh \
+  bash "$D" review --title "Start" --task "x" >/dev/null 2>"$tmpd/start.err"
+assert_not_contains "$(cat "$FAKE_PI_ARGS")" "--thinking" "a real run with a start effort of off passes no --thinking"
+assert_not_contains "$(cat "$FAKE_PI_ARGS")" "xhigh" "a real run with a start effort of off does not pass xhigh"
+grep -qxF "dispatch: model review ichy-review parent-provider/parent-model" "$tmpd/start.err" ||
+  fail "the model line reports no level: $(cat "$tmpd/start.err")"
+printf 'baseline=parent-provider/parent-model\neffort=max\n' >"$tmpd/snap-effort"
+ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-effort" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=xhigh \
+  bash "$D" review --title "Start" --task "x" >/dev/null 2>"$tmpd/start.err"
+assert_contains "$(cat "$FAKE_PI_ARGS")" $'--thinking\nhigh' "a real run caps a start effort of max at high"
+assert_contains "$(cat "$tmpd/start.err")" "dispatch: model review ichy-review parent-provider/parent-model high" "the model line reports the capped level"
 
-# --- concrete provider + inherited model is not an accepted assignment ----
-printf 'reviewer_provider=cmd\nreviewer_model=inherit\nreviewer_thinking=high\n' >"$tmpd/bad-inherit.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-inherit.conf" \
-  bash "$ROOT/skills/ichy-setup/scripts/ichy-models.sh" validate >/dev/null 2>"$tmpd/bad-inherit.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "concrete provider with inherited model is rejected"
-assert_contains "$(cat "$tmpd/bad-inherit.err")" "provider with inherited model" "rejection names the inherited model"
-(
-  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
-  ICHY_SETUP_CONFIG="$tmpd/bad-inherit.conf" bash "$D" review --title "BadInh" --task "x" --dry-run
-) >"$tmpd/bad-inh.txt" 2>/dev/null
-assert_not_contains "$(cat "$tmpd/bad-inh.txt")" $'arg=--provider' "rejected pairing is not passed as --provider"
-assert_not_contains "$(cat "$tmpd/bad-inh.txt")" $'arg=cmd' "rejected provider value is not passed"
-
-# --- an invalid config value cannot inject argv ---------------------------
-printf 'reviewer_model=--offline\n' >"$tmpd/inject.conf"
-(
-  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
-  ICHY_SETUP_CONFIG="$tmpd/inject.conf" \
-    bash "$D" review --title "I" --task "x" --dry-run
-) >"$tmpd/inj.txt" 2>/dev/null
-assert_not_contains "$(cat "$tmpd/inj.txt")" $'arg=--offline' "invalid config is not passed as argv"
+# --- capture -> range -> dispatch: none is kept, several words are refused ---
+M="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
+cap="$tmpd/snap-capture"
+rm -f "$cap"
+ICHY_MODE_PDM_BASELINE_FILE="$cap" ICHY_SETUP_HOST=pi PI_PROVIDER=parent-provider PI_MODEL=parent-model \
+  PI_REASONING_LEVEL=none bash "$M" pdm-baseline capture >/dev/null ||
+  fail "capture accepts a start effort of none"
+grep -qxF 'effort=none' "$cap" || fail "capture records a start effort of none"
+assert_contains "$(ICHY_MODE_PDM_BASELINE_FILE="$cap" bash "$M" range reviewer)" $'baseline_effort=none\n' \
+  "range reports a start effort of none"
+out="$(ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$cap" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=xhigh \
+  bash "$D" review --title "Start" --task "x" --dry-run)"
+assert_not_contains "$out" $'arg=--thinking' "a captured start effort of none passes no --thinking"
+assert_not_contains "$out" $'arg=xhigh' "a captured start effort of none does not pass the current xhigh"
+ICHY_MODE_PDM_BASELINE_FILE="$cap" ICHY_SETUP_HOST=pi bash "$M" pdm-baseline capture --effort none >/dev/null ||
+  fail "capture --effort none is accepted"
+printf 'baseline=none\neffort=\n' >"$tmpd/snap-cursor"
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-cursor" ICHY_SETUP_HOST=cursor bash "$M" pdm-baseline capture --slug gpt-5-none >/dev/null
+assert_contains "$(ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-cursor" bash "$M" range reviewer)" $'baseline_effort=none\n' \
+  "range reports the none of a Cursor slug"
+sum_cap="$(cksum <"$cap")"
+for bad in 'low medium' 'high xhigh' ' low' 'low '; do
+  set +e
+  ICHY_MODE_PDM_BASELINE_FILE="$cap" ICHY_SETUP_HOST=pi bash "$M" pdm-baseline capture --effort "$bad" >/dev/null 2>&1
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "capture refuses the effort '$bad'"
+  [[ "$sum_cap" == "$(cksum <"$cap")" ]] || fail "a refused effort '$bad' keeps the snapshot"
+done
+for bad in 'low medium' 'high xhigh'; do
+  rm -f "$tmpd/snap-env"
+  ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-env" ICHY_SETUP_HOST=pi PI_PROVIDER=p PI_MODEL=m PI_REASONING_LEVEL="$bad" \
+    bash "$M" pdm-baseline capture >/dev/null
+  grep -qxF 'effort=' "$tmpd/snap-env" || fail "capture drops the env effort '$bad'"
+  printf 'baseline=parent-provider/parent-model\neffort=%s\n' "$bad" >"$tmpd/snap-bad"
+  out="$(ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-bad" \
+    PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+    bash "$D" review --title "Start" --task "x" --dry-run)"
+  assert_not_contains "$out" "arg=$bad" "a stored effort '$bad' is not passed as one argv value"
+  assert_contains "$out" $'arg=--thinking\narg=low\n' "a stored effort '$bad' falls back to the parent effort"
+done
 
 # --- real run: stdout is the child summary, cwd and sys prompt are passed ---
 (
@@ -272,18 +306,6 @@ set -e
 assert_status 0 "$ec" "retro --title 振り返り dry-run"
 assert_contains "$(cat "$tmpd/retro-name.txt")" "title=振り返り" "retro 振り返り title"
 assert_contains "$(cat "$tmpd/retro-name.txt")" "role=retro" "retro 振り返り role"
-
-# --- retro without a techlead config inherits the parent, not the reviewer ---
-printf 'reviewer_provider=cfg-rev-provider\nreviewer_model=cfg-rev-model\nreviewer_thinking=xhigh\n' \
-  >"$tmpd/no-techlead.conf"
-retro_inh="$(
-  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
-  ICHY_SETUP_CONFIG="$tmpd/no-techlead.conf" \
-    bash "$D" retro --task "distill it" --title "Retro" --dry-run
-)"
-assert_not_contains "$retro_inh" "cfg-rev-provider" "retro does not fall back to the reviewer provider"
-assert_not_contains "$retro_inh" "cfg-rev-model" "retro does not fall back to the reviewer model"
-assert_not_contains "$retro_inh" $'arg=xhigh' "retro does not fall back to the reviewer effort"
 
 # --- keep-tmp keeps the instructions and task files -----------------------
 keep_out="$(bash "$D" review --task "keep it" --title "Keep" --dry-run --keep-tmp 2>"$tmpd/keep.err")"
@@ -384,14 +406,13 @@ assert_not_contains "$(cat "$tmpd/po.txt")" $'arg=--provider' "provider requires
 assert_contains "$(cat "$tmpd/pe.txt")" "ignoring provider without model" "provider warning"
 
 # --- provider env without a model still uses a configured model -----------
-printf 'reviewer_model=from-config\n' >"$tmpd/model-only.conf"
 (
-  unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
-  ICHY_MODE_PROVIDER=only-provider ICHY_SETUP_CONFIG="$tmpd/model-only.conf" \
+  unset PI_PROVIDER PI_REASONING_LEVEL
+  ICHY_MODE_PROVIDER=only-provider PI_MODEL=parent-model ICHY_SETUP_CONFIG="$tmpd/no-config.conf" \
     bash "$D" review --title t --task "x" --dry-run
 ) >"$tmpd/po3.txt" 2>"$tmpd/pe3.txt"
-assert_contains "$(cat "$tmpd/po3.txt")" $'arg=only-provider' "explicit provider pairs with config model"
-assert_contains "$(cat "$tmpd/po3.txt")" $'arg=from-config' "config model survives a provider-only env"
+assert_contains "$(cat "$tmpd/po3.txt")" $'arg=only-provider' "explicit provider pairs with the parent model"
+assert_contains "$(cat "$tmpd/po3.txt")" $'arg=parent-model' "the parent model survives a provider-only env"
 assert_not_contains "$(cat "$tmpd/pe3.txt")" "ignoring provider without model" "provider is not dropped when a model exists"
 
 # --- extra argv escape hatch ----------------------------------------------
@@ -597,7 +618,7 @@ sed -n '3p' "$st_live" | grep -Eq '^[0-9]+$' || fail "state file expiry line"
 wait "$live_pid"
 [[ ! -e "$st_live" ]] || fail "state file remained after the child"
 
-# --- R-001: 期限行（3行目）は --timeout + 60 に追随する ----------------
+# --- 期限行（3行目）は --timeout + 60 に追随する ----------------
 st_exp="$tmpd/st-expiry"
 exp_before="$(date +%s)"
 (
@@ -687,7 +708,7 @@ kill -TERM "$term_pid" 2>/dev/null || true
 wait "$term_pid" 2>/dev/null || true
 [[ ! -e "$st_term" ]] || fail "SIGTERM left the state file"
 
-# --- R-002: 書けない状態パスでも子は起動し、警告とモデル行を出す ---------
+# --- 書けない状態パスでも子は起動し、警告とモデル行を出す ---------
 set +e
 ICHY_MODE_TITLE_STATE="$tmpd/no-such-dir/state" \
   ICHY_MODE_PROVIDER=test-provider ICHY_MODE_MODEL=test-model \
@@ -704,7 +725,7 @@ assert_contains "$(cat "$tmpd/o-unwritable")" "child summary line" \
   "an unwritable state path still runs the child"
 [[ ! -e "$tmpd/no-such-dir" ]] || fail "the unwritable state directory must not be created"
 
-# --- R-004: 先回りされた一時パスの symlink を辿らない ----------------------
+# --- 先回りされた一時パスの symlink を辿らない ----------------------
 # wrapper の $$ を exec で引き継ぐので、dispatch の一時パス名を先に用意できる。
 st_sym="$tmpd/st-symlink"
 victim="$tmpd/victim-file"
@@ -729,7 +750,7 @@ assert_contains "$(cat "$tmpd/e-symlink")" \
   "dispatch: model execute ichy-execute test-provider/test-model" \
   "a pre-created temp symlink still prints the model line"
 
-# --- R-001 / R-005: 既定パスは TMPDIR と親セッションで分かれる ----------
+# --- 既定パスは TMPDIR と親セッションで分かれる ----------
 sess_tmp="$tmpd/session-tmp"
 mkdir -p "$sess_tmp"
 env -u ICHY_MODE_TITLE_STATE TMPDIR="$sess_tmp" PI_SESSION_ID="test-session-a" \
@@ -800,36 +821,46 @@ grep -qF '.pistack/sessions/' "$hosts_doc" || fail "hosts.md should still name .
 grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' "$hosts_doc" ||
   fail "hosts.md should keep the historical citation"
 
-# --- usage limit: exit 5 only when that role's fallback is set -------------
-printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/quota.conf"
+# --- usage limit: exit 5 only when the [pi] model list is set ---------------
+printf 'version=1\n[pi]\npool=prov-a/model-b\n' >"$tmpd/quota.conf"
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
   bash "$D" review --title t --task "x" >"$tmpd/q.out" 2>"$tmpd/q.err"
 ec=$?
 set -e
-assert_status 5 "$ec" "usage limit with fallback is exit 5"
+assert_status 5 "$ec" "usage limit with a model list is exit 5"
 assert_contains "$(cat "$tmpd/q.err")" "dispatch: usage limit" "usage limit line"
 assert_contains "$(cat "$tmpd/q.out")" "child summary line" "usage limit keeps stdout"
 
-set +e
-FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
-  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
-  bash "$D" execute --task "x" >"$tmpd/q2.out" 2>"$tmpd/q2.err"
-ec=$?
-set -e
-assert_status 9 "$ec" "another role's fallback does not change execute"
-assert_not_contains "$(cat "$tmpd/q2.err")" "dispatch: usage limit" "execute has no usage-limit line"
-
-printf '[pi]\n' >"$tmpd/no-quota.conf"
+printf 'version=1\n[pi]\n' >"$tmpd/no-quota.conf"
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/no-quota.conf" \
   bash "$D" review --title t --task "x" >"$tmpd/q3.out" 2>"$tmpd/q3.err"
 ec=$?
 set -e
-assert_status 9 "$ec" "unset fallback keeps the child status"
-assert_not_contains "$(cat "$tmpd/q3.err")" "dispatch: usage limit" "unset fallback prints no usage-limit line"
+assert_status 9 "$ec" "an unset list keeps the child status"
+assert_not_contains "$(cat "$tmpd/q3.err")" "dispatch: usage limit" "an unset list prints no usage-limit line"
+# old role fallback keys are never read: they do not enable the detection
+printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/old-fb.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/old-fb.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q3b.out" 2>"$tmpd/q3b.err"
+ec=$?
+set -e
+assert_status 9 "$ec" "an old role fallback does not enable the detection"
+# old format v0: a pool= line without version=1 is not read as a list
+printf '[pi]\npool=prov-a/model-b\n' >"$tmpd/v0-pool.conf"
+set +e
+FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/v0-pool.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/q3c.out" 2>"$tmpd/q3c.err"
+ec=$?
+set -e
+assert_status 9 "$ec" "a v0 pool does not enable the detection"
+assert_not_contains "$(cat "$tmpd/q3c.err")" "dispatch: usage limit" "a v0 pool prints no usage-limit line"
 
 set +e
 FAKE_PI_EXIT=8 FAKE_PI_STDERR=$'429\ntoo many requests\nrate limit' \
@@ -905,90 +936,40 @@ for child_ec in 2 3 4; do
     "child exit $child_ec is not a usage limit"
 done
 
-printf '[pi]\nimplementer_fallback=prov-a/model-b\n' >"$tmpd/impl.conf"
-for role in execute fix; do
+# every step uses the same list
+for role in execute fix cleanup retro; do
   role_args=(--task "x")
-  if [[ "$role" == "fix" ]]; then
-    role_args+=(--title t)
-  fi
+  case "$role" in
+    fix | retro) role_args+=(--title t) ;;
+  esac
   set +e
   FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
-    ICHY_SETUP_CONFIG="$tmpd/impl.conf" \
+    ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
     bash "$D" "$role" "${role_args[@]}" >"$tmpd/map.out" 2>"$tmpd/map.err"
   ec=$?
   set -e
-  assert_status 5 "$ec" "$role uses implementer_fallback"
+  assert_status 5 "$ec" "$role uses the model list"
   assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
     "$role prints the usage-limit line"
 done
-set +e
-FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
-  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
-  bash "$D" fix --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
-ec=$?
-set -e
-assert_status 9 "$ec" "fix ignores reviewer_fallback"
-assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "fix without implementer_fallback is not a usage limit"
 
-printf '[pi]\nreviewer_fallback=prov-a/model-b\n' >"$tmpd/rev.conf"
-printf '[pi]\nstaff_fallback=prov-a/model-b\n' >"$tmpd/staff.conf"
-set +e
-FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
-  ICHY_SETUP_CONFIG="$tmpd/staff.conf" \
-  bash "$D" cleanup --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
-ec=$?
-set -e
-assert_status 5 "$ec" "cleanup uses staff_fallback"
-assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "cleanup prints the usage-limit line"
-set +e
-FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
-  ICHY_SETUP_CONFIG="$tmpd/rev.conf" \
-  bash "$D" cleanup --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
-ec=$?
-set -e
-assert_status 9 "$ec" "cleanup ignores reviewer_fallback"
-assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "cleanup without staff_fallback is not a usage limit"
-
-printf '[pi]\ntechlead_fallback=prov-a/model-b\n' >"$tmpd/tl.conf"
-set +e
-FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
-  ICHY_SETUP_CONFIG="$tmpd/tl.conf" \
-  bash "$D" retro --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
-ec=$?
-set -e
-assert_status 5 "$ec" "retro uses techlead_fallback"
-assert_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "retro prints the usage-limit line"
-set +e
-FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
-  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
-  bash "$D" retro --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
-ec=$?
-set -e
-assert_status 9 "$ec" "retro ignores reviewer_fallback"
-assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "retro without techlead_fallback is not a usage limit"
-
-printf '[pi]\nreviewer_fallback=not valid\n' >"$tmpd/bad-fb.conf"
+printf 'version=1\n[pi]\npool=not valid\n' >"$tmpd/bad-fb.conf"
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/bad-fb.conf" \
   bash "$D" review --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
 ec=$?
 set -e
-assert_status 9 "$ec" "an invalid fallback keeps the child status"
+assert_status 9 "$ec" "an invalid list keeps the child status"
 assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "an invalid fallback is not a usage limit"
+  "an invalid list is not a usage limit"
 
 # mode 000 is still readable by root. read_value uses [[ -r ]], so this
 # fixture has to be unreadable to the current process. A symlink loop fails
 # that check for every uid.
 ln -s unread.conf "$tmpd/unread.conf"
 if [[ -r "$tmpd/unread.conf" ]]; then
-  fail "unreadable fallback fixture is readable"
+  fail "unreadable list fixture is readable"
 fi
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
@@ -996,9 +977,9 @@ FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   bash "$D" review --title t --task "x" >"$tmpd/map.out" 2>"$tmpd/map.err"
 ec=$?
 set -e
-assert_status 9 "$ec" "an unreadable fallback keeps the child status"
+assert_status 9 "$ec" "an unreadable list keeps the child status"
 assert_not_contains "$(cat "$tmpd/map.err")" "dispatch: usage limit" \
-  "an unreadable fallback is not a usage limit"
+  "an unreadable list is not a usage limit"
 
 # A child that rewrites the live script must not truncate what the parent
 # is still reading. The pad keeps the post-wait commands outside the buffer.
@@ -1046,27 +1027,15 @@ if [[ "${ICHY_MODE_REAL_PI_TEST:-0}" == "1" ]]; then
     fail "real pi integration failed: $(tail -n 5 "$tmpd/real/err")"
 fi
 
-# --- a role pool: its first entry is the primary (AC-008) ---
-# An @ is part of the model id; a pool carries no thinking.
-printf 'reviewer_pool=pool-a/pool-model@300k, pool-b/other-model\nreviewer_provider=single-provider\nreviewer_model=single-model\nreviewer_thinking=low\n' >"$tmpd/pool.conf"
+# --- the model list is not a default: without env the parent is used -------
+printf 'version=1\n[pi]\npool=pool-a/pool-model@300k, pool-b/other-model\n' >"$tmpd/pool.conf"
 (
   unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING PI_PROVIDER PI_MODEL PI_REASONING_LEVEL FAKE_PI_LIST
   ICHY_SETUP_CONFIG="$tmpd/pool.conf" \
     bash "$D" review --title "Pool" --task "x" --dry-run
 ) >"$tmpd/pool-out.txt" 2>"$tmpd/pool-err.txt"
-assert_contains "$(cat "$tmpd/pool-out.txt")" 'provider=pool-a' "pool primary provider is used"
-assert_contains "$(cat "$tmpd/pool-out.txt")" 'model=pool-model@300k' "pool primary model keeps the @ part"
-grep -qx 'thinking=' "$tmpd/pool-out.txt" || fail "a pool gives no thinking"
-assert_not_contains "$(cat "$tmpd/pool-out.txt")" 'single-model' "single values are ignored once a pool exists"
-
-# Entries the model list does not have are skipped; the first listed one is the primary.
-printf 'provider model context\npool-b other-model 1M\n' >"$tmpd/pool-list.txt"
-(
-  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
-  FAKE_PI_LIST="$tmpd/pool-list.txt" ICHY_SETUP_CONFIG="$tmpd/pool.conf" \
-    bash "$D" review --title "Pool" --task "x" --dry-run
-) >"$tmpd/pool-out2.txt" 2>"$tmpd/pool-err2.txt"
-assert_contains "$(cat "$tmpd/pool-out2.txt")" 'provider=pool-b' "an unlisted first entry is skipped (provider)"
-assert_contains "$(cat "$tmpd/pool-out2.txt")" 'model=other-model' "an unlisted first entry is skipped (model)"
+grep -qx 'provider=' "$tmpd/pool-out.txt" || fail "the list head is not a default provider"
+grep -qx 'model=' "$tmpd/pool-out.txt" || fail "the list head is not a default model"
+grep -qx 'thinking=' "$tmpd/pool-out.txt" || fail "the list gives no thinking"
 
 echo "test-dispatch: OK"

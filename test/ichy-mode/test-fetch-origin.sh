@@ -1260,7 +1260,7 @@ rm -rf "$sess_tmp"
 has skills/ichy-mode/SKILL.md '`scripts/commit-mode.sh` が `pr` のとき（クラウド環境）は、前の2文の checkout をしない。'
 has skills/ichy-mode/SKILL.md '作業ブランチに留まり、先端をそのブランチへ取り込む。'
 has skills/ichy-mode/SKILL.md '衝突したら取り込みを取り消し、`merge conflict` で止める。'
-has docs/adr/origin-sync.md 'クラウド環境では作業ブランチに留まり、既定ブランチを取り込む'
+has .pistack/adr/origin-sync.md 'クラウド環境では作業ブランチに留まり、既定ブランチを取り込む'
 
 run_pr() {
   run_at_with_env "$1" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=pr

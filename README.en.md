@@ -83,7 +83,7 @@ Notes for Claude Code:
 - Host detection uses the `CLAUDECODE` env var. Claude has Task + `subagent_type`, so judging the host as Cursor without checking `CLAUDECODE` first would be a misidentification (the order is in `shared/hosts.md`)
 - Child processes are started with the `Agent` tool (`Task` is an alias since 2.1.63). `subagent_type` is the `name` in `agents/*.md`
 - Preventing nesting is enforced mechanically by `disallowedTools: Agent` in `agents/*.md`. Cursor drops this unknown key, so the shared file can stay as it is
-- A `model` can be passed per Task call. Priority: `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > inherited from the parent. Configure it with the `[claude]` section of `ichy-setup`
+- A `model` can be passed per Task call. Priority: `ICHY_MODE_CLAUDE_MODEL` > the slug the PdM picks from the `[claude]` list (`claude_pool`) of `ichy-setup` > inherited from the parent
 - Verified on the real CLI (2.1.332): from `claude -p`, `Agent` was called once with `subagent_type: ichy-review` and `model: haiku`. The child returned `NO_NEST` (it has no `Agent` / `Task` and only `Read`). The per-Task `model` was accepted, and `disallowedTools: Agent` worked
 
 ## Skill display in the title
@@ -133,7 +133,7 @@ Procedures are written in each `skills/<name>/SKILL.md`. This list only states w
 
 ### ichy-adr
 
-Distills RETRO decisions into per-genre ADRs and updates the canonical `docs/adr` files and index. It writes only clear decisions whose background and reasons explain why the response was chosen, and of those only the ones with a wide blast radius: it keeps a decision when it reaches several skills or hosts, fixes an external contract, a compatibility promise, or the shape of stored data, is costly to undo, or deliberately rejects an alternative. Local choices inside one function, one test, or one fixture value are not ADRs. When a later decision overturns an earlier one, it appends a new ADR and leaves the old one as `superseded`, so the status column lets a reader follow only the rules in force. RETROs that have been evaluated are deleted. When settings exist, it syncs only the canonical genre files whose content changed to the translation, and updates the translation index and the links from the canonical index. In Pi use `/skill:ichy-adr`, in Cursor `/ichy-adr`, and in Claude Code `/skill-ichy-adr`.
+Distills RETRO decisions into per-genre ADRs and updates the canonical `.pistack/adr` files and index. It writes only clear decisions whose background and reasons explain why the response was chosen, and of those only the ones with a wide blast radius: it keeps a decision when it reaches several skills or hosts, fixes an external contract, a compatibility promise, or the shape of stored data, is costly to undo, or deliberately rejects an alternative. Local choices inside one function, one test, or one fixture value are not ADRs. When a later decision overturns an earlier one, it appends a new ADR and leaves the old one as `superseded`, so the status column lets a reader follow only the rules in force. RETROs that have been evaluated are deleted. When settings exist, it syncs only the canonical genre files whose content changed to the translation, and updates the translation index and the links from the canonical index. In Pi use `/skill:ichy-adr`, in Cursor `/ichy-adr`, and in Claude Code `/skill-ichy-adr`.
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 
@@ -181,7 +181,7 @@ Reviews code, diffs, documents, and designs. Details are kept in the report, and
 
 ### ichy-setup
 
-Sets the models and thinking levels used by the child roles (implementer, reviewer, and so on). It writes the ADR canonical language and the translation language and directory to the project's `.pistack/config`. This is separate from the model settings. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup`, and in Claude Code `/skill-ichy-setup`.
+Sets one list of models the children may use, per host. There are no per-role settings: each time the PdM starts a child, it narrows the list to the role's fixed strength range and picks one entry. With an empty list, children inherit the PdM model. `models.conf` uses format v1 (`version=1`); the old v0 format without `version=1` is not read or migrated (rebuild it with ichy-setup). It writes the ADR canonical language and the translation language and directory to the project's `.pistack/config`. This is separate from the model settings. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup`, and in Claude Code `/skill-ichy-setup`.
 
 [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
 

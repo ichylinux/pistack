@@ -8,7 +8,7 @@
 # The range comes from `ichy-models.sh range <role>` (min, max, apply). The
 # caller (the PdM) labels each entry against the baseline: weaker, same, or
 # stronger. This script holds no strength table; it only compares labels with
-# the range. An entry is a pool entry, a slug, a fallback entry, or inherit.
+# the range. An entry is a model list entry (provider/model or slug) or inherit.
 #
 # Without --count, the entries left after --exclude are printed one per line,
 # in list order:

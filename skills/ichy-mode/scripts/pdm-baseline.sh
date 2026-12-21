@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Capture or show the PdM baseline snapshot for ichy-mode (model + effort at start).
 #
-#   pdm-baseline.sh capture [--slug <cursor-slug>]
+#   pdm-baseline.sh capture [--slug <cursor-slug>] [--effort <level>]
 #   pdm-baseline.sh show
 #
 # capture overwrites the runtime snapshot for this repo and agent session.
 # It does not write models.conf. Cursor uses --slug, else the model the title hook saved.
+# The effort is --effort when given; else pi: PI_REASONING_LEVEL, Cursor: the
+# slug suffix, Claude Code: CLAUDE_CODE_EFFORT_LEVEL. Otherwise effort= is empty.
 # Exit: 0 ok / 2 usage or validation / 3 nested (ICHY_MODE_SUBAGENT=1 on capture)
 set -euo pipefail
 

@@ -22,7 +22,7 @@ cat >"$tmpd/store.json" <<'JSON'
 JSON
 printf '{"models": []}\n' >"$tmpd/cursor.json"
 printf '%s\n' 'provider model' 'prov-x x1' 'prov-y y1' 'prov-z z1' >"$tmpd/list.txt"
-printf '[pi]\nimplementer_fallback=prov-y/y1,prov-x/x1,prov-z/z1,inherit\n' >"$tmpd/models.conf"
+printf 'version=1\n[pi]\npool=prov-y/y1,prov-x/x1,prov-z/z1\n' >"$tmpd/models.conf"
 state="$tmpd/claims/fallback-demo-fix.state"
 
 sel() { # <failed provider/model> [extra...]
@@ -100,5 +100,33 @@ set -e
 grep -qF -- '--state' "$ROOT/shared/hosts.md" || fail "HOSTS.md must pass --state to select"
 grep -qF 'quota-fallback.sh clear --state' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear the state file per launch sequence"
 grep -qF 'ステップの子を最初に起動する前に' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear before the first launch of a step"
+
+# 親（inherit の解決先）が一覧にあり、最初の起動で落ちた → 別モデルを採る → それも落ちて具体候補が尽きる。
+# 同じ state で、最後の inherit は既に失敗した親を再実行せず exit 4。
+printf 'version=1\n[pi]\npool=prov-x/x1,prov-y/y1\n' >"$tmpd/parent.conf"
+pstate="$tmpd/claims/fallback-parent.state"
+psel() { # <failed provider/model> [extra...]
+  local failed="$1"
+  shift
+  set +e
+  ICHY_SETUP_CONFIG="$tmpd/parent.conf" ICHY_PI="$tmpd/no-such-pi" \
+    bash "$Q" select --role implementer \
+      --failed-provider "${failed%%/*}" --failed-model "${failed#*/}" \
+      --resolved-provider prov-x --resolved-model x1 --effort high \
+      --models-store "$tmpd/store.json" --cursor-list "$tmpd/cursor.json" \
+      --list-models "$tmpd/list.txt" "$@" >"$tmpd/out" 2>"$tmpd/err"
+  sec=$?
+  set -e
+}
+psel prov-x/x1 --state "$pstate"
+[[ "$sec" -eq 0 && "$(cat "$tmpd/out")" == $'provider=prov-y\nmodel=y1\nthinking=high\nattempt=1' ]] ||
+  fail "the parent failed first, so the other entry is chosen ($(cat "$tmpd/out"))"
+psel prov-y/y1 --state "$pstate"
+[[ "$sec" -eq 4 ]] || fail "inherit does not rerun the parent that already failed (got $sec: $(cat "$tmpd/out"))"
+[[ -z "$(cat "$tmpd/out")" ]] || fail "a stop prints no choice"
+grep -qxF $'chosen\tinherit' "$pstate" && fail "a stop records no inherit"
+# --exclude で同じ除外を渡しても同じ
+psel prov-y/y1 --exclude prov-x/x1
+[[ "$sec" -eq 4 ]] || fail "an excluded parent pair stops inherit (got $sec)"
 
 echo "test-quota-fallback-state: OK"

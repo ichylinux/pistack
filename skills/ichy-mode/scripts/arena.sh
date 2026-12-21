@@ -2,14 +2,17 @@
 # arena: run up to three implementer candidates in parallel for one change,
 # judge them once, and graft the good parts into the main work tree once.
 #
-#   arena.sh candidates [--pick <list>]     list the implementer pool (first 3), one per line
-#   arena.sh pick-judge [--parent <slug>]   print provider= model= thinking= of the cross-provider reviewer
-#   arena.sh prepare [--cwd <dir>] [--parent <slug>] [--pick <list>]   make worktrees and branches; prints run=<dir>
-#                                           (checks the pool and the judge first; exit 1 / 3 create nothing)
+#   arena.sh candidates [--pick <list>]     list the candidates (model list, first 3), one per line
+#   arena.sh pick-judge [--parent <slug>] [--judge-from <list>]   print provider= model= thinking= of the cross-provider judge
+#   arena.sh prepare [--cwd <dir>] [--parent <slug>] [--pick <list>] [--judge-from <list>]
+#                                           make worktrees and branches; prints run=<dir>
+#                                           (checks the list and the judge first; exit 1 / 3 create nothing)
 #   arena.sh frame   --run <dir> --arena <file> --title <t> [--review <file>]
 #   arena.sh task    frame|judge|graft --run <dir> --arena <file> ...   print the task text (Task / Agent hosts)
 #   arena.sh tasks   --run <dir> --arena <file> --spec <file> [--judgement <...>]   write c<n>.task, list them
 #   arena.sh fanout  --run <dir> --arena <file> --spec <file> [--judgement <abs ASK | なし>]
+#                    [--efforts "<level>,<level>[,<level>]"]
+#   arena.sh show-judge --run <dir>         print the judge prepare recorded (provider= model= thinking=)
 #   arena.sh collect --run <dir>            write c<n>.patch for each candidate
 #   arena.sh judge   --run <dir> --arena <file> --title <t>
 #   arena.sh graft   --run <dir> --arena <file> --spec <file> --title <t> [--judgement <...>]
@@ -22,12 +25,25 @@
 # tree. verify-main prints main=changed and one changed=<porcelain|diff|untracked>
 # line per item that differs; a missing snapshot is an error (exit 1).
 #
-# Pool: `ichy-models.sh get implementer pool` gives the candidates (provider/model, an @ is
-# part of the model id; entries pi does not list are already dropped; first 3). At least two entries are needed.
-# --pick "<entry>,<entry>[,<entry>]" replaces the first 3 with the caller's choice, in that
-# order: every entry must be in the pool, none repeated, and the count must be min(3, pool size).
-# Otherwise exit 1 (prepare creates nothing). Judge: the first `reviewer` pool entry whose
-# provider differs from PI_PROVIDER. None means exit 3 (arena does not run).
+# List: the ichy-setup model list of the host gives the candidates (pi: `ichy-models.sh get
+# pool`, provider/model, an @ is part of the model id, entries pi does not list are already
+# dropped; cursor: `get cursor_pool`, slugs; first 3). At least two entries are needed.
+# --pick "<entry>,<entry>[,<entry>]" replaces the first 3 with the caller's choice (the PdM
+# narrows the list to the implementer strength range and never fills it up from outside the
+# range), in that order: every entry must be in the list, none repeated, and the count must be
+# 2 to min(3, list size). An explicit empty --pick "" means fewer than two entries were in the
+# range. Otherwise exit 1 (prepare creates nothing). Judge: the first entry of --judge-from (the PdM narrows the list to the
+# reviewer strength range; every entry must be in the list, else exit 1), or of the whole list
+# without it, whose provider differs from the parent (pi: PI_PROVIDER). An explicit empty
+# --judge-from "" means no entry was in the reviewer range: exit 3, never the whole list.
+# None means exit 3 (arena does not run). prepare records the judge in <run>/judge; judge
+# and show-judge use it.
+# Effort (pi): fanout takes one level per candidate from --efforts (in candidate order; an
+# empty piece means the default). frame / judge / graft take ICHY_MODE_THINKING from the
+# caller's prefix. Without a level, the start effort of the snapshot (`ichy-models.sh range`
+# baseline_effort) is used; xhigh and max become high, off and none pass nothing. Without a
+# start effort no level is passed. frame / graft take ICHY_MODE_PROVIDER / ICHY_MODE_MODEL
+# from the caller's prefix (the entry the PdM picked for that launch).
 # Each step is one dispatch.sh call. frame / judge / graft run in the foreground; fanout
 # starts candidates with `dispatch.sh --async` and waits for all of them.
 #
@@ -40,7 +56,6 @@ DISPATCH="$SCRIPT_DIR/dispatch.sh"
 AWAIT="$SCRIPT_DIR/dispatch-await.sh"
 MODELS="$SCRIPT_DIR/../../ichy-setup/scripts/ichy-models.sh"
 MAX_CANDIDATES=3
-POOL_NAME="implementer_pool"
 
 die() {
   echo "arena: $*" >&2
@@ -48,18 +63,62 @@ die() {
 }
 
 usage() {
-  sed -n '2,30p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}" >&2
 }
 
-# pool_entries <role>: prints the pool entries, one per line (none when unset)
+# pool_entries: prints the host's model list, one entry per line (none when unset)
 pool_entries() {
   local pool field=pool
   if [[ "$(arena_host)" == "cursor" ]]; then
     field=cursor_pool
   fi
-  pool="$("$MODELS" get "$1" "$field" 2>/dev/null || true)"
+  pool="$("$MODELS" get "$field" 2>/dev/null || true)"
   [[ -n "$pool" ]] || return 0
   printf '%s\n' "$pool" | tr ',' '\n'
+}
+
+# cap_effort <level>: the level a child gets. xhigh and max become high; off,
+# none, and an empty value give nothing. Any other word fails.
+cap_effort() {
+  case "$1" in
+    "" | off | none) printf '' ;;
+    minimal | low | medium | high) printf '%s' "$1" ;;
+    xhigh | max) printf 'high' ;;
+    *) return 1 ;;
+  esac
+}
+
+# start_effort: the snapshot start effort, capped (empty when there is none).
+start_effort() {
+  local e
+  e="$("$MODELS" range implementer 2>/dev/null | sed -n 's/^baseline_effort=//p' | head -n1 || true)"
+  cap_effort "$e" 2>/dev/null || true
+}
+
+# no_current <effort>: prints "-u PI_REASONING_LEVEL" when no level is passed
+# on purpose (the start effort, or the caller's ICHY_MODE_THINKING, is off or
+# none). An unknown start effort (empty) leaves dispatch's own order alone.
+no_current() {
+  local e
+  [[ -z "$1" ]] || return 0
+  e="${ICHY_MODE_THINKING:-}"
+  if [[ -z "$e" ]]; then
+    e="$("$MODELS" range implementer 2>/dev/null | sed -n 's/^baseline_effort=//p' | head -n1 || true)"
+  fi
+  case "$e" in
+    off | none) printf '%s' "-u PI_REASONING_LEVEL" ;;
+  esac
+}
+
+# launch_effort: the caller's ICHY_MODE_THINKING (capped), else the start effort.
+launch_effort() {
+  local e
+  if [[ -n "${ICHY_MODE_THINKING:-}" ]]; then
+    e="$(cap_effort "$ICHY_MODE_THINKING")" || die "invalid ICHY_MODE_THINKING: $ICHY_MODE_THINKING"
+    printf '%s' "$e"
+    return 0
+  fi
+  start_effort
 }
 
 # entry_parts <entry>: prints provider, model, thinking on three lines.
@@ -122,17 +181,22 @@ parts_of_entry() {
   entry_parts "$1"
 }
 
-# candidate_entries [pick]: the first MAX_CANDIDATES implementer entries, or the
-# entries named in pick (comma-separated, checked against the pool); needs two or more
+# candidate_entries [pick] [pick-set]: the first MAX_CANDIDATES list entries, or the
+# entries named in pick (comma-separated, checked against the list, two to
+# MAX_CANDIDATES of them); needs two or more. An explicit empty pick (pick-set 1)
+# means no entry was in the implementer range: exit 1, never the first entries.
 candidate_entries() {
-  local pick="${1:-}" list total=0 n=0 e want seen p
-  list="$(pool_entries implementer)"
-  [[ -n "$list" ]] || die "implementer_pool has no entries (arena needs two or more)"
+  local pick="${1:-}" pick_set="${2:-0}" list total=0 n=0 e want seen p
+  list="$(pool_entries)"
+  [[ -n "$list" ]] || die "the model list has no entries (arena needs two or more)"
   while IFS= read -r e; do
     [[ -n "$e" ]] || continue
     total=$((total + 1))
   done <<<"$list"
-  [[ "$total" -ge 2 ]] || die "implementer_pool has $total entry (arena needs two or more)"
+  [[ "$total" -ge 2 ]] || die "the model list has $total entry (arena needs two or more)"
+  if [[ "$pick_set" == 1 && -z "${pick//[[:space:]]/}" ]]; then
+    die "--pick is empty (fewer than two entries in the implementer range); arena does not run"
+  fi
   if [[ -n "$pick" ]]; then
     want="$total"
     [[ "$want" -le "$MAX_CANDIDATES" ]] || want="$MAX_CANDIDATES"
@@ -140,12 +204,12 @@ candidate_entries() {
     while IFS= read -r p; do
       p="$(printf '%s' "$p" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
       [[ -n "$p" ]] || die "--pick has an empty entry"
-      printf '%s\n' "$list" | grep -qxF -- "$p" || die "--pick entry is not in implementer_pool: $p"
+      printf '%s\n' "$list" | grep -qxF -- "$p" || die "--pick entry is not in the model list: $p"
       [[ "$seen" != *$'\n'"$p"$'\n'* ]] || die "--pick repeats an entry: $p"
       seen="$seen$p"$'\n'
       n=$((n + 1))
     done < <(printf '%s\n' "$pick" | tr ',' '\n')
-    [[ "$n" -eq "$want" ]] || die "--pick has $n entries (expected $want)"
+    [[ "$n" -ge 2 && "$n" -le "$want" ]] || die "--pick has $n entries (expected 2 to $want)"
     printf '%s' "${seen#$'\n'}"
     return 0
   fi
@@ -157,12 +221,13 @@ candidate_entries() {
   done <<<"$list"
 }
 
-# pick_judge [parent]: prints provider= model= thinking= for the first reviewer
-# entry from another provider (pi: PI_PROVIDER; cursor: the vendor of the parent
-# slug, given as <parent> or the start snapshot baseline). Exit 3 when none is found or
-# the parent is unknown.
+# pick_judge [parent] [judge-from]: prints provider= model= thinking= for the first
+# entry of judge-from (comma-separated, checked against the list; exit 1 otherwise),
+# or of the whole list, from another provider (pi: PI_PROVIDER; cursor: the vendor of
+# the parent slug, given as <parent> or the start snapshot baseline). Exit 3 when none
+# is found or the parent is unknown.
 pick_judge() {
-  local parent_arg="${1:-}" parent e prov model thinking list
+  local parent_arg="${1:-}" from="${2:-}" from_set="${3:-0}" parent e prov model thinking list all
   if [[ "$(arena_host)" == "cursor" ]]; then
     parent="$parent_arg"
     if [[ -z "$parent" ]]; then
@@ -178,17 +243,21 @@ pick_judge() {
     parent="${PI_PROVIDER:-}"
     [[ -n "$parent" ]] || { echo "arena: PI_PROVIDER is unset; cannot choose a cross-provider judge" >&2; return 3; }
   fi
-  list="$(pool_entries reviewer)"
-  if [[ -z "$list" && "$(arena_host)" == "pi" ]]; then
-    prov="$("$MODELS" get reviewer provider 2>/dev/null || true)"
-    model="$("$MODELS" get reviewer model 2>/dev/null || true)"
-    thinking="$("$MODELS" get reviewer thinking 2>/dev/null || true)"
-    if [[ -n "$prov" && -n "$model" && "$prov" != "$parent" ]]; then
-      printf 'provider=%s\nmodel=%s\nthinking=%s\n' "$prov" "$model" "$thinking"
-      return 0
-    fi
-    echo "arena: no reviewer from a provider other than $parent" >&2
+  all="$(pool_entries)"
+  list="$all"
+  if [[ "$from_set" == 1 && -z "${from//[[:space:]]/}" ]]; then
+    echo "arena: --judge-from is empty (no entry in the reviewer range); no judge" >&2
     return 3
+  fi
+  if [[ -n "$from" ]]; then
+    list=""
+    while IFS= read -r e; do
+      e="$(printf '%s' "$e" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+      [[ -n "$e" ]] || { echo "arena: --judge-from has an empty entry" >&2; return 1; }
+      printf '%s\n' "$all" | grep -qxF -- "$e" ||
+        { echo "arena: --judge-from entry is not in the model list: $e" >&2; return 1; }
+      list="$list$e"$'\n'
+    done < <(printf '%s\n' "$from" | tr ',' '\n')
   fi
   while IFS= read -r e; do
     [[ -n "$e" ]] || continue
@@ -198,7 +267,7 @@ pick_judge() {
       return 0
     fi
   done <<<"$list"
-  echo "arena: no reviewer pool entry from a provider other than $parent" >&2
+  echo "arena: no model list entry from a provider other than $parent" >&2
   return 3
 }
 
@@ -247,19 +316,19 @@ parse_opts() { # <allowed names...> -- "$@"; sets OPT_<NAME> variables
 cmd_candidates() {
   require_arena_host
   parse_opts pick -- "$@"
-  candidate_entries "${OPT_pick:-}"
+  candidate_entries "${OPT_pick:-}" "${OPT_pick+1}"
 }
 
 cmd_pick_judge() {
   require_arena_host
-  parse_opts parent -- "$@"
-  pick_judge "${OPT_parent:-}"
+  parse_opts parent judge-from -- "$@"
+  pick_judge "${OPT_parent:-}" "${OPT_judge_from:-}" "${OPT_judge_from+1}"
 }
 
 cmd_prepare() {
   require_arena_host
-  parse_opts cwd parent pick -- "$@"
-  local cwd="${OPT_cwd:-$PWD}" repo run runid n e prov model thinking branch wt base picked
+  parse_opts cwd parent pick judge-from -- "$@"
+  local cwd="${OPT_cwd:-$PWD}" repo run runid n e prov model thinking branch wt base picked judge jec
   local -a entries
   [[ -d "$cwd" ]] || die "not a directory: $cwd"
   repo="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)" || die "not a git work tree: $cwd"
@@ -267,12 +336,16 @@ cmd_prepare() {
   # Check the pool and the cross-provider judge before creating anything.
   entries=()
   # A rejected --pick must stop prepare, so the list is read in this shell, not a process substitution.
-  picked="$(candidate_entries "${OPT_pick:-}")" || exit 1
+  picked="$(candidate_entries "${OPT_pick:-}" "${OPT_pick+1}")" || exit 1
   while IFS= read -r e; do
     [[ -n "$e" ]] && entries+=("$e")
   done <<<"$picked"
   [[ ${#entries[@]} -ge 2 ]] || exit 1
-  pick_judge "${OPT_parent:-}" >/dev/null || exit 3
+  set +e
+  judge="$(pick_judge "${OPT_parent:-}" "${OPT_judge_from:-}" "${OPT_judge_from+1}")"
+  jec=$?
+  set -e
+  [[ "$jec" -eq 0 ]] || exit "$jec"
   base="$(git -C "$repo" rev-parse --verify HEAD)"
   run="$(mktemp -d "${TMPDIR:-/tmp}/ichy-arena.XXXXXX")"
   runid="$(basename "$run")"
@@ -281,6 +354,7 @@ cmd_prepare() {
   printf '%s\n' "$repo" >"$run/repo"
   # Candidates may commit on their branch, so diffs are taken from this base, not from HEAD.
   printf '%s\n' "$base" >"$run/base"
+  printf '%s\n' "$judge" >"$run/judge"
   : >"$run/candidates.tsv"
   n=0
   for e in "${entries[@]}"; do
@@ -335,9 +409,12 @@ cmd_frame() {
   require_pi_only frame
   parse_opts run arena title review -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --title "${OPT_title:-}"
-  local repo
+  local repo effort
   repo="$(state_read "$OPT_run" repo)"
-  "$DISPATCH" retro --title "$OPT_title" --cwd "$repo" --task "$(task_frame)"
+  effort="$(launch_effort)"
+  # shellcheck disable=SC2046
+  env -u ICHY_MODE_THINKING $(no_current "$effort") ${effort:+"ICHY_MODE_THINKING=$effort"} \
+    "$DISPATCH" retro --title "$OPT_title" --cwd "$repo" --task "$(task_frame)"
 }
 
 # write_candidate_tasks <run> <arena> <spec> <judgement>: c<n>.task per candidate
@@ -376,20 +453,38 @@ cmd_tasks() {
 
 cmd_fanout() {
   require_pi_only fanout
-  parse_opts run arena spec judgement -- "$@"
+  parse_opts run arena spec judgement efforts -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --spec "${OPT_spec:-}"
   local run="$OPT_run" judgement="${OPT_judgement:-なし}" n e prov model thinking wt branch
-  local outs=() out label
+  local outs=() out label default_effort one rows
+  local -a efforts=()
+  rows="$(candidate_rows "$run")"
+  if [[ -n "${OPT_efforts:-}" ]]; then
+    while IFS= read -r one; do
+      one="$(printf '%s' "$one" | tr -d '[:space:]')"
+      one="$(cap_effort "$one")" || die "--efforts has an invalid level: $one"
+      efforts+=("$one")
+    done < <(printf '%s\n' "$OPT_efforts" | tr ',' '\n')
+    [[ ${#efforts[@]} -eq "$(printf '%s\n' "$rows" | grep -c .)" ]] ||
+      die "--efforts has ${#efforts[@]} levels (one per candidate expected)"
+  fi
+  default_effort="$(start_effort)"
   write_candidate_tasks "$run" "$OPT_arena" "$OPT_spec" "$judgement"
   while IFS='|' read -r n e prov model thinking wt branch; do
     [[ -n "$n" ]] || continue
     out="$run/c$n.out"
-    label="$POOL_NAME #$n"
+    label="pool #$n"
+    if [[ ${#efforts[@]} -gt 0 && -n "${efforts[$((n - 1))]}" ]]; then
+      thinking="${efforts[$((n - 1))]}"
+    elif [[ -z "$thinking" ]]; then
+      thinking="$default_effort"
+    fi
     local -a env_pre=("ICHY_MODE_PROVIDER=$prov" "ICHY_MODE_MODEL=$model")
     if [[ -n "$thinking" ]]; then
       env_pre+=("ICHY_MODE_THINKING=$thinking")
     fi
-    env "${env_pre[@]}" "$DISPATCH" execute --async --out-dir "$out" --cwd "$wt" \
+    # shellcheck disable=SC2046
+    env -u ICHY_MODE_THINKING $(no_current "$thinking") "${env_pre[@]}" "$DISPATCH" execute --async --out-dir "$out" --cwd "$wt" \
       --label "$label" --task-file "$run/c$n.task" >/dev/null
     outs+=("$out")
   done < <(candidate_rows "$run")
@@ -447,11 +542,17 @@ cmd_judge() {
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --title "${OPT_title:-}"
   local repo judge prov model thinking
   repo="$(state_read "$OPT_run" repo)"
-  judge="$(pick_judge)" || return 3
+  if [[ -s "$OPT_run/judge" ]]; then
+    judge="$(cat "$OPT_run/judge")"
+  else
+    judge="$(pick_judge)" || return 3
+  fi
   prov="$(printf '%s\n' "$judge" | sed -n 's/^provider=//p')"
   model="$(printf '%s\n' "$judge" | sed -n 's/^model=//p')"
   thinking="$(printf '%s\n' "$judge" | sed -n 's/^thinking=//p')"
-  env "ICHY_MODE_PROVIDER=$prov" "ICHY_MODE_MODEL=$model" \
+  [[ -n "$thinking" ]] || thinking="$(launch_effort)"
+  # shellcheck disable=SC2046
+  env -u ICHY_MODE_THINKING $(no_current "$thinking") "ICHY_MODE_PROVIDER=$prov" "ICHY_MODE_MODEL=$model" \
     ${thinking:+"ICHY_MODE_THINKING=$thinking"} \
     "$DISPATCH" review --title "$OPT_title" --cwd "$repo" --task "$(task_judge)"
 }
@@ -482,9 +583,21 @@ cmd_graft() {
   require_pi_only graft
   parse_opts run arena spec title judgement -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --spec "${OPT_spec:-}"; need_arg --title "${OPT_title:-}"
-  local repo
+  local repo effort
   repo="$(state_read "$OPT_run" repo)"
-  "$DISPATCH" execute --cwd "$repo" --title "$OPT_title" --task "$(task_graft)"
+  effort="$(launch_effort)"
+  # shellcheck disable=SC2046
+  env -u ICHY_MODE_THINKING $(no_current "$effort") ${effort:+"ICHY_MODE_THINKING=$effort"} \
+    "$DISPATCH" execute --cwd "$repo" --title "$OPT_title" --task "$(task_graft)"
+}
+
+# show-judge: the judge prepare recorded, as provider= model= thinking= lines.
+# Cursor starts the judge Task with this model=, not with an earlier pick-judge.
+cmd_show_judge() {
+  parse_opts run -- "$@"
+  need_arg --run "${OPT_run:-}"
+  [[ -s "$OPT_run/judge" ]] || die "no judge recorded in run dir: $OPT_run"
+  cat "$OPT_run/judge"
 }
 
 # task <frame|judge|graft> --run <dir> --arena <file> [--spec <file>] [--title <t>] [--review <file>] [--judgement <...>]
@@ -630,6 +743,7 @@ main() {
     fanout) cmd_fanout "$@" ;;
     collect) cmd_collect "$@" ;;
     judge) cmd_judge "$@" ;;
+    show-judge) cmd_show_judge "$@" ;;
     graft) cmd_graft "$@" ;;
     finish) cmd_finish "$@" ;;
     snapshot) cmd_snapshot "$@" ;;

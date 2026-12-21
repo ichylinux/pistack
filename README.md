@@ -83,7 +83,7 @@ Claude Code 向けの補足:
 - ホスト検出は `CLAUDECODE` env で行う。Task + `subagent_type` を持つため、`CLAUDECODE` を見ずに Cursor と判定すると誤認する（順序は `shared/hosts.md`）
 - 子の起動は `Agent` ツール（`Task` は 2.1.63 以降の別名）。`subagent_type` は `agents/*.md` の `name`
 - ネスト禁止は `agents/*.md` の `disallowedTools: Agent` で機械的に担保する。Cursor はこの未知キーを捨てるので、共有ファイルのままでよい
-- Task 呼び出し単位で `model` を渡せる。優先順は `ICHY_MODE_CLAUDE_MODEL` > `claude_model` > 親の継承。設定は `ichy-setup` の `[claude]` セクションを使う
+- Task 呼び出し単位で `model` を渡せる。優先順は `ICHY_MODE_CLAUDE_MODEL` > PdM が `ichy-setup` の `[claude]` の一覧（`claude_pool`）から選んだ slug > 親の継承
 - 実機確認済み（2.1.332）: `claude -p` から `Agent` を `subagent_type: ichy-review` / `model: haiku` で1回呼び、子は `NO_NEST`（`Agent` / `Task` を持たず `Read` のみ）を返した。Task 単位の `model` 指定は受理され、`disallowedTools: Agent` は効いている
 
 ## pistack スキルの表示
@@ -133,7 +133,7 @@ Claude Code 向けの補足:
 
 ### ichy-adr
 
-RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の ADR と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。そのうち、複数のスキルやホストに波及する、外部仕様・互換・データの形を決める、後戻りの大きい、代替案を捨てた決定だけを ADR にする。1関数・1テスト・フィクスチャ値のような局所の決定は ADR にしない。過去の決定を覆すときは新しい ADR を足して旧 ADR を `superseded` で残し、索引の状態列で現行の規範だけを辿れるようにする。評価の終わった RETRO は消す。設定があるときは、内容が変わった原本のジャンルファイルだけを翻訳版へ同期し、翻訳版の索引と ADR 索引からのリンクを更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
+RETRO の決定をジャンルごとの ADR にまとめ、`.pistack/adr` の ADR と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。そのうち、複数のスキルやホストに波及する、外部仕様・互換・データの形を決める、後戻りの大きい、代替案を捨てた決定だけを ADR にする。1関数・1テスト・フィクスチャ値のような局所の決定は ADR にしない。過去の決定を覆すときは新しい ADR を足して旧 ADR を `superseded` で残し、索引の状態列で現行の規範だけを辿れるようにする。評価の終わった RETRO は消す。設定があるときは、内容が変わった原本のジャンルファイルだけを翻訳版へ同期し、翻訳版の索引と ADR 索引からのリンクを更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 
@@ -181,7 +181,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`docs/adr` の ADR �
 
 ### ichy-setup
 
-実装者、レビューワなど子のロールが使うモデルと thinking level を設定する。プロジェクトの `.pistack/config` に ADR の原本の言語と、翻訳版の言語・保存先を書く。モデル設定とは別である。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
+ホストごとに、子が使ってよいモデルの一覧を1本だけ設定する。ロールごとの設定は無く、PdM が子を起動するたびに、ロールの強さの幅（固定）で一覧を絞って1件を選ぶ。一覧が空なら子は PdM のモデルを継承する。`models.conf` の書式は v1（`version=1`）で、`version=1` が無い旧形式 v0 は読まず移行もしない（ichy-setup で作り直す）。プロジェクトの `.pistack/config` に ADR の原本の言語と、翻訳版の言語・保存先を書く。モデル設定とは別である。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
 
 [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md)
 

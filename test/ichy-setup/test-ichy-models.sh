@@ -1,14 +1,24 @@
 #!/usr/bin/env bash
-# ichy-models.sh の契約テスト。設定ファイルの読み書き・検証・ロール解決を確認する。
+# ichy-models.sh の契約テスト。ホストごとのモデル一覧1本の v1 書式の読み書き・検証と、
+# v0（旧形式）を一覧として読まず移行もせず、読み取り・検証の失敗で設定を失わないことを確認する。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 S="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
+mkdir -p "$tmpd/bin"
+
+# 外側の設定先の上書きを1つも持ち込まない。ICHY_SETUP_CONFIG_DIR は XDG_CONFIG_HOME と
+# HOME より優先されるので、残すと利用者の models.conf を読み、書き込みのテストが書き換える。
+# 隔離は、最後に外側の設定先を渡して自分を再実行して確かめる。
+unset ICHY_SETUP_CONFIG ICHY_SETUP_CONFIG_DIR XDG_CONFIG_HOME
+export HOME="$tmpd/home-default"
 # 既定ホストは pi に固定する。検出は実行環境（Claude Code / Cursor）に依存するので、
 # 検出の確認は env -i で行う。
 export ICHY_SETUP_HOST=pi
+# 実 pi の一覧を読まない（一覧のフィルタは偽の pi で確かめる）
+export ICHY_PI="$tmpd/nope-pi"
 
 fail() {
   echo "test-ichy-models: FAIL: $*" >&2
@@ -43,833 +53,136 @@ expect_status() { # <expected> <msg> -- <args...>
   assert_status "$expected" "$ec" "$msg"
 }
 
-get_value() { # <role> <field>
-  bash "$S" get "$1" "$2"
+section_of() { # <file> <exact line>; prints the section that holds the line
+  awk -v want="$2" '
+    /^\[pi\]/ { s = "pi" }
+    /^\[cursor\]/ { s = "cursor" }
+    /^\[claude\]/ { s = "claude" }
+    $0 == want { print s }
+  ' "$1"
 }
 
 # --- config path resolution ------------------------------------------------
-out="$(unset ICHY_SETUP_CONFIG; XDG_CONFIG_HOME="$tmpd/xdg" bash "$S" path)"
+out="$(XDG_CONFIG_HOME="$tmpd/xdg" bash "$S" path)"
 assert_eq "$tmpd/xdg/pistack/models.conf" "$out" "path uses XDG_CONFIG_HOME"
-
-out="$(unset ICHY_SETUP_CONFIG XDG_CONFIG_HOME; HOME="$tmpd/home" bash "$S" path)"
+out="$(HOME="$tmpd/home" bash "$S" path)"
 assert_eq "$tmpd/home/.config/pistack/models.conf" "$out" "path defaults to ~/.config"
-
-# pool には `pi --list-models` が出す ~ 始まりの実IDを書ける（candidate を保存できる）
-ICHY_SETUP_CONFIG="$tmpd/tilde.conf" bash "$S" set implementer --pool 'openrouter/~z-ai/glm-flash-latest' >/dev/null \
-  || fail "a pool entry with a leading ~ must be storable"
-assert_eq 'openrouter/~z-ai/glm-flash-latest' \
-  "$(ICHY_SETUP_CONFIG="$tmpd/tilde.conf" bash "$S" get implementer pool)" \
-  "the ~ entry round-trips through the pool"
-
+out="$(ICHY_SETUP_CONFIG_DIR="$tmpd/cdir" XDG_CONFIG_HOME="$tmpd/xdg" bash "$S" path)"
+assert_eq "$tmpd/cdir/models.conf" "$out" "ICHY_SETUP_CONFIG_DIR wins over XDG_CONFIG_HOME"
 
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 assert_eq "$tmpd/models.conf" "$(bash "$S" path)" "path honors ICHY_SETUP_CONFIG"
 
-# --- missing config: show/get behave, nothing is created -------------------
-out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
-assert_contains "$out" "status: missing" "show reports a missing config"
-assert_contains "$out" "implementer" "show lists implementer"
-assert_contains "$out" "reviewer" "show lists reviewer"
-assert_contains "$out" "techlead" "show lists techlead"
-assert_contains "$out" "staff" "show lists staff"
-[[ ! -e "$tmpd/models.conf" ]] || fail "show must not create the config"
-
-expect_status 1 "get on a missing config exits 1" get reviewer model
-[[ ! -s "$tmpd/last.err" ]] || fail "get must not be noisy when unset"
-
-# --- set/get roundtrip -----------------------------------------------------
-bash "$S" set reviewer --provider cmd --model deepseek/x --thinking high >/dev/null
-assert_eq "cmd" "$(get_value reviewer provider)" "provider roundtrip"
-assert_eq "deepseek/x" "$(get_value reviewer model)" "model roundtrip"
-assert_eq "high" "$(get_value reviewer thinking)" "thinking roundtrip"
-assert_eq "high" "$(get_value reviewer effort)" "effort is an alias for thinking"
-body="$(cat "$tmpd/models.conf")"
-assert_contains "$body" "[pi]" "config has a pi section"
-assert_contains "$body" "[cursor]" "config has a cursor section"
-assert_contains "$body" "reviewer_provider=cmd" "config stores provider"
-assert_contains "$body" "reviewer_model=deepseek/x" "config stores model"
-assert_contains "$body" "reviewer_thinking=high" "config stores thinking"
-assert_not_contains "$body" "reviewer_effort=" "config does not store effort"
-
-# --- techlead is a first-class role (retro uses it) -----------------------
-bash "$S" set techlead --provider tl --model deepseek/tl --thinking low >/dev/null
-assert_eq "tl" "$(get_value techlead provider)" "techlead provider roundtrip"
-assert_eq "deepseek/tl" "$(get_value techlead model)" "techlead model roundtrip"
-assert_eq "low" "$(get_value techlead thinking)" "techlead thinking roundtrip"
-ICHY_SETUP_HOST=pi bash "$S" set techlead --inherit >/dev/null
-assert_contains "$(cat "$tmpd/models.conf")" "techlead_model=inherit" "techlead records inherit"
-expect_status 1 "inherited techlead is unset for get" get techlead model
-
-# --- staff is the cleanup role (same fields as the other roles) ------------
-bash "$S" set staff --provider st --model deepseek/st --thinking medium >/dev/null
-assert_eq "st" "$(get_value staff provider)" "staff provider roundtrip"
-assert_eq "deepseek/st" "$(get_value staff model)" "staff model roundtrip"
-assert_eq "medium" "$(get_value staff thinking)" "staff thinking roundtrip"
-assert_eq "pi --provider st --model deepseek/st --thinking medium" "$(bash "$S" launch staff --host pi)" "staff launch line"
-bash "$S" set staff --cursor-model composer-test --host cursor >/dev/null
-assert_eq "composer-test" "$(get_value staff cursor_model)" "staff cursor_model roundtrip"
-assert_eq "cursor-model: composer-test" "$(bash "$S" launch staff --host cursor)" "staff cursor launch"
-bash "$S" set staff --claude-model haiku-test --host claude >/dev/null
-assert_eq "haiku-test" "$(get_value staff claude_model)" "staff claude_model roundtrip"
-assert_eq "claude-model: haiku-test" "$(bash "$S" launch staff --host claude)" "staff claude launch"
-bash "$S" set staff --fallback 'prov-a/model-b,inherit' >/dev/null
-assert_eq "prov-a/model-b,inherit" "$(get_value staff fallback)" "staff fallback roundtrip"
-assert_contains "$(bash "$S" validate)" "ok:" "staff settings validate"
-setup_skill="$(cat "$ROOT/skills/ichy-setup/SKILL.md")"
-assert_contains "$setup_skill" '判断がスクリプトに寄っていて、モデルが担うのは出力の読み取りと報告だけ' "staff admission line"
-assert_contains "$setup_skill" 'cleanup は不可逆削除と削除コミットを行うため、軽い作業ではなく、判断がスクリプト側にあるので staff に載せる' "cleanup reason is on the staff row"
-assert_contains "$setup_skill" 'implementer` → `reviewer` → `techlead` → `staff`' "question order ends with staff"
-assert_not_contains "$setup_skill" 'pdm` → `implementer`' "question order has no pdm"
-section="$(awk '
-  /^\[pi\]/ { s = "pi" }
-  /^\[cursor\]/ { s = "cursor" }
-  $0 == "reviewer_model=deepseek/x" { print s }
-' "$tmpd/models.conf")"
-assert_eq "pi" "$section" "model is stored in the pi section"
-
-# --- model-only role is valid; launch omits provider ----------------------
-bash "$S" set techlead --model "anthropic/claude-sonnet-5" --effort low >/dev/null
-expect_status 1 "model-only role has no provider" get techlead provider
-assert_eq "pi --model anthropic/claude-sonnet-5 --thinking low" "$(bash "$S" launch techlead)" "launch line for model-only role"
-
-# --- --field=value form and clearing a single field -----------------------
-bash "$S" set implementer --provider=impl --model=impl-model --thinking=medium >/dev/null
-assert_eq "impl-model" "$(get_value implementer model)" "equals form sets the model"
-bash "$S" set implementer --thinking "" >/dev/null
-expect_status 1 "empty thinking clears the field" get implementer thinking
-assert_eq "impl-model" "$(get_value implementer model)" "clearing thinking keeps the model"
-
-# --- show reflects the config --------------------------------------------
-out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
-assert_contains "$out" "status: found" "show reports an existing config"
-assert_contains "$out" "deepseek/x" "show lists the reviewer model"
-
-# --- comments and other roles survive a write ----------------------------
-printf '# hand-written comment\n' >>"$tmpd/models.conf"
-bash "$S" set reviewer --thinking xhigh >/dev/null
-assert_contains "$(cat "$tmpd/models.conf")" "# hand-written comment" "comments survive a write"
-assert_eq "impl" "$(get_value implementer provider)" "other roles survive a write"
-
-# --- a repeated key keeps the last value after a rewrite ------------------
-printf '%s\n' 'reviewer_model=first' 'reviewer_model=second' >"$tmpd/dup.conf"
-ICHY_SETUP_CONFIG="$tmpd/dup.conf" bash "$S" set reviewer --thinking low >/dev/null
-assert_eq "second" "$(ICHY_SETUP_CONFIG="$tmpd/dup.conf" bash "$S" get reviewer model)" "rewrite keeps the last duplicate key"
-assert_eq "1" "$(grep -c '^reviewer_model=' "$tmpd/dup.conf")" "rewrite drops the earlier duplicate"
-
-# --- unset removes exactly one role -------------------------------------
-bash "$S" unset implementer >/dev/null
-expect_status 1 "unset clears provider" get implementer provider
-expect_status 1 "unset clears model" get implementer model
-assert_eq "xhigh" "$(get_value reviewer thinking)" "unset keeps other roles"
-assert_contains "$(cat "$tmpd/models.conf")" "reviewer_provider=cmd" "unset keeps unrelated keys"
-
-# --- validation errors ---------------------------------------------------
-expect_status 2 "unknown role" set nope --model x
-expect_status 2 "unknown get field" get reviewer nope
-expect_status 2 "unknown unset role" unset nope
-expect_status 2 "set without values" set reviewer
-assert_contains "$(cat "$tmpd/last.err")" "nothing to set" "set without values message"
-
-expect_status 2 "provider without model" set implementer --provider only-provider
-assert_contains "$(cat "$tmpd/last.err")" "provider requires model" "provider/model pairing message"
-
-expect_status 2 "invalid thinking level" set reviewer --thinking loud
-assert_contains "$(cat "$tmpd/last.err")" "invalid effort" "thinking message"
-
-for bad in 'has space' 'semi;colon' '$(id)' '`id`' 'quote"x' "single'x" '--offline' 'pipe|x' 'amp&x'; do
-  expect_status 2 "unsafe value rejected: $bad" set reviewer --model "$bad"
-done
-assert_eq "deepseek/x" "$(get_value reviewer model)" "rejected values do not change the config"
-
-# hand-edited invalid values are rejected on read (dispatch then falls back)
-printf 'reviewer_model=--offline\n' >>"$tmpd/poison.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/poison.conf" bash "$S" get reviewer model >/dev/null 2>&1
-ec=$?
-set -e
-assert_status 2 "$ec" "get rejects an invalid stored value"
-
-# --- validate ------------------------------------------------------------
-assert_eq "ok: $tmpd/models.conf" "$(bash "$S" validate)" "validate accepts a good config"
-
-printf 'reviewer_thinking=loud\n' >"$tmpd/bad.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad.conf" bash "$S" validate >/dev/null 2>"$tmpd/val.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "validate rejects a bad level"
-assert_contains "$(cat "$tmpd/val.err")" "invalid reviewer_thinking" "validate explains the bad level"
-
-printf 'reviewer_provider=only\n' >"$tmpd/bad2.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad2.conf" bash "$S" validate >/dev/null 2>"$tmpd/val2.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "validate rejects provider without model"
-assert_contains "$(cat "$tmpd/val2.err")" "provider without model" "validate explains the pairing"
-
-set +e
-ICHY_SETUP_CONFIG="$tmpd/missing.conf" bash "$S" validate >"$tmpd/val3.out" 2>&1
-ec=$?
-set -e
-assert_status 0 "$ec" "validate on a missing config is fine"
-assert_contains "$(cat "$tmpd/val3.out")" "no config:" "validate reports a missing config"
-
-# --- --check against a fake pi -------------------------------------------
-mkdir -p "$tmpd/bin"
-cat >"$tmpd/bin/pi" <<'FAKE'
-#!/usr/bin/env bash
-if [[ "${1:-}" == "--list-models" ]]; then
-  printf 'provider model context max-out thinking images\n'
-  printf 'alpha alpha-model 1M 1K yes no\n'
-  printf 'beta beta-model 1M 1K yes no\n'
-  exit 0
-fi
-exit 1
-FAKE
-chmod +x "$tmpd/bin/pi"
-
-ICHY_PI="$tmpd/bin/pi" bash "$S" set implementer --provider alpha --model alpha-model --check >/dev/null ||
-  fail "--check should accept a listed model"
-assert_eq "alpha-model" "$(get_value implementer model)" "--check writes the verified model"
-
-set +e
-ICHY_PI="$tmpd/bin/pi" bash "$S" set implementer --provider alpha --model no-such --check >/dev/null 2>"$tmpd/chk.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "--check rejects an unknown model"
-assert_contains "$(cat "$tmpd/chk.err")" "model not found" "--check explains the miss"
-
-set +e
-ICHY_PI="$tmpd/nope-pi" bash "$S" set implementer --provider alpha --model alpha-model --check >/dev/null 2>"$tmpd/chk2.err"
-ec=$?
-set -e
-assert_status 3 "$ec" "--check without pi exits 3"
-assert_contains "$(cat "$tmpd/chk2.err")" "pi not found" "--check explains the missing pi"
-
-ICHY_PI="$tmpd/bin/pi" bash "$S" set techlead --model beta-model --check >/dev/null ||
-  fail "--check without provider accepts any listed provider"
-assert_eq "beta-model" "$(get_value techlead model)" "--check works for a model-only role"
-
-# --- launch と show は壊れた保存値をコマンド行にしない ---
-printf 'techlead_model=$(id)\n' >"$tmpd/poison-launch.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" bash "$S" launch techlead >"$tmpd/launch.out" 2>"$tmpd/launch.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "launch rejects an invalid stored model"
-assert_not_contains "$(cat "$tmpd/launch.out")" 'pi --model $(id)' "launch does not print a shell command"
-assert_contains "$(cat "$tmpd/launch.err")" "invalid" "launch explains the bad value"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/poison-launch.conf" ICHY_SETUP_HOST=pi bash "$S" show >"$tmpd/show.out" 2>"$tmpd/show.err"
-ec=$?
-set -e
-assert_status 0 "$ec" "show still prints the table for an invalid value"
-assert_not_contains "$(cat "$tmpd/show.out")" 'pi --model $(id)' "show does not print a shell command"
-
-export ICHY_SETUP_CONFIG="$tmpd/cursor.conf"
-
-out="$(bash "$S" launch implementer --host cursor)"
-assert_eq "cursor-model: inherit" "$out" "unset cursor_model inherits the parent"
-[[ ! -e "$tmpd/cursor.conf" ]] || fail "launch must not create the config"
-
-out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
-assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence"
-expect_status 2 "provider still requires a pi model" set techlead --provider only --cursor-model claude-opus-5-5-xhigh --host cursor
-expect_status 1 "failed set does not write cursor_model" get techlead cursor_model
-[[ ! -e "$tmpd/cursor.conf" ]] || fail "rejected set must not create the config"
-
-expect_status 2 "--cursor-model needs a value" set implementer --cursor-model
-expect_status 2 "--host needs a value" launch implementer --host
-expect_status 2 "unknown host" launch implementer --host wind
-assert_contains "$(cat "$tmpd/last.err")" "unknown host" "unknown host message"
-
-bash "$S" set implementer --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null
-assert_eq "claude-opus-5-5-xhigh" "$(get_value implementer cursor_model)" "cursor_model roundtrip"
-expect_status 1 "cursor_model does not require a pi model" get implementer model
-assert_eq "cursor-model: claude-opus-5-5-xhigh" "$(bash "$S" launch implementer --host cursor)" "launch --host cursor prints the slug"
-assert_eq "pi" "$(bash "$S" launch implementer)" "launch without --host stays the pi command"
-assert_eq "pi" "$(bash "$S" launch implementer --host pi)" "--host pi matches launch without --host"
-assert_contains "$(cat "$tmpd/cursor.conf")" "implementer_cursor_model=claude-opus-5-5-xhigh" "config stores cursor_model"
-
-bash "$S" set reviewer --cursor-model=claude-opus-5-5-xhigh --host cursor >/dev/null
-assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "equals form sets cursor_model"
-
-bash "$S" set implementer --cursor-model "" --host cursor >/dev/null
-expect_status 1 "empty cursor_model deletes the key" get implementer cursor_model
-assert_not_contains "$(cat "$tmpd/cursor.conf")" "implementer_cursor_model=" "empty value removes the key"
-assert_eq "cursor-model: inherit" "$(bash "$S" launch implementer --host cursor)" "cleared cursor_model inherits"
-assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "clearing one role keeps the other"
-
-for bad in 'has space' 'semi;colon' '$(id)' '`id`' 'quote"x' "single'x" '--offline' 'pipe|x' 'amp&x' 'slug[xhigh]'; do
-  expect_status 2 "unsafe cursor_model rejected: $bad" set reviewer --cursor-model "$bad" --host cursor
-done
-assert_eq "claude-opus-5-5-xhigh" "$(get_value reviewer cursor_model)" "rejected cursor_model values do not change the config"
-
-printf 'implementer_cursor_model=--offline\n' >"$tmpd/bad-cursor.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-cursor.conf" bash "$S" validate >/dev/null 2>"$tmpd/valc.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "validate rejects an invalid cursor_model"
-assert_contains "$(cat "$tmpd/valc.err")" "invalid implementer_cursor_model" "validate names the bad cursor_model"
-
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-cursor.conf" bash "$S" get implementer cursor_model >/dev/null 2>"$tmpd/getc.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "get rejects an invalid cursor_model"
-assert_contains "$(cat "$tmpd/getc.err")" "invalid implementer_cursor_model" "get names the bad cursor_model"
-
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-cursor.conf" bash "$S" launch implementer --host cursor >"$tmpd/launchc.out" 2>"$tmpd/launchc.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "launch --host cursor rejects an invalid stored slug"
-assert_not_contains "$(cat "$tmpd/launchc.out")" "cursor-model:" "launch does not print an invalid slug"
-assert_contains "$(cat "$tmpd/launchc.err")" "invalid" "launch explains the bad cursor_model"
-
-printf 'techlead_model=anthropic/claude-sonnet-5\ntechlead_cursor_model=has space\n' >"$tmpd/mix.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/mix.conf" bash "$S" launch techlead >"$tmpd/launchp.out" 2>"$tmpd/launchp.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "launch rejects an invalid stored cursor_model"
-assert_not_contains "$(cat "$tmpd/launchp.out")" "pi --model" "pi launch line is not printed for a bad cursor_model"
-
-set +e
-ICHY_SETUP_CONFIG="$tmpd/mix.conf" ICHY_SETUP_HOST=pi bash "$S" show >"$tmpd/showc.out" 2>"$tmpd/showc.err"
-ec=$?
-set -e
-assert_status 0 "$ec" "show still prints when cursor_model is invalid"
-assert_not_contains "$(cat "$tmpd/showc.out")" "pi --model anthropic/claude-sonnet-5" "show does not print the pi command when cursor_model is invalid"
-assert_contains "$(cat "$tmpd/showc.out")" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show keeps the cursor precedence line"
-
-printf 'implementer_model=$(id)\nimplementer_cursor_model=claude-opus-5-5-xhigh\n' >"$tmpd/mix-pi.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/mix-pi.conf" bash "$S" launch implementer --host cursor >"$tmpd/launchm.out" 2>"$tmpd/launchm.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "launch --host cursor rejects an invalid stored pi model"
-assert_not_contains "$(cat "$tmpd/launchm.out")" "cursor-model:" "cursor launch does not print when a pi field is invalid"
-
-export ICHY_SETUP_CONFIG="$tmpd/cursor.conf"
-bash "$S" set reviewer --provider cmd --model deepseek/x --thinking high --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null
-bash "$S" unset reviewer >/dev/null
-expect_status 1 "unset clears cursor_model" get reviewer cursor_model
-expect_status 1 "unset still clears model" get reviewer model
-assert_not_contains "$(cat "$tmpd/cursor.conf")" "reviewer_cursor_model=" "unset removes the cursor_model key"
-
-expect_status 2 "--check needs a pi model" set techlead --cursor-model claude-opus-5-5-xhigh --check --host cursor
-expect_status 1 "--check does not write cursor_model when it fails" get techlead cursor_model
-
-cat >"$tmpd/bin/agent" <<'FAKE'
-#!/usr/bin/env bash
-echo "agent invoked" >&2
-exit 99
-FAKE
-chmod +x "$tmpd/bin/agent"
-cat >"$tmpd/bin/cursor" <<'FAKE'
-#!/usr/bin/env bash
-echo "cursor invoked" >&2
-exit 99
-FAKE
-chmod +x "$tmpd/bin/cursor"
-
-PATH="$tmpd/bin:$PATH" bash "$S" set techlead --cursor-model claude-opus-5-5-xhigh --host cursor >/dev/null ||
-  fail "set --cursor-model should not call agent or cursor"
-assert_eq "claude-opus-5-5-xhigh" "$(get_value techlead cursor_model)" "cursor_model written without an agent CLI"
-
-PATH="$tmpd/bin:$PATH" ICHY_PI="$tmpd/bin/pi" bash "$S" set implementer \
-  --provider alpha --model alpha-model --cursor-model claude-opus-5-5-xhigh --check --host cursor >/dev/null ||
-  fail "--check should accept a pi model and leave cursor_model unchecked"
-assert_eq "alpha-model" "$(get_value implementer model)" "--check still writes the pi model"
-assert_eq "claude-opus-5-5-xhigh" "$(get_value implementer cursor_model)" "--check still writes cursor_model"
-assert_eq "pi --provider alpha --model alpha-model" "$(bash "$S" launch implementer)" "pi launch line ignores cursor_model"
-assert_eq "cursor-model: claude-opus-5-5-xhigh" "$(bash "$S" launch implementer --host cursor)" "cursor launch prints only the slug"
-
-out="$(ICHY_SETUP_HOST=pi bash "$S" show)"
-assert_contains "$out" "implementer claude-opus-5-5-xhigh" "show lists the implementer cursor_model"
-assert_contains "$out" "reviewer -" "show prints - after unset"
-assert_contains "$out" "ICHY_MODE_CURSOR_MODEL > cursor_model > inherit parent" "show states cursor precedence after writes"
-assert_eq "ok: $tmpd/cursor.conf" "$(bash "$S" validate)" "validate accepts cursor_model"
-
-# --- one file, field sections, both hosts --------------------------------
-ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=pi \
-  bash "$S" set implementer --provider cmd --model from-pi --thinking low >/dev/null
-ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=cursor \
-  bash "$S" set implementer --cursor-model from-cursor >/dev/null
-assert_eq "from-pi" "$(ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=cursor bash "$S" get implementer model)" \
-  "cursor host reads the pi section"
-assert_eq "from-cursor" "$(ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=pi bash "$S" get implementer cursor_model)" \
-  "pi host reads the cursor section"
-assert_eq "cmd" "$(ICHY_SETUP_CONFIG="$tmpd/sections.conf" ICHY_SETUP_HOST=cursor bash "$S" get implementer provider)" \
-  "a cursor write leaves the pi provider in place"
-section="$(awk '
-  /^\[pi\]/ { s = "pi" }
-  /^\[cursor\]/ { s = "cursor" }
-  $0 == "implementer_cursor_model=from-cursor" { print s }
-' "$tmpd/sections.conf")"
-assert_eq "cursor" "$section" "cursor_model is stored in the cursor section"
-
-# headerless files still resolve by field, which is what dispatch fixtures use
-printf 'reviewer_model=flat-model\nreviewer_cursor_model=flat-slug\n' >"$tmpd/flat.conf"
-assert_eq "flat-model" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" ICHY_SETUP_HOST=cursor bash "$S" get reviewer model)" \
-  "a headerless model is the pi section"
-assert_eq "flat-slug" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" ICHY_SETUP_HOST=pi bash "$S" get reviewer cursor_model)" \
-  "a headerless cursor_model is the cursor section"
-
-# --- split host files fold into the one file ------------------------------
-mig="$tmpd/mig"
-mkdir -p "$mig/pistack"
-printf 'reviewer_model=mig-model\n' >"$mig/pistack/models-pi.conf"
-printf 'reviewer_cursor_model=mig-slug\n' >"$mig/pistack/models-cursor.conf"
-out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" get reviewer model)"
-assert_eq "mig-model" "$out" "split pi file migrates into the pi section"
-out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" get reviewer cursor_model)"
-assert_eq "mig-slug" "$out" "split cursor file migrates into the cursor section"
-[[ ! -e "$mig/pistack/models-pi.conf" ]] || fail "models-pi.conf is removed after migration"
-[[ ! -e "$mig/pistack/models-cursor.conf" ]] || fail "models-cursor.conf is removed after migration"
-assert_contains "$(cat "$mig/pistack/models.conf")" "[pi]" "migrated file has [pi]"
-assert_contains "$(cat "$mig/pistack/models.conf")" "[cursor]" "migrated file has [cursor]"
-out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" get reviewer model)"
-assert_eq "mig-model" "$out" "the migrated file stays readable"
-out="$(env -u ICHY_SETUP_CONFIG XDG_CONFIG_HOME="$mig" bash "$S" path)"
-assert_eq "$mig/pistack/models.conf" "$out" "path is the one models.conf after migration"
-
-# --- inherit マーカー: 親継承を設定ファイルに残す --------------------------
-export ICHY_SETUP_CONFIG="$tmpd/inherit.conf"
-ICHY_SETUP_HOST=pi bash "$S" set implementer --provider cmd --model m1 --thinking high >/dev/null
-ICHY_SETUP_HOST=pi bash "$S" set implementer --inherit >/dev/null
-body="$(cat "$tmpd/inherit.conf")"
-assert_contains "$body" "implementer_provider=inherit" "--inherit writes the provider"
-assert_contains "$body" "implementer_model=inherit" "--inherit writes the model"
-assert_contains "$body" "implementer_thinking=inherit" "--inherit writes the effort"
-assert_not_contains "$body" "implementer_provider=cmd" "--inherit replaces the concrete values"
-expect_status 1 "an inherited provider resolves to the parent" get implementer provider
-expect_status 1 "an inherited model resolves to the parent" get implementer model
-expect_status 1 "an inherited effort resolves to the parent" get implementer thinking
-row="$(bash "$S" show | awk '$1 == "implementer" && $3 == "inherit" { print $2, $3, $4 }')"
-assert_eq "inherit inherit inherit" "$row" "show marks the inherited cells"
-assert_eq "pi" "$(bash "$S" launch implementer)" "launch omits inherited values"
-assert_eq "cursor-model: inherit" "$(bash "$S" launch implementer --host cursor)" "inherited cursor_model is not a slug"
-
-# cursor ホストでは cursor_model だけを記録し、pi のキーは触らない
-ICHY_SETUP_HOST=pi bash "$S" set reviewer --provider cmd --model keep-me --thinking low >/dev/null
-ICHY_SETUP_HOST=cursor bash "$S" set reviewer --inherit >/dev/null
-body="$(cat "$tmpd/inherit.conf")"
-assert_contains "$body" "reviewer_cursor_model=inherit" "cursor host records cursor_model=inherit"
-assert_contains "$body" "reviewer_model=keep-me" "cursor --inherit leaves the pi keys alone"
-assert_eq "keep-me" "$(get_value reviewer model)" "cursor --inherit keeps the pi model readable"
-assert_contains "$body" "implementer_model=inherit" "cursor --inherit does not touch other roles"
-
-# 項目指定の inherit は --inherit と同じ値を書く
-ICHY_SETUP_HOST=pi bash "$S" set techlead --provider inherit --model inherit --thinking inherit >/dev/null
-assert_contains "$(cat "$tmpd/inherit.conf")" "techlead_model=inherit" "flag form stores inherit"
-assert_eq "pi" "$(bash "$S" launch techlead)" "flag form is omitted from the launch line"
-ICHY_SETUP_HOST=cursor bash "$S" set techlead --cursor-model inherit >/dev/null
-assert_contains "$(cat "$tmpd/inherit.conf")" "techlead_cursor_model=inherit" "flag form stores cursor inherit"
-
-# 部分的な継承: model は具体値、effort だけ継承
-ICHY_SETUP_HOST=pi bash "$S" set implementer --model solo/m --thinking inherit >/dev/null
-assert_eq "pi --model solo/m" "$(bash "$S" launch implementer)" "inherited effort is omitted from the launch line"
-
-# --inherit と他オプションの併用は拒否し、ファイルを書かない
-before="$(cat "$tmpd/inherit.conf")"
-expect_status 2 "--inherit rejects field options" set reviewer --inherit --model x
-assert_contains "$(cat "$tmpd/last.err")" "cannot be combined" "--inherit explains the conflict"
-expect_status 2 "--inherit rejects --check" set reviewer --inherit --check
-assert_contains "$(cat "$tmpd/last.err")" "nothing to check" "--inherit explains the --check conflict"
-assert_eq "$before" "$(cat "$tmpd/inherit.conf")" "rejected --inherit does not change the config"
-
-# --check は inherit を検証しない（pi 不在でも exit 3 にしない）
-sic="$(ICHY_PI="$tmpd/nope-pi" bash "$S" set implementer --provider inherit --model inherit --thinking inherit --check 2>&1)" ||
-  fail "--check must skip an inherited model (got: $sic)"
-assert_contains "$(cat "$tmpd/inherit.conf")" "implementer_model=inherit" "--check still writes the inherit marker"
-
-# validate は inherit を正当値として扱う
-printf 'techlead_provider=inherit\ntechlead_model=inherit\ntechlead_thinking=inherit\n' >"$tmpd/inh-ok.conf"
-out="$(ICHY_SETUP_CONFIG="$tmpd/inh-ok.conf" bash "$S" validate)"
-assert_eq "ok: $tmpd/inh-ok.conf" "$out" "validate accepts inherited values"
-printf 'techlead_provider=inherit\n' >"$tmpd/inh-provider.conf"
-out="$(ICHY_SETUP_CONFIG="$tmpd/inh-provider.conf" bash "$S" validate)"
-assert_eq "ok: $tmpd/inh-provider.conf" "$out" "an inherited provider needs no model"
-assert_eq "pi" "$(ICHY_SETUP_CONFIG="$tmpd/inh-provider.conf" bash "$S" launch techlead)" "an inherited provider alone launches pi"
-
-# unset は inherit マーカーも消す（既存の意味を保つ）
-ICHY_SETUP_HOST=pi bash "$S" set reviewer --inherit >/dev/null
-bash "$S" unset reviewer >/dev/null
-assert_not_contains "$(cat "$tmpd/inherit.conf")" "reviewer_provider=" "unset removes the inherit marker"
-expect_status 1 "unset leaves no reviewer model" get reviewer model
-
-# pi の --inherit は cursor のキーを変えない
-ICHY_SETUP_HOST=cursor bash "$S" set reviewer --cursor-model slug-1 >/dev/null
-ICHY_SETUP_HOST=pi bash "$S" set reviewer --inherit >/dev/null
-body="$(cat "$tmpd/inherit.conf")"
-assert_contains "$body" "reviewer_cursor_model=slug-1" "pi --inherit leaves cursor_model alone"
-assert_eq "slug-1" "$(get_value reviewer cursor_model)" "pi --inherit keeps cursor_model readable"
-
-# 保存した cursor_model=inherit は未設定と区別して表示する
-ICHY_SETUP_HOST=cursor bash "$S" set techlead --cursor-model inherit >/dev/null
-show="$(ICHY_SETUP_HOST=cursor bash "$S" show)"
-assert_contains "$show" $'techlead inherit\n' "cursor show prints the stored inherit cell"
-assert_eq "cursor-model: inherit" "$(bash "$S" launch techlead --host cursor)" "stored cursor inherit is the launch value"
-
-# 具体 provider + model=inherit は拒否し、ファイルを変えない
-rm -f "$tmpd/pair.conf"
-ICHY_SETUP_CONFIG="$tmpd/pair.conf" expect_status 2 "concrete provider with inherited model" \
-  set reviewer --provider cmd --model inherit
-assert_contains "$(cat "$tmpd/last.err")" "provider requires a concrete model" "set names the concrete model requirement"
-[[ ! -e "$tmpd/pair.conf" ]] || fail "rejected set must not create the config"
-ICHY_SETUP_HOST=pi ICHY_SETUP_CONFIG="$tmpd/pair.conf" bash "$S" set reviewer --inherit >/dev/null
-before="$(cat "$tmpd/pair.conf")"
-ICHY_SETUP_CONFIG="$tmpd/pair.conf" expect_status 2 "concrete provider on an inherited model" \
-  set reviewer --provider cmd2
-assert_contains "$(cat "$tmpd/last.err")" "provider requires a concrete model" "stored inherit model blocks a concrete provider"
-assert_eq "$before" "$(cat "$tmpd/pair.conf")" "rejected provider does not change the config"
-printf 'reviewer_provider=cmd\nreviewer_model=inherit\nreviewer_thinking=high\n' >"$tmpd/hand.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/hand.conf" bash "$S" validate >/dev/null 2>"$tmpd/hand.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "validate rejects provider with inherited model"
-assert_contains "$(cat "$tmpd/hand.err")" "invalid reviewer: provider with inherited model" "validate names the inherited model"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/hand.conf" bash "$S" launch reviewer >"$tmpd/hand.out" 2>"$tmpd/hand.launch.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "launch rejects provider with inherited model"
-assert_eq "" "$(cat "$tmpd/hand.out")" "launch does not print a line that drops the provider"
-
-# --- claude ホスト: CLAUDECODE 検出・セクション・CRUD ----------------------
-# CLAUDECODE は pi より後、Cursor env より前に見る（判定順は shared/hosts.md）
+# --- host detection -------------------------------------------------------
 out="$(env -i PATH="$PATH" HOME="$HOME" CLAUDECODE=1 bash "$S" host)"
 assert_eq "claude" "$out" "CLAUDECODE detects the claude host"
 out="$(env -i PATH="$PATH" HOME="$HOME" CLAUDECODE=1 TERM_PROGRAM=cursor bash "$S" host)"
 assert_eq "claude" "$out" "CLAUDECODE wins over the Cursor env"
-# ホスト環境が1つも無ければ pi。Cursor の env を残したまま pi を期待しない
+out="$(env -i PATH="$PATH" HOME="$HOME" TERM_PROGRAM=Cursor bash "$S" host)"
+assert_eq "cursor" "$out" "TERM_PROGRAM=Cursor detects cursor"
 out="$(env -i PATH="$PATH" HOME="$HOME" bash "$S" host)"
 assert_eq "pi" "$out" "no host env falls back to pi"
+expect_status 2 "an unknown host is refused" host --host nope
 
-export ICHY_SETUP_CONFIG="$tmpd/claude.conf"
-expect_status 1 "claude_model is unset before writing" get implementer claude_model
+# --- missing config: show / get / list behave, nothing is created ----------
+out="$(bash "$S" show)"
+assert_contains "$out" "status: missing" "show reports a missing config"
+assert_contains "$out" "子は PdM のモデルを継承する" "show says an empty list inherits the PdM"
+expect_status 1 "get pool is unset" get pool
+expect_status 1 "list is unset" list
+[[ ! -e "$tmpd/models.conf" ]] || fail "read commands do not create the config"
 
-bash "$S" set implementer --claude-model claude-sonnet-5 --host claude >/dev/null
-assert_eq "claude-sonnet-5" "$(get_value implementer claude_model)" "claude_model roundtrip"
-expect_status 1 "claude_model does not require a pi model" get implementer model
-assert_contains "$(cat "$tmpd/claude.conf")" "implementer_claude_model=claude-sonnet-5" "config stores claude_model"
-section="$(awk '
-  /^\[pi\]/ { s = "pi" }
-  /^\[cursor\]/ { s = "cursor" }
-  /^\[claude\]/ { s = "claude" }
-  $0 == "implementer_claude_model=claude-sonnet-5" { print s }
-' "$tmpd/claude.conf")"
-assert_eq "claude" "$section" "claude_model is stored in the claude section"
-assert_eq "claude-model: claude-sonnet-5" "$(bash "$S" launch implementer --host claude)" "launch --host claude prints the slug"
-assert_eq "claude-model: inherit" "$(bash "$S" launch reviewer --host claude)" "unset claude_model inherits the parent"
-assert_contains "$(bash "$S" show)" "[claude] claude_model" "show lists the claude section"
-assert_contains "$(bash "$S" show)" "ICHY_MODE_CLAUDE_MODEL > claude_model > inherit parent" "show states claude precedence"
-assert_contains "$(bash "$S" show)" "implementer claude-sonnet-5" "show lists the claude slug"
-
-# 検出ホストが claude のときは claude 節だけを「このホストで使う」にする
-out="$(ICHY_SETUP_HOST=claude bash "$S" show)"
-assert_contains "$out" "[claude] claude_model（Task の model、このホストで使う）" "claude show marks the claude section as used"
-assert_contains "$out" "[pi] provider / model / effort（このホストでは使わない）" "claude show marks the pi section as unused"
-assert_contains "$out" "[cursor] cursor_model（Task の model、このホストでは使わない）" "claude show marks the cursor section as unused"
-
-# 別ホストのセクションを指す slug フィールドは書き込み先を明示しない限り拒否する（exit 2）
-reject_case() { # <host> <expected> <args...>
-  local host="$1" expected="$2" cfg ec
-  shift 2
-  cfg="$tmpd/reject-$host.conf"
-  rm -f "$cfg"
-  set +e
-  ICHY_SETUP_CONFIG="$cfg" ICHY_SETUP_HOST="$host" bash "$S" "$@" >"$cfg.out" 2>"$cfg.err"
-  ec=$?
-  set -e
-  assert_status 2 "$ec" "reject on $host: $*"
-  assert_contains "$(cat "$cfg.err")" "$expected" "reject on $host names $expected"
-  [[ ! -e "$cfg" ]] || fail "rejected set on $host must not create the config"
-}
-reject_case pi "--host cursor" set implementer --cursor-model cursor-slug
-reject_case pi "--host claude" set implementer --claude-model claude-sonnet-5
-reject_case cursor "--host claude" set implementer --claude-model claude-sonnet-5
-reject_case claude "--host cursor" set implementer --cursor-model cursor-slug
-
-# 既存ファイルは拒否で不変。空文字の削除も拒否する。
-keep="$tmpd/keep-reject.conf"
-cat >"$keep" <<'EOF'
-[pi]
-implementer_model=keep-pi
-[cursor]
-implementer_cursor_model=keep-me
-[claude]
-EOF
-cp "$keep" "$keep.before"
-set +e
-ICHY_SETUP_CONFIG="$keep" ICHY_SETUP_HOST=claude bash "$S" set implementer --cursor-model other >"$keep.out" 2>"$keep.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "reject leaves an existing config unchanged"
-cmp -s "$keep" "$keep.before" || fail "rejected cursor slug changed the config"
-assert_contains "$(cat "$keep.err")" "--host cursor" "reject of an existing config names --host cursor"
-
-set +e
-ICHY_SETUP_CONFIG="$keep" ICHY_SETUP_HOST=pi bash "$S" set implementer --cursor-model "" >"$keep.out" 2>"$keep.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "empty cursor slug is rejected on pi"
-cmp -s "$keep" "$keep.before" || fail "rejected empty cursor slug changed the config"
-
-# provider/model/thinking の note は従来どおり出す（slug の note は exit 2 に変わった）
-note_case() { # <host> <expected> <args...>
-  local host="$1" expected="$2" cfg
-  shift 2
-  cfg="$tmpd/note-$host.conf"
-  ICHY_SETUP_CONFIG="$cfg" ICHY_SETUP_HOST="$host" bash "$S" "$@" >/dev/null 2>"$cfg.err"
-  assert_contains "$(cat "$cfg.err")" "$expected" "note on $host: $expected"
-}
-note_case claude "provider/model/thinking are not used on the claude host (use --claude-model)" \
-  set implementer --model some-model
-
-# pi フィールドだけを書いても [claude] の見出しは作る（空の節でも読める）
-printf '' >"$tmpd/pi-only.conf"
-ICHY_SETUP_CONFIG="$tmpd/pi-only.conf" ICHY_SETUP_HOST=pi bash "$S" set techlead --model anthro/x >/dev/null
-grep -q '^\[claude\]$' "$tmpd/pi-only.conf" || fail "pi-only set must keep the claude heading"
-
-bash "$S" set reviewer --claude-model=claude-opus-5-5 --host claude >/dev/null
-assert_eq "claude-opus-5-5" "$(get_value reviewer claude_model)" "equals form sets claude_model"
-bash "$S" set implementer --claude-model "" --host claude >/dev/null
-expect_status 1 "empty claude_model deletes the key" get implementer claude_model
-assert_not_contains "$(cat "$tmpd/claude.conf")" "implementer_claude_model=" "empty value removes the claude key"
-assert_eq "claude-opus-5-5" "$(get_value reviewer claude_model)" "clearing one role keeps the other"
-bash "$S" unset reviewer >/dev/null
-expect_status 1 "unset clears claude_model" get reviewer claude_model
-
-for bad in 'has space' 'semi;colon' '$(id)' '--offline' 'slug[xhigh]'; do
-  expect_status 2 "unsafe claude_model rejected: $bad" set reviewer --claude-model "$bad" --host claude
+# --- AC-001 / AC-003: set writes one v1 list per host -----------------------
+bash "$S" set --pool 'alpha/a-1, cursor/claude-opus-5.5@300k , beta/b-1' >/dev/null
+assert_eq '# ichy-setup: model list per host (managed by ichy-models.sh).' "$(sed -n 1p "$tmpd/models.conf")" \
+  "set writes the header first"
+assert_eq 'version=1' "$(sed -n 2p "$tmpd/models.conf")" "set writes version=1 before the sections"
+assert_eq "alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1" "$(bash "$S" get pool)" \
+  "pool roundtrip trims spaces and keeps @ in the model id"
+assert_eq "pi" "$(section_of "$tmpd/models.conf" 'pool=alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1')" \
+  "pool lives in the pi section"
+bash "$S" set --cursor-pool 'gpt-5-high, composer-2' >/dev/null
+bash "$S" set --claude-pool 'claude-opus-5, claude-sonnet-5' >/dev/null
+assert_eq "cursor" "$(section_of "$tmpd/models.conf" 'cursor_pool=gpt-5-high,composer-2')" "cursor_pool lives in [cursor]"
+assert_eq "claude" "$(section_of "$tmpd/models.conf" 'claude_pool=claude-opus-5,claude-sonnet-5')" "claude_pool lives in [claude]"
+assert_eq "gpt-5-high,composer-2" "$(bash "$S" get cursor_pool)" "get cursor_pool"
+assert_eq "claude-opus-5,claude-sonnet-5" "$(bash "$S" get claude_pool)" "get claude_pool"
+# list follows the selected host
+assert_eq "alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1" "$(bash "$S" list)" "list on pi prints pool"
+assert_eq "gpt-5-high,composer-2" "$(bash "$S" list --host cursor)" "list on cursor prints cursor_pool"
+assert_eq "claude-opus-5,claude-sonnet-5" "$(ICHY_SETUP_HOST=claude bash "$S" list)" "list on claude prints claude_pool"
+# duplicates are dropped, the first stays
+bash "$S" set --pool 'alpha/a-1, beta/b-1, alpha/a-1' >/dev/null
+assert_eq "alpha/a-1,beta/b-1" "$(bash "$S" get pool)" "set drops exact duplicates"
+# the same model id from two providers is two entries
+bash "$S" set --pool 'alpha/opus, beta/opus' >/dev/null
+assert_eq "alpha/opus,beta/opus" "$(bash "$S" get pool)" "one model id from two providers stays twice"
+# ~ ids from pi --list-models are storable
+bash "$S" set --pool 'openrouter/~z-ai/glm-flash-latest' >/dev/null
+assert_eq 'openrouter/~z-ai/glm-flash-latest' "$(bash "$S" get pool)" "a ~ entry round-trips"
+# invalid lists are refused and leave the file unchanged
+before="$(cksum <"$tmpd/models.conf")"
+for bad in 'm1' 'alpha/m1,' ',alpha/m1' 'alpha/m1,,beta/m2' 'inherit' '/m1' 'alpha/' 'alpha/m 1' '-x/y'; do
+  expect_status 2 "invalid pool is refused: $bad" set --pool "$bad"
 done
-
-printf 'implementer_claude_model=--offline\n' >"$tmpd/bad-claude.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-claude.conf" bash "$S" validate >/dev/null 2>"$tmpd/vald.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "validate rejects an invalid claude_model"
-assert_contains "$(cat "$tmpd/vald.err")" "invalid implementer_claude_model" "validate names the bad claude_model"
-
-# claude ホストの --inherit は claude_model にだけ記録する
-ICHY_SETUP_CONFIG="$tmpd/claude.conf" ICHY_SETUP_HOST=pi \
-  bash "$S" set implementer --provider cmd --model keep-pi --thinking low >/dev/null
-ICHY_SETUP_CONFIG="$tmpd/claude.conf" ICHY_SETUP_HOST=claude bash "$S" set implementer --inherit >/dev/null
-body="$(cat "$tmpd/claude.conf")"
-assert_contains "$body" "implementer_claude_model=inherit" "claude --inherit records claude_model"
-assert_contains "$body" "implementer_model=keep-pi" "claude --inherit leaves the pi keys alone"
-assert_eq "keep-pi" "$(ICHY_SETUP_CONFIG="$tmpd/claude.conf" bash "$S" get implementer model)" "claude --inherit keeps the pi model readable"
-expect_status 1 "a recorded claude inherit reads as unset" get implementer claude_model
-assert_eq "claude-model: inherit" \
-  "$(ICHY_SETUP_CONFIG="$tmpd/claude.conf" ICHY_SETUP_HOST=claude bash "$S" launch implementer --host claude)" \
-  "launch --host claude prints inherit for a recorded inherit"
-
-# 見出しの無い旧ファイルの claude_model も claude セクションとして読む
-printf 'reviewer_model=flat-pi\nreviewer_claude_model=flat-claude\n' >"$tmpd/flat-claude.conf"
-assert_eq "flat-claude" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" bash "$S" get reviewer claude_model)" \
-  "a headerless claude_model is the claude section"
-assert_eq "flat-pi" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" ICHY_SETUP_HOST=claude bash "$S" get reviewer model)" \
-  "a headerless model is still the pi section"
-assert_eq "ok: $tmpd/flat-claude.conf" "$(ICHY_SETUP_CONFIG="$tmpd/flat-claude.conf" bash "$S" validate)" "validate accepts claude_model"
-
-grep -qF -- '--inherit' "$ROOT/skills/ichy-setup/SKILL.md" || fail "SKILL.md should mention: --inherit"
-grep -qF -- 'role_field=inherit' "$ROOT/skills/ichy-setup/SKILL.md" || fail "SKILL.md should mention: role_field=inherit"
-
-for f in "$ROOT"/skills/*/SKILL.md; do
-  awk '
-    /^[[:space:]]*```/ { inblock = !inblock; c = 0; d = 0; next }
-    inblock {
-      if ($0 ~ /--cursor-model/) c = 1
-      if ($0 ~ /--claude-model/) d = 1
-      if (c && d) { print FILENAME ": a code block runs both host slug flags" > "/dev/stderr"; bad = 1 }
-    }
-    END { exit(bad ? 1 : 0) }
-  ' "$f" || fail "${f##*/} must not run both host slug flags in one code block"
+for bad in 'inherit' 'a,,b' 'a b' '-x'; do
+  expect_status 2 "invalid slug list is refused: $bad" set --cursor-pool "$bad"
+  expect_status 2 "invalid claude list is refused: $bad" set --claude-pool "$bad"
 done
-
-# --- fallback list ----------------------------------------------------------
-fb="$tmpd/fb.conf"
-ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --fallback 'prov-a/model-a, inherit' >/dev/null
-assert_eq "prov-a/model-a,inherit" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" get implementer fallback)" \
-  "fallback roundtrip trims spaces"
-assert_contains "$(cat "$fb")" "implementer_fallback=prov-a/model-a,inherit" "fallback is stored in the file"
-assert_contains "$(cat "$fb")" "[pi]" "fallback lives in the pi section"
-assert_eq "pi" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" launch implementer)" \
-  "launch argv omits an unset pi model even when fallback is set"
-
-ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --provider alpha --model alpha-model --fallback 'prov-a/model-a,inherit' >/dev/null
-assert_eq "pi --provider alpha --model alpha-model" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" launch implementer)" \
-  "launch argv does not include fallback"
-
-ICHY_SETUP_CONFIG="$fb" bash "$S" set reviewer --model inherit --fallback inherit >/dev/null
-assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" get reviewer fallback)" \
-  "fallback inherit is returned"
-set +e
-ICHY_SETUP_CONFIG="$fb" bash "$S" get reviewer model >/dev/null 2>"$tmpd/fb-model.err"
-ec=$?
-set -e
-assert_status 1 "$ec" "a model inherit marker is still unset"
-
-show_fb="$(ICHY_SETUP_CONFIG="$fb" bash "$S" show)"
-assert_contains "$show_fb" "fallback（利用上限の代替。未設定は -）" "show names fallback"
-printf '%s\n' "$show_fb" | grep -E '^reviewer[[:space:]]+inherit$' >/dev/null ||
-  fail "show lists a fallback inherit"
-printf '%s\n' "$show_fb" | grep -E '^implementer[[:space:]]+prov-a/model-a,inherit$' >/dev/null ||
-  fail "show lists a concrete fallback"
-
-set +e
-ICHY_SETUP_CONFIG="$fb" bash "$S" set techlead --fallback 'not-a-pair' >/dev/null 2>"$tmpd/fb-bad.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "fallback without a slash is rejected"
-set +e
-ICHY_SETUP_CONFIG="$fb" bash "$S" set techlead --fallback 'a/b,,c/d' >/dev/null 2>"$tmpd/fb-bad.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "empty fallback piece is rejected"
-set +e
-ICHY_SETUP_CONFIG="$fb" bash "$S" set techlead --fallback '--offline' >/dev/null 2>"$tmpd/fb-bad.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "fallback option injection is rejected"
-assert_not_contains "$(cat "$fb")" "techlead_fallback=" "rejected fallback is not stored"
-
-ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --fallback '' >/dev/null
-set +e
-ICHY_SETUP_CONFIG="$fb" bash "$S" get implementer fallback >/dev/null 2>"$tmpd/fb-empty.err"
-ec=$?
-set -e
-assert_status 1 "$ec" "empty fallback deletes the key"
-assert_not_contains "$(cat "$fb")" "implementer_fallback=" "empty fallback removes the key"
-assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$fb" bash "$S" get reviewer fallback)" \
-  "clearing one fallback keeps the other"
-
-ICHY_SETUP_CONFIG="$fb" bash "$S" set implementer --fallback 'prov-a/model-a' >/dev/null
-ICHY_SETUP_CONFIG="$fb" bash "$S" unset implementer >/dev/null
-set +e
-ICHY_SETUP_CONFIG="$fb" bash "$S" get implementer fallback >/dev/null
-ec=$?
-set -e
-assert_status 1 "$ec" "unset clears fallback"
-
-printf 'implementer_fallback=prov-a/model-a\n' >"$tmpd/flat-fb.conf"
-assert_eq "prov-a/model-a" "$(ICHY_SETUP_CONFIG="$tmpd/flat-fb.conf" bash "$S" get implementer fallback)" \
-  "a headerless fallback is the pi section"
-assert_eq "ok: $tmpd/flat-fb.conf" "$(ICHY_SETUP_CONFIG="$tmpd/flat-fb.conf" bash "$S" validate)" \
-  "validate accepts a fallback list"
-
-printf 'implementer_fallback=bad value\n' >"$tmpd/bad-fb.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-fb.conf" bash "$S" validate >/dev/null 2>"$tmpd/bad-fb.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "validate rejects an invalid fallback"
-assert_contains "$(cat "$tmpd/bad-fb.err")" "invalid implementer_fallback" "validate names the bad fallback"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-fb.conf" bash "$S" get implementer fallback >/dev/null 2>"$tmpd/bad-fb-get.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "get rejects an invalid fallback"
-printf 'implementer_model=alpha-model\nimplementer_fallback=--offline\n' >"$tmpd/bad-fb-launch.conf"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/bad-fb-launch.conf" bash "$S" launch implementer >/dev/null 2>"$tmpd/bad-fb-launch.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "launch rejects an invalid fallback"
-
-ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" \
-  bash "$S" set implementer --fallback 'alpha/alpha-model,inherit' --check >/dev/null ||
-  fail "--check should accept a listed fallback entry"
-assert_eq "alpha/alpha-model,inherit" \
-  "$(ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" bash "$S" get implementer fallback)" \
-  "--check writes the fallback list"
-set +e
-ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" \
-  bash "$S" set reviewer --fallback 'alpha/no-such' --check >/dev/null 2>"$tmpd/fb-check.err"
-ec=$?
-set -e
-assert_status 2 "$ec" "--check rejects an unknown fallback entry"
-assert_contains "$(cat "$tmpd/fb-check.err")" "model not found" "--check names the missing fallback"
-set +e
-ICHY_SETUP_CONFIG="$tmpd/fb-check.conf" bash "$S" get reviewer fallback >/dev/null
-ec=$?
-set -e
-assert_status 1 "$ec" "failed fallback --check does not write"
-ICHY_PI="$tmpd/nope-pi" ICHY_SETUP_CONFIG="$tmpd/fb-inh.conf" \
-  bash "$S" set techlead --fallback inherit --check >/dev/null ||
-  fail "--check must skip an inherit-only fallback when pi is missing"
-assert_eq "inherit" "$(ICHY_SETUP_CONFIG="$tmpd/fb-inh.conf" bash "$S" get techlead fallback)" \
-  "inherit-only fallback is stored without --check calling pi"
-
-ICHY_SETUP_CONFIG="$tmpd/fb-note.conf" ICHY_SETUP_HOST=claude \
-  bash "$S" set reviewer --fallback 'prov-a/model-b' >/dev/null 2>"$tmpd/fb-note.err"
-assert_contains "$(cat "$tmpd/fb-note.err")" "fallback is not used on the claude host" \
-  "writing fallback on claude notes that it is unused"
-assert_contains "$(cat "$tmpd/fb-note.conf")" "reviewer_fallback=prov-a/model-b" \
-  "fallback is still stored from the claude host"
-
-# --- pool: ordered candidates per role (pi); the first entry is the primary ---
-# A pool entry is provider/model: an @ is part of the model id, never an effort.
-# Without pi (ICHY_PI points nowhere) the stored pool is used as is.
-pc="$tmpd/pool.conf"
-nopi="$tmpd/nope-pi"
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" ICHY_SETUP_HOST=pi \
-  bash "$S" set implementer --pool 'alpha/alpha-model@high, cursor/claude-opus-5.5@300k , beta/beta-model' >/dev/null
-assert_eq "alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
-  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get implementer pool)" "pool roundtrip trims spaces and keeps @ in the model id"
-assert_contains "$(cat "$pc")" "implementer_pool=alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" "pool is stored"
-assert_contains "$(sed -n '/^\[pi\]/,/^\[cursor\]/p' "$pc")" "implementer_pool=" "pool lives in the pi section"
-
-# AC-002: an @ is part of the model id, so these are valid lists
-for good in 'alpha/m1@bogus' 'alpha/b@high@low' 'cursor/claude-opus-5.5@300k'; do
-  ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$tmpd/pool-good.conf" bash "$S" set implementer --pool "$good" >/dev/null ||
-    fail "a pool entry with @ in the model id is accepted: $good"
-  assert_eq "$good" "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$tmpd/pool-good.conf" bash "$S" get implementer pool)" \
-    "a pool entry with @ reads back as is: $good"
+assert_eq "$before" "$(cksum <"$tmpd/models.conf")" "refused lists do not change the file"
+# roles and retired flags are refused
+for args in "set implementer --pool a/b" "set --provider p" "set --model m" "set --thinking high" \
+  "set --effort high" "set --cursor-model s" "set --claude-model s" "set --fallback a/b" \
+  "set --strength-min same" "set --strength-max same" "set --inherit" "set" \
+  "get implementer pool" "get implementer model" "get model" "get fallback" "get strength_min" \
+  "unset reviewer" "launch implementer"; do
+  # shellcheck disable=SC2086
+  expect_status 2 "refused: $args" $args
 done
-# AC-002: invalid lists are refused and leave the file unchanged
-before="$(cksum <"$pc")"
-for bad in 'm1' 'alpha/m1,' ',alpha/m1' 'alpha/m1,,beta/m2' 'inherit' '/m1' 'alpha/' 'alpha/m 1'; do
-  set +e
-  ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set implementer --pool "$bad" >/dev/null 2>&1
-  ec=$?
-  set -e
-  assert_status 2 "$ec" "invalid pool is refused: $bad"
-done
-assert_eq "$before" "$(cksum <"$pc")" "refused pools do not change the file"
+assert_eq "$before" "$(cksum <"$tmpd/models.conf")" "refused commands do not change the file"
+# empty values delete the key
+bash "$S" set --claude-pool "" >/dev/null
+expect_status 1 "an empty claude list deletes the key" get claude_pool
+assert_not_contains "$(cat "$tmpd/models.conf")" "claude_pool=" "the claude_pool key is gone"
+# unset clears only the selected host's list
+bash "$S" unset --host cursor >/dev/null
+expect_status 1 "unset on cursor clears cursor_pool" get cursor_pool
+assert_eq 'openrouter/~z-ai/glm-flash-latest' "$(bash "$S" get pool)" "unset on cursor keeps pool"
 
-# AC-003: provider / model come from the first entry; a pool has no thinking
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set reviewer --provider old --model old-model --thinking low >/dev/null
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set reviewer --provider old --model old-model \
-  --pool 'cursor/claude-opus-5.5@300k, beta/beta-model' >/dev/null 2>"$tmpd/pool-note.err"
-assert_contains "$(cat "$tmpd/pool-note.err")" "reviewer has a pool" "setting single fields beside a pool notes that the pool wins"
-assert_eq "cursor" "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer provider)" "primary provider is the first entry"
-assert_eq "claude-opus-5.5@300k" "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer model)" \
-  "primary model keeps the @ part"
+# comments, version=1 and unknown keys survive a v1 write
+printf '# note\nversion=1\n[pi]\n# keep\nother=1\npool=a/b\n[cursor]\ncursor_pool=s1\n' >"$tmpd/keep.conf"
+ICHY_SETUP_CONFIG="$tmpd/keep.conf" bash "$S" set --pool 'c/d' >/dev/null
+assert_contains "$(cat "$tmpd/keep.conf")" "# note" "a write keeps comments"
+assert_contains "$(cat "$tmpd/keep.conf")" "version=1" "a write keeps version=1"
+assert_contains "$(cat "$tmpd/keep.conf")" "other=1" "a write keeps unrelated keys"
+assert_contains "$(cat "$tmpd/keep.conf")" "# keep" "a write keeps section comments"
+assert_eq "c/d" "$(ICHY_SETUP_CONFIG="$tmpd/keep.conf" bash "$S" get pool)" "the new pool wins"
+assert_eq "s1" "$(ICHY_SETUP_CONFIG="$tmpd/keep.conf" bash "$S" get cursor_pool)" "the other list stays"
+
+# headerless keys land in the section that owns them (v1)
+printf 'version=1\npool=a/b\ncursor_pool=s1\nclaude_pool=c1\n' >"$tmpd/flat.conf"
+assert_eq "a/b" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" bash "$S" get pool)" "a headerless pool is [pi]"
+assert_eq "s1" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" bash "$S" get cursor_pool)" "a headerless cursor_pool is [cursor]"
+assert_eq "c1" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" bash "$S" get claude_pool)" "a headerless claude_pool is [claude]"
+
+# --- validate ---------------------------------------------------------------
+printf 'version=1\n[pi]\npool=a/b\n[cursor]\ncursor_pool=s1,s2\n' >"$tmpd/ok.conf"
+assert_contains "$(ICHY_SETUP_CONFIG="$tmpd/ok.conf" bash "$S" validate)" "ok:" "validate accepts valid lists"
+printf 'version=1\n[pi]\npool=$(id)\n' >"$tmpd/bad.conf"
 set +e
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get reviewer thinking >/dev/null 2>&1
+ICHY_SETUP_CONFIG="$tmpd/bad.conf" bash "$S" validate >/dev/null 2>"$tmpd/bad.err"
 ec=$?
 set -e
-assert_status 1 "$ec" "a pool carries no thinking"
-assert_eq "pi --provider cursor --model claude-opus-5.5@300k" \
-  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" launch reviewer)" "launch uses the primary entry"
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" set staff --pool 'alpha/alpha-model@high' >/dev/null
-assert_eq "pi --provider alpha --model alpha-model@high" \
-  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" launch staff)" "an old @effort entry is read as a model id"
+assert_status 2 "$ec" "validate rejects a hand-edited invalid pool"
+assert_contains "$(cat "$tmpd/bad.err")" "invalid pool" "validate names the field"
 set +e
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get staff thinking >/dev/null 2>&1
+ICHY_SETUP_CONFIG="$tmpd/bad.conf" bash "$S" get pool >"$tmpd/bad.out" 2>/dev/null
 ec=$?
 set -e
-assert_status 1 "$ec" "an old @effort entry gives no thinking"
+assert_status 2 "$ec" "get refuses an invalid stored pool"
+assert_not_contains "$(cat "$tmpd/bad.out")" '$(id)' "get does not print the invalid value"
 
-# AC-004: entries pi does not list are dropped when the pool is read
+# --- AC-003: get pool drops entries pi does not list ----------------------
 cat >"$tmpd/bin/pi-list" <<'FAKE'
 #!/usr/bin/env bash
 [[ -n "${PI_LIST_CALLS:-}" ]] && printf 'x\n' >>"$PI_LIST_CALLS"
@@ -877,178 +190,502 @@ if [[ "${1:-}" == "--list-models" ]]; then
   printf 'provider model context max-out thinking images\n'
   printf 'cursor claude-opus-5.5@300k 300K 64K yes yes\n'
   printf 'beta beta-model 1M 1K yes no\n'
-  printf 'solo solo-model 1M 1K yes no\n'
   exit 0
 fi
 exit 1
 FAKE
 chmod +x "$tmpd/bin/pi-list"
-pf="$tmpd/pool-filter.conf"
-printf '[pi]\nimplementer_pool=alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model\nimplementer_provider=single\nimplementer_model=single-model\n' >"$pf"
-assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
-  "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool)" \
-  "get pool drops entries pi does not list and keeps the order"
-assert_eq "cursor" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer provider)" \
-  "the primary provider is the first listed entry"
-assert_eq "claude-opus-5.5@300k" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer model)" \
-  "the primary model is the first listed entry"
-: >"$tmpd/pi-list.calls"
-assert_eq "pi --provider cursor --model claude-opus-5.5@300k" \
-  "$(PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" launch implementer)" \
-  "launch uses the first listed entry"
-assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "launch reads the model list once"
-assert_contains "$(cat "$pf")" "implementer_pool=alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
-  "reading the pool does not rewrite the stored value"
-# NFR-001: get and show also read the model list at most once per process
-for field in pool provider model; do
-  : >"$tmpd/pi-list.calls"
-  PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" \
-    bash "$S" get implementer "$field" >/dev/null
-  assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "get implementer $field reads the model list once"
-done
-: >"$tmpd/pi-list.calls"
-PI_LIST_CALLS="$tmpd/pi-list.calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" \
-  bash "$S" show >"$tmpd/pool-show.out"
-assert_eq "1" "$(wc -l <"$tmpd/pi-list.calls" | tr -d ' ')" "show reads the model list once"
-# show: the pi table uses the first listed entry; the pool row keeps the stored value
-assert_eq "cursor claude-opus-5.5@300k -" \
-  "$(awk '$1 == "implementer" { print $2, $3, $4; exit }' "$tmpd/pool-show.out")" \
-  "show prints the first listed entry as the primary"
-assert_contains "$(cat "$tmpd/pool-show.out")" \
-  "implementer  alpha/alpha-model@high,cursor/claude-opus-5.5@300k,beta/beta-model" \
-  "show prints the stored pool as is"
-
-# a model list that is only a header drops every entry: the pool reads as unset
-cat >"$tmpd/bin/pi-header" <<'FAKE'
-#!/usr/bin/env bash
-if [[ "${1:-}" == "--list-models" ]]; then
-  printf 'provider model context max-out thinking images\n'
-  exit 0
-fi
-exit 1
-FAKE
-chmod +x "$tmpd/bin/pi-header"
-set +e
-ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool >/dev/null 2>&1
-ec=$?
-set -e
-assert_status 1 "$ec" "a header-only model list leaves no usable pool"
-assert_eq "single" "$(ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer provider)" \
-  "a header-only model list falls back to the single provider"
-assert_eq "single-model" "$(ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer model)" \
-  "a header-only model list falls back to the single model"
-
-# AC-005: a pool with no listed entry counts as no pool
-printf '[pi]\nimplementer_pool=alpha/gone,gamma/gone@300k\nimplementer_provider=solo\nimplementer_model=solo-model\nimplementer_thinking=low\n' >"$pf"
-set +e
-ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool >/dev/null 2>&1
-ec=$?
-set -e
-assert_status 1 "$ec" "a pool with no listed entry reads as unset"
-assert_eq "solo" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer provider)" \
-  "an empty usable pool falls back to the single provider"
-assert_eq "solo-model" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer model)" \
-  "an empty usable pool falls back to the single model"
-assert_eq "low" "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer thinking)" \
-  "an empty usable pool falls back to the single thinking"
-
-# AC-006: a failing pi --list-models keeps the stored pool
 cat >"$tmpd/bin/pi-fail" <<'FAKE'
 #!/usr/bin/env bash
 exit 1
 FAKE
 chmod +x "$tmpd/bin/pi-fail"
-assert_eq "alpha/gone,gamma/gone@300k" \
-  "$(ICHY_PI="$tmpd/bin/pi-fail" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool)" \
-  "a failing model list returns the stored pool"
-assert_eq "alpha/gone,gamma/gone@300k" \
-  "$(ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pf" bash "$S" get implementer pool)" \
-  "a missing pi returns the stored pool"
-
-# AC-005: a hand-written invalid pool line is reported by validate
-sed -i.bak '/^\[pi\]/a techlead_pool=bad' "$pc"
+cat >"$tmpd/bin/pi-header" <<'FAKE'
+#!/usr/bin/env bash
+printf 'provider model context max-out thinking images\n'
+FAKE
+chmod +x "$tmpd/bin/pi-header"
+pf="$tmpd/filter.conf"
+printf 'version=1\n[pi]\npool=alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model\n' >"$pf"
+: >"$tmpd/calls"
+assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "$(PI_LIST_CALLS="$tmpd/calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" \
+  "get pool drops unlisted entries and keeps the order"
+assert_eq "1" "$(wc -l <"$tmpd/calls" | tr -d ' ')" "get pool reads the model list once"
+assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" list)" "list drops unlisted entries too"
+assert_contains "$(cat "$pf")" "pool=alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" "reading does not rewrite the stored list"
+assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "$(ICHY_PI="$tmpd/bin/pi-fail" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" "a failing list keeps the stored pool"
+assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" \
+  "$(ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" "without pi the stored pool is used as is"
 set +e
-ICHY_SETUP_CONFIG="$pc" bash "$S" validate >"$tmpd/pool-val.out" 2>"$tmpd/pool-val.err"
+ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool >/dev/null 2>&1
 ec=$?
 set -e
-assert_status 2 "$ec" "validate rejects a hand-written invalid pool"
-assert_contains "$(cat "$tmpd/pool-val.err")" "invalid techlead_pool: bad" "validate names the bad pool"
+assert_status 1 "$ec" "a pool with no listed entry reads as unset"
+
+# --check looks up every pool entry
+ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$tmpd/check.conf" bash "$S" set --pool 'beta/beta-model' --check >/dev/null ||
+  fail "--check accepts a listed entry"
 set +e
-ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pc" bash "$S" get techlead pool >/dev/null 2>"$tmpd/pool-get-bad.err"
+ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$tmpd/check.conf" bash "$S" set --pool 'beta/beta-model,alpha/gone' --check >/dev/null 2>&1
 ec=$?
 set -e
-assert_status 2 "$ec" "get rejects a hand-written invalid pool"
-sed -i.bak '/^techlead_pool=bad$/d' "$pc"
-
-# AC-006: unset clears the pool
-ICHY_SETUP_CONFIG="$pc" bash "$S" unset implementer >/dev/null
+assert_status 2 "$ec" "--check refuses an unlisted entry"
+assert_eq "beta/beta-model" "$(ICHY_SETUP_CONFIG="$tmpd/check.conf" bash "$S" get pool)" "a refused --check writes nothing"
 set +e
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$pc" bash "$S" get implementer pool >/dev/null 2>&1
+ICHY_SETUP_CONFIG="$tmpd/check.conf" bash "$S" set --pool 'beta/beta-model' --check >/dev/null 2>&1
 ec=$?
 set -e
-assert_status 1 "$ec" "unset clears the pool"
+assert_status 3 "$ec" "--check without pi exits 3"
 
-# AC-007: a pool written on a non-pi host is noted (it is not used there)
-ICHY_SETUP_CONFIG="$tmpd/pool-note.conf" ICHY_SETUP_HOST=cursor \
-  bash "$S" set reviewer --pool 'alpha/alpha-model@low' >/dev/null 2>"$tmpd/pool-cursor.err"
-assert_contains "$(cat "$tmpd/pool-cursor.err")" "pool is not used on the cursor host" \
-  "writing a pool on cursor notes that it is unused"
-assert_contains "$(cat "$tmpd/pool-note.conf")" "reviewer_pool=alpha/alpha-model@low" \
-  "pool is still stored from the cursor host"
-
-# --check does not refuse pool entries pi does not list (they are dropped on read)
-ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/pool-check.conf" \
-  bash "$S" set implementer --pool 'alpha/alpha-model, alpha/no-such@300k' --check >/dev/null ||
-  fail "--check accepts a pool with an unlisted entry"
-assert_contains "$(cat "$tmpd/pool-check.conf")" "implementer_pool=alpha/alpha-model,alpha/no-such@300k" \
-  "--check stores the pool as given"
-ICHY_PI="$nopi" ICHY_SETUP_CONFIG="$tmpd/pool-check2.conf" \
-  bash "$S" set implementer --pool 'alpha/no-such' --check >/dev/null ||
-  fail "--check with only a pool needs no pi"
-set +e
-ICHY_PI="$tmpd/bin/pi" ICHY_SETUP_CONFIG="$tmpd/pool-check.conf" \
-  bash "$S" set implementer --provider alpha --model no-such --check >/dev/null 2>&1
-ec=$?
-set -e
-assert_status 2 "$ec" "--check still rejects an unlisted single model beside a pool"
-
-# --- pdm はロールではない: 既存の pdm_* は読み込み時に消え、書き戻されない ---
-mig="$tmpd/pdm-mig.conf"
-printf '# keep\n[pi]\npdm_provider=pp\npdm_model=pm\nreviewer_model=rm\n[cursor]\npdm_cursor_model=slug\nreviewer_cursor_model=rs\n[claude]\npdm_claude_model=cl\n' >"$mig"
-ICHY_SETUP_CONFIG="$mig" bash "$S" validate >/dev/null 2>&1
-assert_not_contains "$(cat "$mig")" "pdm_" "migration removes every pdm_* key"
-assert_contains "$(cat "$mig")" "reviewer_model=rm" "migration keeps other keys"
-assert_contains "$(cat "$mig")" "reviewer_cursor_model=rs" "migration keeps the cursor keys"
-assert_contains "$(cat "$mig")" "# keep" "migration keeps comments"
-sum1="$(cksum <"$mig")"
-touch -d '2001-01-01' "$mig"
-ICHY_SETUP_CONFIG="$mig" bash "$S" show >/dev/null 2>&1
-assert_eq "$sum1" "$(cksum <"$mig")" "migration is idempotent"
-assert_eq "2001-01-01" "$(date -r "$mig" +%F)" "no pdm key means no rewrite"
-ICHY_SETUP_CONFIG="$mig" bash "$S" set reviewer --model rm2 >/dev/null
-assert_not_contains "$(cat "$mig")" "pdm_" "set does not regenerate pdm keys"
-show="$(ICHY_SETUP_CONFIG="$mig" ICHY_SETUP_HOST=pi bash "$S" show)"
-assert_not_contains "$show" "PdM 起動コマンド" "show has no PdM launch line"
-assert_not_contains "$show" "PdM:" "show has no PdM guidance"
-assert_not_contains "$show" "pdm " "show has no pdm row"
-for h in cursor claude; do
-  assert_not_contains "$(ICHY_SETUP_CONFIG="$mig" ICHY_SETUP_HOST=$h bash "$S" show)" "PdM:" "$h show has no PdM line"
+# --- AC-004: range is fixed per role ----------------------------------------
+# range reads no stored value: a retired strength key changes nothing, and
+# range leaves the file as it is.
+printf 'version=1\n[pi]\nreviewer_strength_min=weaker\npool=a/b\n' >"$tmpd/range-only.conf"
+sum_range="$(cksum <"$tmpd/range-only.conf")"
+out="$(ICHY_SETUP_CONFIG="$tmpd/range-only.conf" bash "$S" range reviewer 2>/dev/null)"
+assert_contains "$out" "min=same" "range ignores the retired strength key"
+assert_not_contains "$out" "origin=" "range alone has no origin line"
+assert_eq "$sum_range" "$(cksum <"$tmpd/range-only.conf")" "range leaves the retired key in the file"
+for role in reviewer techlead; do
+  out="$(bash "$S" range "$role")"
+  assert_contains "$out" "min=same" "$role min is same"
+  assert_contains "$out" "max=stronger" "$role max is stronger"
 done
-for cmd in "set pdm --model x" "unset pdm" "launch pdm" "get pdm model" "range pdm"; do
+for role in implementer staff; do
+  out="$(bash "$S" range "$role")"
+  assert_contains "$out" "min=weaker" "$role min is weaker"
+  assert_contains "$out" "max=same" "$role max is same"
+done
+assert_not_contains "$(bash "$S" range reviewer)" "origin=" "range has no origin line"
+expect_status 2 "range pdm is refused" range pdm
+expect_status 2 "range needs a role" range
+
+# --- AC-002: v0 is ignored; no migration and no old-line preservation --------
+# A v0 file has no version=1 before the sections. Reads never rewrite it,
+# warn once, and return no list. validate reports v0 and exits 2. set replaces
+# the whole file with a fresh v1 holding only the requested list; unset leaves
+# it alone. Old split files are ignored completely.
+ro="$tmpd/readonly"
+mkdir -p "$ro/bin"
+cat >"$ro/bin/mv" <<STUB
+#!/usr/bin/env bash
+: >"$ro/mv-called"
+exec $(command -v mv) "\$@"
+STUB
+chmod +x "$ro/bin/mv"
+printf '# old\n[pi]\nimplementer_pool=r/one\nimplementer_pool=r/two\npdm_model=first\npdm_model=last\nreviewer_provider=r\nreviewer_model=two\npool=p/old\n[cursor]\nreviewer_cursor_model=old-slug\npool=should/not-join\n[claude]\nstaff_claude_pool=old-c\n' >"$ro/role.conf"
+sum_ro="$(cksum <"$ro/role.conf")"
+touch -d '2001-01-01' "$ro/role.conf"
+for args in "path" "show" "list" "get pool" "get cursor_pool" "get claude_pool" "validate" \
+  "list --host cursor" "list --host claude"; do
+  # shellcheck disable=SC2086
+  PATH="$ro/bin:$PATH" ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" $args >/dev/null 2>&1 || true
+done
+[[ ! -e "$ro/mv-called" ]] || fail "a read command replaced a v0 config"
+assert_eq "$sum_ro" "$(cksum <"$ro/role.conf")" "reads leave a v0 file as it is"
+assert_eq "2001-01-01" "$(date -r "$ro/role.conf" +%F)" "reads do not touch a v0 file"
+# path prints the path only and reads no config, so it prints no warning
+ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" path >/dev/null 2>"$ro/p.err"
+assert_eq "0" "$(wc -c <"$ro/p.err" | tr -d ' ')" "path prints no warning"
+# list/get return no list and print the v0 warning once
+for args in "list" "get pool" "get cursor_pool" "get claude_pool"; do
   set +e
-  ICHY_SETUP_CONFIG="$mig" bash "$S" $cmd >/dev/null 2>"$tmpd/pdm.err"
+  # shellcheck disable=SC2086
+  ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" $args >"$ro/c.out" 2>"$ro/c.err"
   ec=$?
   set -e
-  assert_status 2 "$ec" "$cmd is refused"
-  assert_contains "$(cat "$tmpd/pdm.err")" "unknown role: pdm" "$cmd names the unknown role"
+  assert_status 1 "$ec" "v0 gives no list: $args"
+  assert_eq "" "$(cat "$ro/c.out")" "v0 prints no list value: $args"
+  assert_contains "$(cat "$ro/c.err")" "old format v0; it is not read (rebuild the list with ichy-setup)" "v0 read warns: $args"
+  assert_eq "1" "$(grep -c 'old format v0' "$ro/c.err" | tr -d ' ')" "v0 warning is printed once: $args"
+  assert_not_contains "$(cat "$ro/c.err")" "migrate" "the v0 warning names no migrate: $args"
 done
-assert_not_contains "$(cat "$mig")" "pdm_" "refused pdm commands write nothing"
-# split file 移行（ICHY_SETUP_CONFIG なし）でも pdm_* は消える
-mdir="$tmpd/mig-dir"
-mkdir -p "$mdir"
-printf 'pdm_model=x\nreviewer_model=y\n' >"$mdir/models.conf"
-assert_contains "$(env -u ICHY_SETUP_CONFIG ICHY_SETUP_CONFIG_DIR="$mdir" bash "$S" show 2>&1)" "removed pdm_*" "config dir migration reports the removal"
-assert_not_contains "$(cat "$mdir/models.conf")" "pdm_" "config dir migration removes pdm keys"
-assert_contains "$(cat "$mdir/models.conf")" "reviewer_model=y" "config dir migration keeps other keys"
+ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" show >"$ro/s.out" 2>"$ro/s.err"
+assert_contains "$(cat "$ro/s.out")" "status: unsupported format v0" "show marks v0 unsupported"
+assert_not_contains "$(cat "$ro/s.out")" "p/old" "show does not print a v0 pool"
+assert_not_contains "$(cat "$ro/s.out")" "old-slug" "show does not use old keys"
+assert_contains "$(cat "$ro/s.err")" "old format v0" "show warns about v0"
+assert_eq "1" "$(grep -c 'old format v0' "$ro/s.err" | tr -d ' ')" "show prints the v0 warning once"
+# range reads no config: no warning, a fixed range, and the file stays as it is
+set +e
+ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" range reviewer >"$ro/r.out" 2>"$ro/r.err"
+ec=$?
+set -e
+assert_status 0 "$ec" "range exits 0 with a v0 file"
+assert_contains "$(cat "$ro/r.out")" "min=same" "range prints the fixed min"
+assert_contains "$(cat "$ro/r.out")" "max=stronger" "range prints the fixed max"
+assert_eq "0" "$(wc -c <"$ro/r.err" | tr -d ' ')" "range prints nothing on stderr"
+assert_eq "$sum_ro" "$(cksum <"$ro/role.conf")" "range leaves a v0 file as it is"
+# validate reports v0 and fails
+set +e
+ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" validate >"$ro/v.out" 2>"$ro/v.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "validate fails on v0"
+assert_contains "$(cat "$ro/v.err")" "unsupported format v0 (not read; rebuild the list with ichy-setup): $ro/role.conf" \
+  "validate names v0 and the path"
+assert_not_contains "$(cat "$ro/v.err")" "implementer_pool" "validate does not inventory v0 keys"
+assert_not_contains "$(cat "$ro/v.out")" "ok:" "validate does not say ok for v0"
+# set replaces v0 with a fresh v1 holding only the requested list
+cp "$ro/role.conf" "$ro/set.conf"
+ICHY_SETUP_CONFIG="$ro/set.conf" bash "$S" set --pool p/new >"$ro/set.out" 2>"$ro/set.err"
+assert_eq 'version=1' "$(sed -n 2p "$ro/set.conf")" "set on v0 writes version=1"
+assert_contains "$(cat "$ro/set.conf")" "pool=p/new" "set on v0 writes the requested list"
+for gone in implementer_pool pdm_model reviewer_provider reviewer_model 'pool=p/old' 'should/not-join' staff_claude_pool; do
+  assert_not_contains "$(cat "$ro/set.conf")" "$gone" "set on v0 discards old content: $gone"
+done
+assert_contains "$(cat "$ro/set.err")" "old format v0" "set on v0 warns"
+assert_eq "p/new" "$(ICHY_SETUP_CONFIG="$ro/set.conf" bash "$S" get pool)" "set on v0 produces a readable v1"
+# unset leaves a v0 file untouched
+cp "$ro/role.conf" "$ro/unset.conf"
+out="$(ICHY_SETUP_CONFIG="$ro/unset.conf" bash "$S" unset 2>"$ro/unset.err")"
+assert_eq "no settings: $ro/unset.conf" "$out" "unset on v0 reports no settings"
+assert_eq "$sum_ro" "$(cksum <"$ro/unset.conf")" "unset leaves a v0 file byte for byte"
+assert_contains "$(cat "$ro/unset.err")" "old format v0" "unset on v0 warns"
+# an unsupported/future version: reads warn and see no list, validate fails, writes refuse
+printf 'version=2\n[pi]\npool=future/list\n' >"$ro/future.conf"
+sum_future="$(cksum <"$ro/future.conf")"
+set +e
+ICHY_SETUP_CONFIG="$ro/future.conf" bash "$S" get pool >"$ro/f.out" 2>"$ro/f.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "an unsupported version gives no list"
+assert_contains "$(cat "$ro/f.err")" "unsupported format version 2; it is not read (rebuild the list with ichy-setup)" \
+  "an unsupported version warns"
+set +e
+ICHY_SETUP_CONFIG="$ro/future.conf" bash "$S" validate >"$ro/fv.out" 2>"$ro/fv.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "validate fails on an unsupported version"
+assert_contains "$(cat "$ro/fv.err")" "unsupported format version 2" "validate names the unsupported version"
+assert_not_contains "$(cat "$ro/fv.out")" "ok:" "validate does not say ok for an unsupported version"
+set +e
+ICHY_SETUP_CONFIG="$ro/future.conf" bash "$S" set --pool p/new >/dev/null 2>&1
+ec=$?
+set -e
+assert_status 2 "$ec" "set refuses an unsupported version"
+set +e
+ICHY_SETUP_CONFIG="$ro/future.conf" bash "$S" unset >/dev/null 2>&1
+ec=$?
+set -e
+assert_status 2 "$ec" "unset refuses an unsupported version"
+assert_eq "$sum_future" "$(cksum <"$ro/future.conf")" "an unsupported version is not changed by writes"
+# a v1 file with old keys ignores them (does not read them as a list)
+printf 'version=1\n[pi]\nimplementer_fallback=old/a\npdm_model=old\npool=p/kept\n' >"$ro/v1old.conf"
+assert_eq "p/kept" "$(ICHY_SETUP_CONFIG="$ro/v1old.conf" bash "$S" get pool 2>/dev/null)" "v1 reads only the list key"
+# a v1 file without old keys prints no format warning
+ICHY_SETUP_CONFIG="$tmpd/ok-noroles.conf" bash "$S" set --pool a/b >/dev/null
+ICHY_SETUP_CONFIG="$tmpd/ok-noroles.conf" bash "$S" get pool >/dev/null 2>"$ro/n.err"
+assert_eq "" "$(cat "$ro/n.err")" "a v1 file prints no format warning"
+# migrate stays retired and changes nothing
+set +e
+ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" migrate >"$ro/mig.out" 2>"$ro/mig.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "migrate is retired (exit 2)"
+assert_contains "$(cat "$ro/mig.err")" "migrate is retired" "migrate says it is retired"
+assert_contains "$(cat "$ro/mig.err")" "rebuild the list with ichy-setup" "migrate points to ichy-setup"
+assert_eq "" "$(cat "$ro/mig.out")" "migrate prints nothing on stdout"
+assert_eq "$sum_ro" "$(cksum <"$ro/role.conf")" "migrate leaves the v0 file byte for byte"
+# old split files are ignored completely: no read, write, delete, warning or report
+mig="$tmpd/mig"
+mkdir -p "$mig/pistack" "$mig/bin"
+printf 'reviewer_provider=mp\nreviewer_model=mm\npool=split/pi\n' >"$mig/pistack/models-pi.conf"
+printf 'reviewer_cursor_model=mig-slug\ncursor_pool=split-slug\n' >"$mig/pistack/models-cursor.conf"
+printf 'version=1\n[pi]\npool=keep/me\n' >"$mig/pistack/models.conf"
+cat >"$mig/bin/mv" <<STUB
+#!/usr/bin/env bash
+: >"$mig/mv-called"
+exec $(command -v mv) "\$@"
+STUB
+cat >"$mig/bin/rm" <<STUB
+#!/usr/bin/env bash
+for a in "\$@"; do
+  case "\$a" in */models-pi.conf | */models-cursor.conf) : >"$mig/rm-split" ;; esac
+done
+exec $(command -v rm) "\$@"
+STUB
+chmod +x "$mig/bin/mv" "$mig/bin/rm"
+mig_env() { # <args...>
+  PATH="$mig/bin:$PATH" env -u ICHY_SETUP_CONFIG -u ICHY_SETUP_CONFIG_DIR XDG_CONFIG_HOME="$mig" bash "$S" "$@"
+}
+sum_split="$(cd "$mig/pistack" && cat models-pi.conf models-cursor.conf | cksum)"
+set +e
+mig_env list --host cursor >"$mig/out" 2>"$mig/err"
+ec=$?
+set -e
+assert_status 1 "$ec" "a split cursor file adds no cursor list"
+assert_eq "0" "$(wc -c <"$mig/err" | tr -d ' ')" "split files produce no warning"
+assert_eq "keep/me" "$(mig_env get pool 2>/dev/null)" "a read uses models.conf only"
+mig_env set --pool new/choice --cursor-pool new-slug >/dev/null 2>"$mig/set.err"
+[[ ! -e "$mig/rm-split" ]] || fail "set deletes no split file"
+[[ -e "$mig/pistack/models-pi.conf" && -e "$mig/pistack/models-cursor.conf" ]] || fail "set keeps the split files"
+assert_eq "$sum_split" "$(cd "$mig/pistack" && cat models-pi.conf models-cursor.conf | cksum)" \
+  "set leaves the split files byte for byte"
+assert_eq "new/choice" "$(mig_env get pool 2>/dev/null)" "set next to split files writes the requested list"
+mig_env validate >"$mig/v.out" 2>"$mig/v.err"
+assert_contains "$(cat "$mig/v.out")" "ok:" "validate ignores split files beside a valid v1 config"
+assert_not_contains "$(cat "$mig/v.err")" "models-pi.conf" "validate does not report split files"
+assert_eq "$sum_split" "$(cd "$mig/pistack" && cat models-pi.conf models-cursor.conf | cksum)" \
+  "validate leaves the split files byte for byte"
+
+# a config path that is not a regular file: set refuses before writing
+dc="$tmpd/dirconf"
+mkdir -p "$dc/as-dir.conf"
+set +e
+ICHY_SETUP_CONFIG="$dc/as-dir.conf" bash "$S" set --pool new/choice >"$dc/out" 2>"$dc/err"
+ec=$?
+set -e
+assert_status 2 "$ec" "set to a directory exits 2"
+assert_not_contains "$(cat "$dc/out")" "updated:" "set to a directory reports no update"
+[[ -z "$(ls -A "$dc/as-dir.conf")" ]] || fail "set to a directory writes nothing into it"
+leftover="$(find "$dc" -name '.models.conf.*' | head -n 1)"
+[[ -z "$leftover" ]] || fail "a refused write leaves no temporary file: $leftover"
+
+# a relative config name with = is a file name, never an awk assignment
+eqd="$tmpd/eqname"
+mkdir -p "$eqd"
+printf 'version=1\n[pi]\n# note\nother=1\npool=keep/me\n[cursor]\ncursor_pool=slug-a\n' >"$eqd/config=test"
+sum_eq="$(cksum <"$eqd/config=test")"
+for args in "path" "show" "list" "get pool" "validate"; do
+  # shellcheck disable=SC2086
+  (cd "$eqd" && ICHY_SETUP_CONFIG="config=test" bash "$S" $args >/dev/null 2>&1 </dev/null) || true
+done
+assert_eq "$sum_eq" "$(cksum <"$eqd/config=test")" "reads leave a config named with = as it is"
+assert_eq "keep/me" "$(cd "$eqd" && ICHY_SETUP_CONFIG="config=test" bash "$S" list 2>/dev/null </dev/null)" \
+  "list reads a config named with ="
+(cd "$eqd" && ICHY_SETUP_CONFIG="config=test" bash "$S" set --claude-pool opus >/dev/null 2>&1 </dev/null)
+assert_eq "keep/me" "$(cd "$eqd" && ICHY_SETUP_CONFIG="config=test" bash "$S" list 2>/dev/null </dev/null)" \
+  "set on a config named with = keeps the pi list"
+assert_eq "slug-a" "$(cd "$eqd" && ICHY_SETUP_CONFIG="config=test" bash "$S" list --host cursor 2>/dev/null </dev/null)" \
+  "set on a config named with = keeps the cursor list"
+assert_contains "$(cat "$eqd/config=test")" "other=1" "set on a config named with = keeps unrelated lines"
+
+# --- AC-009: read failures never lose or falsely validate the config -------
+# validate accepts a missing config and reports no config
+out="$(ICHY_SETUP_CONFIG="$tmpd/no-such.conf" bash "$S" validate)"
+assert_eq "no config: $tmpd/no-such.conf" "$out" "validate accepts a missing config"
+# a config that cannot be read is never replaced and never validated
+if [[ "$(id -u)" -ne 0 ]]; then
+  ur="$tmpd/unreadable"
+  mkdir -p "$ur"
+  printf 'version=1\n[pi]\npool=keep/me\n' >"$ur/m.conf"
+  sum_ur="$(cksum <"$ur/m.conf")"
+  chmod 000 "$ur/m.conf"
+  set +e
+  ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" set --pool new/choice >"$ur/out" 2>"$ur/err" </dev/null
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "set on an unreadable config exits 2"
+  assert_contains "$(cat "$ur/err")" "nothing was written" "set on an unreadable config says nothing was written"
+  assert_not_contains "$(cat "$ur/out")" "updated:" "set on an unreadable config reports no update"
+  set +e
+  ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" unset >"$ur/u.out" 2>"$ur/u.err" </dev/null
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "unset on an unreadable config exits 2"
+  assert_contains "$(cat "$ur/u.err")" "nothing was written" "unset on an unreadable config says nothing was written"
+  assert_not_contains "$(cat "$ur/u.out")" "cleared" "unset on an unreadable config reports no clear"
+  for args in "show" "list" "get pool"; do
+    set +e
+    # shellcheck disable=SC2086
+    ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" $args >"$ur/o.out" 2>"$ur/o.err" </dev/null
+    ec=$?
+    set -e
+    assert_status 2 "$ec" "an unreadable config fails $args"
+    assert_eq "" "$(cat "$ur/o.out")" "$args prints nothing for an unreadable config"
+  done
+  set +e
+  ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" validate >"$ur/v.out" 2>"$ur/v.err" </dev/null
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "validate on an unreadable config exits 2"
+  assert_contains "$(cat "$ur/v.err")" "$ur/m.conf" "validate names the unreadable path"
+  assert_not_contains "$(cat "$ur/v.out")" "ok:" "validate does not say ok for an unreadable config"
+  leftover="$(find "$ur" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
+  [[ -z "$leftover" ]] || fail "a refused write leaves no temporary file: $leftover"
+  chmod 600 "$ur/m.conf"
+  assert_eq "$sum_ur" "$(cksum <"$ur/m.conf")" "unreadable checks leave the config byte for byte"
+  out="$(ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" validate 2>/dev/null </dev/null || true)"
+  assert_contains "$out" "ok:" "validate after chmod accepts the config"
+fi
+
+# R-001: a read error in the middle of the file (after an empty line or a
+# non-empty line) is not EOF. A stub cat prints a prefix and fails; set/unset
+# must not call mv, must leave the file byte for byte, leave no temp file and
+# print no success line. validate and read commands must exit 2.
+rf="$tmpd/readfail"
+mkdir -p "$rf/bin"
+real_cat="$(command -v cat)"
+real_mv="$(command -v mv)"
+cat >"$rf/bin/cat" <<STUB
+#!/usr/bin/env bash
+target=""
+for a in "\$@"; do target="\$a"; done
+if [[ -n "\${FAIL_READ_FILE:-}" && "\$target" == "\$FAIL_READ_FILE" ]]; then
+  "$real_cat" "\${FAIL_READ_PREFIX:-/dev/null}"
+  exit 1
+fi
+exec "$real_cat" "\$@"
+STUB
+cat >"$rf/bin/mv" <<STUB
+#!/usr/bin/env bash
+: >"\$MV_CALLED"
+exec "$real_mv" "\$@"
+STUB
+chmod +x "$rf/bin/cat" "$rf/bin/mv"
+for shape in blank nonblank; do
+  cfg="$rf/$shape.conf"
+  prefix="$rf/$shape.prefix"
+  if [[ "$shape" == blank ]]; then
+    printf 'version=1\n[pi]\n\npool=keep/me\nimplementer_pool=old/model\n' >"$cfg"
+    printf 'version=1\n[pi]\n\npool=keep/me\n' >"$prefix"
+  else
+    printf 'version=1\n[pi]\npool=keep/me\nimplementer_pool=old/model\n' >"$cfg"
+    printf 'version=1\n[pi]\npool=keep/me\n' >"$prefix"
+  fi
+  sum_cfg="$(cksum <"$cfg")"
+  for action in set unset; do
+    rm -f "$rf/mv-called"
+    set +e
+    if [[ "$action" == set ]]; then
+      PATH="$rf/bin:$PATH" FAIL_READ_FILE="$cfg" FAIL_READ_PREFIX="$prefix" MV_CALLED="$rf/mv-called" \
+        ICHY_SETUP_CONFIG="$cfg" bash "$S" set --claude-pool opus >"$rf/o.out" 2>"$rf/o.err" </dev/null
+    else
+      PATH="$rf/bin:$PATH" FAIL_READ_FILE="$cfg" FAIL_READ_PREFIX="$prefix" MV_CALLED="$rf/mv-called" \
+        ICHY_SETUP_CONFIG="$cfg" bash "$S" unset >"$rf/o.out" 2>"$rf/o.err" </dev/null
+    fi
+    ec=$?
+    set -e
+    assert_status 2 "$ec" "a mid-read error fails $action ($shape)"
+    assert_contains "$(cat "$rf/o.err")" "nothing was written" "$action reports nothing was written ($shape)"
+    assert_not_contains "$(cat "$rf/o.out")" "updated:" "$action prints no update ($shape)"
+    assert_not_contains "$(cat "$rf/o.out")" "cleared" "$action prints no clear ($shape)"
+    [[ ! -e "$rf/mv-called" ]] || fail "$action called mv after a mid-read error ($shape)"
+    assert_eq "$sum_cfg" "$(cksum <"$cfg")" "$action leaves the config unchanged ($shape)"
+    leftover="$(find "$rf" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
+    [[ -z "$leftover" ]] || fail "$action leaves no temporary file ($shape): $leftover"
+  done
+  set +e
+  PATH="$rf/bin:$PATH" FAIL_READ_FILE="$cfg" FAIL_READ_PREFIX="$prefix" \
+    ICHY_SETUP_CONFIG="$cfg" bash "$S" validate >"$rf/v.out" 2>"$rf/v.err" </dev/null
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "validate fails on a mid-read error ($shape)"
+  assert_contains "$(cat "$rf/v.err")" "$cfg" "validate names the path on a mid-read error ($shape)"
+  assert_not_contains "$(cat "$rf/v.out")" "ok:" "validate prints no ok on a mid-read error ($shape)"
+  assert_eq "$sum_cfg" "$(cksum <"$cfg")" "validate leaves the config unchanged ($shape)"
+  for args in "show" "list" "get pool"; do
+    set +e
+    # shellcheck disable=SC2086
+    PATH="$rf/bin:$PATH" FAIL_READ_FILE="$cfg" FAIL_READ_PREFIX="$prefix" \
+      ICHY_SETUP_CONFIG="$cfg" bash "$S" $args >"$rf/r.out" 2>"$rf/r.err" </dev/null
+    ec=$?
+    set -e
+    assert_status 2 "$ec" "a mid-read error fails $args ($shape)"
+    assert_eq "" "$(cat "$rf/r.out")" "$args prints nothing on a mid-read error ($shape)"
+  done
+done
+
+# trimmed entries around commas
+printf 'version=1\n[cursor]\ncursor_pool=claude-haiku, claude-sonnet ,gpt-5\n[claude]\nclaude_pool= opus , sonnet\n[pi]\npool=a/b , c/d\n' >"$tmpd/spaced.conf"
+assert_eq "claude-haiku,claude-sonnet,gpt-5" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" get cursor_pool)" "get trims a spaced cursor list"
+assert_eq "claude-haiku,claude-sonnet,gpt-5" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" list --host cursor)" "list trims a spaced cursor list"
+assert_eq "opus,sonnet" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" get claude_pool)" "get trims a spaced claude list"
+assert_eq "a/b,c/d" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" get pool)" "get trims a spaced pool without pi"
+
+# --- show -----------------------------------------------------------------
+printf 'version=1\n[pi]\npool=a/b,c/d\n[cursor]\ncursor_pool=s1\n' >"$tmpd/show.conf"
+out="$(ICHY_SETUP_CONFIG="$tmpd/show.conf" bash "$S" show)"
+assert_contains "$out" "[pi] pool（このホストで使う一覧）" "show marks the pi list as used on pi"
+assert_contains "$out" "  1. a/b" "show numbers the entries"
+assert_contains "$out" "  2. c/d" "show keeps the order"
+assert_contains "$out" "[cursor] cursor_pool（このホストでは使わない）" "show marks other hosts unused"
+assert_contains "$out" "reviewer     same..stronger" "show prints the fixed range"
+assert_not_contains "$out" "fallback" "show has no fallback"
+out="$(ICHY_SETUP_CONFIG="$tmpd/show.conf" ICHY_SETUP_HOST=claude bash "$S" show)"
+assert_contains "$out" "[claude] claude_pool（このホストで使う一覧）" "claude show marks the claude list as used"
+
+# --- set replaces the file once: several lists land together or not at all --
+# A stub mv fails on its call number FAIL_AT and passes the others on.
+at="$tmpd/atomic"
+mkdir -p "$at/bin"
+cat >"$at/bin/mv" <<STUB
+#!/usr/bin/env bash
+n=\$(( \$(cat "$at/count" 2>/dev/null || echo 0) + 1 ))
+printf '%s\n' "\$n" >"$at/count"
+[[ "\$n" -ne "\${FAIL_AT:-0}" ]] || exit 1
+exec $(command -v mv) "\$@"
+STUB
+chmod +x "$at/bin/mv"
+printf 'version=1\n[pi]\npool=old/a\n[cursor]\ncursor_pool=old-b\n[claude]\nclaude_pool=old-c\n' >"$at/m.conf"
+# the second mv fails: a set of two lists makes only one, so both land
+rm -f "$at/count"
+FAIL_AT=2 PATH="$at/bin:$PATH" ICHY_SETUP_CONFIG="$at/m.conf" bash "$S" set --pool new/a --cursor-pool new-b >/dev/null 2>&1 ||
+  fail "a set of two lists needs one replacement"
+assert_eq "new/a" "$(ICHY_SETUP_CONFIG="$at/m.conf" bash "$S" get pool)" "the pi list lands with the others"
+assert_eq "new-b" "$(ICHY_SETUP_CONFIG="$at/m.conf" bash "$S" get cursor_pool)" "the cursor list lands with the others"
+assert_eq "1" "$(cat "$at/count")" "set replaces the file once"
+# the only mv fails: nothing lands, and set says so
+sum_at="$(cksum <"$at/m.conf")"
+rm -f "$at/count"
+set +e
+FAIL_AT=1 PATH="$at/bin:$PATH" ICHY_SETUP_CONFIG="$at/m.conf" bash "$S" set --pool next/a --cursor-pool next-b --claude-pool next-c >"$at/out" 2>"$at/err"
+ec=$?
+set -e
+[[ "$ec" -ne 0 ]] || fail "a failed replacement fails set"
+assert_eq "$sum_at" "$(cksum <"$at/m.conf")" "a failed replacement keeps every old list"
+assert_contains "$(cat "$at/err")" "nothing was written" "set reports that nothing was written"
+assert_not_contains "$(cat "$at/out")" "updated:" "set does not report an update"
+leftover="$(find "$at" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
+[[ -z "$leftover" ]] || fail "a failed set leaves no temporary file: $leftover"
+# the first set of a missing config: the only mv fails, the config stays absent
+rm -f "$at/count"
+set +e
+FAIL_AT=1 PATH="$at/bin:$PATH" ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" set --pool new/choice >"$at/out" 2>"$at/err"
+ec=$?
+set -e
+assert_status 2 "$ec" "a failed first set exits 2"
+[[ ! -e "$at/new.conf" ]] || fail "a failed first set leaves no config"
+assert_contains "$(cat "$at/err")" "nothing was written" "a failed first set reports that nothing was written"
+assert_not_contains "$(cat "$at/out")" "updated:" "a failed first set does not report an update"
+assert_contains "$(ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" show)" "status: missing" "show still reports a missing config"
+leftover="$(find "$at" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
+[[ -z "$leftover" ]] || fail "a failed first set leaves no temporary file: $leftover"
+ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" set --pool new/choice >/dev/null
+assert_contains "$(cat "$at/new.conf")" "# ichy-setup: model list per host" "a first set writes the header"
+assert_eq 'version=1' "$(sed -n 2p "$at/new.conf")" "a first set writes version=1"
+assert_eq "new/choice" "$(ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" get pool)" "a first set writes the list"
+
+# --- no lock files: writes take no lock, and an old leftover lock is ignored ---
+lk="$tmpd/nolock"
+mkdir -p "$lk"
+printf 'version=1\n[pi]\nother=ok\npool=keep/me\n' >"$lk/m.conf"
+mkdir "$lk/m.conf.lock.d"
+ICHY_SETUP_CONFIG="$lk/m.conf" bash "$S" set --pool new/selected >/dev/null 2>&1 ||
+  fail "a leftover lock directory does not block set"
+assert_eq "new/selected" "$(ICHY_SETUP_CONFIG="$lk/m.conf" bash "$S" get pool 2>/dev/null)" "set writes the list next to a leftover lock"
+assert_contains "$(cat "$lk/m.conf")" "other=ok" "set keeps unrelated lines next to a leftover lock"
+assert_contains "$(cat "$lk/m.conf")" "version=1" "set keeps version=1 next to a leftover lock"
+[[ ! -e "$lk/m.conf.lock" ]] || fail "set creates no lock file"
+rmdir "$lk/m.conf.lock.d"
+ICHY_SETUP_CONFIG="$lk/m.conf" bash "$S" set --pool last/one >/dev/null 2>&1
+[[ ! -e "$lk/m.conf.lock.d" && ! -e "$lk/m.conf.lock" ]] || fail "set creates no lock"
+
+# --- isolation: an outer config dir is never read or rewritten ---------------
+# The test runs itself once more with ICHY_SETUP_CONFIG_DIR pointing at a dir
+# that holds old role keys; that file must stay byte for byte the same.
+if [[ -z "${ICHY_MODELS_TEST_INNER:-}" ]]; then
+  outer="$tmpd/outer"
+  mkdir -p "$outer"
+  printf '[pi]\nimplementer_pool=p/good\n' >"$outer/models.conf"
+  sum_outer="$(cksum <"$outer/models.conf")"
+  ICHY_MODELS_TEST_INNER=1 ICHY_SETUP_CONFIG_DIR="$outer" bash "$0" >"$tmpd/inner.out" 2>&1 ||
+    fail "the test fails under an outer ICHY_SETUP_CONFIG_DIR: $(tail -n 3 "$tmpd/inner.out")"
+  assert_eq "$sum_outer" "$(cksum <"$outer/models.conf")" "an outer config dir is left unchanged"
+fi
 
 echo "test-ichy-models: OK"

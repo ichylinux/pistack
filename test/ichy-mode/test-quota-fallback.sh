@@ -185,8 +185,9 @@ claude-code model-a
 claude-code model-alt
 LIST
 
+# The candidates are the [pi] model list; inherit is the implicit last entry.
 write_fb() {
-  printf '[pi]\nimplementer_fallback=%s\n' "$1" >"$tmpd/models.conf"
+  printf 'version=1\n[pi]\npool=%s\n' "$1" >"$tmpd/models.conf"
 }
 
 run_select() {
@@ -202,31 +203,37 @@ run_select() {
   set -e
 }
 
-# --- AC-006: unset, inherit adopt, inherit stop ---------------------------
-printf '[pi]\n' >"$tmpd/models.conf"
+# --- AC-006: unset list, implicit inherit ---------------------------------
+printf 'version=1\n[pi]\n' >"$tmpd/models.conf"
 run_select --failed-provider prov-a --failed-model model-a \
   --resolved-provider other --resolved-model other-model --effort high
-assert_status 1 "$sec" "unset fallback exits 1"
-assert_contains "$(cat "$tmpd/sel.err")" "unset" "unset fallback says unset"
+assert_status 1 "$sec" "an unset list exits 1"
+assert_contains "$(cat "$tmpd/sel.err")" "unset" "an unset list says unset"
 
-write_fb 'inherit'
-set +e
-ICHY_SETUP_CONFIG="$tmpd/models.conf" ICHY_PI="$tmpd/no-such-pi" \
-  bash "$Q" select --role implementer \
-    --failed-provider prov-a --failed-model model-a \
-    --resolved-provider other --resolved-model other-model \
-    --effort high >"$tmpd/sel.out" 2>"$tmpd/sel.err"
-sec=$?
-set -e
-assert_status 0 "$sec" "inherit with a different resolution exits 0"
-assert_eq "inherit" "$(cat "$tmpd/sel.out")" "inherit resolution is adopted"
-assert_not_contains "$(cat "$tmpd/sel.err")" "pi not found" "inherit does not need pi"
-
-write_fb 'inherit,prov-a/model-close'
+# old role fallback keys are never read: they are not the candidates
+printf '[pi]\nimplementer_fallback=prov-a/model-close,inherit\n' >"$tmpd/models.conf"
 run_select --failed-provider prov-a --failed-model model-a \
-  --resolved-provider prov-a --resolved-model model-a --effort high
-assert_status 4 "$sec" "inherit equal to the failed model stops"
-[[ ! -s "$tmpd/sel.out" ]] || fail "a stopped inherit must not print a later candidate"
+  --resolved-provider other --resolved-model other-model --effort high
+assert_status 1 "$sec" "an old fallback key alone is an unset list"
+# a v0 file (no version=1) is not read as a candidate list, even if it has pool=
+printf '[pi]\npool=prov-a/model-close\n' >"$tmpd/models.conf"
+run_select --failed-provider prov-a --failed-model model-a \
+  --resolved-provider other --resolved-model other-model --effort high
+assert_status 1 "$sec" "a v0 pool is not read as a list"
+
+write_fb 'prov-a/model-far'
+run_select --failed-provider prov-a --failed-model model-a \
+  --resolved-provider other --resolved-model other-model --effort high
+assert_status 0 "$sec" "inherit with a different resolution exits 0"
+assert_eq "inherit" "$(cat "$tmpd/sel.out")" "the implicit inherit is adopted"
+
+# the failed model itself is in the list: it is skipped, not rerun
+write_fb 'prov-a/model-a,prov-a/model-close'
+run_select --failed-provider prov-a --failed-model model-a \
+  --resolved-provider other --resolved-model other-model --effort high
+assert_status 0 "$sec" "the failed entry is skipped"
+assert_eq $'provider=prov-a\nmodel=model-close\nthinking=high' "$(cat "$tmpd/sel.out")" \
+  "the next list entry is adopted"
 
 # --- AC-007: skip rules and adoption --------------------------------------
 write_fb 'prov-a/model-missing,prov-a/model-close'
@@ -352,7 +359,7 @@ run_select --failed-provider prov-a --failed-model model-a \
 assert_eq $'provider=cursor\nmodel=model-d\nthinking=high' "$(cat "$tmpd/sel.out")" \
   "a cursor model absent from the cursor list keeps the effort"
 
-# Role config wins over the parent when inherit restarts with no explicit env.
+# inherit always resolves to the parent (--resolved-*): models.conf has no role model.
 # An empty failed pair is that same resolved launch.
 run_role() {
   set +e
@@ -366,28 +373,25 @@ run_role() {
   set -e
 }
 
-printf '[pi]\nreviewer_provider=cfg-prov\nreviewer_model=cfg-model\nreviewer_fallback=inherit\n' \
-  >"$tmpd/models.conf"
-run_role --failed-provider cfg-prov --failed-model cfg-model \
+printf 'version=1\n[pi]\npool=prov-a/model-far\n' >"$tmpd/models.conf"
+run_role --failed-provider prov-a --failed-model model-a \
+  --resolved-provider prov-a --resolved-model model-a
+assert_status 4 "$sec" "a parent equal to the failed model stops inherit"
+[[ ! -s "$tmpd/sel.out" ]] || fail "a same-model parent must not adopt inherit"
+
+run_role --failed-provider prov-a --failed-model model-a \
   --resolved-provider parent-prov --resolved-model parent-model
-assert_status 4 "$sec" "role config equal to the failed model stops inherit"
-[[ ! -s "$tmpd/sel.out" ]] || fail "a same-model role config must not adopt inherit"
+assert_status 0 "$sec" "a different parent adopts inherit"
+assert_eq "inherit" "$(cat "$tmpd/sel.out")" "inherit resolves to the parent"
 
-printf '[pi]\nreviewer_provider=other-prov\nreviewer_model=other-model\nreviewer_fallback=inherit\n' \
-  >"$tmpd/models.conf"
-run_role --failed-provider cfg-prov --failed-model cfg-model \
-  --resolved-provider cfg-prov --resolved-model cfg-model
-assert_status 0 "$sec" "a different role config adopts inherit"
-assert_eq "inherit" "$(cat "$tmpd/sel.out")" "inherit uses the role config, not the parent"
-
-printf '[pi]\nreviewer_fallback=prov-a/model-close,inherit\n' >"$tmpd/models.conf"
+printf 'version=1\n[pi]\npool=prov-a/model-close\n' >"$tmpd/models.conf"
 run_role --failed-provider "" --failed-model "" \
   --resolved-provider prov-a --resolved-model cfg-model --effort high
 assert_status 0 "$sec" "an empty failed pair still prices concrete candidates"
 assert_eq $'provider=prov-a\nmodel=model-close\nthinking=high' "$(cat "$tmpd/sel.out")" \
   "an empty failed pair adopts the close candidate"
 
-printf '[pi]\nreviewer_fallback=inherit\n' >"$tmpd/models.conf"
+printf 'version=1\n[pi]\npool=prov-a/model-far\n' >"$tmpd/models.conf"
 run_role --failed-provider "" --failed-model "" \
   --resolved-provider prov-a --resolved-model cfg-model
 assert_status 4 "$sec" "an empty failed pair stops when inherit is that model"
@@ -429,7 +433,7 @@ cursor model-a:fast
 cursor model-a:slow
 openrouter model-close
 LIST
-printf '[pi]\nreviewer_fallback=commandcode/model-a:free,cursor/model-a@1m,cursor/model-a@300k,cursor/model-a:fast,cursor/model-a:slow,openrouter/model-close,inherit\n' \
+printf 'version=1\n[pi]\npool=commandcode/model-a:free,cursor/model-a@1m,cursor/model-a@300k,cursor/model-a:fast,cursor/model-a:slow,openrouter/model-close\n' \
   >"$tmpd/models.conf"
 run_role --failed-provider commandcode --failed-model model-a \
   --resolved-provider other --resolved-model other-model --effort high \
@@ -451,7 +455,7 @@ set -e
 assert_status 2 "$sec" "an unknown role exits 2"
 assert_contains "$(cat "$tmpd/sel.err")" "unknown role" "an unknown role names the role"
 assert_contains "$(cat "$tmpd/sel.err")" "staff" "an unknown role lists staff"
-printf '[pi]\nstaff_fallback=inherit\n' >"$tmpd/models.conf"
+printf 'version=1\n[pi]\npool=prov-a/model-far\n' >"$tmpd/models.conf"
 set +e
 ICHY_SETUP_CONFIG="$tmpd/models.conf" ICHY_PI="$tmpd/no-such-pi" \
   bash "$Q" select --role staff \
@@ -464,7 +468,7 @@ ICHY_SETUP_CONFIG="$tmpd/models.conf" ICHY_PI="$tmpd/no-such-pi" \
 sec=$?
 set -e
 assert_status 0 "$sec" "staff is an accepted role"
-assert_eq "inherit" "$(cat "$tmpd/sel.out")" "staff fallback inherit is adopted"
+assert_eq "inherit" "$(cat "$tmpd/sel.out")" "staff adopts the implicit inherit"
 assert_not_contains "$(cat "$tmpd/sel.err")" "unknown role" "staff is not an unknown role"
 usage="$(bash "$Q" --help 2>&1)"
 assert_contains "$usage" 'implementer|reviewer|techlead|staff' "usage lists staff"
@@ -492,7 +496,7 @@ assert_contains "$(cat "$tmpd/sel.err")" "cannot read model facts" "broken price
 
 nopy="$tmpd/nopy"
 mkdir -p "$nopy"
-for cmd in bash mktemp sed rm awk dirname; do
+for cmd in bash mktemp sed rm awk dirname cat; do
   ln -s "$(command -v "$cmd")" "$nopy/$cmd"
 done
 set +e
@@ -515,7 +519,7 @@ section="$(awk '
 ' "$MODE")"
 [[ -n "$section" ]] || fail "ichy-mode SKILL.md is missing the usage-limit section"
 for needle in \
-  '代替列が未設定なら何もしない' \
+  '一覧が未設定なら何もしない' \
   '候補ごとに1回' \
   '序盤ゲートの「同じ子を1回だけ再起動」とは別' \
   '最大3周には数えない' \
@@ -549,7 +553,7 @@ for needle in \
   'too many requests' \
   '429' \
   'quota-fallback.sh' \
-  '<role>_fallback' \
+  'ロール別の代替列は無い' \
   'pi --list-models' \
   'models-store.json' \
   'cursor-sdk-model-list.json' \
@@ -568,7 +572,8 @@ for needle in \
   '0 以外は再起動しない' \
   '`1` / `2` / `3` は失敗' \
   '価格ファイルに無い provider' \
-  '<provider>/<model>,inherit' \
+  'pool=<provider>/<model>,<provider>/<model>' \
+  '末尾に暗黙の `inherit`' \
   'v1 では検出しない' \
   'auth.json' \
   'unknown model' \

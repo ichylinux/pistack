@@ -36,7 +36,7 @@ expect_doc skills/ichy-cleanup/SKILL.md "\`question\` と \`regression\` は重�
 expect_doc skills/ichy-retrospective/SKILL.md "または \`regression\`） | 対象外" "ichy-retrospective excludes a regression session"
 expect_doc skills/ichy-retrospective/scripts/list-retro-targets.sh "a regression (fix 由来の回帰)" "list-retro-targets names the regression exclusion"
 
-# shared/hosts.md: pool の一次モデル解決
-expect_doc shared/hosts.md "<role>_pool" "hosts.md documents the pool primary"
+# shared/hosts.md: ホストごとの一覧1本
+expect_doc shared/hosts.md "\`[pi]\` の \`pool\`" "hosts.md documents the one list per host"
 
 echo "test-regression-docs: OK"
