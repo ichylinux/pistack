@@ -32,6 +32,7 @@ HAS_CHILD=0
 CLAIM_PATH=""
 CLAIM_ACQUIRED=0
 RUN_CHILD=""
+RUN_SIGNAL_STATUS=""
 CLAIMS=""
 
 if [[ $# -lt 1 ]]; then
@@ -334,15 +335,17 @@ run_cleanup() {
 
 run_on_exit() {
   local ec=$?
-  # A signal here only ends the wait for the command; the release still runs.
-  trap ':' INT TERM
   trap - EXIT
   run_cleanup || true
-  exit "$ec"
+  exit "${RUN_SIGNAL_STATUS:-$ec}"
 }
 
-run_on_signal() { # <exit status>
-  trap ':' INT TERM
+# Ends the run. The EXIT trap runs only once, so a signal handler that exits
+# while it is active would skip the release. From here on a signal only records
+# its exit status and ends the wait for the command.
+run_finish() { # <exit status>
+  trap 'RUN_SIGNAL_STATUS=130' INT
+  trap 'RUN_SIGNAL_STATUS=143' TERM
   exit "$1"
 }
 
@@ -360,9 +363,9 @@ case "$MODE" in
   run)
     # Set before acquiring: a signal in between would leave the claim behind.
     trap 'run_on_exit' EXIT
-    trap 'run_on_signal 130' INT
-    trap 'run_on_signal 143' TERM
-    do_acquire || exit 1
+    trap 'run_finish 130' INT
+    trap 'run_finish 143' TERM
+    do_acquire || run_finish 1
     set +e
     "$@" &
     RUN_CHILD=$!
@@ -370,6 +373,6 @@ case "$MODE" in
     rc=$?
     RUN_CHILD=""
     set -e
-    exit "$rc"
+    run_finish "$rc"
     ;;
 esac

@@ -278,6 +278,15 @@ esac
 exec "$(command -v rm)" "\$@"
 EOF
 chmod +x "$sig_mv/mv" "$sig_rm/rm"
+# EXIT trap に入った直後に、自分へシグナルを送る session-claim.sh のコピー。
+exit_sc="$tmpd/sig-exit/skills/ichy-mode/scripts/session-claim.sh"
+mkdir -p "${exit_sc%/*}"
+ln -s "$ROOT/skills/ichy-cleanup" "$tmpd/sig-exit/skills/ichy-cleanup"
+awk '
+  { print }
+  prev == "run_on_exit() {" && $0 == "  local ec=$?" { print "  : >exit-signaled; kill -s \"$SIG\" \"$$\"" }
+  { prev = $0 }
+' "$SC" >"$exit_sc"
 
 d="$tmpd/okrun"
 mkdir -p "$d"
@@ -301,8 +310,11 @@ for pair in TERM:143 INT:130; do
   # 後始末の途中で2回目が届く。
   run_signal "$tmpd/sig-twice-$sig" "$sig" "$want" "$sig_rm:$sig_mv:" sh -c ': >started'
   [[ -e "$tmpd/sig-twice-$sig/rm-signaled" ]] || fail "$sig: the second signal was not sent"
+  # コマンドが終わったあと、EXIT trap に入った直後。
+  SC="$exit_sc" run_signal "$tmpd/sig-exit-$sig" "$sig" "$want" "" sh -c ': >started'
+  [[ -e "$tmpd/sig-exit-$sig/started" ]] || fail "$sig: the command did not run before the exit signal"
+  [[ -e "$tmpd/sig-exit-$sig/exit-signaled" ]] || fail "$sig: the signal at exit was not sent"
 done
-
 
 d="$tmpd/failrun"
 mkdir -p "$d"
