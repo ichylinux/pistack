@@ -211,16 +211,19 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 ## リンク先と配布
 
-`scripts/link.sh` が次へリンクする。`--dry-run` は何も作らず、`--unlink` は symlink だけを外す。
+`scripts/link.sh` が次へリンクする。ユーザースキルディレクトリへリンクするスキルは `ichy-mode` と `ichy-setup` の2つだけで、3ホストとも同じ規則である。内部スキル7つ（`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストとも配布しない（ユーザースキルディレクトリへリンクせず、スラッシュ候補に出ない）。`--dry-run` は何も作らず削除もしない（削除対象があれば `would unlink <path>`、リンク対象なら `would link <path> -> <src>` を出す）。`--unlink` は symlink だけを外す。
 
 | 種類 | pi | Cursor | Claude Code |
 | --- | --- | --- | --- |
-| skills | `~/.agents/skills/<name>` | `~/.cursor/skills/<name>` | `~/.claude/skills/<name>` |
+| skills | `~/.agents/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.cursor/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.claude/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） |
 | agents | — | `~/.cursor/agents/<stem>.md` | `~/.claude/agents/<stem>.md` |
 | extensions | `~/.pi/agent/extensions/<file>` | — | — |
 | hooks | — | `~/.cursor/hooks/pistack-title.mjs`（`~/.cursor/hooks.json` に登録） | `~/.claude/hooks/pistack-title.mjs`（`~/.claude/settings.json` の `hooks` に登録） |
 
-スキルは `~/.agents/skills/<name>` などのユーザーディレクトリへ symlink で配る。共有ファイルは各スキルディレクトリの中に無いと相対参照できないため、`skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く。このリンクも `link.sh` のスキルリンクに含まれる。
+- 旧版の `link.sh` が作った古い内部スキルのリンクは、通常のリンク実行と `--unlink` が3つのユーザースキルディレクトリから掃除する。対象は、内部スキル名の位置にある symlink で、リンク先をリンクの置かれたディレクトリ基準で絶対パスにし `.` / `..` を字句的に畳んだときにリポジトリの `skills/<name>` と一致するものだけである（リンク先の実在は問わない）。
+- 内部スキル名の位置に、symlink でない実体や別の場所を指す symlink があるときは削除・上書きしない。通常実行は `skip:` を stderr に出して exit 1、`--unlink` はそれを残して exit 0 にする。`--dry-run` は衝突があれば `skip:` を出して exit 1 になり、何も変更しない。
+- `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（9スキルすべて）。配布リンクされる `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
+- 子は3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む（「子の起動方法」の絶対パス指定）。
 
 ## サブエージェントのモデル表示
 

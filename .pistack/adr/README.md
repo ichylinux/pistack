@@ -65,6 +65,7 @@
 | 子の起動と利用上限時の代替モデル | [ADR-008](dispatch.md#adr-008-v1-の利用上限検出と代替列は-pi-だけ) | v1 の利用上限検出と代替列は pi だけ | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-010](dispatch.md#adr-010-非同期の子起動は-arena-専用にせず-dispatchsh-の---async-として持つ) | 非同期の子起動は arena 専用にせず dispatch.sh の `--async` として持つ | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-011](dispatch.md#adr-011-サブスクのレート上限は-failed-provider-が-subscription-のときだけ終端) | サブスクのレート上限は failed provider が subscription のときだけ終端 | accepted | dispatch.md |
+| 子の起動と利用上限時の代替モデル | [ADR-012](dispatch.md#adr-012-agentsmd-は内部ワーカーとし、skillmd-は親が渡すリポジトリ内の絶対パスだけを読む) | agents/*.md は内部ワーカーとし、SKILL.md は親が渡すリポジトリ内の絶対パスだけを読む | accepted | dispatch.md |
 | 子起動時のエフォート | [ADR-001](effort.md#adr-001-保存されたエフォートは子起動の既定であり、固定ではない) | 保存されたエフォートは子起動の既定であり、固定ではない | accepted | effort.md |
 | 子起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
 | 子起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
@@ -192,6 +193,8 @@
 | ichy-setup のホスト別設定 | [ADR-017](setup.md#adr-017-modelsconf-の-pdm_-を移行で削除し、ichy-setup-から-pdm-ロールを外す) | models.conf の pdm_* を移行で削除し、ichy-setup から pdm ロールを外す | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
+| スキルの追加 | [ADR-003](skill-add.md#adr-003-ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない) | ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない | accepted | skill-add.md |
+| スキルの追加 | [ADR-004](skill-add.md#adr-004-旧-linksh-が作った内部スキルの-symlink-は、リポジトリ所有のものだけ-linksh-と---unlink-で掃除する) | 旧 link.sh が作った内部スキルの symlink は、リポジトリ所有のものだけ link.sh と --unlink で掃除する | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |

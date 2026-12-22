@@ -16,7 +16,8 @@
 #   hooks (cursor):       ${CURSOR_HOOKS_DIR:-$HOME/.cursor/hooks}, registered in ${CURSOR_HOOKS_FILE:-$HOME/.cursor/hooks.json}
 set -euo pipefail
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# リポジトリの実パス。旧内部スキル symlink のリンク先と字句的に比較する。
+repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 skills_dir="${PI_SKILLS_DIR:-$HOME/.agents/skills}"
 extensions_dir="${PI_EXTENSIONS_DIR:-$HOME/.pi/agent/extensions}"
 cursor_skills_dir="${CURSOR_SKILLS_DIR:-$HOME/.cursor/skills}"
@@ -71,19 +72,106 @@ link_one() { # <source> <link-path>
   return 0
 }
 
-[[ -d "$skills_dir" || "$mode" == "dry-run" ]] || mkdir -p "$skills_dir"
-[[ -d "$extensions_dir" || "$mode" == "dry-run" ]] || mkdir -p "$extensions_dir"
-[[ -d "$cursor_skills_dir" || "$mode" == "dry-run" ]] || mkdir -p "$cursor_skills_dir"
-[[ -d "$cursor_agents_dir" || "$mode" == "dry-run" ]] || mkdir -p "$cursor_agents_dir"
-[[ -d "$claude_skills_dir" || "$mode" == "dry-run" ]] || mkdir -p "$claude_skills_dir"
-[[ -d "$claude_agents_dir" || "$mode" == "dry-run" ]] || mkdir -p "$claude_agents_dir"
-[[ -d "$claude_hooks_dir" || "$mode" != "link" ]] || mkdir -p "$claude_hooks_dir"
-[[ -d "$cursor_hooks_dir" || "$mode" != "link" ]] || mkdir -p "$cursor_hooks_dir"
+# link のときだけ出力先を作る。dry-run と unlink はディレクトリを作らない。
+if [[ "$mode" == "link" ]]; then
+  [[ -d "$skills_dir" ]] || mkdir -p "$skills_dir"
+  [[ -d "$extensions_dir" ]] || mkdir -p "$extensions_dir"
+  [[ -d "$cursor_skills_dir" ]] || mkdir -p "$cursor_skills_dir"
+  [[ -d "$cursor_agents_dir" ]] || mkdir -p "$cursor_agents_dir"
+  [[ -d "$claude_skills_dir" ]] || mkdir -p "$claude_skills_dir"
+  [[ -d "$claude_agents_dir" ]] || mkdir -p "$claude_agents_dir"
+  [[ -d "$claude_hooks_dir" ]] || mkdir -p "$claude_hooks_dir"
+  [[ -d "$cursor_hooks_dir" ]] || mkdir -p "$cursor_hooks_dir"
+fi
 
+# パスを字句的に正規化する（. と .. を畳み、シンボリックリンクは解決しない）。
+normalize_path() { # <absolute-or-relative-path>
+  local p="$1" result="" part
+  local old_ifs="$IFS"
+  local had_noglob=0
+  case $- in *f*) had_noglob=1 ;; esac
+  set -f
+  IFS="/"
+  for part in $p; do
+    case "$part" in
+      "" | ".") ;;
+      "..")
+        if [[ -n "$result" ]]; then
+          result="${result%/*}"
+        fi
+        ;;
+      *) result="$result/$part" ;;
+    esac
+  done
+  IFS="$old_ifs"
+  [[ "$had_noglob" == 1 ]] || set +f
+  printf '%s' "${result:-/}"
+}
+
+# 旧版の link.sh が作った内部スキルの symlink だけを外す。
+cleanup_internal_skill() { # <link-path> <skill-name>
+  local link="$1" name="$2" expected="$repo_root/skills/$2"
+  local target resolved link_dir
+
+  if [[ -L "$link" ]]; then
+    target="$(readlink "$link")"
+    case "$target" in
+      /*) ;;
+      *)
+        link_dir="$(dirname "$link")"
+        if [[ "$link_dir" != /* ]]; then
+          link_dir="$(pwd -P)/$link_dir"
+        fi
+        target="$link_dir/$target"
+        ;;
+    esac
+    resolved="$(normalize_path "$target")"
+    if [[ "$resolved" == "$expected" ]]; then
+      if [[ "$mode" == "dry-run" ]]; then
+        echo "would unlink $link"
+      else
+        rm "$link"
+        echo "unlinked $link"
+      fi
+      return 0
+    fi
+    if [[ "$mode" != "unlink" ]]; then
+      echo "skip: $link already exists and points elsewhere" >&2
+      return 1
+    fi
+    return 0
+  fi
+
+  if [[ -e "$link" ]]; then
+    if [[ "$mode" != "unlink" ]]; then
+      echo "skip: $link already exists and is not a symlink" >&2
+      return 1
+    fi
+  fi
+  return 0
+}
+
+# 内部スキルは配布しない。3ホストに残る旧 symlink だけを掃除する。
+for skill_md in "$repo_root"/skills/*/SKILL.md; do
+  [[ -e "$skill_md" ]] || continue
+  skill_name="$(basename "$(dirname "$skill_md")")"
+  case "$skill_name" in
+    ichy-mode | ichy-setup) continue ;;
+  esac
+  cleanup_internal_skill "$skills_dir/$skill_name" "$skill_name" || status=1
+  cleanup_internal_skill "$cursor_skills_dir/$skill_name" "$skill_name" || status=1
+  cleanup_internal_skill "$claude_skills_dir/$skill_name" "$skill_name" || status=1
+done
+
+# 配布リンクは ichy-mode と ichy-setup の2つだけ。
 for skill_md in "$repo_root"/skills/*/SKILL.md; do
   [[ -e "$skill_md" ]] || continue
   skill_dir="$(dirname "$skill_md")"
   skill_name="$(basename "$skill_dir")"
+  case "$skill_name" in
+    ichy-mode | ichy-setup) ;;
+    *) continue ;;
+  esac
   link_one "$skill_dir" "$skills_dir/$skill_name" || status=1
   link_one "$skill_dir" "$cursor_skills_dir/$skill_name" || status=1
   link_one "$skill_dir" "$claude_skills_dir/$skill_name" || status=1

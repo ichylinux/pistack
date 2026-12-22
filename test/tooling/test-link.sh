@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 
 fail() {
   echo "test-link: FAIL: $*" >&2
@@ -46,9 +46,35 @@ ext_link="$PI_EXTENSIONS_DIR/pistack-title.ts"
 "$ROOT/scripts/link.sh" >/dev/null
 [[ -L "$ext_link" ]] || fail "$ext_link is not a symlink"
 [[ "$(readlink "$ext_link")" == "$ext_src" ]] || fail "unexpected target: $(readlink "$ext_link")"
-[[ -L "$PI_SKILLS_DIR/ichy-review" ]] || fail "skills are no longer linked"
-[[ -L "$CURSOR_SKILLS_DIR/ichy-review" ]] || fail "cursor skill link missing"
-[[ "$(readlink "$CURSOR_SKILLS_DIR/ichy-review")" == "$ROOT/skills/ichy-review" ]] || fail "unexpected cursor skill target: $(readlink "$CURSOR_SKILLS_DIR/ichy-review")"
+
+internal_skills=(ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
+assert_only_distributed_skills() { # <base-dir> [allowed-extra-ichy-entries]
+  local base="$1" extra="${2:-0}" dir skill
+  for dir in pi-skills cursor-skills claude-skills; do
+    for skill in ichy-mode ichy-setup; do
+      [[ -L "$base/$dir/$skill" ]] || fail "$base/$dir/$skill is not a symlink"
+      [[ "$(readlink "$base/$dir/$skill")" == "$ROOT/skills/$skill" ]] ||
+        fail "unexpected target for $base/$dir/$skill: $(readlink "$base/$dir/$skill")"
+    done
+    for skill in "${internal_skills[@]}"; do
+      [[ ! -e "$base/$dir/$skill" && ! -L "$base/$dir/$skill" ]] ||
+        fail "internal skill should not be linked: $base/$dir/$skill"
+    done
+    local count
+    count="$(find "$base/$dir" -mindepth 1 -maxdepth 1 -name 'ichy-*' | wc -l | tr -d ' ')"
+    [[ "$count" -eq $((2 + extra)) ]] || fail "expected only ichy-mode and ichy-setup in $base/$dir, found $count entries"
+  done
+}
+
+for dir in "$PI_SKILLS_DIR" "$CURSOR_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
+  for skill in ichy-mode ichy-setup; do
+    [[ -L "$dir/$skill" ]] || fail "$dir/$skill is not linked"
+    [[ "$(readlink "$dir/$skill")" == "$ROOT/skills/$skill" ]] || fail "unexpected skill target: $(readlink "$dir/$skill")"
+  done
+  for skill in "${internal_skills[@]}"; do
+    [[ ! -e "$dir/$skill" && ! -L "$dir/$skill" ]] || fail "internal skill should not be linked: $dir/$skill"
+  done
+done
 for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   agent_link="$CURSOR_AGENTS_DIR/$stem.md"
   agent_src="$ROOT/agents/$stem.md"
@@ -57,8 +83,10 @@ for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; d
 done
 
 # claude: skills と agents を ~/.claude の代わりのディレクトリへリンクする
-[[ -L "$CLAUDE_SKILLS_DIR/ichy-review" ]] || fail "claude skill link missing"
-[[ "$(readlink "$CLAUDE_SKILLS_DIR/ichy-review")" == "$ROOT/skills/ichy-review" ]] || fail "unexpected claude skill target: $(readlink "$CLAUDE_SKILLS_DIR/ichy-review")"
+for skill in ichy-mode ichy-setup; do
+  [[ -L "$CLAUDE_SKILLS_DIR/$skill" ]] || fail "claude skill link missing: $skill"
+  [[ "$(readlink "$CLAUDE_SKILLS_DIR/$skill")" == "$ROOT/skills/$skill" ]] || fail "unexpected claude skill target: $(readlink "$CLAUDE_SKILLS_DIR/$skill")"
+done
 for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   agent_link="$CLAUDE_AGENTS_DIR/$stem.md"
   agent_src="$ROOT/agents/$stem.md"
@@ -143,15 +171,20 @@ grep -qF '"model": "opus"' "$CLAUDE_SETTINGS_FILE" || fail "unlink removed other
 grep -qF 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' "$CLAUDE_SETTINGS_FILE" && fail "unlink left CLAUDE_CODE_DISABLE_TERMINAL_TITLE"
 grep -qF './other.sh' "$CURSOR_HOOKS_FILE" || fail "unlink removed other cursor hook"
 [[ -e "$ext_link" || -L "$ext_link" ]] && fail "unlink left $ext_link"
-[[ -e "$PI_SKILLS_DIR/ichy-review" || -L "$PI_SKILLS_DIR/ichy-review" ]] && fail "unlink left skills"
-[[ -e "$CURSOR_SKILLS_DIR/ichy-review" || -L "$CURSOR_SKILLS_DIR/ichy-review" ]] && fail "unlink left cursor skills"
+for skill in ichy-mode ichy-setup; do
+  [[ -e "$PI_SKILLS_DIR/$skill" || -L "$PI_SKILLS_DIR/$skill" ]] && fail "unlink left $PI_SKILLS_DIR/$skill"
+  [[ -e "$CURSOR_SKILLS_DIR/$skill" || -L "$CURSOR_SKILLS_DIR/$skill" ]] && fail "unlink left $CURSOR_SKILLS_DIR/$skill"
+  [[ -e "$CLAUDE_SKILLS_DIR/$skill" || -L "$CLAUDE_SKILLS_DIR/$skill" ]] && fail "unlink left $CLAUDE_SKILLS_DIR/$skill"
+done
 for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
   agent_link="$CURSOR_AGENTS_DIR/$stem.md"
   [[ -e "$agent_link" || -L "$agent_link" ]] && fail "unlink left $agent_link"
   agent_link="$CLAUDE_AGENTS_DIR/$stem.md"
   [[ -e "$agent_link" || -L "$agent_link" ]] && fail "unlink left $agent_link"
 done
-[[ -e "$CLAUDE_SKILLS_DIR/ichy-review" || -L "$CLAUDE_SKILLS_DIR/ichy-review" ]] && fail "unlink left claude skills"
+for skill in ichy-mode ichy-setup; do
+  [[ -e "$CLAUDE_SKILLS_DIR/$skill" || -L "$CLAUDE_SKILLS_DIR/$skill" ]] && fail "unlink left claude skill $skill"
+done
 
 # リンク先が実ファイルならスキップして exit 1
 printf 'not a symlink\n' >"$ext_link"
@@ -207,6 +240,197 @@ grep -qF "skip: node not found; cursor hooks not registered in $nonode_cursor" <
 [[ -e "$nonode_claude" ]] && fail "link.sh without node created $nonode_claude"
 [[ -e "$nonode_cursor" ]] && fail "link.sh without node created $nonode_cursor"
 "$ROOT/scripts/link.sh" --unlink >/dev/null
+
+# 独立したディレクトリで link.sh を動かす（AC-001〜AC-005）
+run_link_base() { # <mode or ""> <base>
+  local mode="$1" base="$2"
+  if [[ -n "$mode" ]]; then
+    env PI_SKILLS_DIR="$base/pi-skills" PI_EXTENSIONS_DIR="$base/extensions" \
+      CURSOR_SKILLS_DIR="$base/cursor-skills" CURSOR_AGENTS_DIR="$base/cursor-agents" \
+      CLAUDE_SKILLS_DIR="$base/claude-skills" CLAUDE_AGENTS_DIR="$base/claude-agents" \
+      CLAUDE_HOOKS_DIR="$base/claude-hooks" CLAUDE_SETTINGS_FILE="$base/claude-settings.json" \
+      CURSOR_HOOKS_DIR="$base/cursor-hooks" CURSOR_HOOKS_FILE="$base/cursor-hooks.json" \
+      HOME="$base/home" "$ROOT/scripts/link.sh" "$mode"
+  else
+    env PI_SKILLS_DIR="$base/pi-skills" PI_EXTENSIONS_DIR="$base/extensions" \
+      CURSOR_SKILLS_DIR="$base/cursor-skills" CURSOR_AGENTS_DIR="$base/cursor-agents" \
+      CLAUDE_SKILLS_DIR="$base/claude-skills" CLAUDE_AGENTS_DIR="$base/claude-agents" \
+      CLAUDE_HOOKS_DIR="$base/claude-hooks" CLAUDE_SETTINGS_FILE="$base/claude-settings.json" \
+      CURSOR_HOOKS_DIR="$base/cursor-hooks" CURSOR_HOOKS_FILE="$base/cursor-hooks.json" \
+      HOME="$base/home" "$ROOT/scripts/link.sh"
+  fi
+}
+
+# AC-001: 空のディレクトリへ link.sh すると2スキルだけがリンクされる
+base="$tmp/ac001"
+mkdir -p "$base/home"
+run_link_base "" "$base" >/dev/null
+assert_only_distributed_skills "$base"
+
+# AC-002: 旧内部 symlink は掃除し、別ターゲット symlink とリンク先は残す
+base="$tmp/ac002"
+mkdir -p "$base/home" "$base/custom-target"
+for dir in pi-skills cursor-skills claude-skills; do
+  mkdir -p "$base/$dir"
+  ln -s "$ROOT/skills/ichy-review" "$base/$dir/ichy-review"
+  ln -s "$ROOT/skills/../skills/ichy-fix" "$base/$dir/ichy-fix"
+  ln -s "$base/custom-target" "$base/$dir/ichy-custom"
+done
+run_link_base "" "$base" >/dev/null || fail "AC-002: link.sh should exit 0"
+assert_only_distributed_skills "$base" 1
+for dir in pi-skills cursor-skills claude-skills; do
+  [[ ! -e "$base/$dir/ichy-review" && ! -L "$base/$dir/ichy-review" ]] || fail "AC-002: old ichy-review link was not removed in $dir"
+  [[ ! -e "$base/$dir/ichy-fix" && ! -L "$base/$dir/ichy-fix" ]] || fail "AC-002: old ichy-fix link was not removed in $dir"
+  [[ -L "$base/$dir/ichy-custom" ]] || fail "AC-002: ichy-custom symlink was removed in $dir"
+  [[ "$(readlink "$base/$dir/ichy-custom")" == "$base/custom-target" ]] || fail "AC-002: ichy-custom target changed in $dir"
+  [[ -d "$base/custom-target" ]] || fail "AC-002: ichy-custom target was removed"
+done
+
+# AC-003: --dry-run は変更せず予告だけ出す
+base="$tmp/ac003"
+mkdir -p "$base/home"
+for dir in pi-skills cursor-skills claude-skills; do
+  mkdir -p "$base/$dir"
+  ln -s "$ROOT/skills/ichy-review" "$base/$dir/ichy-review"
+done
+out="$(run_link_base "--dry-run" "$base")" || fail "AC-003: --dry-run should exit 0"
+for dir in pi-skills cursor-skills claude-skills; do
+  grep -qF "would unlink $base/$dir/ichy-review" <<<"$out" || fail "AC-003: missing would unlink in $dir: $out"
+  grep -qF "would link $base/$dir/ichy-mode -> $ROOT/skills/ichy-mode" <<<"$out" || fail "AC-003: missing would link in $dir: $out"
+  [[ -L "$base/$dir/ichy-review" ]] || fail "AC-003: dry-run removed old symlink in $dir"
+  [[ ! -e "$base/$dir/ichy-mode" && ! -L "$base/$dir/ichy-mode" ]] || fail "AC-003: dry-run created ichy-mode in $dir"
+done
+[[ ! -e "$base/extensions" ]] || fail "AC-003: dry-run created extensions dir"
+
+# AC-004: 衝突は skip + exit 1、--unlink は所有 symlink だけ外す
+base="$tmp/ac004"
+mkdir -p "$base/home" "$base/other-target" "$base/claude-skills/ichy-review"
+for dir in pi-skills cursor-skills; do
+  mkdir -p "$base/$dir"
+  ln -s "$ROOT/skills/ichy-review" "$base/$dir/ichy-review"
+  ln -s "$ROOT/skills/ichy-fix" "$base/$dir/ichy-fix"
+done
+ln -s "$ROOT/skills/ichy-fix" "$base/claude-skills/ichy-fix"
+ln -s "$base/other-target" "$base/cursor-skills/ichy-fix-other"
+ln -s "$base/other-target" "$base/cursor-skills/ichy-adr"
+if out="$(run_link_base "" "$base" 2>"$base/err")"; then
+  fail "AC-004: link.sh should exit 1 on a real directory at an internal skill name"
+fi
+grep -qF "skip: $base/claude-skills/ichy-review" "$base/err" || fail "AC-004: missing skip message: $(cat "$base/err")"
+[[ -d "$base/claude-skills/ichy-review" && ! -L "$base/claude-skills/ichy-review" ]] || fail "AC-004: real directory was changed"
+[[ -L "$base/cursor-skills/ichy-adr" && "$(readlink "$base/cursor-skills/ichy-adr")" == "$base/other-target" ]] || fail "AC-004: other-target symlink was changed"
+[[ -d "$base/other-target" ]] || fail "AC-004: other-target removed"
+
+rmdir "$base/claude-skills/ichy-review"
+run_link_base "--unlink" "$base" >/dev/null || fail "AC-004: --unlink should exit 0"
+for dir in pi-skills cursor-skills claude-skills; do
+  for skill in ichy-mode ichy-setup "${internal_skills[@]}"; do
+    if [[ "$dir" == "cursor-skills" && "$skill" == "ichy-adr" ]]; then
+      continue
+    fi
+    [[ ! -L "$base/$dir/$skill" ]] || fail "AC-004: --unlink left repo symlink $base/$dir/$skill"
+  done
+done
+[[ -L "$base/cursor-skills/ichy-adr" ]] || fail "AC-004: --unlink removed the other-target symlink"
+[[ "$(readlink "$base/cursor-skills/ichy-adr")" == "$base/other-target" ]] || fail "AC-004: --unlink changed the other-target symlink"
+[[ -L "$base/cursor-skills/ichy-fix-other" ]] || fail "AC-004: --unlink removed ichy-fix-other"
+
+# AC-005: link.sh を2回連続実行しても冪等
+base="$tmp/ac005"
+mkdir -p "$base/home" "$base/pi-skills"
+ln -s "$ROOT/skills/ichy-review" "$base/pi-skills/ichy-review"
+run_link_base "" "$base" >/dev/null || fail "AC-005: first run should exit 0"
+run_link_base "" "$base" >/dev/null || fail "AC-005: second run should exit 0"
+assert_only_distributed_skills "$base"
+
+# 相対パスで <repo>/skills/<name> を指す旧内部 symlink も3ホストで掃除する
+# リポジトリと同じ親の下に置き、相対リンク先がリポジトリ内の接頭辞を共有するようにする。
+rel_parent="$tmp"
+if rel_tmp="$(mktemp -d "$(dirname "$ROOT")/.pistack-test-link.XXXXXX" 2>/dev/null)"; then
+  rel_parent="$rel_tmp"
+  trap 'rm -rf "$tmp" "$rel_tmp"' EXIT
+fi
+relative_target() { # <link-dir> <skill-name>
+  local from_parts_str="${1#/}" target_parts_str="${ROOT#/}/skills/$2"
+  local IFS='/'
+  local -a from_parts target_parts
+  read -r -a from_parts <<<"$from_parts_str"
+  read -r -a target_parts <<<"$target_parts_str"
+  local i=0 j rel="" remaining=""
+  while [[ $i -lt ${#from_parts[@]} && $i -lt ${#target_parts[@]} ]]; do
+    [[ "${from_parts[$i]}" == "${target_parts[$i]}" ]] || break
+    i=$((i + 1))
+  done
+  for ((j = i; j < ${#from_parts[@]}; j++)); do rel="../$rel"; done
+  for ((j = i; j < ${#target_parts[@]}; j++)); do
+    if [[ -n "$remaining" ]]; then remaining="$remaining/${target_parts[$j]}"; else remaining="${target_parts[$j]}"; fi
+  done
+  printf '%s%s' "$rel" "$remaining"
+}
+base="$rel_parent/relative"
+mkdir -p "$base/home"
+for dir in pi-skills cursor-skills claude-skills; do
+  mkdir -p "$base/$dir"
+  target="$(relative_target "$base/$dir" ichy-review)"
+  [[ "$target" != /* ]] || fail "relative test target should be relative: $target"
+  ln -s "$target" "$base/$dir/ichy-review"
+done
+run_link_base "" "$base" >/dev/null || fail "relative: link.sh should exit 0"
+assert_only_distributed_skills "$base"
+for dir in pi-skills cursor-skills claude-skills; do
+  [[ ! -e "$base/$dir/ichy-review" && ! -L "$base/$dir/ichy-review" ]] ||
+    fail "relative: old internal symlink was not removed in $dir"
+done
+
+# 別ターゲット symlink だけがある場合、通常実行と --dry-run はホストごとに skip + exit 1
+for host in pi cursor claude; do
+  case "$host" in
+    pi) colliding_dir="pi-skills" ;;
+    cursor) colliding_dir="cursor-skills" ;;
+    claude) colliding_dir="claude-skills" ;;
+  esac
+  base="$tmp/other-$host"
+  mkdir -p "$base/home" "$base/other-target" "$base/$colliding_dir"
+  ln -s "$base/other-target" "$base/$colliding_dir/ichy-adr"
+  if out="$(run_link_base "" "$base" 2>"$base/err")"; then
+    fail "other-target $host: link.sh should exit 1"
+  fi
+  grep -qF "skip: $base/$colliding_dir/ichy-adr" "$base/err" ||
+    fail "other-target $host: missing skip message: $(cat "$base/err")"
+  [[ -L "$base/$colliding_dir/ichy-adr" ]] || fail "other-target $host: symlink was removed"
+  [[ "$(readlink "$base/$colliding_dir/ichy-adr")" == "$base/other-target" ]] ||
+    fail "other-target $host: symlink target changed"
+  [[ -d "$base/other-target" ]] || fail "other-target $host: link target was removed"
+
+  base="$tmp/other-dry-$host"
+  mkdir -p "$base/home" "$base/other-target" "$base/$colliding_dir"
+  ln -s "$base/other-target" "$base/$colliding_dir/ichy-adr"
+  if out="$(run_link_base "--dry-run" "$base" 2>"$base/err")"; then
+    fail "other-target dry-run $host: link.sh should exit 1"
+  fi
+  grep -qF "skip: $base/$colliding_dir/ichy-adr" "$base/err" ||
+    fail "other-target dry-run $host: missing skip message: $(cat "$base/err")"
+  [[ -L "$base/$colliding_dir/ichy-adr" ]] || fail "other-target dry-run $host: symlink was removed"
+  [[ "$(readlink "$base/$colliding_dir/ichy-adr")" == "$base/other-target" ]] ||
+    fail "other-target dry-run $host: symlink target changed"
+  [[ -d "$base/other-target" ]] || fail "other-target dry-run $host: link target was removed"
+  [[ ! -e "$base/$colliding_dir/ichy-mode" && ! -L "$base/$colliding_dir/ichy-mode" ]] ||
+    fail "other-target dry-run $host: created ichy-mode"
+  [[ ! -e "$base/$colliding_dir/ichy-setup" && ! -L "$base/$colliding_dir/ichy-setup" ]] ||
+    fail "other-target dry-run $host: created ichy-setup"
+  for dir in pi-skills cursor-skills claude-skills; do
+    [[ "$dir" == "$colliding_dir" ]] && continue
+    [[ ! -e "$base/$dir" && ! -L "$base/$dir" ]] ||
+      fail "other-target dry-run $host: created $dir"
+  done
+  [[ ! -e "$base/extensions" ]] || fail "other-target dry-run $host: created extensions dir"
+  [[ ! -e "$base/cursor-agents" ]] || fail "other-target dry-run $host: created cursor-agents dir"
+  [[ ! -e "$base/claude-agents" ]] || fail "other-target dry-run $host: created claude-agents dir"
+  [[ ! -e "$base/claude-hooks" ]] || fail "other-target dry-run $host: created claude-hooks dir"
+  [[ ! -e "$base/claude-settings.json" ]] || fail "other-target dry-run $host: created claude settings"
+  [[ ! -e "$base/cursor-hooks" ]] || fail "other-target dry-run $host: created cursor-hooks dir"
+  [[ ! -e "$base/cursor-hooks.json" ]] || fail "other-target dry-run $host: created cursor hooks file"
+done
 
 # README に拡張の置き場所とターゲットが書かれている
 grep -qF 'extensions/' "$ROOT/README.md" || fail "README should mention extensions/"

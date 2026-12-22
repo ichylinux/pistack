@@ -42,6 +42,11 @@ need 'dispatch.sh' 'the pi child spawn'
 need 'Agent' 'the claude child tool'
 need '子のツール集合' 'the child tool set row'
 need '--tools' 'the pi child tool policy'
+need 'ichy-mode` と `ichy-setup` の2つだけ' 'the limited skill distribution'
+need '内部スキル7つ' 'the internal skills that are not distributed'
+need 'スラッシュ候補に出ない' 'the slash candidate exclusion'
+need 'would unlink <path>' 'the dry-run prediction for old links'
+need 'リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む' 'children reading repository SKILL.md by absolute path'
 # ネスト禁止の経緯は理由と出典を持ち、セッションのローカル ID（Q-### / R-###）を持たない
 history="$(grep -F -- '- 経緯:' "$DOC" | grep -F 'disallowedTools: Agent' || true)"
 [[ -n "$history" ]] || fail "shared/hosts.md is missing the nesting-guard history"
@@ -183,8 +188,8 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
 done
 [[ "$count" -eq 9 ]] || fail "expected 9 skills with HOSTS.md, found $count"
 
-# 配布後の経路: ~/.claude/skills/<name>（ディレクトリ symlink）の内側の
-# ../../shared/hosts.md が解決でき、子が HOSTS.md を読めること。
+# 配布後の経路: 2スキルだけがユーザースキルディレクトリへリンクされ、
+# リンク経由（HOSTS.md symlink の内側）で読めること。内部スキルはリンクされない。
 export PI_SKILLS_DIR="$tmp/pi-skills"
 export PI_EXTENSIONS_DIR="$tmp/pi-extensions"
 export CURSOR_SKILLS_DIR="$tmp/cursor-skills"
@@ -200,13 +205,42 @@ export HOME="$tmp/home"
 mkdir -p "$HOME"
 
 "$ROOT/scripts/link.sh" >/dev/null
-for skill_md in "$ROOT"/skills/*/SKILL.md; do
-  name="$(basename "$(dirname "$skill_md")")"
-  distributed="$CLAUDE_SKILLS_DIR/$name/HOSTS.md"
-  [[ -e "$distributed" ]] || fail "$name/HOSTS.md is not readable through CLAUDE_SKILLS_DIR"
-  first="$(head -n 1 "$distributed")"
-  [[ "$first" == '# ホスト差分（pi / Cursor / Claude Code）' ]] || fail "unexpected first line through CLAUDE_SKILLS_DIR: $first"
+distributed_skills=(ichy-mode ichy-setup)
+internal_skills=(ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
+for dir in "$PI_SKILLS_DIR" "$CURSOR_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
+  for name in "${distributed_skills[@]}"; do
+    [[ -L "$dir/$name" ]] || fail "$name is not linked in $dir"
+    [[ "$(readlink "$dir/$name")" == "$ROOT/skills/$name" ]] || fail "unexpected $dir/$name target: $(readlink "$dir/$name")"
+    [[ -r "$dir/$name/SKILL.md" ]] || fail "$name/SKILL.md is not readable through $dir"
+    [[ -r "$dir/$name/HOSTS.md" ]] || fail "$name/HOSTS.md is not readable through $dir"
+    first="$(head -n 1 "$dir/$name/HOSTS.md")"
+    [[ "$first" == '# ホスト差分（pi / Cursor / Claude Code）' ]] || fail "unexpected first line through $dir: $first"
+  done
+  for name in "${internal_skills[@]}"; do
+    [[ ! -e "$dir/$name" && ! -L "$dir/$name" ]] || fail "internal skill $name must not be linked in $dir"
+  done
 done
+
+# 内部スキルはリンクが無い状態でもリポジトリ内の絶対パスで SKILL.md / HOSTS.md が読める
+for name in "${internal_skills[@]}"; do
+  [[ -r "$ROOT/skills/$name/SKILL.md" ]] || fail "missing repository SKILL.md for $name"
+  [[ -r "$ROOT/skills/$name/HOSTS.md" ]] || fail "missing repository HOSTS.md for $name"
+done
+
+# 子の起動はリポジトリ内の絶対パスを渡し、ユーザースキルディレクトリに依存しない
+grep -qF 'その絶対パスを子に渡す' "$ROOT/skills/ichy-mode/SKILL.md" ||
+  fail "ichy-mode SKILL.md must pass the worker SKILL.md absolute path to children"
+grep -qF 'Read <absolute SKILL.md path> before anything else.' <<<"$child_spawn" ||
+  fail "shared/hosts.md must keep the absolute SKILL.md path instruction for children"
+mkdir -p "$tmp/tmpdir"
+dispatch_out="$(env -u ICHY_MODE_SUBAGENT -u ICHY_DISPATCH_SNAPSHOT -u ICHY_DISPATCH_SCRIPT_DIR -u ICHY_DISPATCH_SNAPSHOT_PATH \
+  PI_SKILLS_DIR="$tmp/empty-pi-skills" CURSOR_SKILLS_DIR="$tmp/empty-cursor-skills" \
+  CLAUDE_SKILLS_DIR="$tmp/empty-claude-skills" HOME="$tmp/home" TMPDIR="$tmp/tmpdir" \
+  bash "$ROOT/skills/ichy-mode/scripts/dispatch.sh" execute --title t --task x --dry-run)"
+expected_skill_dir="$(cd "$ROOT/skills/ichy-execute" && pwd)"
+grep -qxF "skill_dir=$expected_skill_dir" <<<"$dispatch_out" ||
+  fail "dispatch.sh must resolve the child SKILL.md inside the repository: $dispatch_out"
+[[ ! -e "$tmp/empty-pi-skills" ]] || fail "dispatch --dry-run must not depend on the user skills directory"
 "$ROOT/scripts/link.sh" --unlink >/dev/null
 
 # 壊れた相対リンク（../shared/hosts.md）は読めない（テストが配布経路の破損を検出できる）

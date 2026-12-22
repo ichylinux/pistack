@@ -25,6 +25,19 @@ front_name() {
   ' "$1"
 }
 
+desc_of() {
+  awk '
+    BEGIN { in_fm = 0 }
+    /^---$/ { in_fm++; next }
+    in_fm == 1 && /^description:[[:space:]]*/ {
+      sub(/^description:[[:space:]]*/, "")
+      sub(/[[:space:]]*$/, "")
+      print
+      exit
+    }
+  ' "$1"
+}
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -40,6 +53,25 @@ for agent in "$ROOT"/agents/*.md; do
   if grep -qE '^tools:[[:space:]]*[^[:space:]]*,' "$agent"; then
     fail "$stem.md must not use a one-line comma-separated tools: list"
   fi
+  desc="$(desc_of "$agent")"
+  case "$desc" in
+    *'a person invokes'* | *'skill directly'* | *'top-level entry'*)
+      fail "$stem.md description still describes a direct invocation: $desc"
+      ;;
+  esac
+  case "$desc" in
+    *'ichy-mode'*'Internal worker'*'not a direct entry point'*) ;;
+    *) fail "$stem.md description must say it is an internal worker spawned by ichy-mode, not a direct entry point: $desc" ;;
+  esac
+  if grep -qF '../skills/' "$agent"; then
+    fail "$stem.md must not fall back to ../skills/"
+  fi
+  grep -qF '1. 親が渡した SKILL.md の絶対パスを、他の作業より先に読む。' "$agent" ||
+    fail "$stem.md must read the parent-provided SKILL.md absolute path first"
+  grep -qF 'SKILL.md の絶対パスが無いことを返す' "$agent" ||
+    fail "$stem.md must stop and report a missing absolute SKILL.md path"
+  grep -qF 'ホームのスキルディレクトリは探さない' "$agent" ||
+    fail "$stem.md must not search home skill directories"
   worker_count=$((worker_count + 1))
 done
 [[ "$worker_count" -gt 0 ]] || fail "no worker agents"

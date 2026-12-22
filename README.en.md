@@ -56,11 +56,11 @@ Session files are kept in `sessions/`, and RETRO files go in its sibling `retros
 ./scripts/link.sh --unlink    # unlink
 ```
 
-- Skills: `~/.agents/skills/<name>` (changeable with `PI_SKILLS_DIR`) → registered as `/skill:<name>` (`enableSkillCommands` defaults to true)
+- Skills: `~/.agents/skills/<name>` (changeable with `PI_SKILLS_DIR`) → registered as `/skill:<name>` (`enableSkillCommands` defaults to true). Only `ichy-mode` and `ichy-setup` are distributed as links. The seven internal skills (`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`) are not linked on any of the three hosts and do not appear as slash candidates. Old internal skill links created by earlier versions are removed by `./scripts/link.sh` (or `./scripts/link.sh --unlink`). Children read `skills/<name>/SKILL.md` in the repository by absolute path
 - Extensions: `~/.pi/agent/extensions/<file>.ts` (changeable with `PI_EXTENSIONS_DIR`). `link.sh` links each `extensions/*.ts` / `*.js` as one extension per file
-- Cursor skills: `~/.cursor/skills/<name>` (changeable with `CURSOR_SKILLS_DIR`)
+- Cursor skills: `~/.cursor/skills/<name>` (changeable with `CURSOR_SKILLS_DIR`). Only `ichy-mode` and `ichy-setup` are linked; internal skills are not distributed
 - Cursor agents: `~/.cursor/agents/<stem>.md` (changeable with `CURSOR_AGENTS_DIR`). `link.sh` links the five worker `.md` files
-- Claude Code skills: `~/.claude/skills/<name>` (changeable with `CLAUDE_SKILLS_DIR`) → resolved as `/skill-<name>`
+- Claude Code skills: `~/.claude/skills/<name>` (changeable with `CLAUDE_SKILLS_DIR`) → resolved as `/skill-<name>`. Only `ichy-mode` and `ichy-setup` are linked; internal skills are not distributed
 - Claude Code agents: `~/.claude/agents/<stem>.md` (changeable with `CLAUDE_AGENTS_DIR`). `link.sh` links the five worker `.md` files
 - Title hook (Claude Code): linked to `~/.claude/hooks/pistack-title.mjs` (changeable with `CLAUDE_HOOKS_DIR`) and registered under `hooks` in `~/.claude/settings.json` (changeable with `CLAUDE_SETTINGS_FILE`)
 - Title hook (Cursor): linked to `~/.cursor/hooks/pistack-title.mjs` (changeable with `CURSOR_HOOKS_DIR`) and registered in `~/.cursor/hooks.json` (changeable with `CURSOR_HOOKS_FILE`)
@@ -128,7 +128,7 @@ Notes for Claude Code:
 
 ## Skills
 
-Procedures are written in each `skills/<name>/SKILL.md`. This list only states what each skill does. The direct entry points are `ichy-mode` and `ichy-setup`. `ichy-mode` starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, and runs `ichy-adr` and `ichy-ask` inline.
+Procedures are written in each `skills/<name>/SKILL.md`. This list only states what each skill does. The direct entry points are `ichy-mode` and `ichy-setup`. `ichy-mode` starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, and runs `ichy-adr` and `ichy-ask` inline. Only `ichy-mode` and `ichy-setup` are distributed as links to the user skill directories; the seven internal skills are not linked on any of the three hosts and do not appear as slash candidates. Old links are removed by `./scripts/link.sh` (or `--unlink`).
 
 ### ichy-adr
 

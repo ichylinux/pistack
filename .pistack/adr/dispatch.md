@@ -104,3 +104,13 @@ slug: "dispatch"
 - 決定: `dispatch.sh --async`（`--out-dir` / `--label`）で子を裏で起動して即座に戻り、`dispatch-await.sh` で `status` が揃うのを待つ。非同期の title state は `<base>-<run id>` に書き、子は終了時に自分のファイルだけ消す。
 - 理由: 非同期を `arena.sh` の中に閉じると、dispatch.sh を使う他の役割（review の並列など）で使えない。既存の argv・tmp・title state・終了コードの経路を「同じ dispatch を裏で呼ぶ」だけで再利用できる。
 - 影響: 同期の dispatch の挙動・終了コード・stderr の形は変えない。title 表示の拡張は `<base>-*` のうち期限内で mtime が最新のものを読む。テストは遅いスタブ pi で即時復帰と `status` を確認する。
+## ADR-012 agents/*.md は内部ワーカーとし、SKILL.md は親が渡すリポジトリ内の絶対パスだけを読む
+
+- id: ADR-012
+- status: accepted
+- source: 内部スキルをスラッシュ候補に出さない D-003
+- 背景: `agents/*.md` の description に「a person invokes the ichy-... skill directly for the top-level entry」が残り、入口一本化の方針と矛盾していた。手順2の `../skills/<name>/SKILL.md` を読むフォールバックは、ユーザースキルディレクトリのリンクが無くなると成立しない。
+- 決定: 5つの `agents/*.md` の description を「`ichy-mode` が起動する内部ワーカーで直接の入口ではない」に統一する。手順1（親が渡した SKILL.md の絶対パスを最初に読む）は維持し、手順2を「絶対パスが無ければ作業を始めず最終メッセージで返す。ホームのスキルディレクトリは探さない」に置き換える。symlink 解決コマンドでリポジトリへ誘導する案はホスト差と道具名の持ち込みがあるため採らない。
+- 理由: ASK で description も直すことが確定した。親から必ず絶対パスを渡す契約を維持すれば、ホスト固有の道具に依存せずに読み込み経路を1本にできる。
+- 影響: `README.md` / `README.en.md` / `shared/hosts.md` と関連テスト（link / hosts-doc / entry-points / claude-agents / cursor-agents）を新しい契約に合わせる必要がある。
+
