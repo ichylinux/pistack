@@ -10,7 +10,8 @@
 # 含める。ready は、同じディレクトリにファイル名の slug が同じ *-SPEC.md があれば出さない
 # （REVIEW だけでは外さない）。done / abandoned などそれ以外の status は出さない。
 #
-# stdout はヘッダなし。1件1行、新しい順（date の降順、同じ日付なら NNN の降順）:
+# stdout はヘッダなし。1件1行、新しい順（date の降順、同じ日付なら NNN の降順、
+# それも同じなら title の昇順。フェーズに分けた ASK は番号で始まる題名なので、実施順に並ぶ）:
 #   <date> TAB <title> TAB <絶対パス>
 # date はフロントマターの date（YYYY-MM-DD でなければファイル名の日付）。
 # title はフロントマターの title（引用符を外す。空ならファイル名の slug）。タブは空白にする。
@@ -104,5 +105,5 @@ done
 shopt -u nullglob
 
 printf '%s' "$rows" |
-  sort -t $'\t' -k1,1r -k2,2nr |
+  sort -t $'\t' -k1,1r -k2,2nr -k3,3 |
   awk -F'\t' -v OFS='\t' 'NF >= 4 { print $1, $3, $4 }'
