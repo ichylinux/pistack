@@ -50,7 +50,18 @@ has_text "$rule" 'フェーズ1だけを依頼の標準パターンの終わり�
 has_text "$rule" '1. `前のフェーズ「<題名>」を先に進める` 2. `選んだフェーズを進める`' 'フェーズへの分割'
 has_text "$rule" '`## 前提` に `- フェーズ:` の行がある ASK を使うとき。' 'フェーズへの分割'
 has_text "$rule" '分割し直さず、新しい ASK も作らない。' 'フェーズへの分割'
+# 前のフェーズを選び直したときの続き、飛ばしたときの全体の質問、題名での依頼
+has_text "$rule" '最新 REVIEW が解決済みでも、最新の SPEC を `spec-pending` の再開として扱う（`ready` なら `execute`（実装のみ）から、`implemented` なら `review` から始める）' 'フェーズへの分割'
+has_text "$rule" 'まだ回答の無い `（全体）` の質問があれば、選んだフェーズの質問より先に聞く。' 'フェーズへの分割'
+has_text "$rule" '回答は `in-progress` の全フェーズの ASK に記録し' 'フェーズへの分割'
+has_text "$rule" '一覧の行を選んだときも、題名で依頼されたときも行う' 'フェーズへの分割'
+has_text "$(section "$mode" '## 序盤ゲート')" 'claim の取得と子の起動より先に、前のフェーズの確認をする（「フェーズへの分割」）' '序盤ゲート'
+# 順序の変更と取りやめ
+has_text "$rule" '回答が範囲だけを変えるときは、全フェーズの ASK の記述をその回答に合わせて直す。' 'フェーズへの分割'
+has_text "$rule" '番号を新しい実施順に1から振り直す。' 'フェーズへの分割'
+has_text "$rule" '要らないフェーズの ASK も `abandoned` にする。' 'フェーズへの分割'
 # commit-mode ごとの扱い
+has_text "$rule" '`git cat-file -e "origin/<作業ブランチ>:<リポジトリ相対パス>"` と `git diff --quiet "origin/<作業ブランチ>" -- <ASK>` がどちらも exit 0' 'フェーズへの分割'
 has_text "$rule" '「着手の前に、この ASK をコミットして作業ブランチにプッシュする」' 'フェーズへの分割'
 has_text "$rule" '残りのフェーズの ASK は「セッション完了のコミット」に入れない。' 'フェーズへの分割'
 has_text "$rule" '- `none`: コミットしない。' 'フェーズへの分割'
@@ -106,8 +117,49 @@ got="$(awk -F'\t' '$2 == "ask" { print $1 "\t" $5 }' <<<"$menu")"
 want="$(printf '1\t%s\n2\t%s\n3\t%s\n' "${asks[1]}" "${asks[2]}" "${asks[3]}")"
 [[ "$got" == "$want" ]] || fail "menu numbers must follow the phases: [$menu]"
 
-# フェーズ1を実装し、レビューまで終えた状態にする
+# 仕様のレビューまで終えて止まったフェーズ1は、未完了セッションには出ないが、ファイルは残る
 slug1="$(slug "フェーズ1 $long")"
+s="$tmpd/spec-only"
+mkdir -p "$s/.pistack/sessions"
+cp "${asks[1]}" "${asks[2]}" "$s/.pistack/sessions/"
+bash "$ROOT/skills/ichy-ask/scripts/finalize-ask.sh" "$s/.pistack/sessions/${asks[1]##*/}" --status done >/dev/null
+spec="$s/.pistack/sessions/2026-01-01-$slug1-002-SPEC.md"
+printf -- '---\nstatus: ready\n---\n' >"$spec"
+printf -- '---\nstatus: ok\n---\n\n# レビュー\n' >"$s/.pistack/sessions/2026-01-01-$slug1-003-REVIEW.md"
+got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/pick-resume-session.sh")"
+[[ "$got" == "no open session" ]] || fail "a reviewed spec must not be an open session: [$got]"
+got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/latest-session-file.sh" --slug "$slug1" --kind SPEC)"
+[[ "$got" -ef "$spec" ]] || fail "the ready SPEC must be found by slug: [$got]"
+
+# プッシュ済みの確認は、コミットもプッシュもされていない ASK を通さない
+pushed() { # <repo> <リポジトリ相対パス>
+  git -C "$1" cat-file -e "origin/work:$2" 2>/dev/null &&
+    git -C "$1" diff --quiet "origin/work" -- "$2" 2>/dev/null
+}
+p="$tmpd/p"
+ask=".pistack/sessions/${asks[2]##*/}"
+git init -q --bare "$tmpd/remote.git"
+git clone -q "$tmpd/remote.git" "$p" 2>/dev/null
+git -C "$p" config user.email t@example.com
+git -C "$p" config user.name t
+git -C "$p" config commit.gpgsign false
+git -C "$p" checkout -q -b work
+mkdir -p "$p/.pistack/sessions"
+cp "${asks[2]}" "$p/$ask"
+git -C "$p" add -A
+git -C "$p" commit -qm ask
+! pushed "$p" "$ask" || fail "a branch missing on the remote must not count as pushed"
+git -C "$p" -c push.negotiate=false push -q origin work
+pushed "$p" "$ask" || fail "a pushed ASK must count as pushed"
+printf '\n追記\n' >>"$p/$ask"
+! pushed "$p" "$ask" || fail "an edited ASK must not count as pushed"
+ask=".pistack/sessions/${asks[3]##*/}"
+printf '.pistack/\n' >"$p/.gitignore"
+cp "${asks[3]}" "$p/$ask"
+git -C "$p" check-ignore -q "$ask" || fail "the fixture must be ignored"
+! pushed "$p" "$ask" || fail "an ignored ASK must not count as pushed"
+
+# フェーズ1を実装し、レビューまで終えた状態にする
 bash "$ROOT/skills/ichy-ask/scripts/finalize-ask.sh" "${asks[1]}" --status done >/dev/null
 day="$(basename "${asks[1]}")"
 day="${day:0:10}"
