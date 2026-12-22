@@ -494,10 +494,31 @@ run_select --failed-provider prov-a --failed-model model-a \
 assert_status 3 "$sec" "broken price JSON exits 3"
 assert_contains "$(cat "$tmpd/sel.err")" "cannot read model facts" "broken price JSON is reported"
 
+# PATH の先頭にあるラッパー（スクリプト）は、次の実体を PATH から探す。PATH を nopy だけに
+# すると実体を見つけられないので、スクリプトではない最初のものを使う。
+real_command() { # <name>
+  local path magic
+  while IFS= read -r path; do
+    magic=""
+    LC_ALL=C IFS= read -r -n 2 magic <"$path" 2>/dev/null || true
+    [[ "$magic" == '#!' ]] && continue
+    printf '%s\n' "$path"
+    return 0
+  done < <(type -a -P "$1")
+  return 1
+}
+wrapped="$tmpd/wrapped"
+mkdir -p "$wrapped"
+printf '#!/bin/sh\nexit 127\n' >"$wrapped/rm"
+chmod +x "$wrapped/rm"
+[[ "$(PATH="$wrapped:$PATH" real_command rm)" == "$(real_command rm)" ]] ||
+  fail "a script wrapper on PATH must be skipped"
+
 nopy="$tmpd/nopy"
 mkdir -p "$nopy"
 for cmd in bash mktemp sed rm awk dirname cat; do
-  ln -s "$(command -v "$cmd")" "$nopy/$cmd"
+  cmd_path="$(real_command "$cmd")" || fail "no real $cmd on PATH"
+  ln -s "$cmd_path" "$nopy/$cmd"
 done
 set +e
 PATH="$nopy" ICHY_SETUP_CONFIG="$tmpd/models.conf" ICHY_PI="$tmpd/no-such-pi" \

@@ -53,9 +53,9 @@ done
 mkdir -p "$tmpd/gen"
 tpl="$(cd "$tmpd/gen" && "$NF" "severity template")"
 body="$(cat "$tpl")"
-printf '%s\n' "$body" | grep -qxF 'severity: { critical: 0, high: 0, medium: 0 }' ||
+grep -qxF 'severity: { critical: 0, high: 0, medium: 0 }' <<<"$body" ||
   fail "template severity should list critical / high / medium only"
-if printf '%s\n' "$body" | grep -q '^severity:.*\(low\|info\)'; then
+if grep -q '^severity:.*\(low\|info\)' <<<"$body"; then
   fail "template severity must not count low / info"
 fi
 [[ "$body" == *'重要度は critical / high / medium の3段だけ'* ]] ||

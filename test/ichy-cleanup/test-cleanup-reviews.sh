@@ -84,7 +84,7 @@ seed_retro() { # <workdir>
     base="${f##*/}"
     [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(SPEC|REVIEW)\.md$ ]] || continue
     slug="${BASH_REMATCH[1]}"
-    if printf '%s\n' "$seen" | grep -qxF -- "$slug"; then
+    if grep -qxF -- "$slug" <<<"$seen"; then
       continue
     fi
     seen="${seen}${slug}"$'\n'
@@ -382,11 +382,11 @@ assert_contains "$out" 'unresolved (status=open, open 2/2)' "medium keeps the se
 assert_contains "$out" 'unresolved (status=partial, open 1/2)' "question keeps the session"
 assert_contains "$out" 'unresolved (status=open, open 1/1)' "unknown severity stays unresolved"
 for gone in lows fixedlow; do
-  printf '%s\n' "$out" | grep -F "2025-01-01-$gone-001-REVIEW.md" | grep -q 'DELETE' ||
+  grep -F "2025-01-01-$gone-001-REVIEW.md" <<<"$out" | grep 'DELETE' >/dev/null ||
     fail "$gone should be a DELETE line"
 done
 for kept in withmed asked nitopen regr; do
-  printf '%s\n' "$out" | grep -F "2025-01-01-$kept-001-REVIEW.md" | grep -q 'KEEP' ||
+  grep -F "2025-01-01-$kept-001-REVIEW.md" <<<"$out" | grep 'KEEP' >/dev/null ||
     fail "$kept should be a KEEP line"
 done
 

@@ -28,11 +28,11 @@ section() { # <file> <heading>
 }
 
 has_text() { # <text> <needle> <where>
-  printf '%s\n' "$1" | grep -qF -- "$2" || fail "$3 should mention: $2"
+  grep -qF -- "$2" <<<"$1" || fail "$3 should mention: $2"
 }
 
 lacks_text() { # <text> <needle> <where>
-  if printf '%s\n' "$1" | grep -qF -- "$2"; then
+  if grep -qF -- "$2" <<<"$1"; then
     fail "$3 still has: $2"
   fi
 }
@@ -119,18 +119,18 @@ out="$(env -u PI_MODEL -u PI_PROVIDER -u PI_REASONING_LEVEL \
   ICHY_SETUP_CONFIG="$tmpd/empty.conf" \
   ICHY_MODE_PROVIDER=prov-a ICHY_MODE_MODEL=model-b ICHY_MODE_THINKING=high \
   bash "$D" review --title t --task x --dry-run)"
-printf '%s\n' "$out" | grep -qx 'provider=prov-a' || fail "dry-run provider from ICHY_MODE_PROVIDER"
-printf '%s\n' "$out" | grep -qx 'model=model-b' || fail "dry-run model from ICHY_MODE_MODEL"
-printf '%s\n' "$out" | grep -qx 'thinking=high' || fail "dry-run thinking from ICHY_MODE_THINKING"
+grep -qx 'provider=prov-a' <<<"$out" || fail "dry-run provider from ICHY_MODE_PROVIDER"
+grep -qx 'model=model-b' <<<"$out" || fail "dry-run model from ICHY_MODE_MODEL"
+grep -qx 'thinking=high' <<<"$out" || fail "dry-run thinking from ICHY_MODE_THINKING"
 
 # 何も前置しないとき、model が空なら provider と model は空（inherit に変換される）
 out="$(env -u PI_MODEL -u PI_PROVIDER -u PI_REASONING_LEVEL -u ICHY_MODE_PROVIDER \
   -u ICHY_MODE_MODEL -u ICHY_MODE_THINKING \
   ICHY_SETUP_CONFIG="$tmpd/empty.conf" \
   bash "$D" execute --task x --dry-run)"
-printf '%s\n' "$out" | grep -qx 'provider=' || fail "empty provider when nothing is set"
-printf '%s\n' "$out" | grep -qx 'model=' || fail "empty model when nothing is set"
-printf '%s\n' "$out" | grep -qx 'thinking=' || fail "empty thinking when nothing is set"
+grep -qx 'provider=' <<<"$out" || fail "empty provider when nothing is set"
+grep -qx 'model=' <<<"$out" || fail "empty model when nothing is set"
+grep -qx 'thinking=' <<<"$out" || fail "empty thinking when nothing is set"
 
 # --- AC-006: dry-run は pi を呼ばず、状態ファイルも stderr 行も出さない -------
 mkdir -p "$tmpd/bin" "$tmpd/tmpdir"

@@ -170,6 +170,8 @@
 | セッションの排他（claim） | [ADR-007](session-claim.md#adr-007-cleanup-は親の-claim-を他人のまま扱い、pdm-が-cleanup-を渡す直前に-release-する) | cleanup は親の claim を他人のまま扱い、PdM が cleanup を渡す直前に release する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-008](session-claim.md#adr-008-待ち時間・ttl-の環境変数が不正値のときは既定に戻して1行警告する) | 待ち時間・TTL の環境変数が不正値のときは既定に戻して1行警告する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-009](session-claim.md#adr-009-死んだロックの奪取は-lockdirsteal-の-mkdir-守りの下でだけ行い、meta-は動かさない) | 死んだロックの奪取は `<lockdir>.steal` の mkdir 守りの下でだけ行い、meta は動かさない | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-010](session-claim.md#adr-010-session-claimsh-run-は、シグナルの-trap-を-claim-の取得より前に設定し、書き込みの直前に取得済みの印を付ける) | `session-claim.sh run` は、シグナルの trap を claim の取得より前に設定し、書き込みの直前に取得済みの印を付ける | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-011](session-claim.md#adr-011-run-自身はシグナルを終了コードとして記録し続け、claim-の削除はシグナルを無視するサブシェルで行う) | `run` 自身はシグナルを終了コードとして記録し続け、claim の削除はシグナルを無視するサブシェルで行う | accepted | session-claim.md |
 | セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
 | セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
 | ichy-setup のホスト別設定 | [ADR-001](setup.md#adr-001-他ホストの-slug-フラグは-exit-2-で拒否する) | 他ホストの slug フラグは exit 2 で拒否する | accepted | setup.md |
@@ -225,3 +227,6 @@
 | 検証と文書契約 | [ADR-014](verify.md#adr-014-verifysh-は-readmeenmd-を必須ファイルとし、readmemd-と同じ検証をかける) | verify.sh は README.en.md を必須ファイルとし、README.md と同じ検証をかける | accepted | verify.md |
 | 検証と文書契約 | [ADR-020](verify.md#adr-020-linksh-を呼ぶテストは-home-と-hook-系-env-を-tmp-に向け、それを検査するテストを置く) | link.sh を呼ぶテストは HOME と hook 系 env を tmp に向け、それを検査するテストを置く | accepted | verify.md |
 | 検証と文書契約 | [ADR-021](verify.md#adr-021-テストの時刻付け・時間計測・pid-取得は-node-と-posix-sh-に寄せる) | テストの時刻付け・時間計測・pid 取得は node と POSIX sh に寄せる | accepted | verify.md |
+| 検証と文書契約 | [ADR-022](verify.md#adr-022-テストでは-printf-の出力を-grep--q-にパイプで渡さず、grep--q--text-を使い、検査器で固定する) | テストでは `printf` の出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する | accepted | verify.md |
+| 検証と文書契約 | [ADR-023](verify.md#adr-023-文書を検査するテストは、結果がロケールで変わらない書き方にする) | 文書を検査するテストは、結果がロケールで変わらない書き方にする | accepted | verify.md |
+| 検証と文書契約 | [ADR-024](verify.md#adr-024-待ちの回数と期限の検査は仮想の時計で行い、実時間は下限だけを確かめる) | 待ちの回数と期限の検査は仮想の時計で行い、実時間は下限だけを確かめる | accepted | verify.md |

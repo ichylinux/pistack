@@ -21,11 +21,11 @@ section() {
 }
 
 has_text() {
-  printf '%s\n' "$1" | grep -qF -- "$2" || fail "$3 should mention: $2"
+  grep -qF -- "$2" <<<"$1" || fail "$3 should mention: $2"
 }
 
 lacks_text() {
-  if printf '%s\n' "$1" | grep -qF -- "$2"; then
+  if grep -qF -- "$2" <<<"$1"; then
     fail "$3 still has: $2"
   fi
 }

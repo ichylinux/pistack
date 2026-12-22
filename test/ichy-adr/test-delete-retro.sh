@@ -98,7 +98,7 @@ grep -qF -- '- source: sample D-002' "$docs/alpha/right.md" || fail "second sour
 
 run_delete --docs "$docs" "$ok_file"
 [[ "$rc" -eq 0 ]] || fail "successful path should exit 0, got $rc"
-printf '%s\n' "$out" | grep -qF "deleted: $ok_file" || fail "deleted line missing: [$out]"
+grep -qF "deleted: $ok_file" <<<"$out" || fail "deleted line missing: [$out]"
 [[ ! -e "$ok_file" ]] || fail "successful RETRO was not deleted"
 [[ -d "$retro_dir" ]] || fail "retrospecives directory was removed"
 [[ -f "$other_file" ]] || fail "RETRO outside the input was deleted"
@@ -120,7 +120,7 @@ grep -q 'refusing new genre:' "$tmp/apply.err" || fail "apply failure message"
 run_delete --docs "$docs" "$partial"
 [[ "$rc" -eq 1 ]] || fail "incomplete source should exit 1, got $rc"
 [[ -f "$partial" ]] || fail "apply failure deleted the RETRO"
-printf '%s\n' "$out" | grep -qF "kept: $partial" || fail "kept line missing: [$out]"
+grep -qF "kept: $partial" <<<"$out" || fail "kept line missing: [$out]"
 grep -q 'source missing: partial D-002' "$tmp/last.err" || fail "missing source message"
 
 dup="$retro_dir/2026-12-04-dup-RETRO.md"
@@ -212,7 +212,7 @@ apply_new "$docs" kappa ADR-001 'out D-001'
 run_delete --docs "$docs" --dir "$retro_dir"
 [[ "$rc" -eq 1 ]] || fail "mixed no-path run should exit 1, got $rc"
 [[ ! -e "$other_file" ]] || fail "covered listed RETRO was kept"
-printf '%s\n' "$out" | grep -qF "deleted: $other_file" || fail "batch deleted line missing: [$out]"
+grep -qF "deleted: $other_file" <<<"$out" || fail "batch deleted line missing: [$out]"
 [[ -f "$partial" && -f "$dup" && -f "$empty" && -f "$nosection" ]] || fail "failed RETRO was deleted in batch"
 [[ -f "$noslug" && -f "$wrong" && -f "$index_only" ]] || fail "uncovered RETRO was deleted in batch"
 [[ -f "$plain" ]] || fail "non-matching name was deleted by listing"
@@ -324,7 +324,7 @@ write_retro "$sk_partial" skpartial "$(dec D-001 one; printf '\n'; dec D-002 two
 apply_new "$sk_docs" alpha ADR-001 'skpartial D-001'
 run_delete --docs "$sk_docs" --skipped "D-002" "$sk_partial"
 [[ "$rc" -eq 0 ]] || fail "skipped unclear id should delete, got $rc: $(cat "$tmp/last.err")"
-printf '%s\n' "$out" | grep -qF "deleted: $sk_partial" || fail "skipped delete line missing: [$out]"
+grep -qF "deleted: $sk_partial" <<<"$out" || fail "skipped delete line missing: [$out]"
 [[ ! -e "$sk_partial" ]] || fail "evaluated RETRO with a skipped id was kept"
 grep -qF -- '- source: skpartial D-001' "$sk_docs/alpha.md" || fail "clear decision was not written"
 

@@ -89,9 +89,9 @@ assert_row TARGET multi "$s/2025-01-04-multi-001-SPEC.md" "TARGET should name th
 assert_row ASK multi "$s/2025-01-04-multi-004-ASK.md" "the ASK of a multi-file TARGET session should be listed"
 
 # 未解決・SPEC のみ・未レビュー SPEC の ASK は出さない（孤児の ASK は対象外）
-printf '%s\n' "$out" | grep -qF '2025-01-02-open' && fail "unresolved session must not be listed"
-printf '%s\n' "$out" | grep -qF '2025-01-03-spec' && fail "SPEC-only session must not be listed"
-printf '%s\n' "$out" | grep -qF 'notes-ASK.md' && fail "misnamed ASK must not be listed"
+grep -qF '2025-01-02-open' <<<"$out" && fail "unresolved session must not be listed"
+grep -qF '2025-01-03-spec' <<<"$out" && fail "SPEC-only session must not be listed"
+grep -qF 'notes-ASK.md' <<<"$out" && fail "misnamed ASK must not be listed"
 
 # 明示パス: 同じ slug のセッションだけ
 single="$("$LST" "$s/2025-01-01-done-001-REVIEW.md")"
@@ -123,9 +123,9 @@ mk_review "$s/2025-01-05-later-001-REVIEW.md" fixed fixed
 mk_simple "$s/2025-01-05-later-002-SPEC.md" draft
 mk_simple "$s/2025-01-05-later-003-ASK.md" done
 out2="$("$LST" "$s")"
-printf '%s\n' "$out2" | awk -F'\t' '$1 == "TARGET" { print $2 }' | grep -qxF later &&
+awk -F'\t' '$1 == "TARGET" { print $2 }' <<<"$out2" | grep -xF later >/dev/null &&
   fail "a session with a newer pending SPEC must not be a target"
-printf '%s\n' "$out2" | grep -qF '2025-01-05-later-003-ASK.md' &&
+grep -qF '2025-01-05-later-003-ASK.md' <<<"$out2" &&
   fail "the ASK of a pending SPEC session must not be listed"
 
 # ASK が最古 NNN でも、TARGET の日付と RETRO 名の日付は SPEC/REVIEW の最小 NNN で一致する
@@ -171,7 +171,7 @@ printf '%s\n' "$ask_listed" | awk -F'\t' -v p="$s/2025-02-02-askfirst-002-SPEC.m
   END { exit(found ? 0 : 1) }
 ' || fail "askfirst stays a TARGET after its RETRO exists"
 ask_clean="$("$CR" "$s/2025-02-02-askfirst-002-SPEC.md")"
-printf '%s\n' "$ask_clean" | grep -q 'DELETE \[SPEC\]' ||
+grep -q 'DELETE \[SPEC\]' <<<"$ask_clean" ||
   fail "cleanup should DELETE the askfirst SPEC once the RETRO exists"
 
 # low / info だけの open は解決済みなので TARGET になる。
@@ -256,9 +256,9 @@ pair_expected="$(printf '%s\n' \
 [[ "$pair_out" == "$pair_expected" ]] ||
   fail "one TARGET should be followed by every ASK of the slug (got [$pair_out])"
 pair_clean="$("$CR" "$as")"
-printf '%s\n' "$pair_clean" | grep -qF 'no RETRO for this session; run ichy-retrospective first' ||
+grep -qF 'no RETRO for this session; run ichy-retrospective first' <<<"$pair_clean" ||
   fail "a session without a RETRO must be kept with the no RETRO reason"
-printf '%s\n' "$pair_clean" | grep -q 'DELETE \[' &&
+grep -q 'DELETE \[' <<<"$pair_clean" &&
   fail "a session without a RETRO must not be a DELETE line"
 
 # 解決済みで git 追跡中、RETRO が無いセッションは no RETRO で KEEP され、蒸留対象に残る。
@@ -283,9 +283,9 @@ EOF
 git -C "$td" add -- .pistack
 git -C "$td" -c commit.gpgsign=false commit -q -m "sessions"
 tracked_clean="$("$CR" "$ts")"
-printf '%s\n' "$tracked_clean" | grep -qF 'no RETRO for this session; run ichy-retrospective first' ||
+grep -qF 'no RETRO for this session; run ichy-retrospective first' <<<"$tracked_clean" ||
   fail "a tracked session without a RETRO must be kept for no RETRO"
-printf '%s\n' "$tracked_clean" | grep -qF 'tracked by git' &&
+grep -qF 'tracked by git' <<<"$tracked_clean" &&
   fail "a tracked session must not be kept for git tracking"
 tracked_out="$("$LST" "$ts")"
 printf '%s\n' "$tracked_out" | awk -F'\t' '$1 == "TARGET" && $2 == "committed" { found = 1 } END { exit(found ? 0 : 1) }' ||
@@ -305,9 +305,9 @@ git -C "$sd" add -- .pistack
 git -C "$sd" -c commit.gpgsign=false commit -q -m "shipped"
 write_matching_retro "$ss" 2025-05-05 shipped
 shipped_clean="$("$CR" "$ss")"
-printf '%s\n' "$shipped_clean" | grep -q 'DELETE \[' ||
+grep -q 'DELETE \[' <<<"$shipped_clean" ||
   fail "a tracked session with a matching RETRO must be a DELETE line"
-printf '%s\n' "$shipped_clean" | grep -qF 'tracked by git' &&
+grep -qF 'tracked by git' <<<"$shipped_clean" &&
   fail "a tracked session with a RETRO must not be kept for git tracking"
 shipped_out="$("$LST" "$ss")"
 printf '%s\n' "$shipped_out" | awk -F'\t' '$1 == "TARGET" && $2 == "shipped" { found = 1 } END { exit(found ? 0 : 1) }' ||
@@ -324,7 +324,7 @@ ao_out="$("$LST" "$aos")"
 ao_rows="$(printf '%s\n' "$ao_out" | awk -F'\t' '$1 == "TARGET" { print $2" "$3 }')"
 [[ "$ao_rows" == "askonly $aos/2025-06-06-askonly-001-ASK.md" ]] ||
   fail "an ASK-only done session should be one TARGET on its earliest ASK date (got [$ao_rows])"
-printf '%s\n' "$ao_out" | grep -qF '2025-06-08-askopen-001-ASK.md' &&
+grep -qF '2025-06-08-askopen-001-ASK.md' <<<"$ao_out" &&
   fail "an ASK-only in-progress session must not be listed"
 ao_asks="$(printf '%s\n' "$ao_out" | awk -F'\t' '$1 == "ASK" { print $3 }' | sort)"
 ao_expected="$(printf '%s\n' "$aos/2025-06-06-askonly-001-ASK.md" "$aos/2025-06-07-askonly-002-ASK.md" | sort)"
@@ -341,10 +341,10 @@ ao_body="$(cat "$ao_retro")"
 [[ "$ao_body" == *'title: "Ask Only"'* ]] || fail "ASK-only title should come from the start ASK"
 # RETRO ができたので cleanup は DELETE、TARGET からは外れる（DELETE [ASK] は拾わない）
 ao_clean="$("$CR" "$aos")"
-printf '%s\n' "$ao_clean" | grep -q 'DELETE \[ASK\]' ||
+grep -q 'DELETE \[ASK\]' <<<"$ao_clean" ||
   fail "cleanup should DELETE the ASK-only session once the RETRO exists"
 ao_after="$("$LST" "$aos")"
-printf '%s\n' "$ao_after" | grep -qF 'askonly' && fail "an ASK-only session with a RETRO must not be listed"
+grep -qF 'askonly' <<<"$ao_after" && fail "an ASK-only session with a RETRO must not be listed"
 
 # --- 解決済みの SPEC / REVIEW に done でない ASK が残るセッションは、cleanup が
 # ASK not done で残しても TARGET に出る。ASK だけで done でないセッションは出さない ---
@@ -363,7 +363,7 @@ mk_simple "$ans/2025-07-09-onlyask-001-ASK.md" in-progress
 mk_simple "$ans/2025-07-10-stillopen-001-ASK.md" in-progress
 mk_review "$ans/2025-07-10-stillopen-002-REVIEW.md" open open
 an_clean="$("$CR" "$ans")"
-printf '%s\n' "$an_clean" | grep -qF '2025-07-07-pend-003-REVIEW.md  <- ASK not done (status=in-progress)' ||
+grep -qF '2025-07-07-pend-003-REVIEW.md  <- ASK not done (status=in-progress)' <<<"$an_clean" ||
   fail "cleanup should keep the pend session for its in-progress ASK"
 an_out="$("$LST" "$ans")"
 an_targets="$(printf '%s\n' "$an_out" | awk -F'\t' '$1 == "TARGET" { print $2" "$3 }' | sort)"
@@ -372,14 +372,14 @@ an_expected="$(printf '%s\n' "gaveup $ans/2025-07-08-gaveup-003-SPEC.md" "pend $
   fail "resolved sessions kept for ASK not done should be TARGETs (got [$an_targets])"
 printf '%s\n' "$an_out" | awk -F'\t' '$1 == "ASK" && $2 == "pend" && $3 ~ /pend-001-ASK[.]md$/ { found = 1 } END { exit(found ? 0 : 1) }' ||
   fail "the in-progress ASK should follow its TARGET"
-printf '%s\n' "$an_out" | grep -qF 'onlyask' && fail "an ASK-only session with an in-progress ASK must not be listed"
-printf '%s\n' "$an_out" | grep -qF 'stillopen' && fail "an unresolved session must not be listed even with an in-progress ASK"
+grep -qF 'onlyask' <<<"$an_out" && fail "an ASK-only session with an in-progress ASK must not be listed"
+grep -qF 'stillopen' <<<"$an_out" && fail "an unresolved session must not be listed even with an in-progress ASK"
 # ready の ASK（実装を待つ記録）だけの slug は、終わったセッションではないので出さない
 mk_simple "$ans/2025-07-11-waiting-001-ASK.md" ready
 mk_simple "$ans/2025-07-11-waiting-002-ASK.md" done
 write_matching_retro "$ans" 2025-07-11 waiting
 ready_out="$("$LST" "$ans")"
-printf '%s\n' "$ready_out" | grep -qF 'waiting' && fail "an ASK-only session with a ready ASK must not be listed"
+grep -qF 'waiting' <<<"$ready_out" && fail "an ASK-only session with a ready ASK must not be listed"
 ready_clean="$("$CR" "$ans")"
 [[ "$ready_clean" == *'2025-07-11-waiting-001-ASK.md  <- ASK not done (status=ready)'* ]] ||
   fail "cleanup should keep the ready ASK-only session"

@@ -3,6 +3,9 @@
 # 検査器は fixture に対しても実行し、違反を検出できること（テスト自体が動くこと）を確かめる。
 set -euo pipefail
 
+# 日本語に接する \b の判定はロケールで変わる。どの環境でも同じ結果にする。
+export LC_ALL=C
+
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 
 fail() {
@@ -16,16 +19,29 @@ FORBIDDEN='(\bpi\b|\bcursor\b|\bclaude\b|\bCursor\b|\bClaude\b|\bTask\b|dispatch
 
 # 例外1: HOSTS.md を指す1行。参照の動詞より後に行が続く場合は例外にしない
 #（`HOSTS.md` を見る。Cursor ... のような同一行バイパスを防ぐ）。
-ALLOWED_REF='^[[:space:]]*(-[[:space:]]+)?.*HOSTS\.md[^。]*(先に読む|を見る|に従う|が正|参照)[[:space:]]*。?[[:space:]]*$'
+# 「。」を含まないことは文字列の比較で調べる。正規表現の [^。] は C ロケールでバイト単位になる。
+allowed_ref() { # <line>
+  local line="$1" rest
+  [[ "$line" == *HOSTS.md* ]] || return 1
+  rest="${line##*HOSTS.md}"
+  rest="${rest%"${rest##*[![:space:]]}"}"
+  rest="${rest%。}"
+  rest="${rest%"${rest##*[![:space:]]}"}"
+  case "$rest" in
+    *。*) return 1 ;;
+    *先に読む | *を見る | *に従う | *が正 | *参照) return 0 ;;
+  esac
+  return 1
+}
 # 例外2: コマンド例。ichy-models.sh のサブコマンド行だけを許可する。
 ALLOWED_CMD='^[[:space:]]*(-[[:space:]]+)?bash[[:space:]].*ichy-models\.sh[[:space:]]+(show|path|get|set|unset|launch|validate)([[:space:]]|$)'
 # 例外3: スクリプトのオプション表。先頭セルがバッククォートで始まる CLI 契約の行だけを許可する。
 #（コマンドセルにはホスト固有のフラグが入るため、2列目以降の説明文だけを禁止語で検査する。）
 allowed_cli_row() { # <line>
   local line="$1" rest marker='` |'
-  printf '%s\n' "$line" | grep -qE '^[|][[:space:]]*`(show|path|get|set|unset|launch|validate)([[:space:]]|`)' || return 1
+  grep -qE '^[|][[:space:]]*`(show|path|get|set|unset|launch|validate)([[:space:]]|`)' <<<"$line" || return 1
   rest="${line##*$marker}"
-  printf '%s\n' "$rest" | grep -qE "$FORBIDDEN" && return 1
+  grep -qE "$FORBIDDEN" <<<"$rest" && return 1
   return 0
 }
 
@@ -33,9 +49,9 @@ check_file() { # <file>
   local file="$1" hits="" line n=0
   while IFS= read -r line; do
     n=$((n + 1))
-    printf '%s\n' "$line" | grep -qE "$FORBIDDEN" || continue
-    printf '%s\n' "$line" | grep -qE "$ALLOWED_REF" && continue
-    printf '%s\n' "$line" | grep -qE "$ALLOWED_CMD" && continue
+    grep -qE "$FORBIDDEN" <<<"$line" || continue
+    allowed_ref "$line" && continue
+    grep -qE "$ALLOWED_CMD" <<<"$line" && continue
     allowed_cli_row "$line" && continue
     hits="${hits}${n}:${line}
 "
@@ -62,6 +78,17 @@ if check_file "$tmp/same-line.md" 2>/dev/null; then
 fi
 printf '## ホスト\n\n- 差分は `HOSTS.md` を見る\n' >"$tmp/clean.md"
 check_file "$tmp/clean.md" || fail "checker rejected a clean SKILL.md"
+# 禁止語のある HOSTS.md 参照行は、文末が参照の動詞なら許可する（「。」の有無と行末の空白は問わない）
+printf '%s\n' \
+  'ホスト差分（Task のパラメータ、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。' \
+  '- Task の差分は `HOSTS.md` を見る' \
+  '- Task の差分は `HOSTS.md` の「子の起動方法」に従う。  ' >"$tmp/ref-ok.md"
+check_file "$tmp/ref-ok.md" || fail "checker rejected a line that only points to HOSTS.md"
+# 日本語が直後に続く禁止語も検出する
+printf 'Cursorの設定を変える\n' >"$tmp/adjacent.md"
+if check_file "$tmp/adjacent.md" 2>/dev/null; then
+  fail "checker missed a host name followed by Japanese text"
+fi
 # FR-003 の8トークン以外のホスト差分も検出する
 printf '## ホスト\n\n- `--cursor-model` で slug を設定する\n' >"$tmp/outside-fr003.md"
 if check_file "$tmp/outside-fr003.md" 2>/dev/null; then

@@ -97,10 +97,10 @@ printf -- '---\nslug: "keep"\nsession_date: 2025-04-01\n---\n' >"$c/.pistack/ret
 printf -- '---\nstatus: ok\n---\n\n## 指摘事項\n\nなし\n' >"$cs/2025-04-02-gone-001-REVIEW.md"
 printf -- '---\nslug: "gone"\nsession_date: 2025-04-02\n---\n' >"$c/.pistack/retrospecives/2025-04-02-gone-RETRO.md"
 out="$(cd "$c" && bash "$CR" --porcelain 2>"$tmpd/err")"
-printf '%s\n' "$out" | grep -qxF $'KEEP\tkeep\tREVIEW\t'"$cs/2025-04-01-keep-001-REVIEW.md"$'\tASK not done (status=in-progress)' ||
+grep -qxF $'KEEP\tkeep\tREVIEW\t'"$cs/2025-04-01-keep-001-REVIEW.md"$'\tASK not done (status=in-progress)' <<<"$out" ||
   fail "KEEP row ($out)"
-printf '%s\n' "$out" | grep -qxF $'DELETE\tgone\tREVIEW\t'"$cs/2025-04-02-gone-001-REVIEW.md"$'\t' || fail "DELETE row ($out)"
-printf '%s\n' "$out" | grep -q 'dry run' && fail "the summary goes to stderr"
+grep -qxF $'DELETE\tgone\tREVIEW\t'"$cs/2025-04-02-gone-001-REVIEW.md"$'\t' <<<"$out" || fail "DELETE row ($out)"
+grep -q 'dry run' <<<"$out" && fail "the summary goes to stderr"
 grep -qF 'dry run: 1 file(s)' "$tmpd/err" || fail "summary on stderr ($(cat "$tmpd/err"))"
 
 grep -qF 'retro-slugs.sh --status created,appended' "$MODE" || fail "ichy-mode SKILL.md must pick cleanup slugs with retro-slugs.sh"

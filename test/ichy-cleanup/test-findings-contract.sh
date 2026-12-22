@@ -56,7 +56,7 @@ EOF
   # SPEC 行には指摘件数（open n/m）を出さない
   spec_line="$(printf '%s\n' "$out" | grep '2025-01-01-contract-002-SPEC.md' || true)"
   [[ -n "$spec_line" ]] || fail "$name: cleanup printed no SPEC line"
-  if printf '%s\n' "$spec_line" | grep -q 'open '; then
+  if grep -q 'open ' <<<"$spec_line"; then
     fail "$name: SPEC line must not show findings counts: $spec_line"
   fi
 

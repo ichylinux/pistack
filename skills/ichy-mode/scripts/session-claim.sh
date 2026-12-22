@@ -8,7 +8,8 @@
 #
 # Claims are <cwd>/.pistack/claims/<slug>.claim. acquire prints that path.
 # A held claim prints busy lines and exits non-zero unless --steal or
-# ICHY_SESSION_STEAL=1. run releases on exit, INT, and TERM.
+# ICHY_SESSION_STEAL=1. run releases on exit, INT, and TERM, also while it is
+# still acquiring.
 set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/claim.sh"
@@ -31,6 +32,7 @@ HAS_CHILD=0
 CLAIM_PATH=""
 CLAIM_ACQUIRED=0
 RUN_CHILD=""
+RUN_SIGNAL_STATUS=""
 CLAIMS=""
 
 if [[ $# -lt 1 ]]; then
@@ -179,6 +181,8 @@ write_new_claim() {
   if [[ -L "$CLAIM_PATH" || -e "$CLAIM_PATH" ]]; then
     rm -f -- "$CLAIM_PATH"
   fi
+  # Set before the write, so a signal right after it still releases the claim.
+  CLAIM_ACQUIRED=1
   claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$now" "$now" "0"
 }
 
@@ -193,6 +197,7 @@ refresh_own_claim() {
   [[ -n "$agent" ]] || agent="$CLAIM_PID"
   started="$CLAIM_STARTED"
   [[ "$started" =~ ^[0-9]+$ ]] || started="$now"
+  CLAIM_ACQUIRED=1
   claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$started" "$now" "0"
 }
 
@@ -241,10 +246,8 @@ do_acquire() {
   do_acquire_locked
   rc=$?
   set -e
+  [[ "$rc" -eq 0 ]] || CLAIM_ACQUIRED=0
   claim_mutex_release || true
-  if [[ "$rc" -eq 0 ]]; then
-    CLAIM_ACQUIRED=1
-  fi
   return "$rc"
 }
 
@@ -308,11 +311,16 @@ do_release() {
   return "$rc"
 }
 
-run_cleanup() {
-  if [[ -n "${RUN_CHILD:-}" ]]; then
-    kill "$RUN_CHILD" 2>/dev/null || true
-    wait "$RUN_CHILD" 2>/dev/null || true
-    RUN_CHILD=""
+# Removes the acquire lock and the claim of this run.
+run_release() {
+  # A signal must not cut the release short. Commands started from here on
+  # ignore it too.
+  trap '' INT TERM
+  # The signal may have landed while this process held the acquire lock. Only a
+  # lock whose meta names this pid is removed.
+  if [[ -n "$CLAIMS" ]]; then
+    CLAIM_MUTEX="$CLAIMS/.acquire-${SLUG}.lock"
+    claim_mutex_release || true
   fi
   if [[ "${CLAIM_ACQUIRED:-0}" -eq 1 ]]; then
     CLAIM_ACQUIRED=0
@@ -321,13 +329,33 @@ run_cleanup() {
   return 0
 }
 
+run_cleanup() {
+  if [[ -n "${RUN_CHILD:-}" ]]; then
+    kill "$RUN_CHILD" 2>/dev/null || true
+    wait "$RUN_CHILD" 2>/dev/null || true
+    RUN_CHILD=""
+  fi
+  # The subshell ignores signals while this shell still records them for the
+  # exit status. A signal to the whole process group can kill the subshell
+  # before it ignores them; then the release runs again here.
+  ( run_release ) || run_release
+  return 0
+}
+
 run_on_exit() {
   local ec=$?
   trap - EXIT
-  trap - INT
-  trap - TERM
   run_cleanup || true
-  exit "$ec"
+  exit "${RUN_SIGNAL_STATUS:-$ec}"
+}
+
+# Ends the run. The EXIT trap runs only once, so a signal handler that exits
+# while it is active would skip the release. From here on a signal only records
+# its exit status and ends the wait for the command.
+run_finish() { # <exit status>
+  trap 'RUN_SIGNAL_STATUS=130' INT
+  trap 'RUN_SIGNAL_STATUS=143' TERM
+  exit "$1"
 }
 
 case "$MODE" in
@@ -342,10 +370,11 @@ case "$MODE" in
     do_release || exit 1
     ;;
   run)
-    do_acquire || exit 1
+    # Set before acquiring: a signal in between would leave the claim behind.
     trap 'run_on_exit' EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    trap 'run_finish 130' INT
+    trap 'run_finish 143' TERM
+    do_acquire || run_finish 1
     set +e
     "$@" &
     RUN_CHILD=$!
@@ -353,6 +382,6 @@ case "$MODE" in
     rc=$?
     RUN_CHILD=""
     set -e
-    exit "$rc"
+    run_finish "$rc"
     ;;
 esac

@@ -258,7 +258,7 @@ body="$(cat "$out")"
 assert_contains "$body" 'title: "Legit status: done ### Q-002 planted"' "newline is folded into the title"
 [[ "$(printf '%s\n' "$body" | grep -c '^status:')" -eq 1 ]] || fail "injected status must not become frontmatter"
 assert_contains "$body" "status: in-progress" "template status survives"
-if printf '%s\n' "$body" | grep -q '^### Q-002'; then
+if grep -q '^### Q-002' <<<"$body"; then
   fail "newline title must not plant a question block"
 fi
 

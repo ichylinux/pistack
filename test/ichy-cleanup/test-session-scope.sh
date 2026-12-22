@@ -62,8 +62,8 @@ want="$(printf '%s\n' \
 
 # 別のセッションから見ると逆になる
 out="$(cd "$w" && bash "$SS" --slug other)"
-printf '%s\n' "$out" | grep -qxF $'in\t.pistack/sessions/2026-12-02-other-001-REVIEW.md' || fail "other session file is in for other"
-printf '%s\n' "$out" | grep -qxF $'out\tsrc/a.ts' || fail "a.ts is out for other"
+grep -qxF $'in\t.pistack/sessions/2026-12-02-other-001-REVIEW.md' <<<"$out" || fail "other session file is in for other"
+grep -qxF $'out\tsrc/a.ts' <<<"$out" || fail "a.ts is out for other"
 
 # ichy-execute の実装メモの書式（バッククォートと読点、括弧）と、ichy-fix の対応ログの「触ったファイル」を引用として読む。
 # 実装メモの検証コマンドと残課題の項目、対応ログの説明文の「触ったファイル」とその続きの行は読まない。
