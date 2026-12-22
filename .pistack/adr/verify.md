@@ -21,7 +21,7 @@ slug: "verify"
 - status: accepted
 - source: ichy-mode-origin-fetch D-009 fetch-originゲートの緩和 D-004
 - 背景: 実装に停止条件と `.pistack/` 例外が入ったあと、SKILL.md と SPEC はその停止を書いておらず、逆のことを書いていた。
-- 決定: 手順と README の停止条件の列挙、SPEC の要件・テスト計画、`docs/adr` の該当 ADR を実装に合わせる。判断（ASK）が ADR の更新を決めていなくても、実装と ADR は一致させる。索引は生成物として再生成する。SPEC は版を重ね、前の版を supersede する。
+- 決定: 手順と README の停止条件の列挙、SPEC の要件・テスト計画、`.pistack/adr` の該当 ADR を実装に合わせる。判断（ASK）が ADR の更新を決めていなくても、実装と ADR は一致させる。索引は生成物として再生成する。SPEC は版を重ね、前の版を supersede する。
 - 理由: 正本が実装と違うと、次の担当が古い契約で判断する。
 - 影響: 判定表と停止条件が文書の正本になる。
 

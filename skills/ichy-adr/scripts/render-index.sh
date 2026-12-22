@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild docs/adr/README.md from genre files.
+# Rebuild .pistack/adr/README.md from genre files.
 #
 #   render-index.sh --docs <dir> [--check] [--labels ja|en] [--root <dir>]
 #
@@ -29,7 +29,7 @@ Rebuild the ADR index from genre files.
 --check validates without writing. Otherwise prints the absolute path
 of <dir>/README.md. --labels chooses the index chrome. The default is ja.
 When <root>/.pistack/config names a translation directory and <dir> is
-<root>/docs/adr, that directory is not indexed and the index links to
+<root>/.pistack/adr, that directory is not indexed and the index links to
 its README. Rendering the translation directory itself uses English
 chrome unless --labels is set.
 EOF

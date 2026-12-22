@@ -30,7 +30,7 @@ sha() {
 }
 
 repo="$tmp/repo"
-docs="$repo/docs/adr"
+docs="$repo/.pistack/adr"
 mkdir -p "$docs"
 printf '## ADR-001 alpha\n' >"$docs/alpha.md"
 printf '## ADR-001 beta\n' >"$docs/beta.md"
@@ -40,7 +40,7 @@ assert_eq "" "$list_out" "no config lists nothing"
 bash "$LIST" --docs "$docs" --root "$repo" >/dev/null
 
 bash "$CFG" set --root "$repo" \
-  --canonical-lang ja --translation-lang en --translation-dir docs/adr/en >/dev/null
+  --canonical-lang ja --translation-lang en --translation-dir .pistack/adr/en >/dev/null
 mkdir -p "$docs/en"
 printf 'alpha text\n' >"$docs/en/alpha.md"
 printf 'beta text\n' >"$docs/en/beta.md"
@@ -81,11 +81,11 @@ fi
 printf '%s\n' "$list_out" | grep -qxF 'beta.md' || fail "earlier change disappeared"
 
 bare="$tmp/bare"
-bare_docs="$bare/docs/adr"
+bare_docs="$bare/.pistack/adr"
 mkdir -p "$bare_docs/en"
 printf '## ADR-003 only\n' >"$bare_docs/only.md"
 bash "$CFG" set --root "$bare" \
-  --canonical-lang ja --translation-lang en --translation-dir docs/adr/en >/dev/null
+  --canonical-lang ja --translation-lang en --translation-dir .pistack/adr/en >/dev/null
 set +e
 bash "$REC" --docs "$bare_docs" --root "$bare" --file only.md >"$tmp/rec.out" 2>"$tmp/rec.err"
 rec_rc=$?
@@ -103,12 +103,12 @@ cmp -s "$before" "$bare_docs/en/only.md" || fail "record changed the translation
 grep -qxF "$(printf 'only.md\t%s' "$(sha "$bare_docs/only.md")")" "$state" || fail "state hash"
 
 index_repo="$tmp/index"
-index_docs="$index_repo/docs/adr"
+index_docs="$index_repo/.pistack/adr"
 mkdir -p "$index_docs/en"
 printf '## ADR-001 shared\n' >"$index_docs/alpha.md"
 printf '## ADR-001 only-english\n' >"$index_docs/en/foo.md"
 bash "$CFG" set --root "$index_repo" \
-  --canonical-lang ja --translation-lang en --translation-dir docs/adr/en >/dev/null
+  --canonical-lang ja --translation-lang en --translation-dir .pistack/adr/en >/dev/null
 bash "$INDEX" --docs "$index_docs" --root "$index_repo" --check
 bash "$INDEX" --docs "$index_docs" --root "$index_repo" >/dev/null
 bash "$INDEX" --docs "$index_docs" --root "$index_repo" >/dev/null
@@ -135,21 +135,21 @@ if grep -i -q 'canonical' "$en_readme"; then
 fi
 
 plain="$tmp/plain"
-mkdir -p "$plain/docs/adr"
-printf '## ADR-001 h\n' >"$plain/docs/adr/a.md"
-bash "$INDEX" --docs "$plain/docs/adr" --root "$plain" >/dev/null
-if grep -q 'English' "$plain/docs/adr/README.md"; then
+mkdir -p "$plain/.pistack/adr"
+printf '## ADR-001 h\n' >"$plain/.pistack/adr/a.md"
+bash "$INDEX" --docs "$plain/.pistack/adr" --root "$plain" >/dev/null
+if grep -q 'English' "$plain/.pistack/adr/README.md"; then
   fail "index linked English without config"
 fi
 
 git_repo="$tmp/gitrepo"
-git_docs="$git_repo/docs/adr"
+git_docs="$git_repo/.pistack/adr"
 mkdir -p "$git_docs/en"
 printf '## ADR-004 git\n' >"$git_docs/git.md"
 printf '## ADR-004 side\n' >"$git_docs/en/git.md"
 git init -q "$git_repo"
 bash "$CFG" set --root "$git_repo" \
-  --canonical-lang ja --translation-lang en --translation-dir docs/adr/en >/dev/null
+  --canonical-lang ja --translation-lang en --translation-dir .pistack/adr/en >/dev/null
 bash "$INDEX" --docs "$git_docs" >/dev/null
 grep -qF '[English](en/README.md)' "$git_docs/README.md" || fail "git toplevel did not add the link"
 if grep -q 'en/git.md' "$git_docs/README.md"; then
@@ -176,8 +176,8 @@ fi
 # AC-012 のリポジトリ索引一致は test-render-index.sh が判定する。
 work="$tmp/canon"
 mkdir -p "$work"
-cp -a "$ROOT/docs/adr/." "$work/"
+cp -a "$ROOT/.pistack/adr/." "$work/"
 bash "$INDEX" --docs "$work" >/dev/null
-diff -q "$ROOT/docs/adr/README.md" "$work/README.md" >/dev/null || fail "repo index drifted"
+diff -q "$ROOT/.pistack/adr/README.md" "$work/README.md" >/dev/null || fail "repo index drifted"
 
 echo "test-translation: OK"

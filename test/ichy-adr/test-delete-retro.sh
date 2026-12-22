@@ -19,7 +19,7 @@ if grep -q 'git' "$DELETE"; then
   fail "delete-retro.sh mentions git"
 fi
 
-real_before="$(git -C "$ROOT" status --short -- docs/adr .pistack/retrospecives)"
+real_before="$(git -C "$ROOT" status --short -- .pistack/adr .pistack/retrospecives)"
 
 dec() {
   printf '### %s %s\n\n- 背景: b\n- 決定: %s\n- 理由: r\n- 影響: i\n' "$1" "$2" "$2"
@@ -373,7 +373,7 @@ run_delete --docs "$sk_docs" --skipped "D-001" "$sk_noslug"
 [[ "$rc" -eq 1 ]] || fail "skipped run without slug should exit 1, got $rc"
 [[ -f "$sk_noslug" ]] || fail "skipped run deleted a RETRO without slug"
 
-real_after="$(git -C "$ROOT" status --short -- docs/adr .pistack/retrospecives)"
+real_after="$(git -C "$ROOT" status --short -- .pistack/adr .pistack/retrospecives)"
 [[ "$real_before" == "$real_after" ]] || fail "real canonical or RETRO changed"
 
 echo "test-delete-retro: OK"

@@ -174,7 +174,7 @@ fi
 set +e
 bash "$APPLY" --docs "$docs" --genre gamma --new-genre --adr ADR-001 --heading h \
   --background b --decision d --reason r --impact i \
-  --source 'docs/adr/gamma.md' >/dev/null 2>"$tmp/path.err"
+  --source '.pistack/adr/gamma.md' >/dev/null 2>"$tmp/path.err"
 rc=$?
 set -e
 [[ "$rc" -eq 1 ]] || fail "path source should exit 1"

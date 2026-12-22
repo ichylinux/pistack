@@ -5,7 +5,7 @@
 #
 # Does not modify the translation file. Refuses to record when that file
 # is missing. The state file is <root>/.pistack/adr-translation.state.
-# <dir> must be <root>/docs/adr. A missing translation config is an error.
+# <dir> must be <root>/.pistack/adr. A missing translation config is an error.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"

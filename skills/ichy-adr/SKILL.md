@@ -1,11 +1,11 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under docs/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Only decisions that are both clear and cross-cutting become ADRs; local implementation choices stay in the RETRO and vanish with it. When a later decision overturns an earlier one, append a new ADR and mark the old one superseded by default; rewrite in place only for corrections. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). A RETRO is deleted once it has been evaluated. It is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under .pistack/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Only decisions that are both clear and cross-cutting become ADRs; local implementation choices stay in the RETRO and vanish with it. When a later decision overturns an earlier one, append a new ADR and mark the old one superseded by default; rewrite in place only for corrections. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). A RETRO is deleted once it has been evaluated. It is not a role of ichy-mode.
 ---
 
 # ichy-adr
 
-RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は `docs/adr`。1ジャンル1ファイルに複数の ADR を置く。1つの RETRO が複数のジャンルに触れてよく、複数の RETRO が同じジャンルに触れてよい。
+RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は `.pistack/adr`。1ジャンル1ファイルに複数の ADR を置く。1つの RETRO が複数のジャンルに触れてよく、複数の RETRO が同じジャンルに触れてよい。
 
 **ADR は累積するだけでは価値を失う。** 全件が `accepted` で並ぶ索引は「今の規範」を読めない。だから書く基準を絞り（横断的で後戻りの大きい決定だけ）、覆したものは消さずに `superseded` にする。索引の状態列を `accepted` で辿れば現行の規範だけが残る。
 
@@ -13,7 +13,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 
 ## 原則
 
-- **ADR の置き場所は `docs/adr`。** `.pistack/` には書かない。索引は `docs/adr/README.md`。スクリプトがジャンル、ADR、見出し、状態、所在を自動更新する。ADR 列は、その ADR の見出しアンカーへの Markdown リンクである。所在列は相対パスのままである。手で編集しない。
+- **ADR の置き場所は `.pistack/adr`。** 索引は `.pistack/adr/README.md`。スクリプトがジャンル、ADR、見出し、状態、所在を自動更新する。ADR 列は、その ADR の見出しアンカーへの Markdown リンクである。所在列は相対パスのままである。手で編集しない。
 - **ジャンル名は既存を最優先で再利用する。** 新しいジャンルは最後の手段で、スクリプトには `--new-genre` を渡す。既存ジャンルへの追記に `--new-genre` は渡さない。
 - **同じ規範を覆したら、新しい ADR を足して古いものを superseded にする。** 新 ADR に `--supersedes <旧 id>` を渡すと、旧 ADR の `- status:` が `superseded` になり、`- superseded-by: <新 id>` が付く。インプレース（同じ id の書き換え）は、誤記・訳語の修正・影響の補足だけに使う。判断が変わったらインプレースを使わない。
 - **`--supersedes` は同じファイル内に限る。** 分割ジャンルの別 part にある id は `adr is in another part` で失敗する。
@@ -32,7 +32,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 ## 入力
 
 - RETRO。既定は `<cwd>/.pistack/retrospecives/` の `YYYY-MM-DD-<slug>-RETRO.md`。パスを渡されたときはそのファイルだけ。
-- ADR ディレクトリ。既定は `<cwd>/docs/adr`。テストや試し書きは、このパスを一時ディレクトリにする。
+- ADR ディレクトリ。既定は `<cwd>/.pistack/adr`。テストや試し書きは、このパスを一時ディレクトリにする。
 - 判断があるときの ASK。回答はジャンルの再利用、インプレース、経緯、分割のしかたに既に反映されている。聞き直さない。
 
 ## 手順
@@ -40,7 +40,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 1. **材料を列挙する**
    - RETRO のパスを渡されたときも `list-genres.sh` を実行する。パスの有無にかかわらず、手順3の前に既存ジャンルを列挙する。
    ```bash
-   bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/docs/adr
+   bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/.pistack/adr
    ```
    - RETRO のパスを渡されたときは、`list-retros.sh` を呼ばない。そのパスだけを手順2の `parse-retro.sh` に渡す。他の RETRO は処理しない。
    - パスが無いときは、次で RETRO の全件を列挙する。
@@ -69,13 +69,13 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    - 既存が無いのに `--new-genre` を省くと `refusing new genre` で失敗する。既存への `--new-genre` は `genre already exists` で失敗する。
 4. **ADR を書く**
    ```bash
-   bash <skill-dir>/scripts/apply-adr.sh --docs <cwd>/docs/adr \
+   bash <skill-dir>/scripts/apply-adr.sh --docs <cwd>/.pistack/adr \
      --genre <slug> --adr <next | ADR-00N> --heading "<見出し>" \
      --background "<背景>" --decision "<決定>" --reason "<理由>" --impact "<影響>" \
      [--title "<ジャンルの表示名>"] [--status accepted] [--source "<slug> D-00N"] \
      [--history "<経緯>"] [--new-genre] [--part <part>] [--replace] \
      [--supersedes "ADR-001 ADR-002"]
-   bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/docs/adr --ids <slug>   # ADR-NNN<TAB>見出し<TAB>part（フラットは -）
+   bash <skill-dir>/scripts/list-genres.sh --docs <cwd>/.pistack/adr --ids <slug>   # ADR-NNN<TAB>見出し<TAB>part（フラットは -）
    ```
    - 渡すのは手順2で `明確` かつ `横断` と判定した決定だけである。`不明確` と `局所` の決定は渡さない。
    - 新しい規範は `--adr next` で書く。番号は手で数えない。スクリプトが、そのジャンルの全 part をまたいだ最大番号の次を `ADR-` と3桁以上で付け、stdout に `adr=ADR-0NN` TAB `<ジャンルファイル>` を出す。同じ規範は既存の id を再利用し、`--replace` を付ける。再利用がインプレース書き換えである。インプレースの対象は `list-genres.sh --ids <slug>` の id と見出しから選ぶ。`--replace` の無い既存 id は `adr already exists` で失敗し、ファイルを変えない。`--replace` で無い id を渡すと `adr not found` で失敗する。
@@ -89,7 +89,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 5. **濃さで分ける**
    - 閾値は設けない。分けると判断したときだけ、すべての ADR id を2つ以上の part に一度で割り当てる。
    ```bash
-   bash <skill-dir>/scripts/split-genre.sh --docs <cwd>/docs/adr --genre <slug> --map <map>
+   bash <skill-dir>/scripts/split-genre.sh --docs <cwd>/.pistack/adr --genre <slug> --map <map>
    ```
    - map の1行は `<part> ADR-001 ADR-002`。漏れた id は `unassigned adr` で失敗し、元のファイルは残る。
    - 分けたあとの更新は `--part <part>`。同じ ADR id が別の part にあるときは `adr is in another part` で失敗し、所有している part を更新する。ファイルのままのジャンルに `--part` を渡すと `genre is a file` で失敗する。新しい part の表示名は、兄弟 part の表示名を使う。
@@ -98,7 +98,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 6. **索引を確認する**
    - `apply-adr.sh` と `split-genre.sh` が `render-index.sh` を呼ぶ。索引だけ直すときは次を実行する。
    ```bash
-   bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr
+   bash <skill-dir>/scripts/render-index.sh --docs <cwd>/.pistack/adr
    ```
 7. **評価の終わった RETRO を消す**
    - 手順2で全決定を評価し終え、`明確` かつ `横断` の決定がすべて ADR へ書け、`不明確` と `局所` は `--skipped` に渡せるとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
@@ -109,7 +109,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    - 入力に入っていない RETRO は消さない。
    - パスを渡された実行は、そのファイルが成功したときだけそのファイルを消す。
    ```bash
-   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/docs/adr [--skipped "D-002 D-005"] <RETRO>
+   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/.pistack/adr [--skipped "D-002 D-005"] <RETRO>
    ```
    - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。`不明確` と `局所` の id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。列挙が失敗したときは何も消さない。
    - `retrospecives` ディレクトリ自体は消さない。`git rm` はしない。
@@ -121,9 +121,9 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    ```bash
    bash <skill-dir>/../ichy-setup/scripts/adr-config.sh show --root <cwd>
    ```
-   - 対象一覧にあるファイルだけを訳す。各行は `docs/adr` からの相対パスである。空ならジャンルファイルは訳さない。
+   - 対象一覧にあるファイルだけを訳す。各行は `.pistack/adr` からの相対パスである。空ならジャンルファイルは訳さない。
    ```bash
-   bash <skill-dir>/scripts/list-translation-targets.sh --docs <cwd>/docs/adr --root <cwd>
+   bash <skill-dir>/scripts/list-translation-targets.sh --docs <cwd>/.pistack/adr --root <cwd>
    ```
    - 訳すのはこのスキルの実行者である。スクリプトは本文を翻訳しない。
    - 原本のファイルを読み、`translation_dir` の同じ相対パスへ書く。親ディレクトリが無ければ `0755` で作る。ファイルは `0644` にする。symlink には書かない。
@@ -131,7 +131,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    - 原本の注記は付けない。冒頭にも末尾にも書かない。
    - 1ファイル書き終えるたびに、その相対パスを記録する。翻訳版ファイルが無いパスは記録しない。
    ```bash
-   bash <skill-dir>/scripts/record-translation.sh --docs <cwd>/docs/adr --root <cwd> --file <相対パス>
+   bash <skill-dir>/scripts/record-translation.sh --docs <cwd>/.pistack/adr --root <cwd> --file <相対パス>
    ```
    - 保存先ディレクトリがあるときは、翻訳版索引を英語の定型文で再生成する。対象が0件で保存先がまだ無いときは作らない。
    ```bash
@@ -139,7 +139,7 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    ```
    - そのあと ADR の索引を再生成し、翻訳版 README へのリンクを残す。
    ```bash
-   bash <skill-dir>/scripts/render-index.sh --docs <cwd>/docs/adr --root <cwd>
+   bash <skill-dir>/scripts/render-index.sh --docs <cwd>/.pistack/adr --root <cwd>
    ```
 9. **報告する**（12行以内）
 
@@ -178,14 +178,14 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 - `ichy-cleanup` に `.pistack/retrospecives/` の探索や削除を足すこと。
 - ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
 - 根拠の無い決定の補完。依頼なしのコミット・プッシュ。
-- この作業の試し書きで、リポジトリの `docs/adr` に実データの ADR を置くこと。
+- この作業の試し書きで、リポジトリの `.pistack/adr` に実データの ADR を置くこと。
 - 設定が無いときの翻訳。翻訳版への原本の注記。内容が変わっていないジャンルファイルの再翻訳。
 - 翻訳本文をスクリプトで作ること。原本から消えたジャンルの翻訳版ファイルを削除すること。
 
 ## 要約（12行以内）
 
 ```text
-ADR: /abs/path/to/docs/adr/README.md
+ADR: /abs/path/to/.pistack/adr/README.md
 状態: updated | unchanged | 0 retros
 入力: RETRO n / 決定 n（明確 n / 不明確 n）
 ジャンル: n（新規 n / 再利用 n）

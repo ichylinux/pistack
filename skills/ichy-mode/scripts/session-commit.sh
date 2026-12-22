@@ -9,7 +9,7 @@
 # are the union of the in paths of every --scope file, minus the session files
 # themselves (<YYYY-MM-DD>-<slug>-<NNN>-<REVIEW|SPEC|ASK>.md under a
 # .pistack/sessions directory; cleanup deletes and commits them), plus every
-# --add path (the RETRO, and the docs/adr files ichy-adr changed; absolute, or
+# --add path (the RETRO, and the .pistack/adr files ichy-adr changed; absolute, or
 # relative to the current directory). The outside paths are the out paths that
 # are in for no --scope file and are not an --add path.
 #

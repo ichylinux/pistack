@@ -134,12 +134,12 @@ translation_load() {
   tr_dir_rel="$dir_v"
 
   docs_pwd="$(cd "$docs" && pwd)"
-  if [[ -L "$root/docs/adr" ]]; then
-    echo "$caller: refusing symlink: $root/docs/adr" >&2
+  if [[ -L "$root/.pistack/adr" ]]; then
+    echo "$caller: refusing symlink: $root/.pistack/adr" >&2
     return 1
   fi
-  if [[ -d "$root/docs/adr" ]]; then
-    canon_pwd="$(cd "$root/docs/adr" && pwd)"
+  if [[ -d "$root/.pistack/adr" ]]; then
+    canon_pwd="$(cd "$root/.pistack/adr" && pwd)"
     if [[ "$docs_pwd" == "$canon_pwd" ]]; then
       tr_is_canon=1
     fi

@@ -23,7 +23,7 @@ need() {
 
 need 'HOSTS.md' "$SKILL"
 need 'を先に読む' "$SKILL"
-need 'docs/adr' "$SKILL"
+need '.pistack/adr' "$SKILL"
 need '--new-genre' "$SKILL"
 need 'refusing new genre' "$SKILL"
 need '### 経緯' "$SKILL"
@@ -100,7 +100,7 @@ need 'ADR へ上げるのは `ichy-adr`' "$RETRO"
 need '渡す単位は RETRO の `D-###` である。' "$RETRO"
 
 need '## ADR' "$MODE"
-need 'docs/adr' "$MODE"
+need '.pistack/adr' "$MODE"
 need '判断に要るときだけ' "$MODE"
 need '矛盾または乖離' "$MODE"
 need '報告するためだけに ADR を読み直さない' "$MODE"

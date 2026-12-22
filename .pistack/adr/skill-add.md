@@ -32,7 +32,7 @@ slug: "skill-add"
 - status: accepted
 - source: readme英語版 D-001
 - 背景: リポジトリ直下に英語版 README.en.md を置き、日本語版 README.md と並べて保守することになった。README.md を変えたとき英語版が遅れないよう、同期の規則をどこに書くかを決める必要があった。候補は README 自体、README に書いた上で見出し構成の検査を足す、担保しない、docs/adr、AGENTS.md の新設だった。
-- 決定: 同期規則は「README.md を変えるときは、同じ変更で README.en.md も更新する」とする。この規則は外部向けの README.md / README.en.md には書かず、内部文書である docs/adr の ADR に残す。docs/adr への反映は RETRO から ichy-adr が行い、実装の子は docs/adr を直接編集しない。
+- 決定: 同期規則は「README.md を変えるときは、同じ変更で README.en.md も更新する」とする。この規則は外部向けの README.md / README.en.md には書かず、内部文書である .pistack/adr の ADR に残す。.pistack/adr への反映は RETRO から ichy-adr が行い、実装の子は .pistack/adr を直接編集しない。
 - 理由: 同期規則は保守者向けの内部の取り決めであり、外部の利用者が読む README に置く内容ではない（ユーザの指摘）。前例として、ADR-001 はスキル追加の寄稿手順を README から外して ADR に残しており、同じ扱いに揃える。
 - 影響: README.md / README.en.md の本文に同期規則の文は入らない。ADR-001 の手順4「この README のスキル一覧に追記」は、README.md と README.en.md の両方のスキル一覧への追記を対象にする（英語版のスキル節の見出しは `## Skills`）。英語版の同期は規則と verify.sh のスキル一覧・相対リンク検査で担保し、両版の見出し構成の一致は機械検査しない。
 

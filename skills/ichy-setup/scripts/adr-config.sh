@@ -16,7 +16,7 @@
 # set replaces those three keys and keeps every other line.
 # unset removes only those three keys.
 # The two languages must differ.
-# The translation directory is one path segment directly under docs/adr.
+# The translation directory is one path segment directly under .pistack/adr.
 # New .pistack directories are mode 755. The config file is mode 644.
 # An existing directory's mode is left alone. Symlinks are refused.
 set -euo pipefail
@@ -179,10 +179,10 @@ normalize_dir() {
       out="$out/$part"
     fi
   done
-  # docs/adr/<segment> only. Ancestors, outside paths, and a deeper segment are refused.
+  # .pistack/adr/<segment> only. Ancestors, outside paths, and a deeper segment are refused.
   case "$out" in
-    docs/adr/*)
-      case "${out#docs/adr/}" in
+    .pistack/adr/*)
+      case "${out#.pistack/adr/}" in
         */*) return 1 ;;
       esac
       ;;

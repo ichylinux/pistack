@@ -8,7 +8,7 @@
 # sha256 differs from <root>/.pistack/adr-translation.state.
 # README.md and the translation directory are not genres.
 # When the project has no translation config, prints nothing and exits 0.
-# <dir> must be <root>/docs/adr when a config is present.
+# <dir> must be <root>/.pistack/adr when a config is present.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "$0")" && pwd)"

@@ -112,9 +112,9 @@ grep -qF '[ADR-003](indent.md#adr-003-three)' "$readme" || fail "three-space ind
 
 work="$tmp/canon"
 mkdir "$work"
-cp -a "$ROOT/docs/adr/." "$work/"
+cp -a "$ROOT/.pistack/adr/." "$work/"
 bash "$INDEX" --docs "$work" >/dev/null
-diff -u "$ROOT/docs/adr/README.md" "$work/README.md" || fail "repo index drifted"
+diff -u "$ROOT/.pistack/adr/README.md" "$work/README.md" || fail "repo index drifted"
 grep -qF '見出しアンカーへの Markdown リンク' "$SKILL" || fail "skill does not mention the heading-anchor link"
 grep -qF '所在列は相対パスのまま' "$SKILL" || fail "skill does not keep the location column as a path"
 

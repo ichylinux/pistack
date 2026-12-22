@@ -717,7 +717,7 @@ assert_contains "$(cat "$CR")" 'rev-parse --show-toplevel' "script resolves the 
 assert_contains "$(cat "$CR")" 'commit -m' "script commits with an explicit message"
 # 新しめの git は index の完全一致を優先するので振る舞いでは差が出ない。グロブ解釈を明示で止める。
 assert_contains "$(cat "$CR")" 'git --literal-pathspecs -C "$repo_root" commit' "script commits with literal pathspecs"
-adr002="$(awk 'BEGIN { p=0 } /^## ADR-002 / { p=1; print; next } /^## / { if (p) exit } p { print }' "$ROOT/docs/adr/cleanup.md")"
+adr002="$(awk 'BEGIN { p=0 } /^## ADR-002 / { p=1; print; next } /^## / { if (p) exit } p { print }' "$ROOT/.pistack/adr/cleanup.md")"
 assert_not_contains "$adr002" '--allow-tracked' "ADR-002 drops --allow-tracked"
 assert_contains "$adr002" '`--force` は書かない' "ADR-002 still refuses --force"
 
