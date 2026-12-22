@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "git diff origin/main...HEAD (2d71c73)"
 scope: "scripts/verify.sh の並列化と、テスト4本の変更。全件"
 severity: { critical: 0, high: 0, medium: 4 }
-status: fixed
+status: superseded
 supersedes: []
 ---
 
