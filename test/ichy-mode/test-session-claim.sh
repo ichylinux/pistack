@@ -238,6 +238,8 @@ hb2="$(field "$claim" heartbeat_at)"
 # run を動かし、終了コードを確かめ、claim と取得ロックが残らないことを確かめる。
 # シグナルは <command> か、<path prefix> に置いた代役が、決まった時点で run に送る。
 # timeout は起動する側が SIGINT を無視していても既定に戻す。60 秒は止まらない場合の保険である。
+# set -m は run を専用のプロセスグループで動かす。timeout がグループを作らない環境（busybox）でも、
+# グループ全体へのシグナルがこのテスト自身に届かない。
 run_signal() {
   local root="$1" sig="$2" want="$3" prefix="$4" rc
   shift 4
@@ -245,8 +247,10 @@ run_signal() {
   set +e
   (
     cd "$root" || exit 1
+    set -m
     SIG="$sig" PATH="$prefix$PATH" timeout 60 env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \
-      bash "$SC" run --slug alpha -- "$@"
+      bash "$SC" run --slug alpha -- "$@" &
+    wait "$!"
   )
   rc=$?
   set -e
@@ -311,8 +315,7 @@ for pair in TERM:143 INT:130; do
   # 後始末の途中で2回目が届く。
   run_signal "$tmpd/sig-twice-$sig" "$sig" "$want" "$sig_rm:$sig_mv:" sh -c ': >started'
   [[ -e "$tmpd/sig-twice-$sig/rm-signaled" ]] || fail "$sig: the second signal was not sent"
-  # 2回目がプロセスグループ全体に届く。timeout が run を専用のグループで動かすので、
-  # このテスト自身には届かない。後始末で起動するコマンドも止まらない。
+  # 2回目がプロセスグループ全体に届く。後始末で起動するコマンドも止まらない。
   SIG_TO=0 run_signal "$tmpd/sig-group-$sig" "$sig" "$want" "$sig_rm:$sig_mv:" sh -c ': >started'
   [[ -e "$tmpd/sig-group-$sig/rm-signaled" ]] || fail "$sig: the group signal was not sent"
   # コマンドが終わったあと、EXIT trap に入った直後。
