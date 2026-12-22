@@ -52,6 +52,14 @@ has_text "$rule" '`## 前提` に `- フェーズ:` の行がある ASK を使�
 has_text "$rule" '分割し直さず、新しい ASK も作らない。' 'フェーズへの分割'
 # 前のフェーズを選び直したときの続き、飛ばしたときの全体の質問、題名での依頼
 has_text "$rule" '最新 REVIEW が解決済みでも、最新の SPEC を `spec-pending` の再開として扱う（`ready` なら `execute`（実装のみ）から、`implemented` なら `review` から始める）' 'フェーズへの分割'
+# 仕様のレビューの指摘が解決しても、未実装なら蒸留と掃除に進まない。直接の再開でも同じ
+has_text "$rule" '（`review-open` なら、下の「仕様のレビューの続き」も使う）' 'フェーズへの分割'
+has_text "$rule" '前のフェーズの確認から来たときも、未完了セッションの行から直接再開したときも同じである。`ready` なら、まだ実装していないので、`retro` にも `cleanup` にも進まない。その SPEC で `execute`（実装のみ）を起動し、`実装して` の順序を続ける。' 'フェーズへの分割'
+has_text "$rule" '`--request implement` と、実装後の初回 `review` が作った REVIEW を `--start` として渡す' 'フェーズへの分割'
+has_text "$rule" 'フェーズの ASK が無いセッションでは、この規則を使わない。' 'フェーズへの分割'
+for s in '## 手順' '## 未完了セッション'; do
+  has_text "$(section "$mode" "$s")" '「フェーズへの分割」の「仕様のレビューの続き」' "$s"
+done
 has_text "$rule" 'まだ回答の無い `（全体）` の質問があれば、選んだフェーズの質問より先に聞く。' 'フェーズへの分割'
 has_text "$rule" '回答は `in-progress` の全フェーズの ASK に記録し' 'フェーズへの分割'
 has_text "$rule" '一覧の行を選んだときも、題名で依頼されたときも行う' 'フェーズへの分割'
@@ -130,6 +138,23 @@ got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/pick-resume-session.sh
 [[ "$got" == "no open session" ]] || fail "a reviewed spec must not be an open session: [$got]"
 got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/latest-session-file.sh" --slug "$slug1" --kind SPEC)"
 [[ "$got" -ef "$spec" ]] || fail "the ready SPEC must be found by slug: [$got]"
+
+# 仕様のレビューに指摘が残るフェーズは review-open に出る。指摘が解決すると loop-next.sh は
+# retro を返すが、最新の SPEC は ready のままなので、SPEC の status で未実装と分かる
+finding() { # <状態>
+  printf -- '---\nstatus: open\n---\n\n## 指摘事項\n\n### R-001 [high] 仕様の抜け\n- 場所: a:1\n- 問題: x\n- 状態: %s\n' "$1"
+}
+r1="$s/.pistack/sessions/2026-01-01-$slug1-003-REVIEW.md"
+r2="$s/.pistack/sessions/2026-01-01-$slug1-004-REVIEW.md"
+finding open >"$r1"
+got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/list-open-sessions.sh" | cut -f1,2)"
+[[ "$got" == "review-open"$'\t'"$slug1" ]] || fail "a spec review with must-fix must be review-open: [$got]"
+finding fixed >"$r1"
+printf -- '---\nstatus: ok\n---\n\n# レビュー\n' >"$r2"
+got="$(bash "$ROOT/skills/ichy-mode/scripts/loop-next.sh" --request resume --start "$r1" --latest "$r2")"
+[[ "$got" == "next=retro"* ]] || fail "the resolved loop must reach its exit: [$got]"
+got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/latest-session-file.sh" --slug "$slug1" --kind SPEC)"
+grep -qx 'status: ready' "$got" || fail "the latest SPEC must still be ready: [$got]"
 
 # プッシュ済みの確認は、コミットもプッシュもされていない ASK を通さない
 pushed() { # <repo> <リポジトリ相対パス>
