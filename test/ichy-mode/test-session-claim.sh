@@ -267,18 +267,19 @@ cat >"$sig_mv/mv" <<EOF
 "$(command -v mv)" "\$@"
 rc=\$?
 case "\$*" in
-  *.claim) kill -s "\$SIG" "\$PPID" ;;
+  *.claim) printf '%s\n' "\$PPID" >run-pid; kill -s "\$SIG" "\$PPID" ;;
 esac
 exit "\$rc"
 EOF
-# 後始末で claim を消すときに、もう1回シグナルを送る rm の代役。
+# 後始末で claim を消すときに、シグナルを送る rm の代役。
+# rm の親は run のサブシェルなので、宛先は mv の代役かコマンドが run-pid に控えた run の pid にする。
 # SIG_TO=0 では、rm 自身も含むプロセスグループ全体に送る。
 sig_rm="$tmpd/sig-rm"
 mkdir -p "$sig_rm"
 cat >"$sig_rm/rm" <<EOF
 #!/bin/sh
 case "\$*" in
-  *.claim) : >rm-signaled; kill -s "\$SIG" "\${SIG_TO:-\$PPID}" ;;
+  *.claim) : >rm-signaled; kill -s "\$SIG" "\${SIG_TO:-\$(cat run-pid)}" ;;
 esac
 exec "$(command -v rm)" "\$@"
 EOF
@@ -292,6 +293,14 @@ awk '
   prev == "run_on_exit() {" && $0 == "  local ec=$?" { print "  : >exit-signaled; kill -s \"$SIG\" \"$$\"" }
   { prev = $0 }
 ' "$SC" >"$exit_sc"
+# 後始末のサブシェルがシグナルを無視する前に、グループ全体へシグナルを1回だけ送る session-claim.sh のコピー。
+release_sc="$tmpd/sig-release/skills/ichy-mode/scripts/session-claim.sh"
+mkdir -p "${release_sc%/*}"
+ln -s "$ROOT/skills/ichy-cleanup" "$tmpd/sig-release/skills/ichy-cleanup"
+awk '
+  { print }
+  $0 == "run_release() {" { print "  [[ -e release-signaled ]] || { : >release-signaled; kill -s \"$SIG\" 0; }" }
+' "$SC" >"$release_sc"
 
 d="$tmpd/okrun"
 mkdir -p "$d"
@@ -322,6 +331,14 @@ for pair in TERM:143 INT:130; do
   SC="$exit_sc" run_signal "$tmpd/sig-exit-$sig" "$sig" "$want" "" sh -c ': >started'
   [[ -e "$tmpd/sig-exit-$sig/started" ]] || fail "$sig: the command did not run before the exit signal"
   [[ -e "$tmpd/sig-exit-$sig/exit-signaled" ]] || fail "$sig: the signal at exit was not sent"
+  # コマンドが終わり、claim を消している途中で、初めてのシグナルが run だけ、またはグループ全体に届く。
+  run_signal "$tmpd/sig-first-$sig" "$sig" "$want" "$sig_rm:" sh -c 'echo "$PPID" >run-pid'
+  [[ -e "$tmpd/sig-first-$sig/rm-signaled" ]] || fail "$sig: the first signal during release was not sent"
+  SIG_TO=0 run_signal "$tmpd/sig-first-group-$sig" "$sig" "$want" "$sig_rm:" sh -c ': >started'
+  [[ -e "$tmpd/sig-first-group-$sig/rm-signaled" ]] || fail "$sig: the first group signal during release was not sent"
+  # 後始末のサブシェルが、シグナルを無視する前に止まる。
+  SC="$release_sc" run_signal "$tmpd/sig-release-$sig" "$sig" "$want" "" sh -c ': >started'
+  [[ -e "$tmpd/sig-release-$sig/release-signaled" ]] || fail "$sig: the signal before release was not sent"
 done
 
 d="$tmpd/failrun"

@@ -311,14 +311,10 @@ do_release() {
   return "$rc"
 }
 
-run_cleanup() {
-  if [[ -n "${RUN_CHILD:-}" ]]; then
-    kill "$RUN_CHILD" 2>/dev/null || true
-    wait "$RUN_CHILD" 2>/dev/null || true
-    RUN_CHILD=""
-  fi
-  # A second signal must not cut the release short. Commands started from here
-  # on ignore it too.
+# Removes the acquire lock and the claim of this run.
+run_release() {
+  # A signal must not cut the release short. Commands started from here on
+  # ignore it too.
   trap '' INT TERM
   # The signal may have landed while this process held the acquire lock. Only a
   # lock whose meta names this pid is removed.
@@ -330,6 +326,19 @@ run_cleanup() {
     CLAIM_ACQUIRED=0
     do_release || true
   fi
+  return 0
+}
+
+run_cleanup() {
+  if [[ -n "${RUN_CHILD:-}" ]]; then
+    kill "$RUN_CHILD" 2>/dev/null || true
+    wait "$RUN_CHILD" 2>/dev/null || true
+    RUN_CHILD=""
+  fi
+  # The subshell ignores signals while this shell still records them for the
+  # exit status. A signal to the whole process group can kill the subshell
+  # before it ignores them; then the release runs again here.
+  ( run_release ) || run_release
   return 0
 }
 
