@@ -98,19 +98,19 @@ title: "sample"
 EOF
 
 parsed="$(bash "$PARSE" "$tmp/one.md")"
-printf '%s\n' "$parsed" | grep -qF 'id: D-001' || fail "missing D-001"
-printf '%s\n' "$parsed" | grep -qF 'title: 残す決定' || fail "missing title"
-printf '%s\n' "$parsed" | grep -qF '背景: 背景一つ' || fail "missing 背景"
-printf '%s\n' "$parsed" | grep -qF '決定: 決定一つ' || fail "missing 決定"
-printf '%s\n' "$parsed" | grep -qF '理由: 理由一つ' || fail "missing 理由"
-printf '%s\n' "$parsed" | grep -qF '影響: 影響一つ' || fail "missing 影響"
-printf '%s\n' "$parsed" | grep -qF 'id: D-002' || fail "missing D-002"
-printf '%s\n' "$parsed" | grep -qF '決定: 決定二つ: コロンを含む' || fail "value colon was stripped"
-printf '%s\n' "$parsed" | grep -qF '背景: 背景二つ' || fail "reordered field was dropped"
-if printf '%s\n' "$parsed" | grep -qF 'D-009'; then
+grep -qF 'id: D-001' <<<"$parsed" || fail "missing D-001"
+grep -qF 'title: 残す決定' <<<"$parsed" || fail "missing title"
+grep -qF '背景: 背景一つ' <<<"$parsed" || fail "missing 背景"
+grep -qF '決定: 決定一つ' <<<"$parsed" || fail "missing 決定"
+grep -qF '理由: 理由一つ' <<<"$parsed" || fail "missing 理由"
+grep -qF '影響: 影響一つ' <<<"$parsed" || fail "missing 影響"
+grep -qF 'id: D-002' <<<"$parsed" || fail "missing D-002"
+grep -qF '決定: 決定二つ: コロンを含む' <<<"$parsed" || fail "value colon was stripped"
+grep -qF '背景: 背景二つ' <<<"$parsed" || fail "reordered field was dropped"
+if grep -qF 'D-009' <<<"$parsed"; then
   fail "decision outside the section was parsed"
 fi
-if printf '%s\n' "$parsed" | grep -qF 'ここは読まない'; then
+if grep -qF 'ここは読まない' <<<"$parsed"; then
   fail "learn section was parsed"
 fi
 

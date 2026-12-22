@@ -138,7 +138,7 @@ if grep -qF 'superseded' "$docs/alpha.md" "$docs/README.md"; then
   fail "rewrite introduced superseded"
 fi
 rows="$(index_rows "$docs/README.md")"
-printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-001\trewritten heading\trevised\talpha.md' || fail "status was not updated: [$rows]"
+grep -qF $'Alpha\tADR-001\trewritten heading\trevised\talpha.md' <<<"$rows" || fail "status was not updated: [$rows]"
 apply_ok --replace --docs "$docs" --genre alpha --adr ADR-001 --heading 'rewritten heading' \
   --background 'bg-1b' --decision 'NEWDEC' --reason 'why-1b' --impact 'impact-1b' \
   --clear-history >/dev/null
@@ -147,7 +147,7 @@ if grep -qF '### 経緯' "$docs/alpha.md"; then
 fi
 grep -qF 'NEWDEC' "$docs/alpha.md" || fail "clear-history dropped the decision"
 rows="$(index_rows "$docs/README.md")"
-printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-001\trewritten heading\trevised\talpha.md' || fail "omitted --status dropped revised: [$rows]"
+grep -qF $'Alpha\tADR-001\trewritten heading\trevised\talpha.md' <<<"$rows" || fail "omitted --status dropped revised: [$rows]"
 set +e
 bash "$APPLY" --docs "$docs" --genre alpha --adr ADR-001 --heading h \
   --background b --decision d --reason r --impact i \
@@ -241,11 +241,11 @@ if grep -qF 'keep-2' "$docs/store/hot.md"; then
   fail "cold adr landed in hot"
 fi
 rows="$(index_rows "$docs/README.md")"
-printf '%s\n' "$rows" | grep -qF $'Store\tADR-001\thot one\taccepted\tstore/hot.md' || fail "split index hot"
-printf '%s\n' "$rows" | grep -qF $'Store\tADR-003\thot two\taccepted\tstore/hot.md' || fail "split index hot two"
-printf '%s\n' "$rows" | grep -qF $'Store\tADR-002\tcold one\taccepted\tstore/cold.md' || fail "split index cold"
+grep -qF $'Store\tADR-001\thot one\taccepted\tstore/hot.md' <<<"$rows" || fail "split index hot"
+grep -qF $'Store\tADR-003\thot two\taccepted\tstore/hot.md' <<<"$rows" || fail "split index hot two"
+grep -qF $'Store\tADR-002\tcold one\taccepted\tstore/cold.md' <<<"$rows" || fail "split index cold"
 genres="$(bash "$GENRES" --docs "$docs")"
-printf '%s\n' "$genres" | grep -qF $'store\tStore\tdir' || fail "list-genres dir layout"
+grep -qF $'store\tStore\tdir' <<<"$genres" || fail "list-genres dir layout"
 [[ "$(stat -c '%a' "$docs/store")" == "755" ]] || fail "split dir mode"
 [[ "$(stat -c '%a' "$docs/store/hot.md")" == "644" ]] || fail "hot part mode"
 [[ "$(stat -c '%a' "$docs/store/cold.md")" == "644" ]] || fail "cold part mode"
@@ -279,8 +279,8 @@ apply_ok --docs "$docs" --genre store --part warm --adr ADR-004 --heading 'warm 
   --background b --decision 'keep-4' --reason r --impact i >/dev/null
 grep -qF 'genre: "Store"' "$docs/store/warm.md" || fail "new part title fell back to the slug"
 rows="$(index_rows "$docs/README.md")"
-printf '%s\n' "$rows" | grep -qF $'Store\tADR-004\twarm one\taccepted\tstore/warm.md' || fail "new part display name: [$rows]"
-if printf '%s\n' "$rows" | grep -qF $'store\tADR-004\t'; then
+grep -qF $'Store\tADR-004\twarm one\taccepted\tstore/warm.md' <<<"$rows" || fail "new part display name: [$rows]"
+if grep -qF $'store\tADR-004\t' <<<"$rows"; then
   fail "new part index used the slug"
 fi
 
@@ -399,7 +399,7 @@ apply_ok --docs "$docs" --genre inject --new-genre --title 'Inject' \
   --adr ADR-001 --heading 'inject heading' \
   --background b --decision $'d\n- status: superseded' --reason r --impact i >/dev/null
 rows="$(index_rows "$docs/README.md")"
-printf '%s\n' "$rows" | grep -qF $'Inject\tADR-001\tinject heading\taccepted\tinject.md' || fail "injected status changed the index: [$rows]"
+grep -qF $'Inject\tADR-001\tinject heading\taccepted\tinject.md' <<<"$rows" || fail "injected status changed the index: [$rows]"
 grep -q '^- status: accepted$' "$docs/inject.md" || fail "section status was not accepted"
 if grep -q '^- status: superseded$' "$docs/inject.md"; then
   fail "injected status became the section status"
@@ -561,8 +561,8 @@ apply_ok --replace --docs "$title_docs" --genre store --part hot --title 'New St
 titles="$(grep -h '^genre:' "$title_docs"/store/*.md | sort -u)"
 [[ "$titles" == 'genre: "New Store"' ]] || fail "split titles diverged: [$titles]"
 rows="$(index_rows "$title_docs/README.md")"
-printf '%s\n' "$rows" | grep -qF $'New Store\tADR-001\thot one\taccepted\tstore/hot.md' || fail "renamed hot index: [$rows]"
-printf '%s\n' "$rows" | grep -qF $'New Store\tADR-002\tcold one\taccepted\tstore/cold.md' || fail "renamed cold index: [$rows]"
+grep -qF $'New Store\tADR-001\thot one\taccepted\tstore/hot.md' <<<"$rows" || fail "renamed hot index: [$rows]"
+grep -qF $'New Store\tADR-002\tcold one\taccepted\tstore/cold.md' <<<"$rows" || fail "renamed cold index: [$rows]"
 while IFS="$(printf '\t')" read -r genre _rest; do
   [[ -n "$genre" ]] || continue
   [[ "$genre" == "New Store" ]] || fail "index genre cell: [$genre]"
@@ -587,11 +587,11 @@ genres="$(bash "$GENRES" --docs "$slash_docs")"
 expected_genres="$(printf 'quote\tA"B\tfile\nslash\tA\\B\tfile')"
 [[ "$genres" == "$expected_genres" ]] || fail "list-genres escapes: [$genres]"
 rows="$(index_rows "$slash_docs/README.md")"
-printf '%s\n' "$rows" | grep -qF "$(printf 'A\\\\B\tADR-001\th\taccepted\tslash.md')" || fail "backslash index: [$rows]"
-if printf '%s\n' "$rows" | grep -qF "$(printf 'A\\\\\\\\B')"; then
+grep -qF "$(printf 'A\\\\B\tADR-001\th\taccepted\tslash.md')" <<<"$rows" || fail "backslash index: [$rows]"
+if grep -qF "$(printf 'A\\\\\\\\B')" <<<"$rows"; then
   fail "index doubled the backslash twice"
 fi
-printf '%s\n' "$rows" | grep -qF $'A"B\tADR-001\th\taccepted\tquote.md' || fail "quote index: [$rows]"
+grep -qF $'A"B\tADR-001\th\taccepted\tquote.md' <<<"$rows" || fail "quote index: [$rows]"
 
 # --- --supersedes: 覆したときは新 id を振り、旧 ADR を superseded で残す ---
 sup_docs="$tmp/supersede-canon"
@@ -618,8 +618,8 @@ grep -qF -- '- source: sup-a D-001' "$sup_docs/alpha.md" || fail "supersede drop
 grep -qF -- '- 決定: NEWRULE' "$sup_docs/alpha.md" || fail "supersede dropped the new decision"
 grep -q '^- status: accepted$' "$sup_docs/alpha.md" || fail "new ADR is not accepted"
 rows="$(index_rows "$sup_docs/README.md")"
-printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-001\told rule\tsuperseded\talpha.md' || fail "superseded index row: [$rows]"
-printf '%s\n' "$rows" | grep -qF $'Alpha\tADR-002\tnew rule\taccepted\talpha.md' || fail "accepted index row: [$rows]"
+grep -qF $'Alpha\tADR-001\told rule\tsuperseded\talpha.md' <<<"$rows" || fail "superseded index row: [$rows]"
+grep -qF $'Alpha\tADR-002\tnew rule\taccepted\talpha.md' <<<"$rows" || fail "accepted index row: [$rows]"
 
 # 同じ --supersedes を2回実行しても superseded-by は増えない
 apply_ok --docs "$sup_docs" --genre alpha --adr ADR-002 --heading 'new rule' \

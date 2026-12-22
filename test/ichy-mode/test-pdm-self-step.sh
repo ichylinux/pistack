@@ -20,11 +20,11 @@ section() {
 }
 
 has_text() {
-  printf '%s\n' "$1" | grep -qF -- "$2" || fail "$3 should mention: $2"
+  grep -qF -- "$2" <<<"$1" || fail "$3 should mention: $2"
 }
 
 lacks_text() {
-  if printf '%s\n' "$1" | grep -qF -- "$2"; then
+  if grep -qF -- "$2" <<<"$1"; then
     fail "$3 still has: $2"
   fi
 }
@@ -106,8 +106,8 @@ has_text "$avoid" '自分でやるときにコミットまたはプッシュを�
 old_ask='その ASK ファイルだけは PdM が書く。'
 new_ask='序盤ゲートの ASK ファイルは PdM が書く。'
 bad_principles="${principles/$new_ask/$old_ask}"
-printf '%s\n' "$bad_principles" | grep -qF -- "$old_ask" || fail "fixture should contain the old ASK sentence"
-if printf '%s\n' "$bad_principles" | grep -qF -- "$new_ask"; then
+grep -qF -- "$old_ask" <<<"$bad_principles" || fail "fixture should contain the old ASK sentence"
+if grep -qF -- "$new_ask" <<<"$bad_principles"; then
   fail "fixture should drop the corrected ASK sentence"
 fi
 set +e

@@ -158,7 +158,7 @@ printf 'not a symlink\n' >"$ext_link"
 if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
   fail "link.sh should exit 1 when $ext_link exists and is not a symlink"
 fi
-printf '%s' "$out" | grep -qF "skip: $ext_link" || fail "missing skip message: $out"
+grep -qF "skip: $ext_link" <<<"$out" || fail "missing skip message: $out"
 rm -f "$ext_link"
 
 agent_real="$CURSOR_AGENTS_DIR/ichy-execute.md"
@@ -167,7 +167,7 @@ printf 'not a symlink\n' >"$agent_real"
 if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
   fail "link.sh should exit 1 when $agent_real exists and is not a symlink"
 fi
-printf '%s' "$out" | grep -qF "skip: $agent_real" || fail "missing agent skip message: $out"
+grep -qF "skip: $agent_real" <<<"$out" || fail "missing agent skip message: $out"
 rm -f "$agent_real"
 
 claude_agent_real="$CLAUDE_AGENTS_DIR/ichy-review.md"
@@ -176,7 +176,7 @@ printf 'not a symlink\n' >"$claude_agent_real"
 if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
   fail "link.sh should exit 1 when $claude_agent_real exists and is not a symlink"
 fi
-printf '%s' "$out" | grep -qF "skip: $claude_agent_real" || fail "missing claude agent skip message: $out"
+grep -qF "skip: $claude_agent_real" <<<"$out" || fail "missing claude agent skip message: $out"
 rm -f "$claude_agent_real"
 
 # 設定ファイルが無いまま --unlink しても、設定ファイルを作らない
@@ -201,8 +201,8 @@ if ! err="$(PATH="$nonode_bin" CLAUDE_SETTINGS_FILE="$nonode_claude" CURSOR_HOOK
   "$ROOT/scripts/link.sh" 2>&1 >/dev/null)"; then
   fail "link.sh without node should exit 0: $err"
 fi
-printf '%s\n' "$err" | grep -qF "skip: node not found; claude hooks not registered in $nonode_claude" || fail "missing claude node skip: $err"
-printf '%s\n' "$err" | grep -qF "skip: node not found; cursor hooks not registered in $nonode_cursor" || fail "missing cursor node skip: $err"
+grep -qF "skip: node not found; claude hooks not registered in $nonode_claude" <<<"$err" || fail "missing claude node skip: $err"
+grep -qF "skip: node not found; cursor hooks not registered in $nonode_cursor" <<<"$err" || fail "missing cursor node skip: $err"
 [[ "$(printf '%s\n' "$err" | grep -c '^skip: node not found')" == "2" ]] || fail "expected one skip line per host: $err"
 [[ -e "$nonode_claude" ]] && fail "link.sh without node created $nonode_claude"
 [[ -e "$nonode_cursor" ]] && fail "link.sh without node created $nonode_cursor"

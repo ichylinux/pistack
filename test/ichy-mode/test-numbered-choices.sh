@@ -20,18 +20,18 @@ section() {
 }
 
 has_text() {
-  printf '%s\n' "$1" | grep -qF -- "$2" || fail "$3 should mention: $2"
+  grep -qF -- "$2" <<<"$1" || fail "$3 should mention: $2"
 }
 
 lacks_text() {
-  if printf '%s\n' "$1" | grep -qF -- "$2"; then
+  if grep -qF -- "$2" <<<"$1"; then
     fail "$3 still has: $2"
   fi
 }
 
 # 番号付きの項目の形（例: 4. `レビューして`）を禁止する。説明文の言及は対象にしない。
 lacks_item() {
-  if printf '%s\n' "$1" | grep -qE -- "$2"; then
+  if grep -qE -- "$2" <<<"$1"; then
     fail "$3 still has a numbered item matching: $2"
   fi
 }
@@ -182,7 +182,7 @@ fence_n() { # <text> <1-based fence index>
 }
 
 base_example="$(fence_n "$choices" 1)"
-if printf '%s\n' "$base_example" | grep -qF '振り返り'; then
+if grep -qF '振り返り' <<<"$base_example"; then
   fail "0件のときは足さない: 無条件の例に振り返りがある"
 fi
 example_tail="$(fence_n "$choices" 2)"
@@ -193,17 +193,17 @@ example_tail="$(printf '%s\n' "$example_tail" | sed -e '/^$/d')"
 exception='`振り返り` を選んだときはこの限りでない（子を起動し、序盤ゲートは始めず、claim は取得しない）'
 list_has_retro=1
 for row_text in "$resume_row" "$choose_row" "$busy_row" "$noopen_row"; do
-  if ! printf '%s\n' "$row_text" | grep -qF '`振り返り`'; then
+  if ! grep -qF '`振り返り`' <<<"$row_text"; then
     list_has_retro=0
   fi
 done
 rules_have_exception=1
-if ! printf '%s\n' "$steps" | grep -qF -- "$exception"; then
+if ! grep -qF -- "$exception" <<<"$steps"; then
   rules_have_exception=0
 fi
 # 例外の全文は手順1だけにあり、未完了セッションは手順1を指す。
 pointer='`振り返り` の例外は手順の1に従う'
-if ! printf '%s\n' "$pick_sec" | grep -qF -- "$pointer"; then
+if ! grep -qF -- "$pointer" <<<"$pick_sec"; then
   rules_have_exception=0
 fi
 if [[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 0 ]]; then
@@ -218,7 +218,7 @@ require_same_line() { # <text> <rule fragment> <fail label> [<expected>]
   local line want="${4:-$exception}"
   line="$(printf '%s\n' "$1" | grep -F -- "$2" || true)"
   [[ -n "$line" ]] || fail "$3: 規則の行が無い"
-  printf '%s\n' "$line" | grep -qF -- "$want" || fail "$3: 振り返りを選んだときの例外が同じ行に無い"
+  grep -qF -- "$want" <<<"$line" || fail "$3: 振り返りを選んだときの例外が同じ行に無い"
 }
 require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 busy でも子を起動せず'
 require_same_line "$pick_sec" 'choose` は止まる' '未完了セッションの規則 choose は止まる' "$pointer"
@@ -279,15 +279,15 @@ has_text "$pick_sec" 'ASK の行は、保持の有無にかかわらず一覧に
 has_text "$pick_sec" 'この停止の対象ではなく「選択肢の提示」の規則に従う。' 'ASK choose 停止'
 has_text "$steps" 'ASK の行（「選択肢の提示」）は一覧に出している依頼なので、選ばれた行は `実装して` の依頼として扱う。' 'ASK 手順1'
 ask_example="$(fence_n "$choices" 3)"
-printf '%s\n' "$ask_example" | grep -qF '1. タスクメモ「' || fail "ASK の例: 先頭にタスクメモの行が無い"
-printf '%s\n' "$ask_example" | grep -qF '2. review-open foo dirty ' || fail "ASK の例: 再開する1件の番号が ASK 1件分ずれていない"
-printf '%s\n' "$ask_example" | grep -qF '3. spec-pending bar clean ' || fail "ASK の例: 2件目のセッションの番号が ASK 1件分ずれていない"
+grep -qF '1. タスクメモ「' <<<"$ask_example" || fail "ASK の例: 先頭にタスクメモの行が無い"
+grep -qF '2. review-open foo dirty ' <<<"$ask_example" || fail "ASK の例: 再開する1件の番号が ASK 1件分ずれていない"
+grep -qF '3. spec-pending bar clean ' <<<"$ask_example" || fail "ASK の例: 2件目のセッションの番号が ASK 1件分ずれていない"
 
 # ASK が2件のときの例（k=2）と、ASK 1件・振り返りありの末尾（k=1 + 振り返り）
 ask2_example="$(fence_n "$choices" 4)"
-printf '%s\n' "$ask2_example" | grep -qF '2. タスクメモ「' || fail "ASK 2件の例: 2行目の ASK 行が無い"
-printf '%s\n' "$ask2_example" | grep -qF '3. review-open foo dirty ' || fail "ASK 2件の例: 再開する1件の番号が ASK 2件分ずれていない"
-printf '%s\n' "$ask2_example" | grep -qF '4. spec-pending bar clean ' || fail "ASK 2件の例: 2件目のセッションの番号が ASK 2件分ずれていない"
+grep -qF '2. タスクメモ「' <<<"$ask2_example" || fail "ASK 2件の例: 2行目の ASK 行が無い"
+grep -qF '3. review-open foo dirty ' <<<"$ask2_example" || fail "ASK 2件の例: 再開する1件の番号が ASK 2件分ずれていない"
+grep -qF '4. spec-pending bar clean ' <<<"$ask2_example" || fail "ASK 2件の例: 2件目のセッションの番号が ASK 2件分ずれていない"
 ask_tail="$(fence_n "$choices" 5)"
 [[ "$ask_tail" == '4. `振り返り`' ]] || fail "ASK 1件と振り返りの例: 末尾が 4. 振り返り ではない: ${ask_tail}"
 

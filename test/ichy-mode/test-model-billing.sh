@@ -83,7 +83,7 @@ done
 script_known="$(sed -n 's/^KNOWN_SUBSCRIPTIONS="\(.*\)"$/\1/p' "$S" | tr ' ' '\n' | sort)"
 test_known="$(printf '%s\n' $known | sort)"
 [[ "$script_known" == "$test_known" ]] || fail "the script's known table differs from the test's"
-if printf '%s\n' "$script_known" | grep -qxF commandcode; then
+if grep -qxF commandcode <<<"$script_known"; then
   fail "commandcode must not be in the known table"
 fi
 # 前方一致や部分一致で表に当たらない

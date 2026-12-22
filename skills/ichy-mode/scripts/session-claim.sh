@@ -8,7 +8,8 @@
 #
 # Claims are <cwd>/.pistack/claims/<slug>.claim. acquire prints that path.
 # A held claim prints busy lines and exits non-zero unless --steal or
-# ICHY_SESSION_STEAL=1. run releases on exit, INT, and TERM.
+# ICHY_SESSION_STEAL=1. run releases on exit, INT, and TERM, also while it is
+# still acquiring.
 set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/claim.sh"
@@ -179,6 +180,8 @@ write_new_claim() {
   if [[ -L "$CLAIM_PATH" || -e "$CLAIM_PATH" ]]; then
     rm -f -- "$CLAIM_PATH"
   fi
+  # Set before the write, so a signal right after it still releases the claim.
+  CLAIM_ACQUIRED=1
   claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$now" "$now" "0"
 }
 
@@ -193,6 +196,7 @@ refresh_own_claim() {
   [[ -n "$agent" ]] || agent="$CLAIM_PID"
   started="$CLAIM_STARTED"
   [[ "$started" =~ ^[0-9]+$ ]] || started="$now"
+  CLAIM_ACQUIRED=1
   claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$started" "$now" "0"
 }
 
@@ -241,10 +245,8 @@ do_acquire() {
   do_acquire_locked
   rc=$?
   set -e
+  [[ "$rc" -eq 0 ]] || CLAIM_ACQUIRED=0
   claim_mutex_release || true
-  if [[ "$rc" -eq 0 ]]; then
-    CLAIM_ACQUIRED=1
-  fi
   return "$rc"
 }
 
@@ -314,6 +316,15 @@ run_cleanup() {
     wait "$RUN_CHILD" 2>/dev/null || true
     RUN_CHILD=""
   fi
+  # A second signal must not cut the release short. Commands started from here
+  # on ignore it too.
+  trap '' INT TERM
+  # The signal may have landed while this process held the acquire lock. Only a
+  # lock whose meta names this pid is removed.
+  if [[ -n "$CLAIMS" ]]; then
+    CLAIM_MUTEX="$CLAIMS/.acquire-${SLUG}.lock"
+    claim_mutex_release || true
+  fi
   if [[ "${CLAIM_ACQUIRED:-0}" -eq 1 ]]; then
     CLAIM_ACQUIRED=0
     do_release || true
@@ -323,11 +334,16 @@ run_cleanup() {
 
 run_on_exit() {
   local ec=$?
+  # A signal here only ends the wait for the command; the release still runs.
+  trap ':' INT TERM
   trap - EXIT
-  trap - INT
-  trap - TERM
   run_cleanup || true
   exit "$ec"
+}
+
+run_on_signal() { # <exit status>
+  trap ':' INT TERM
+  exit "$1"
 }
 
 case "$MODE" in
@@ -342,10 +358,11 @@ case "$MODE" in
     do_release || exit 1
     ;;
   run)
-    do_acquire || exit 1
+    # Set before acquiring: a signal in between would leave the claim behind.
     trap 'run_on_exit' EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    trap 'run_on_signal 130' INT
+    trap 'run_on_signal 143' TERM
+    do_acquire || exit 1
     set +e
     "$@" &
     RUN_CHILD=$!

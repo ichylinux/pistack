@@ -26,7 +26,7 @@ has "$adr" '## ADR-002 README の英語版を同期する規則は README に書
 [[ "$(grep -c '^## ADR-' "$adr")" -eq 2 ]] || fail "expected two ADRs in skill-add.md"
 adr001="$(awk 'BEGIN { p=0 } /^## ADR-001 / { p=1; print; next } /^## / { if (p) exit } p { print }' "$adr")"
 [[ -n "$adr001" ]] || fail "missing ADR-001 section"
-if printf '%s\n' "$adr001" | grep -qF -- '- source:'; then
+if grep -qF -- '- source:' <<<"$adr001"; then
   fail "ADR-001 must not record a source"
 fi
 en_readme="README.en.md"
@@ -77,7 +77,7 @@ gap="$(awk '
   seen { print }
   END { if (!found) exit 2 }
 ' "$readme")" || fail "license does not follow the session-flow diagram"
-if printf '%s\n' "$gap" | grep -q '[^[:space:]]'; then
+if grep -q '[^[:space:]]' <<<"$gap"; then
   fail "text remains between the session-flow diagram and the license"
 fi
 

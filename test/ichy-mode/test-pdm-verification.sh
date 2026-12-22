@@ -21,7 +21,7 @@ section() {
 }
 
 has_text() {
-  printf '%s\n' "$1" | grep -qF -- "$2" || fail "$3 should mention: $2"
+  grep -qF -- "$2" <<<"$1" || fail "$3 should mention: $2"
 }
 
 skill="skills/ichy-mode/SKILL.md"
@@ -47,7 +47,7 @@ has_text "$report" 'テストと検証の結果は、そのステップの子の
 
 # 崩したコピー: 担当者の文を PdM が実行してよいに置き換えると、同じ断言で exit 1 になる。
 bad_steps="${steps/"$owner"/PdM がテストと検証コマンドを実行してよい。}"
-printf '%s\n' "$bad_steps" | grep -qF -- "$owner" && fail "fixture should drop the owner sentence"
+grep -qF -- "$owner" <<<"$bad_steps" && fail "fixture should drop the owner sentence"
 set +e
 (
   has_text "$bad_steps" "$owner" '手順'

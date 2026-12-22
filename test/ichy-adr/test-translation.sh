@@ -67,18 +67,18 @@ bash "$REC" --docs "$docs" --root "$repo" --file store/cold.md
 bash "$REC" --docs "$docs" --root "$repo" --file store/hot.md
 printf '## ADR-001 hot changed\n' >"$docs/store/hot.md"
 list_out="$(bash "$LIST" --docs "$docs" --root "$repo")"
-printf '%s\n' "$list_out" | grep -qxF 'store/hot.md' || fail "changed part was not listed"
-if printf '%s\n' "$list_out" | grep -qxF 'store/cold.md'; then
+grep -qxF 'store/hot.md' <<<"$list_out" || fail "changed part was not listed"
+if grep -qxF 'store/cold.md' <<<"$list_out"; then
   fail "unchanged part was listed"
 fi
-if printf '%s\n' "$list_out" | grep -qxF 'README.md'; then
+if grep -qxF 'README.md' <<<"$list_out"; then
   fail "README was listed"
 fi
 if printf '%s\n' "$list_out" | grep -F 'en/' >/dev/null; then
   fail "a translation file was listed"
 fi
 # beta.md is still changed from the earlier edit and remains a target.
-printf '%s\n' "$list_out" | grep -qxF 'beta.md' || fail "earlier change disappeared"
+grep -qxF 'beta.md' <<<"$list_out" || fail "earlier change disappeared"
 
 bare="$tmp/bare"
 bare_docs="$bare/.pistack/adr"

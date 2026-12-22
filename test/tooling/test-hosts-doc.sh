@@ -61,7 +61,7 @@ need '| `retro` | `techlead` | `ichy-retrospective` |' 'the retro worker row'
 need '| `cleanup` | `staff` | `ichy-cleanup` |' 'the cleanup worker row'
 model_res="$(awk '/^## モデル解決の優先順/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
 [[ -n "$model_res" ]] || fail "shared/hosts.md is missing the model-resolution section"
-printf '%s\n' "$model_res" | grep -qF '`cleanup` は `staff`' ||
+grep -qF '`cleanup` は `staff`' <<<"$model_res" ||
   fail "model resolution must map cleanup to staff"
 # grep -q は一致した時点で終了する。pipefail だと書き手の SIGPIPE が失敗になる。
 if ! grep -F '| `subagent_type` |' "$DOC" | grep -F 'ichy-retrospective' >/dev/null; then
@@ -69,7 +69,7 @@ if ! grep -F '| `subagent_type` |' "$DOC" | grep -F 'ichy-retrospective' >/dev/n
 fi
 child_spawn="$(awk '/^## 子の起動方法/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
 [[ -n "$child_spawn" ]] || fail "shared/hosts.md is missing the child-spawn section"
-printf '%s\n' "$child_spawn" | grep -qF 'ichy-retrospective' ||
+grep -qF 'ichy-retrospective' <<<"$child_spawn" ||
   fail "the child-spawn section must name ichy-retrospective"
 
 # 一覧表: pi / Cursor / Claude Code の3列がヘッダにあり、必須項目の行がすべて埋まっている。
@@ -225,25 +225,25 @@ check_spawn_section() { # <file>
   local s
   s="$(spawn_section "$1")"
   [[ -n "$s" ]] || { echo "missing the PdM spawn section" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qF -- 'dispatch.sh' || { echo "the spawn section must send pi to dispatch.sh" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qE '^[[:space:]]*-[[:space:]]*`pi`' || { echo "the spawn section needs a pi line" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qE '^[[:space:]]*-[[:space:]]*`cursor`' || { echo "the spawn section needs a cursor line" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qE '^[[:space:]]*-[[:space:]]*`claude`' || { echo "the spawn section needs a claude line" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qF -- 'ICHY_MODE_CURSOR_MODEL' || { echo "the spawn section must name ICHY_MODE_CURSOR_MODEL" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qF -- 'ICHY_MODE_CLAUDE_MODEL' || { echo "the spawn section must name ICHY_MODE_CLAUDE_MODEL" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qF -- 'Agent' || { echo "the spawn section must name the claude Agent tool" >&2; return 1; }
-  printf '%s\n' "$s" | grep -qF -- 'ichy-retrospective' || { echo "the spawn section must name ichy-retrospective" >&2; return 1; }
+  grep -qF -- 'dispatch.sh' <<<"$s" || { echo "the spawn section must send pi to dispatch.sh" >&2; return 1; }
+  grep -qE '^[[:space:]]*-[[:space:]]*`pi`' <<<"$s" || { echo "the spawn section needs a pi line" >&2; return 1; }
+  grep -qE '^[[:space:]]*-[[:space:]]*`cursor`' <<<"$s" || { echo "the spawn section needs a cursor line" >&2; return 1; }
+  grep -qE '^[[:space:]]*-[[:space:]]*`claude`' <<<"$s" || { echo "the spawn section needs a claude line" >&2; return 1; }
+  grep -qF -- 'ICHY_MODE_CURSOR_MODEL' <<<"$s" || { echo "the spawn section must name ICHY_MODE_CURSOR_MODEL" >&2; return 1; }
+  grep -qF -- 'ICHY_MODE_CLAUDE_MODEL' <<<"$s" || { echo "the spawn section must name ICHY_MODE_CLAUDE_MODEL" >&2; return 1; }
+  grep -qF -- 'Agent' <<<"$s" || { echo "the spawn section must name the claude Agent tool" >&2; return 1; }
+  grep -qF -- 'ichy-retrospective' <<<"$s" || { echo "the spawn section must name ichy-retrospective" >&2; return 1; }
   # pi の行は明示 env から書き、[pi] と親の PI_* を続ける（cursor / claude の行と揃える）。
   local pi_line
   pi_line="$(printf '%s\n' "$s" | grep -E '^[[:space:]]*-[[:space:]]*`pi`')"
-  printf '%s\n' "$pi_line" | grep -qF -- 'ICHY_MODE_PROVIDER' || { echo "the pi line must list ICHY_MODE_PROVIDER" >&2; return 1; }
-  printf '%s\n' "$pi_line" | grep -qF -- 'PI_' || { echo "the pi line must fall back to the parent PI_*" >&2; return 1; }
+  grep -qF -- 'ICHY_MODE_PROVIDER' <<<"$pi_line" || { echo "the pi line must list ICHY_MODE_PROVIDER" >&2; return 1; }
+  grep -qF -- 'PI_' <<<"$pi_line" || { echo "the pi line must fall back to the parent PI_*" >&2; return 1; }
   # 環境不足の規則はツール欠如を含み、pi には掛からないと書く。
   local shortage
   shortage="$(printf '%s\n' "$s" | grep -F -- '環境不足')"
   [[ -n "$shortage" ]] || { echo "the spawn section must say when to report 環境不足" >&2; return 1; }
-  printf '%s\n' "$shortage" | grep -qF -- 'ツール' || { echo "the 環境不足 rule must cover a missing tool (Task / Agent)" >&2; return 1; }
-  printf '%s\n' "$shortage" | grep -qF -- 'pi' || { echo "the 環境不足 rule must say it does not apply to pi" >&2; return 1; }
+  grep -qF -- 'ツール' <<<"$shortage" || { echo "the 環境不足 rule must cover a missing tool (Task / Agent)" >&2; return 1; }
+  grep -qF -- 'pi' <<<"$shortage" || { echo "the 環境不足 rule must say it does not apply to pi" >&2; return 1; }
   return 0
 }
 

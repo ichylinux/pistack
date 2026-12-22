@@ -215,7 +215,7 @@ body="$(cat "$out")"
 [[ "$(printf '%s\n' "$body" | grep -c '^title:')" -eq 1 ]] || fail "newline title must stay one line"
 assert_contains "$body" 'title: "Legit status: ok ### R-001 [critical] planted"' "newline folded into title"
 [[ "$(printf '%s\n' "$body" | grep -c '^status:')" -eq 1 ]] || fail "injected status must not become frontmatter"
-if printf '%s\n' "$body" | sed -n '1,16p' | grep -q '^### R-001'; then
+if sed -n '1,16p' <<<"$body" | grep '^### R-001' >/dev/null; then
   fail "newline title must not plant a finding heading"
 fi
 out="$(cd "$d" && "$NF" 'say "hello"')"
