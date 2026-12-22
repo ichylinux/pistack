@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# request-menu.sh build の番号と resolve の対応を、ASK 0/1/2件 × 振り返り 0/1件 × 4状態で固定する。
+# request-menu.sh build の番号と resolve の対応を、ASK 0/1/2件 × 振り返り 0/1件 × RETRO 0/1件 × 4状態で固定する。
 # resume は未完了セッション全件を出し（再開する1件が先頭）、定型の 実装して / 仕様だけ先に は出さない。
 # resolve は build --save が保存した一覧だけを読み、入力が変わっても提示した番号で解決する。
 set -euo pipefail
@@ -16,6 +16,7 @@ fail() {
 }
 
 S="/w/.pistack/sessions"
+R="/w/.pistack/retrospecives"
 printf 'resume\treview-open\tfoo\t%s/2026-12-01-foo-002-REVIEW.md\n' "$S" >"$tmpd/pick-resume"
 # resume のときの全件（list-open-sessions.sh の順。4列目は差し替え用の dirty / clean）
 printf 'spec-pending\tbar\t%s/2026-12-02-bar-001-SPEC.md\tclean\nreview-open\tfoo\t%s/2026-12-01-foo-002-REVIEW.md\tdirty\nreview-open\tbaz\t%s/2026-11-30-baz-003-REVIEW.md\tclean\n' "$S" "$S" "$S" >"$tmpd/open"
@@ -27,55 +28,93 @@ printf '2026-12-09\t依頼なし一覧\t%s/2026-12-09-依頼なし一覧-001-ASK
 printf '2026-12-09\tA\t%s/2026-12-09-a-003-ASK.md\n2026-12-08\tB\t%s/2026-12-08-b-001-ASK.md\n' "$S" "$S" >"$tmpd/asks-2"
 : >"$tmpd/retro-0"
 printf 'TARGET\tdone\t%s/2026-11-01-done-001-SPEC.md\nASK\tdone\t%s/2026-11-01-done-002-ASK.md\n' "$S" "$S" >"$tmpd/retro-1"
+: >"$tmpd/retros-0"
+printf '%s/2026-11-01-done-RETRO.md\n' "$R" >"$tmpd/retros-1"
+printf '%s/2026-11-01-done-RETRO.md\n%s/2026-11-02-two-RETRO.md\n' "$R" "$R" >"$tmpd/retros-2"
+printf '   \n\t\n' >"$tmpd/retros-blank"
 
-menu() { # <cmd> <state> <k> <r> [args...]
-  local cmd="$1" st="$2" k="$3" r="$4"
+menu() { # <cmd> <state> <k> <r> [args...] (env A=0|1|2|blank controls --retros-out, default 0)
+  local cmd="$1" st="$2" k="$3" r="$4" a="${A:-0}"
   shift 4
   if [[ "$cmd" == "resolve" ]]; then
     bash "$RM" build --pick-out "$tmpd/pick-$st" --asks-out "$tmpd/asks-$k" --retro-out "$tmpd/retro-$r" \
-      --open-out "$tmpd/open" --save "$tmpd/saved" >/dev/null
+      --retros-out "$tmpd/retros-$a" --open-out "$tmpd/open" --save "$tmpd/saved" >/dev/null
     bash "$RM" resolve "$@" --from "$tmpd/saved"
     return
   fi
   bash "$RM" "$cmd" --pick-out "$tmpd/pick-$st" --asks-out "$tmpd/asks-$k" --retro-out "$tmpd/retro-$r" \
-    --open-out "$tmpd/open" "$@"
+    --retros-out "$tmpd/retros-$a" --open-out "$tmpd/open" "$@"
 }
 kinds() { menu build "$@" | sed '1d' | cut -f1,2 | tr '\t\n' ':,'; }
 
+# AC-001 [unit]: ASK 0/1/2 × 振り返り 0/1 × 残っている RETRO 0/1 × 4状態の全48通り
 for k in 0 1 2; do
   ask=""
   for ((i = 1; i <= k; i++)); do ask="${ask}$i:ask,"; done
   for r in 0 1; do
-    # resume: 未完了セッション全件。再開する1件が先頭。定型の 実装して / 仕様だけ先に は出さない
-    want="$ask"
-    n=$k
-    want="${want}$((n + 1)):resume,$((n + 2)):session,$((n + 3)):session,"
-    [[ "$r" -eq 0 ]] || want="${want}$((n + 4)):retro,"
-    got="$(kinds resume "$k" "$r")"
-    [[ "$got" == "$want" ]] || fail "resume k=$k r=$r: $got (want $want)"
-    [[ "$(menu build resume "$k" "$r" | head -1)" == "state=resume" ]] || fail "resume state line"
-    # choose
-    want="${ask}$((n + 1)):session,$((n + 2)):session,"
-    [[ "$r" -eq 0 ]] || want="${want}$((n + 3)):retro,"
-    got="$(kinds choose "$k" "$r")"
-    [[ "$got" == "$want" ]] || fail "choose k=$k r=$r: $got (want $want)"
-    # busy
-    want="${ask}$((n + 1)):other-request,$((n + 2)):wait,"
-    [[ "$r" -eq 0 ]] || want="${want}$((n + 3)):retro,"
-    got="$(kinds busy "$k" "$r")"
-    [[ "$got" == "$want" ]] || fail "busy k=$k r=$r: $got (want $want)"
-    # no open session
-    want="$ask"
-    [[ "$r" -eq 0 ]] || want="${want}$((n + 1)):retro,"
-    if [[ -z "$want" ]]; then
-      out="$(menu build none "$k" "$r")"
-      [[ "$out" == $'state=no open session\nprompt=free-text' ]] || fail "empty no-open-session menu ($out)"
-    else
-      got="$(kinds none "$k" "$r")"
-      [[ "$got" == "$want" ]] || fail "none k=$k r=$r: $got (want $want)"
-    fi
+    for a in 0 1; do
+      # resume: 未完了セッション全件。再開する1件が先頭。定型の 実装して / 仕様だけ先に は出さない
+      want="$ask"
+      n=$((k + 3))
+      want="${want}$((k + 1)):resume,$((k + 2)):session,$((k + 3)):session,"
+      if [[ "$r" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:retro,"; fi
+      if [[ "$a" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:adr,"; fi
+      got="$(A="$a" kinds resume "$k" "$r")"
+      [[ "$got" == "$want" ]] || fail "resume k=$k r=$r a=$a: $got (want $want)"
+      [[ "$(A="$a" menu build resume "$k" "$r" | head -1)" == "state=resume" ]] || fail "resume state line"
+      # choose
+      n=$((k + 2))
+      want="${ask}$((k + 1)):session,$((k + 2)):session,"
+      if [[ "$r" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:retro,"; fi
+      if [[ "$a" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:adr,"; fi
+      got="$(A="$a" kinds choose "$k" "$r")"
+      [[ "$got" == "$want" ]] || fail "choose k=$k r=$r a=$a: $got (want $want)"
+      # busy
+      n=$((k + 2))
+      want="${ask}$((k + 1)):other-request,$((k + 2)):wait,"
+      if [[ "$r" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:retro,"; fi
+      if [[ "$a" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:adr,"; fi
+      got="$(A="$a" kinds busy "$k" "$r")"
+      [[ "$got" == "$want" ]] || fail "busy k=$k r=$r a=$a: $got (want $want)"
+      # no open session
+      n=$k
+      want="$ask"
+      if [[ "$r" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:retro,"; fi
+      if [[ "$a" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:adr,"; fi
+      if [[ -z "$want" ]]; then
+        out="$(A="$a" menu build none "$k" "$r")"
+        [[ "$out" == $'state=no open session\nprompt=free-text' ]] || fail "empty no-open-session menu ($out)"
+      else
+        got="$(A="$a" kinds none "$k" "$r")"
+        [[ "$got" == "$want" ]] || fail "none k=$k r=$r a=$a: $got (want $want)"
+      fi
+    done
+    # 全状態で a=0 の先行行（全5列）が変わらず、a=1 で末尾に <n>\tadr\tADRにまとめる\t\t だけが1行追加されること
+    for st in resume choose busy none; do
+      out0="$(A=0 menu build "$st" "$k" "$r")"
+      out1="$(A=1 menu build "$st" "$k" "$r")"
+      if [[ "$st" == "none" && "$k" -eq 0 && "$r" -eq 0 ]]; then
+        [[ "$out0" == $'state=no open session\nprompt=free-text' ]] || fail "none 0/0/0 full ($out0)"
+        [[ "$out1" == $'state=no open session\n1\tadr\tADRにまとめる\t\t' ]] || fail "none 0/0/1 full ($out1)"
+      else
+        prev_n="$(printf '%s\n' "$out0" | sed '1d' | wc -l)"
+        prev_n="${prev_n//[[:space:]]/}"
+        next_n=$((prev_n + 1))
+        [[ "$out1" == "${out0}"$'\n'"${next_n}"$'\tadr\tADRにまとめる\t\t' ]] ||
+          fail "$st k=$k r=$r full rows changed ($out1 vs $out0)"
+      fi
+    done
   done
 done
+
+# AC-001 [unit]: RETRO が複数行でも adr 行は末尾に1行だけ出て、空白のみは0件扱い
+out="$(A=2 menu build none 0 0)"
+[[ "$out" == $'state=no open session\n1\tadr\tADRにまとめる\t\t' ]] || fail "multiple retros still add one adr row ($out)"
+out="$(A=blank menu build none 0 0)"
+[[ "$out" == $'state=no open session\nprompt=free-text' ]] || fail "blank retros-out adds no adr row ($out)"
+tail_two="$(A=1 menu build choose 0 1 | tail -2)"
+[[ "$tail_two" == $'3\tretro\t振り返り\t\t\n4\tadr\tADRにまとめる\t\t' ]] ||
+  fail "adr row follows retro row ($tail_two)"
 
 # resume・k=1・振り返りありで 2 は再開する1件、3 と 4 は他のセッション（一覧の順）、5 が振り返り
 out="$(menu resolve resume 1 1 --answer 3)"
@@ -109,6 +148,32 @@ out="$(menu resolve choose 2 1 --answer "$S/2026-12-02-bar-001-SPEC.md")"
 [[ "$out" == $'kind=session\tslug=bar\tpath='* ]] || fail "choose by path ($out)"
 out="$(menu resolve choose 0 0 --answer 振り返り)"
 [[ "$out" == $'kind=retro\tslug=\tpath=' ]] || fail "振り返り by text wins ($out)"
+# AC-003 [unit]: ADRにまとめる の番号解決・自由記述解決（全状態・前後空白・空一覧・choose の競合優先）
+out="$(A=1 menu resolve resume 1 1 --answer 6)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "6 is adr in resume k=1 r=1 a=1 ($out)"
+out="$(A=1 menu resolve resume 1 0 --answer 5)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "5 is adr in resume k=1 r=0 a=1 ($out)"
+out="$(A=1 menu resolve choose 0 1 --answer 4)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "4 is adr in choose k=0 r=1 a=1 ($out)"
+out="$(A=1 menu resolve busy 0 0 --answer 3)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "3 is adr in busy k=0 r=0 a=1 ($out)"
+out="$(A=1 menu resolve busy 0 1 --answer 4)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "4 is adr in busy k=0 r=1 a=1 ($out)"
+out="$(A=1 menu resolve none 0 0 --answer 1)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "1 is adr in none k=0 r=0 a=1 ($out)"
+out="$(menu resolve choose 0 0 --answer ADRにまとめる)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "ADRにまとめる by text wins in choose ($out)"
+out="$(menu resolve choose 0 0 --answer '  ADRにまとめる  ')"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "trimmed ADRにまとめる by text in choose ($out)"
+out="$(menu resolve resume 0 0 --answer '  ADRにまとめる  ')"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "trimmed ADRにまとめる by text in resume ($out)"
+out="$(menu resolve busy 0 0 --answer ADRにまとめる)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "ADRにまとめる by text in busy ($out)"
+printf 'choose\nreview-open\tADRにまとめる\t%s/2026-12-01-ADRにまとめる-001-REVIEW.md\tdirty\n' "$S" >"$tmpd/pick-choose-adrslug"
+bash "$RM" build --pick-out "$tmpd/pick-choose-adrslug" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" \
+  --retros-out "$tmpd/retros-0" --save "$tmpd/saved-adrslug" >/dev/null
+out="$(bash "$RM" resolve --answer ADRにまとめる --from "$tmpd/saved-adrslug")"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "ADRにまとめる text beats session slug in choose ($out)"
 set +e
 out="$(menu resolve choose 2 1 --answer a)"
 ec=$?
@@ -126,22 +191,30 @@ out="$(menu resolve busy 0 1 --answer 2)"
 [[ "$out" == $'kind=wait\tslug=\tpath=' ]] || fail "busy 2 is wait ($out)"
 
 # build --save は stdout と同じ一覧を保存する
-out="$(bash "$RM" build --pick-out "$tmpd/pick-resume" --asks-out "$tmpd/asks-1" --retro-out "$tmpd/retro-1" --open-out "$tmpd/open" --save "$tmpd/shown")"
+out="$(bash "$RM" build --pick-out "$tmpd/pick-resume" --asks-out "$tmpd/asks-1" --retro-out "$tmpd/retro-1" --retros-out "$tmpd/retros-1" --open-out "$tmpd/open" --save "$tmpd/shown")"
 [[ "$out" == "$(cat "$tmpd/shown")" ]] || fail "build --save writes the shown list"
-# 提示したあとで ASK が閉じても（k=1 → k=0）、resolve は提示した一覧で解決する
+# 提示したあとで ASK や RETRO が消えても、resolve は提示した一覧で解決する
 : >"$tmpd/asks-1"
+: >"$tmpd/retros-1"
 out="$(bash "$RM" resolve --answer 4 --from "$tmpd/shown")"
 [[ "$out" == $'kind=session\tslug=baz\tpath='"$S/2026-11-30-baz-003-REVIEW.md" ]] || fail "4 stays the baz session after the inputs change ($out)"
+out="$(bash "$RM" resolve --answer 6 --from "$tmpd/shown")"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "6 stays the shown adr row after retros vanish ($out)"
 out="$(bash "$RM" resolve --answer 1 --from "$tmpd/shown")"
 [[ "$out" == $'kind=ask\tslug=依頼なし一覧\tpath='"$S/2026-12-09-依頼なし一覧-001-ASK.md" ]] || fail "1 stays the shown ASK row ($out)"
 printf '2026-12-09\t依頼なし一覧\t%s/2026-12-09-依頼なし一覧-001-ASK.md\n' "$S" >"$tmpd/asks-1"
-# 行の無い一覧を保存したときは、番号は出し直し、自由記述は依頼
-bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --save "$tmpd/empty" >/dev/null
+printf '%s/2026-11-01-done-RETRO.md\n' "$R" >"$tmpd/retros-1"
+# 行の無い一覧を保存したときは、番号は出し直し、ADRにまとめる は adr、その他の自由記述は依頼
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/retros-0" --save "$tmpd/empty" >/dev/null
 set +e
 out="$(bash "$RM" resolve --answer 1 --from "$tmpd/empty")"
 ec=$?
 set -e
 [[ "$ec" -eq 1 && "$out" == reprompt ]] || fail "a number on an empty saved list reprompts ($ec $out)"
+out="$(bash "$RM" resolve --answer ADRにまとめる --from "$tmpd/empty")"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "ADRにまとめる on an empty saved list ($out)"
+out="$(bash "$RM" resolve --answer $'\t ADRにまとめる \t' --from "$tmpd/empty")"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "trimmed ADRにまとめる on an empty saved list ($out)"
 out="$(bash "$RM" resolve --answer "x を直して" --from "$tmpd/empty")"
 [[ "$out" == $'kind=free-text\tslug=\tpath=' ]] || fail "free text on an empty saved list ($out)"
 # 保存ファイルが無い、--from が無い、入力オプションを resolve に渡す: usage エラー
@@ -154,6 +227,12 @@ bash "$RM" resolve --answer 1 --from "$tmpd/shown" --asks-out "$tmpd/asks-0" >/d
 ec3=$?
 bash "$RM" resolve --answer 1 --from "$tmpd/shown" --open-out "$tmpd/open" >/dev/null 2>&1
 ec5=$?
+bash "$RM" resolve --answer 1 --from "$tmpd/shown" --retros-out "$tmpd/retros-0" >/dev/null 2>&1
+ec6=$?
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/no-such-retros" >/dev/null 2>&1
+ec7=$?
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "" >/dev/null 2>&1
+ec8=$?
 printf 'not a list\n' >"$tmpd/bad"
 bash "$RM" resolve --answer 1 --from "$tmpd/bad" >/dev/null 2>&1
 ec4=$?
@@ -163,6 +242,9 @@ set -e
 [[ "$ec3" -eq 2 ]] || fail "resolve does not take input options ($ec3)"
 [[ "$ec4" -eq 3 ]] || fail "a file that is not a saved list exits 3 ($ec4)"
 [[ "$ec5" -eq 2 ]] || fail "resolve does not take --open-out ($ec5)"
+[[ "$ec6" -eq 2 ]] || fail "resolve does not take --retros-out ($ec6)"
+[[ "$ec7" -eq 3 ]] || fail "build with unreadable --retros-out exits 3 ($ec7)"
+[[ "$ec8" -eq 3 ]] || fail "build with empty --retros-out exits 3 ($ec8)"
 
 # 実スクリプトでの統合: 未完了なし・ASK 1件
 w="$tmpd/real"
@@ -280,6 +362,64 @@ want="$want"$'\n'"2"$'\t'"session"$'\t'"review-open bb clean"$'\t'"bb"$'\t'"$w3/
 pick="$(cd "$w3" && bash "$ROOT/skills/ichy-cleanup/scripts/pick-resume-session.sh")"
 [[ "$pick" == $'resume\tspec-pending\taa\t'"$w3/.pistack/sessions/2026-12-01-aa-001-SPEC.md" ]] ||
   fail "pick agrees with the list ($pick)"
+
+# AC-002 [integration]: 実スクリプトの list-retros.sh 連携（retrospecives 不在・空ディレクトリ・RETRO 1件・symlink 時は adr 行だけ省略）
+w4="$tmpd/real4"
+mkdir -p "$w4/.pistack/sessions"
+(cd "$w4" && git init -q)
+out="$(cd "$w4" && bash "$RM" build)"
+[[ "$out" == $'state=no open session\nprompt=free-text' ]] ||
+  fail "integration missing retrospecives dir ($out)"
+mkdir -p "$w4/.pistack/retrospecives"
+out="$(cd "$w4" && bash "$RM" build)"
+[[ "$out" == $'state=no open session\nprompt=free-text' ]] ||
+  fail "integration empty retrospecives dir ($out)"
+printf '# RETRO\n' >"$w4/.pistack/retrospecives/2026-12-10-sample-RETRO.md"
+out="$(cd "$w4" && bash "$RM" build --save "$tmpd/real4-shown")"
+[[ "$out" == $'state=no open session\n1\tadr\tADRにまとめる\t\t' ]] ||
+  fail "integration 1 retro adds adr row ($out)"
+out="$(cd "$w4" && bash "$RM" resolve --answer 1 --from "$tmpd/real4-shown")"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] ||
+  fail "integration resolve adr row ($out)"
+ln -s "$w4/.pistack/retrospecives/2026-12-10-sample-RETRO.md" "$w4/.pistack/retrospecives/2026-12-11-sym-RETRO.md"
+out_sym="$(cd "$w4" && bash "$RM" build --save "$tmpd/real4-sym-save" 2>"$tmpd/real4-sym.err")"
+[[ "$out_sym" == $'state=no open session\nprompt=free-text' ]] ||
+  fail "integration symlink retro must omit adr row and exit 0 ($out_sym)"
+[[ "$(cat "$tmpd/real4-sym-save")" == "$out_sym" ]] ||
+  fail "integration symlink retro must still write --save"
+grep -qF 'refusing symlink' "$tmpd/real4-sym.err" ||
+  fail "integration symlink retro must keep list-retros stderr ($(cat "$tmpd/real4-sym.err"))"
+
+# .pistack 自体が symlink のリポジトリでも一覧全体は失敗せず、他行は出したまま adr 行だけを省く
+ext_pistack="$tmpd/ext-pistack"
+mkdir -p "$ext_pistack/sessions"
+w5="$tmpd/real5"
+mkdir -p "$w5"
+(cd "$w5" && git init -q)
+ln -s "$ext_pistack" "$w5/.pistack"
+out_p0="$(cd "$w5" && bash "$RM" build 2>"$tmpd/real5-empty.err")"
+[[ "$out_p0" == $'state=no open session\nprompt=free-text' ]] ||
+  fail "integration symlink .pistack with no retro must exit 0 ($out_p0)"
+grep -qF 'refusing symlink' "$tmpd/real5-empty.err" ||
+  fail "integration symlink .pistack must keep list-retros stderr ($(cat "$tmpd/real5-empty.err"))"
+mkdir -p "$ext_pistack/retrospecives"
+printf '# RETRO\n' >"$ext_pistack/retrospecives/2026-12-10-sample-RETRO.md"
+cat >"$ext_pistack/sessions/2026-12-12-symask-001-ASK.md" <<'ASK'
+---
+title: "SymAsk"
+slug: "symask"
+number: 001
+date: 2026-12-12
+status: in-progress
+---
+ASK
+out_p1="$(cd "$w5" && bash "$RM" build --save "$tmpd/real5-shown" 2>"$tmpd/real5-ask.err")"
+[[ "$out_p1" == $'state=no open session\n1\task\tタスクメモ「SymAsk」（2026-12-12）\tsymask\t'"$w5/.pistack/sessions/2026-12-12-symask-001-ASK.md" ]] ||
+  fail "integration symlink .pistack must show non-adr rows and omit adr ($out_p1)"
+[[ "$(cat "$tmpd/real5-shown")" == "$out_p1" ]] ||
+  fail "integration symlink .pistack must write --save"
+grep -qF 'refusing symlink' "$tmpd/real5-ask.err" ||
+  fail "integration symlink .pistack with ask must keep stderr ($(cat "$tmpd/real5-ask.err"))"
 
 set +e
 bash "$RM" nope >/dev/null 2>&1

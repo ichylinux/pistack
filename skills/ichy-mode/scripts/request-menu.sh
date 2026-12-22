@@ -2,17 +2,17 @@
 # Build the numbered list shown when no request is given, and resolve an answer.
 #
 #   request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
-#                           [--open-out <file>]
+#                           [--retros-out <file>] [--open-out <file>]
 #   request-menu.sh resolve --answer "<answer>" --from <file>
 #
-# build runs pick-resume-session.sh, list-in-progress-asks.sh, and
-# list-retro-targets.sh with no argument (<cwd>/.pistack/sessions) and does not
-# decide anything they decide. In the resume state it also runs
+# build runs pick-resume-session.sh, list-in-progress-asks.sh,
+# list-retro-targets.sh, and list-retros.sh with no argument (<cwd>/.pistack/...)
+# and does not decide anything they decide. In the resume state it also runs
 # list-open-sessions.sh with no argument. It marks each session dirty or clean
 # with the rule pick-resume-session.sh uses (session-scope-lib.sh): dirty when
 # a SPEC / REVIEW / ASK file of the slug is uncommitted, or when the file to
 # resume (that session's own row) cites an uncommitted path; clean otherwise.
-# --pick-out, --asks-out, --retro-out, and --open-out read a saved stdout of
+# --pick-out, --asks-out, --retro-out, --retros-out, and --open-out read a saved stdout of
 # that script instead of running it. A line of --open-out may have a fourth
 # column, dirty or clean; then the rule is not run for it. --save <file> also writes the build
 # stdout to <file>.
@@ -20,13 +20,15 @@
 # build stdout: the first line is state=<no open session|resume|choose|busy>.
 # Each next line is one numbered row:
 #   <n> TAB <kind> TAB <label> TAB <slug> TAB <absolute path>
-# kind is ask, resume, session, other-request, wait, or retro. The order: ASK
+# kind is ask, resume, session, other-request, wait, retro, or adr. The order: ASK
 # rows first (newest first), then the rows of the state (resume: every open
 # session, one row each, the session to resume first as kind resume and the
 # others as kind session in list-open-sessions.sh order; choose: one session
 # row per line; a session row's label is <state> <slug> <dirty|clean>;
 # busy: 別の依頼を書く / 保持中の実行が終わってから、もう一度依頼する;
-# no open session: none), then 振り返り when there is at least one TARGET.
+# no open session: none), then 振り返り when there is at least one TARGET,
+# then ADRにまとめる when list-retros.sh succeeds and prints at least one line
+# (when list-retros.sh fails, its stderr is kept and the adr row is omitted).
 # slug and path are empty when a row has none. With no row, the second line is
 # prompt=free-text.
 #
@@ -34,24 +36,27 @@
 # not build it again, so the numbers are the ones that were shown. It prints one
 # line for the answer:
 #   kind=<kind> TAB slug=<slug> TAB path=<path>
-# A number selects that row. The exact text 振り返り is kind=retro. In the
-# choose state, other text selects the session row whose slug or path equals it
-# (ASK rows are chosen by number only); no match prints reprompt and exits 1.
+# A number selects that row. The exact text 振り返り is kind=retro, and the exact
+# text ADRにまとめる is kind=adr. In the choose state, other text selects the
+# session row whose slug or path equals it (ASK rows are chosen by number only);
+# no match prints reprompt and exits 1.
 # In the other states, other text is the user's own request:
 # kind=free-text with an empty slug and path. A number with no row prints
 # reprompt and exits 1. Exit 2 on a usage error (including resolve without
-# --from, or a --from file that does not exist), 3 when an input script fails
-# or the --from file is not a saved list.
+# --from, or a --from file that does not exist), 3 when a required input script
+# or a saved input file fails (list-retros.sh failure only omits the adr row) or
+# the --from file is not a saved list.
 set -euo pipefail
 
 HERE="${BASH_SOURCE[0]%/*}"
 CLEANUP="$HERE/../../ichy-cleanup/scripts"
 RETRO="$HERE/../../ichy-retrospective/scripts"
+ADR="$HERE/../../ichy-adr/scripts"
 
 usage() {
   cat >&2 <<'USAGE'
 usage: request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
-                               [--open-out <file>]
+                               [--retros-out <file>] [--open-out <file>]
        request-menu.sh resolve --answer "<answer>" --from <file>
 USAGE
 }
@@ -67,6 +72,8 @@ esac
 pick_out=""
 asks_out=""
 retro_out=""
+retros_out=""
+has_retros_out=0
 open_out=""
 answer=""
 has_answer=0
@@ -75,12 +82,13 @@ from=""
 has_input=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --pick-out | --asks-out | --retro-out | --open-out | --answer | --save | --from)
+    --pick-out | --asks-out | --retro-out | --retros-out | --open-out | --answer | --save | --from)
       [[ $# -ge 2 ]] || { usage; exit 2; }
       case "$1" in
         --pick-out) pick_out="$2"; has_input=1 ;;
         --asks-out) asks_out="$2"; has_input=1 ;;
         --retro-out) retro_out="$2"; has_input=1 ;;
+        --retros-out) retros_out="$2"; has_retros_out=1; has_input=1 ;;
         --open-out) open_out="$2"; has_input=1 ;;
         --answer) answer="$2"; has_answer=1 ;;
         --save) save="$2" ;;
@@ -141,8 +149,12 @@ if [[ "$cmd" == "resolve" ]]; then
   done < <(printf '%s\n' "$saved" | sed '1d')
 fi
 
-read_input() { # <saved file or empty> <script>
-  if [[ -n "$1" ]]; then
+read_input() { # <saved file or empty> <script> [<explicit flag: 0|1>]
+  if [[ "${3:-0}" -eq 1 || -n "$1" ]]; then
+    if [[ -z "$1" || -d "$1" ]]; then
+      echo "request-menu: cannot read $1" >&2
+      exit 3
+    fi
     cat "$1" || { echo "request-menu: cannot read $1" >&2; exit 3; }
     return 0
   fi
@@ -153,6 +165,11 @@ if [[ "$cmd" == "build" ]]; then
   pick="$(read_input "$pick_out" "$CLEANUP/pick-resume-session.sh")"
   asks="$(read_input "$asks_out" "$CLEANUP/list-in-progress-asks.sh")"
   retro="$(read_input "$retro_out" "$RETRO/list-retro-targets.sh")"
+  if [[ "$has_retros_out" -eq 1 ]]; then
+    retros="$(read_input "$retros_out" "" 1)"
+  elif ! retros="$(bash "$ADR/list-retros.sh")"; then
+    retros=""
+  fi
 
   first="${pick%%$'\n'*}"
   state="${first%%$'\t'*}"
@@ -240,6 +257,9 @@ if [[ "$cmd" == "build" ]]; then
   if printf '%s\n' "$retro" | grep -q '^TARGET'$'\t'; then
     add_row retro "振り返り" "" ""
   fi
+  if [[ -n "${retros//[[:space:]]/}" ]]; then
+    add_row adr "ADRにまとめる" "" ""
+  fi
 
   print_list() {
     printf 'state=%s\n' "$state"
@@ -282,6 +302,9 @@ if [[ "$trimmed" =~ ^[0-9]+\.?$ ]]; then
 fi
 if [[ "$trimmed" == "振り返り" ]]; then
   emit retro "" ""
+fi
+if [[ "$trimmed" == "ADRにまとめる" ]]; then
+  emit adr "" ""
 fi
 if [[ "$state" == "choose" ]]; then
   [[ -n "$trimmed" ]] || reprompt

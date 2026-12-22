@@ -119,7 +119,8 @@ for fixed in '`続き`' '`実装して`' '`仕様だけ先に`'; do
 done
 lacks_text "$choices" '`implement`' 'kind の語彙'
 lacks_text "$choices" '`spec-only`' 'kind の語彙'
-has_text "$choices" '（kind は `ask` / `resume` / `session` / `other-request` / `wait` / `retro`）' 'kind の語彙'
+has_text "$choices" '（kind は `ask` / `resume` / `session` / `other-request` / `wait` / `retro` / `adr`）' 'kind の語彙'
+has_text "$choices" '`list-retros.sh` を引数なしで実行し' 'list-retros.sh の呼び出し'
 has_text "$choices" 'セッション行を選んだときの依頼は、題名の無い `続き` である。' 'resume の答え'
 has_text "$choices" '番号以外の自由記述は、`resume` では依頼である（slug やパスに一致しても行を選ばない）。' 'resume の自由記述'
 has_text "$steps" '`resume` の一覧でセッション行を選んだときは、題名の無い `続き` の依頼として扱う（「選択肢の提示」）。' '手順1 resume'
@@ -143,7 +144,8 @@ done
 lacks_item "$noopen_row" '[0-9]\. `' 'no-open-session row'
 has_text "$noopen_row" 'タスクメモ（ASK の行）が1件以上あるとき、その行を先頭に番号付きで出す。' 'no-open-session row'
 has_text "$noopen_row" '振り返り対象が1件以上あるとき、ASK の行の次の番号に `振り返り` を足す。' 'no-open-session row'
-has_text "$noopen_row" 'タスクメモも振り返り対象も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' 'no-open-session row'
+has_text "$noopen_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があればその次）に `ADRにまとめる` を足す。' 'no-open-session row'
+has_text "$noopen_row" 'タスクメモも振り返り対象も残っている RETRO も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' 'no-open-session row'
 has_text "$choices" '一覧の出し分けには使わない。' '未コミット判定'
 
 # 振り返りは対象が1件以上のときだけ、各一覧の末尾の次の番号
@@ -157,6 +159,18 @@ has_text "$choose_row" '振り返り対象が1件以上あるとき、セッシ�
 has_text "$choices" '末尾の `振り返り` の番号はパスではなく、その依頼である。' 'choose 振り返り'
 has_text "$choices" '自由記述が `振り返り` と完全一致するときは依頼を優先する。' 'choose 振り返り'
 has_text "$choices" '自由記述が `振り返り` のときは、行の再選択にせずその依頼として受ける。' 'choose 振り返り'
+
+# AC-004 [unit]: 残っている RETRO があるときだけ、全状態の一覧の末尾（振り返りの次）に ADRにまとめる を足す
+has_text "$choices" '残っている RETRO は、`ichy-adr` の `list-retros.sh` を引数なしで実行した出力行' '残っている RETRO'
+has_text "$choices" '1行以上あるときだけ、全状態の一覧の末尾（`振り返り` があればその次の番号、無ければその一覧の次の番号）に `ADRにまとめる` を足す。' 'ADRにまとめる 追加条件'
+has_text "$choices" '末尾に足すだけで、既存の選択肢の番号と名前は変えない。' 'ADRにまとめる 既存維持'
+has_text "$choices" '選んだとき（自由記述が `ADRにまとめる` のときも同じ）は、PdM が `ichy-adr` をパス指定なし（残っている RETRO 全件）でインライン実行する（「ADR」）。' 'ADRにまとめる インライン実行'
+has_text "$resume_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があればその次）に `ADRにまとめる`' 'resume row ADR'
+has_text "$choose_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があればその次）に `ADRにまとめる`' 'choose row ADR'
+has_text "$busy_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があれば 4.、無ければ 3.）に `ADRにまとめる`' 'busy row ADR'
+has_text "$choices" '末尾の `ADRにまとめる` の番号もパスではなく、その依頼である。' 'choose ADRにまとめる 番号'
+has_text "$choices" '自由記述が `ADRにまとめる` と完全一致するときも依頼を優先する。' 'choose ADRにまとめる 優先'
+has_text "$choices" '自由記述が `ADRにまとめる` のときは、行の再選択にせずその依頼として受ける。' 'choose ADRにまとめる 依頼'
 
 has_text "$choices" '`.pistack/` を除いた `git status --short`' '未コミット判定'
 
@@ -224,10 +238,28 @@ require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 bus
 require_same_line "$pick_sec" 'choose` は止まる' '未完了セッションの規則 choose は止まる' "$pointer"
 require_same_line "$pick_sec" '子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。' '未完了セッションの規則 busy では子を起動しない' "$pointer"
 
-# 手順1は振り返りを受け、序盤ゲートを走らせない
+# 手順1は振り返りと ADRにまとめる を受け、序盤ゲートを走らせない
 has_text "$steps" '`振り返り` は、一覧にあるときはその番号で受け、自由記述が `振り返り` のときもその依頼として受ける。' '手順1'
+has_text "$steps" '`ADRにまとめる` は、一覧にあるときはその番号で受け、自由記述が `ADRにまとめる` のときもその依頼として受ける。' '手順1 ADRにまとめる'
 has_text "$steps" '`レビューして` 単独と `cleanup` と `振り返り` では序盤ゲートを走らせず、タスクに `判断:` の行を書かない。' '手順1'
-has_text "$steps" '`no open session` で、タスクメモも振り返り対象も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' '手順1 0件'
+has_text "$steps" '`ADRにまとめる` も序盤ゲートを走らせない（子を起動しない）。' '手順1 ADRにまとめる ゲート'
+has_text "$steps" '`no open session` で、タスクメモも振り返り対象も残っている RETRO も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' '手順1 0件'
+
+# AC-004 [unit]: 一覧の ADRにまとめる と、choose / busy / ADR 節のインライン実行契約が揃っていること
+adr_sec="$(section "$skill" '## ADR')"
+commit_sec="$(section "$skill" '## セッション完了のコミット')"
+seat_sec="$(section "$skill" '## 席を外せる一言')"
+adr_rule='`ADRにまとめる` を選んだときは、子を起動せず、序盤ゲートも始めず、claim も取得せず、PdM が `ichy-adr` をパス指定なし（残っている RETRO 全件）でインライン実行する（「ADR」）。'
+adr_pointer='`ADRにまとめる` も手順の1に従う。'
+require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 ADRにまとめる' "$adr_rule"
+require_same_line "$pick_sec" 'choose` は止まる' '未完了セッション choose ADRにまとめる' "$adr_pointer"
+require_same_line "$pick_sec" '子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。' '未完了セッション busy ADRにまとめる' "$adr_pointer"
+has_text "$pick_sec" '`ADRにまとめる` でも取得しない。' '未完了セッション claim ADRにまとめる'
+has_text "$adr_sec" '依頼が無いときの一覧で `ADRにまとめる` が選ばれたとき（自由記述が `ADRにまとめる` のときも同じ）は、PdM は `ichy-adr` の SKILL.md に従い、パス指定なし（残っている RETRO 全件）で `ichy-adr` をインラインで実行する。子には渡さない。' 'ADR 節 インライン実行'
+has_text "$adr_sec" 'このスキルの役割には加えない。' 'ADR 節 役割不追加'
+has_text "$adr_sec" '単独の `ADRにまとめる` では「セッション完了のコミット」は行わない。' 'ADR 節 コミットしない'
+has_text "$commit_sec" '他の依頼（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`、`ADRにまとめる`）でもコミットしない。' 'セッション完了のコミット ADRにまとめる'
+has_text "$seat_sec" '`ADRにまとめる` では出さない（子を起動しない）。' '席を外せる一言 ADRにまとめる'
 
 # 期待するスクリプトが存在する。新規追加の検出はここではない。
 for script_name in dispatch.sh effort-slug.sh fetch-origin.sh quota-fallback.sh session-claim.sh; do
@@ -301,5 +333,9 @@ ask_retro_expected="$(printf '%s\n%s\n%s' '依頼が指定されていません�
 [[ "$(nofence 8)" == "$ask_retro_expected" ]] || fail "no open session の例（ASK 1件と振り返り）が違う: $(nofence 8)"
 empty_expected='依頼を文章で書いてください。'
 [[ "$(nofence 9)" == "$empty_expected" ]] || fail "no open session の例（0件）が違う: $(nofence 9)"
+choose_both_expected="$(printf '%s\n%s' '3. `振り返り`' '4. `ADRにまとめる`')"
+[[ "$(nofence 10)" == "$choose_both_expected" ]] || fail "振り返り＋ADRにまとめる の末尾例が違う: $(nofence 10)"
+adr_only_expected="$(printf '%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. `ADRにまとめる`')"
+[[ "$(nofence 11)" == "$adr_only_expected" ]] || fail "no open session の例（ADRにまとめる のみ）が違う: $(nofence 11)"
 
 echo "test-numbered-choices: OK"
