@@ -1,6 +1,6 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under .pistack/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Only decisions that are both clear and cross-cutting become ADRs; local implementation choices stay in the RETRO and vanish with it. When a later decision overturns an earlier one, append a new ADR and mark the old one superseded by default; rewrite in place only for corrections. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). A RETRO is deleted once it has been evaluated. It is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under .pistack/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Only decisions that are both clear and cross-cutting become ADRs; local implementation choices stay in the RETRO and vanish with it. When a later decision overturns an earlier one, append a new ADR and mark the old one superseded by default; rewrite in place only for corrections. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). Before a RETRO is deleted, the unfinished work in its handoff notes (次回への申し送り) is saved as task memos, one in-progress ASK per piece of work. A RETRO is deleted once it has been evaluated. It is not a role of ichy-mode.
 ---
 
 # ichy-adr
@@ -25,9 +25,10 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 - **根拠の無い決定を足さない。** RETRO の背景、決定、理由、影響を超えて補完しない。`明確` な決定でも、書けない項目は空のまま渡す。
 - **消えるファイルを参照しない。** `--source` はパスにしない。RETRO の slug と `D-###` を空白区切りで書く。`source must not be a path` はスラッシュを拒否する。
 - **評価の終わった RETRO は消す。** 明確が0件で丸ごと見送った RETRO も消す。評価が終わっていない RETRO は消さない。
+- **未対応の作業は、RETRO を消す前にタスクメモへ移す。** 申し送りを全 RETRO から集めて分類し、作業ごとに1つの ASK を作る。ユーザに確認せず、移した項目と捨てた項目を報告する。
 - **設定が無いときは ADR だけを更新する。** 翻訳版は作らず、ADR の索引に翻訳版へのリンクも足さない。
 - **設定があるときは、記録と違うジャンルファイルだけを訳す。** 原本の sha256 が `<repo>/.pistack/adr-translation.state` と一致し、翻訳版の同名ファイルがあるものは訳さない。全ファイルを毎回訳さない。翻訳版の冒頭にも末尾にも、原本の注記は付けない。
-- コミット・プッシュはしない（依頼があったときだけ）。
+- コミット・プッシュはしない（依頼があったときだけ）。例外は、commit-mode が `pr` のときのタスクメモである（手順7）。
 
 ## 入力
 
@@ -62,8 +63,8 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
      - `横断`: 複数のスクリプト・スキル・ホストに波及する。外部仕様・互換・データの形を決める。後から変えると過去の成果物や利用者の手順が壊れる。代替案を意識的に捨てた。いずれかに当たる。
      - `局所`: 1関数・1テスト・1フィクスチャの値、作業順、その場の文言。コミットメッセージで足りる。
    - ADR に書くのは `明確` かつ `横断` の決定だけである。`不明確` と `局所` は手順4で書かない。原則のとおり補完もしない。
-   - `不明確` と `局所` は、手順7で `--skipped` に渡す。ADR に書かない決定があるファイルも、評価が終われば消す。
-   - その RETRO の決定がすべて `不明確` または `局所` なら、`apply-adr.sh` を呼ばずに手順7へ進む。丸ごと見送りである。
+   - `不明確` と `局所` は、手順8で `--skipped` に渡す。ADR に書かない決定があるファイルも、評価が終われば消す。
+   - その RETRO の決定がすべて `不明確` または `局所` なら、`apply-adr.sh` を呼ばずに手順7へ進む。丸ごと見送りである。申し送りは、丸ごと見送りの RETRO でも手順7で扱う。
 3. **ジャンルを決める**
    - 手順1で列挙した `list-genres.sh` の slug を最優先で再利用する。パスを渡されたときも、その列挙を省かない。意味が既存のどれにも乗らないときだけ新しい slug を作り、`--new-genre` を付ける。
    - 既存が無いのに `--new-genre` を省くと `refusing new genre` で失敗する。既存への `--new-genre` は `genre already exists` で失敗する。
@@ -100,7 +101,30 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    ```bash
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/.pistack/adr
    ```
-7. **評価の終わった RETRO を消す**
+7. **申し送りをタスクメモへ移す**
+   - RETRO を1件も消さないうちに行う。対象は、この実行で消す予定の RETRO（手順8の条件を満たすもの）のすべてである。消さない RETRO の申し送りは、次に評価するときに扱う。
+   - プロジェクトルートで、対象の RETRO ごとに項目を列挙する。各行は `H-###` TAB `<その項目を既に持つタスクメモのパス、または ->` TAB `<本文>` である。申し送りの節が無い、雛形のまま、`なし` だけのときは0行で、することは無い。見出しだけの項目も1項目として出る。閉じていないコメントやフェンス、`## 次回への申し送り` と違う書き方の見出しは失敗する。失敗したら、その RETRO は消さず、`未解決` に書く。
+   ```bash
+   bash <skill-dir>/scripts/parse-handoff.sh <RETRO>
+   ```
+   - 全 RETRO の項目を集めてから分類する。RETRO ごとに閉じて分類しない。ユーザに確認しない。
+     - 移す: 未対応の作業。直っていない不具合、やり残し、足りないテストや検査である。
+     - 捨てる: 未確認の検証（実機で見ていない、など）、注意書き、確定事項の記録、解消済みのもの。
+   - 解消済みかどうかは、RETRO の文ではなく、現在のコード、テスト、ADR、`git log` で確かめる。確かめられないときは移し、確かめられなかったことを `--state` に書く。
+   - 同じ作業は、RETRO をまたいで1つのメモにまとめる。1つの項目に別々の作業が入っているときは、作業ごとにメモを分け、同じ項目を `--source` に渡す。
+   - 作る前に、既にある同じ作業を探す。`bash <skill-dir>/../ichy-cleanup/scripts/list-in-progress-asks.sh` の一覧と、`.pistack/sessions/` の SPEC / REVIEW を見る。あれば新しく作らず、相手のファイルも書き換えず、その項目を捨てる側に入れ、理由に相手の題名を書く。`parse-handoff.sh` の2列目にパスがある項目は、前の実行で移してある。そのメモを読み、足りない作業があるときだけ作る。
+   - 作業1つにつき、次を1回実行する。
+   ```bash
+   bash <skill-dir>/scripts/new-handoff-memo.sh --title "<作業の題名>" \
+     --work "<何をするか。範囲と、終わったと言える状態>" \
+     --background "<なぜ残っているか>" \
+     --state "<現在のコードで確かめた事実。path:line>" \
+     --source <RETRO> <H-001> [--source <RETRO> <H-002> ...]
+   ```
+   - メモは `status: in-progress` の ASK で、依頼が無いときの ichy-mode の一覧に出る。別のセッションの PdM は、RETRO もこの会話も見られない。メモだけで始められるように書き、RETRO や、消えるセッションファイルを参照しない。申し送りの原文は、スクリプトが写す。
+   - `slug already used` で失敗したら、題名を変えて実行し直す。slug は題名の先頭40文字なので、違いは前の方に書く。ほかの理由で作れなかったら、その項目を持つ RETRO は消さず、`未解決` に書く。
+   - `<skill-dir>/../../scripts/commit-mode.sh` が `pr` のときは、コンテナが消えるとメモも失われる。RETRO を消す前に、作ったメモだけをコミットして（前の実行で作り、まだ届いていないメモも含む。`git --literal-pathspecs add -- <メモ>` と `git --literal-pathspecs commit -m "<件名>" -- <メモ>`）、作業ブランチへプッシュする。メモごとに `git cat-file -e "origin/<作業ブランチ>:<リポジトリ相対パス>"` が exit 0 になることを確かめる。このコミットとプッシュは、依頼が無くても行う。作業ブランチのプルリクエストが無ければ作る。届かなかったメモの元の RETRO は消さず、`未解決` に書く。`resolved` と `none` ではコミットせず、作業ツリーに残す。
+8. **評価の終わった RETRO を消す**
    - 手順2で全決定を評価し終え、`明確` かつ `横断` の決定がすべて ADR へ書け、`不明確` と `局所` は `--skipped` に渡せるとき、そのファイルを消す。apply が1つも要らなかった丸ごと見送りも、parse と slug が通っていれば消す。
    - 各決定の `--source` は、RETRO の slug と `D-###` を空白区切りで渡す。`delete-retro.sh` は、ジャンルファイル（フラットファイルと分割後の part）の `- source:` が `<slug> <id>` を含むか、`--skipped` に渡した id であるときだけ消す。索引の行は根拠にしない。
    - `--skipped` には、手順2で `不明確` または `局所` と判定した `D-###` を空白区切りで渡す。該当が無いときは渡さない。ADR に書かない決定は RETRO ごと片付ける。
@@ -109,11 +133,12 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    - 入力に入っていない RETRO は消さない。
    - パスを渡された実行は、そのファイルが成功したときだけそのファイルを消す。
    ```bash
-   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/.pistack/adr [--skipped "D-002 D-005"] <RETRO>
+   bash <skill-dir>/scripts/delete-retro.sh --docs <cwd>/.pistack/adr [--skipped "D-002 D-005"] [--dropped "H-001 H-003"] <RETRO>
    ```
-   - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。`不明確` と `局所` の id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。列挙が失敗したときは何も消さない。
+   - `--dropped` には、手順7で捨てると決めた `H-###` を空白区切りで渡す。スクリプトは、どの項目も、タスクメモが持つか `--dropped` にあるときだけ消す。`handoff item not settled` で残ったら、手順7に戻る。確かめずに `--dropped` へ足さない。プロジェクトルートで実行する。
+   - パスが無い実行でも、削除は1ファイルずつパスを渡して行う。`不明確` と `局所` の id はファイルごとに違うので、`--skipped` を伴う削除に引数なしの形は使わない。`--dropped` も同じである。列挙が失敗したときは何も消さない。
    - `retrospecives` ディレクトリ自体は消さない。`git rm` はしない。
-8. **翻訳版を同期する**
+9. **翻訳版を同期する**
    - 設定が無いときは、この手順を行わない。ADR の更新と索引は従来どおりである。
    - ADR ディレクトリが無いときも、この手順を行わない。
    - 設定の読み取りは兄弟スキル `ichy-setup` の `adr-config.sh` に依存する。`<skill-dir>/../ichy-setup` が無い配布では翻訳設定は読めない。
@@ -141,7 +166,8 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
    ```bash
    bash <skill-dir>/scripts/render-index.sh --docs <cwd>/.pistack/adr --root <cwd>
    ```
-9. **報告する**（12行以内）
+10. **報告する**（12行以内）
+   - 移した項目と捨てた項目を、要約の下に1項目1行で全件書く（「要約」）。
 
 ## 判定
 
@@ -158,10 +184,13 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 | 1関数・1テスト・1フィクスチャの値、作業順、その場の文言 | `局所`。ADR に書かず `--skipped`。RETRO とともに消す |
 | 背景か理由が空、または決定の言い換えで、なぜかが読めない | `不明確`。書かない。補完しない |
 | `明確` かつ `横断` が0件 | 丸ごと見送る。`apply-adr.sh` を呼ばない。RETRO は消す |
+| 申し送りが、直っていない不具合、やり残し、足りないテストや検査 | タスクメモへ移す。同じ作業は RETRO をまたいで1つ |
+| 申し送りが、未確認の検証、注意書き、確定事項の記録、解消済み、または既にタスクメモか未完了セッションがある作業 | 移さない。`--dropped` に渡し、理由を報告する |
+| 申し送りの節が無い、雛形のまま、`なし` だけ | メモを作らない。`--dropped` も渡さない |
 | 1ファイルでは単位が追えない | `split-genre.sh`。件数と行数では決めない |
 | RETRO が0件 | ADR を作らない。何も消さない |
 | 評価の終わった RETRO（丸ごと見送りを含む） | そのファイルだけを消す |
-| parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、`--skipped` に RETRO へ無い id | そのファイルは消さない |
+| parse 失敗、symlink、id 重複、apply 失敗、決定が0件、slug が無い、`--skipped` か `--dropped` に RETRO へ無い id、メモを保存できない | そのファイルは消さない |
 | 設定が無い | 翻訳しない。ADR の索引に翻訳版リンクを足さない |
 | 設定があり、ハッシュが一致し翻訳版がある | そのファイルは訳さない |
 | 設定があり、翻訳版が無い、または原本のバイト列が記録と違う | そのファイルだけ訳す |
@@ -177,7 +206,8 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 - SPEC / REVIEW / ASK の削除。成功していない RETRO の削除。`retrospecives` ディレクトリ自体の削除。`git rm`。セッションファイルのパスを ADR に書くこと。
 - `ichy-cleanup` に `.pistack/retrospecives/` の探索や削除を足すこと。
 - ichy-mode の役割を増やすこと。起動手順、ワーカー定義、ホスト差分の正本、配布リンクは変えない。
-- 根拠の無い決定の補完。依頼なしのコミット・プッシュ。
+- 根拠の無い決定の補完。依頼なしのコミット・プッシュ（`pr` のタスクメモを除く）。
+- 申し送りの扱いをユーザに聞くこと。タスクメモを保存する前に RETRO を消すこと。既にある ASK を書き換えること。移した作業をこのスキルで始めること。
 - この作業の試し書きで、リポジトリの `.pistack/adr` に実データの ADR を置くこと。
 - 設定が無いときの翻訳。翻訳版への原本の注記。内容が変わっていないジャンルファイルの再翻訳。
 - 翻訳本文をスクリプトで作ること。原本から消えたジャンルの翻訳版ファイルを削除すること。
@@ -192,11 +222,19 @@ ADR: /abs/path/to/.pistack/adr/README.md
 ADR: 追加 n / 書き換え n
 分割: なし / <genre>
 翻訳: なし | <n>
+申し送り: 移動 n（メモ n） / 破棄 n
 未解決: なし
 次: 索引を読んで ADR を確認
 ```
 
 - 設定が無いとき、または ADR を作らないときは `翻訳: なし`。設定があるときは、この実行で訳して記録したファイル数を `<n>` にする。
+
+- 申し送りが1件以上あるときは、要約の下に全項目を1行ずつ書く。この一覧は12行の数に入れない。ichy-mode がインラインで実行したときも、PdM の報告の下に同じ一覧を置く。
+
+```text
+移した: <RETRO の slug> H-001 → 「<メモの題名>」 /abs/path/to/ASK.md
+捨てた: <RETRO の slug> H-002 <本文の要点> — <未確認の検証 | 注意書き | 確定事項 | 解消済み（根拠） | 既存（題名）>
+```
 
 - ADR 本文は貼らない。求められたときだけ該当節を出す。
 - 入力が0件のときは `ADR:` を書かず、状態を `0 retros` にする。
@@ -205,4 +243,5 @@ ADR: 追加 n / 書き換え n
 
 - ADR を読むのは、依頼の判断に要るときだけにする。報告のためだけに読み直さない。
 - セッション終了時の RETRO が、PdM の既に見ている ADR と矛盾または乖離するとき、ichy-mode の PdM は、そのセッションの `cleanup --apply` が成功したあと、その RETRO の絶対パスだけを対象にこのスキルをインラインで実行する。ユーザへの乖離の報告はしない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。このスキルは ADR を更新する側である。
+- タスクメモは、依頼が無いときの ichy-mode の一覧から選んで始める。形式と閉じ方は `ichy-ask` に従う。
 - 決定の材料は `ichy-retrospective` の RETRO である。評価の終わった RETRO を消すのはこのスキルである。`ichy-cleanup` は `.pistack/retrospecives/` を探索も削除もしない。セッションファイル（SPEC / REVIEW / ASK）を消すのは `ichy-cleanup` のままである。

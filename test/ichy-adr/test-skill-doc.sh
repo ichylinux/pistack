@@ -173,4 +173,32 @@ fi
 grep -q 'expected 9 SKILL.md files' "$ROOT/test/tooling/test-skill-host-drift.sh" || fail "drift count"
 grep -q 'expected 9 skills with HOSTS.md' "$ROOT/test/tooling/test-hosts-doc.sh" || fail "hosts count"
 
+# 申し送りのうち未対応の作業は、RETRO を消す前にタスクメモへ移す
+need '未対応の作業は、RETRO を消す前にタスクメモへ移す。' "$SKILL"
+need 'parse-handoff.sh' "$SKILL"
+need 'new-handoff-memo.sh' "$SKILL"
+need '--dropped' "$SKILL"
+need '全 RETRO の項目を集めてから分類する' "$SKILL"
+need 'ユーザに確認しない' "$SKILL"
+need '現在のコード、テスト、ADR、`git log` で確かめる' "$SKILL"
+need '申し送りは、丸ごと見送りの RETRO でも手順7で扱う' "$SKILL"
+need '要約の下に全項目を1行ずつ書く' "$SKILL"
+need 'RETRO を消す前に、作ったメモだけをコミットして' "$SKILL"
+memo_line="$(grep -nF '**申し送りをタスクメモへ移す**' "$SKILL" | cut -d: -f1)"
+delete_line="$(grep -nF '**評価の終わった RETRO を消す**' "$SKILL" | cut -d: -f1)"
+[[ -n "$memo_line" && -n "$delete_line" && "$memo_line" -lt "$delete_line" ]] || fail "memos must be saved before deletion"
+need '作ったメモは別のセッションのファイルなので、「セッション完了のコミット」に入れず' "$MODE"
+need '例外は、`pr` で `ichy-adr` が作ったタスクメモである' "$MODE"
+need '`pr` で `ichy-adr` がタスクメモを作ったときは' "$ROOT/shared/hosts.md"
+need '`ichy-adr` が RETRO の申し送りから作ったタスクメモ' "$ROOT/skills/ichy-ask/SKILL.md"
+need 'その質問に `行わない` と答えられたら、回答済みでも `abandoned` にする。' "$ROOT/skills/ichy-ask/SKILL.md"
+need '失敗したら、その RETRO は消さず、`未解決` に書く。' "$SKILL"
+# 断った作業の子を起動しない
+decline="$(grep -F 'の質問に `行わない` と答えられたときである' "$MODE" || true)"
+for want in '- 申し送り元:' '`ready` や `done` にせず' '--status abandoned' '子を起動せず' 'claim を解放して'; do
+  grep -qF -- "$want" <<<"$decline" || fail "declined memo rule is missing: $want"
+done
+need '申し送りに残っている未対応の作業' "$ROOT/README.md"
+need 'unfinished work left in their handoff notes' "$ROOT/README.en.md"
+
 echo "test-skill-doc: OK"
