@@ -199,6 +199,12 @@ write_claim "$d" alpha "$HOST" other-owner "$live" "$now" 0
 [[ "$(field "$d/.pistack/claims/alpha.claim" owner)" == "cur-1" ]] || fail "ICHY_SESSION_STEAL=1 should replace the owner"
 
 # --- AC-007: heartbeat、release、終了とシグナル ---
+# 時計の秒が <epoch 秒> を過ぎるまで待つ。固定の1秒より短く済み、秒が進んだことも確かになる。
+wait_past() { # <epoch 秒>
+  while [[ "$(date +%s)" -le "$1" ]]; do
+    sleep 0.05
+  done
+}
 d="$tmpd/beat"
 mkdir -p "$d"
 (
@@ -207,7 +213,7 @@ mkdir -p "$d"
     bash "$SC" acquire --slug alpha >/dev/null
 )
 claim="$d/.pistack/claims/alpha.claim"
-sleep 1
+wait_past "$(field "$claim" heartbeat_at)"
 (
   cd "$d"
   env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \
@@ -217,7 +223,7 @@ sleep 1
 hb1="$(field "$claim" heartbeat_at)"
 st="$(field "$claim" started_at)"
 [[ "$hb1" -gt "$st" || "$hb1" -eq "$st" ]] || fail "heartbeat moved backwards"
-sleep 1
+wait_past "$hb1"
 (
   cd "$d"
   env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \

@@ -24,13 +24,19 @@ mkdir -p "$TMPDIR"
 unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING ICHY_MODE_TITLE_STATE
 unset PI_MODEL PI_PROVIDER PI_REASONING_LEVEL PI_SESSION_ID ICHY_MODE_RUN_ID ICHY_MODE_SUBAGENT
 
-# スタブ pi: 引数を記録し、STUB_SLEEP 秒待ってから STUB_EXIT で終わる。
+# スタブ pi: 引数を記録し、STUB_GATE のファイルができるまで待ってから STUB_EXIT で終わる。
+# 秒数で待たないので、テストが先に進む前に子が終わることがない。
 # 同時起動の確認のため、起動中に state ファイルの一覧を記録する。
 cat >"$tmpd/pi" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >>"$STUB_LOG"
 ls "$TMPDIR" | grep '^pistack-subagent-title-' >>"$STUB_STATES" || true
-sleep "${STUB_SLEEP:-0}"
+i=0
+while [[ -n "${STUB_GATE:-}" && ! -e "$STUB_GATE" ]]; do
+  [[ "$i" -lt 600 ]] || exit 99
+  sleep 0.05
+  i=$((i + 1))
+done
 echo "child-ok"
 exit "${STUB_EXIT:-0}"
 STUB
@@ -42,15 +48,15 @@ export STUB_STATES="$tmpd/states.log"
 : >"$STUB_STATES"
 
 # AC-001: 即時に戻り、stdout は1行、status は子の終了コード
-start="$(date +%s)"
-out="$(STUB_SLEEP=3 STUB_EXIT=7 bash "$DISPATCH" execute --async --out-dir "$tmpd/run1" --task "hello" 2>"$tmpd/outer.err")" \
+out="$(STUB_GATE="$tmpd/gate1" STUB_EXIT=7 bash "$DISPATCH" execute --async --out-dir "$tmpd/run1" --task "hello" 2>"$tmpd/outer.err")" \
   || fail "--async should exit 0 (stderr: $(cat "$tmpd/outer.err"))"
-elapsed=$(( $(date +%s) - start ))
-[[ "$elapsed" -lt 2 ]] || fail "--async returned after ${elapsed}s (should be immediate)"
+# 子は gate が開くまで終われない。ここで status が無ければ、子の終了を待たずに戻っている。
+[[ ! -e "$tmpd/run1/status" ]] || fail "--async should return before the child ends"
 [[ "$out" == "dispatch-async: $tmpd/run1" ]] || fail "unexpected stdout: $out"
 [[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" -eq 1 ]] || fail "stdout should be one line"
 
-# AC-003: dispatch-await.sh は status が揃うまで待つ
+# AC-003: dispatch-await.sh は status が揃うまで待つ（待ち始めたあとで子を終わらせる）
+(sleep 0.5; : >"$tmpd/gate1") &
 set +e
 ICHY_AWAIT_INTERVAL=0.2 ICHY_AWAIT_TIMEOUT=30 bash "$AWAIT" "$tmpd/run1" >"$tmpd/await1.out"
 ec=$?
@@ -63,10 +69,18 @@ grep -q '^dispatch: model execute ichy-execute ' "$tmpd/run1/stderr" || fail "st
 [[ ! -e "$tmpd/run1/status.tmp" ]] || fail "status.tmp should be renamed away"
 
 # AC-002: --label が stderr と title state の表示名になる。並列2件で state が衝突しない。
-STUB_SLEEP=2 STUB_EXIT=0 bash "$DISPATCH" execute --async --out-dir "$tmpd/p1" \
+STUB_GATE="$tmpd/gate2" STUB_EXIT=0 bash "$DISPATCH" execute --async --out-dir "$tmpd/p1" \
   --label "implementer_pool #1" --task "a" >/dev/null 2>&1
-STUB_SLEEP=2 STUB_EXIT=3 bash "$DISPATCH" execute --async --out-dir "$tmpd/p2" \
+STUB_GATE="$tmpd/gate2" STUB_EXIT=3 bash "$DISPATCH" execute --async --out-dir "$tmpd/p2" \
   --label "implementer_pool #2" --task "b" >/dev/null 2>&1
+# 2件の state がどちらも見えてから子を終わらせる
+i=0
+until grep -q -- '-p1$' "$STUB_STATES" && grep -q -- '-p2$' "$STUB_STATES"; do
+  [[ "$i" -lt 200 ]] || break
+  sleep 0.05
+  i=$((i + 1))
+done
+: >"$tmpd/gate2"
 ICHY_AWAIT_INTERVAL=0.2 ICHY_AWAIT_TIMEOUT=60 bash "$AWAIT" "$tmpd/p1" "$tmpd/p2" >"$tmpd/await2.out" \
   || fail "await for parallel runs failed"
 grep -qx "$tmpd/p1 status=0" "$tmpd/await2.out" || fail "p1 status: $(cat "$tmpd/await2.out")"

@@ -55,6 +55,14 @@ fi
 if [[ -n "${FAKE_PI_STDERR_EARLY:-}" ]]; then
   printf '%s\n' "$FAKE_PI_STDERR_EARLY" >&2
 fi
+# FAKE_PI_GATE: このファイルができるまで終わらない（秒数で待たせない）。
+if [[ -n "${FAKE_PI_GATE:-}" ]]; then
+  i=0
+  while [[ ! -e "$FAKE_PI_GATE" && "$i" -lt 600 ]]; do
+    sleep 0.05
+    i=$((i + 1))
+  done
+fi
 if [[ -n "${FAKE_PI_SLEEP:-}" ]]; then
   sleep "$FAKE_PI_SLEEP"
 fi
@@ -464,11 +472,32 @@ bash "$D" review --title t --task-file "$tmpd/task.md" --dry-run >"$tmpd/tf.txt"
 assert_contains "$(cat "$tmpd/tf.txt")" "role=review" "task-file"
 
 # --- timeout ---------------------------------------------------------------
-set +e
-FAKE_PI_SLEEP=10 bash "$D" review --title t --task "x" --timeout 1 >"$tmpd/o9" 2>"$tmpd/e9"; ec=$?
-set -e
-assert_status 124 "$ec" "timeout"
-assert_contains "$(cat "$tmpd/e9")" "timed out" "timeout message"
+# 期限切れはどれも1秒以上かかるので、独立した4件を同時に走らせ、結果はそれぞれの節で見る。
+# 記録先（FAKE_PI_*）と期限切れの判定は1件ごとに別である。
+run_timeout_case() { # <name> [VAR=value ...]; writes to-<name>.{out,err,ec}
+  local name="$1" ec=0
+  shift
+  env FAKE_PI_ARGS="$tmpd/to-$name.args" FAKE_PI_PWD="$tmpd/to-$name.pwd" FAKE_PI_SYS="$tmpd/to-$name.sys" "$@" \
+    bash "$D" review --title t --task x --timeout 1 \
+    >"$tmpd/to-$name.out" 2>"$tmpd/to-$name.err" || ec=$?
+  printf '%s\n' "$ec" >"$tmpd/to-$name.ec"
+}
+printf 'version=1\n[pi]\npool=prov-a/model-b\n' >"$tmpd/quota.conf"
+st_to="$tmpd/st-timeout"
+to_pids=()
+run_timeout_case plain FAKE_PI_SLEEP=10 &
+to_pids+=("$!")
+run_timeout_case group FAKE_PI_SLEEP=37 &
+to_pids+=("$!")
+run_timeout_case state FAKE_PI_SLEEP=10 ICHY_MODE_TITLE_STATE="$st_to" &
+to_pids+=("$!")
+run_timeout_case quota FAKE_PI_SLEEP=5 FAKE_PI_STDERR_EARLY='quota exceeded' ICHY_SETUP_CONFIG="$tmpd/quota.conf" &
+to_pids+=("$!")
+for pid in "${to_pids[@]}"; do
+  wait "$pid"
+done
+assert_status 124 "$(cat "$tmpd/to-plain.ec")" "timeout"
+assert_contains "$(cat "$tmpd/to-plain.err")" "timed out" "timeout message"
 
 # --- SIGTERM stops the child and the timeout watcher -----------------------
 if command -v pgrep >/dev/null 2>&1; then
@@ -505,10 +534,7 @@ if grep -q "timed out" "$tmpd/e-lost"; then fail "lost watcher TERM reported a t
 
 # --- timeout kills the child's subprocesses too (setsid group kill) --------
 if command -v pgrep >/dev/null 2>&1 && command -v setsid >/dev/null 2>&1; then
-  set +e
-  FAKE_PI_SLEEP=37 bash "$D" review --title t --task "x" --timeout 1 >/dev/null 2>&1
-  set -e
-  sleep 0.3
+  assert_status 124 "$(cat "$tmpd/to-group.ec")" "timeout with a grandchild"
   if pgrep -f "sleep 37" >/dev/null 2>&1; then
     pkill -f "sleep 37" 2>/dev/null || true
     fail "timed-out child left a grandchild running"
@@ -623,7 +649,7 @@ st_live="$tmpd/st-live"
 (
   unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
   unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
-  FAKE_PI_SLEEP=2 \
+  FAKE_PI_GATE="$tmpd/gate-live" \
     PI_PROVIDER=cursor PI_MODEL='grok-4.7@500k' PI_REASONING_LEVEL=high \
     ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
     ICHY_MODE_TITLE_STATE="$st_live" \
@@ -634,6 +660,7 @@ wait_for_file "$st_live" || fail "state file missing while the child runs"
 [[ "$(sed -n '1p' "$st_live")" == "ichy-execute" ]] || fail "state file skill line"
 [[ "$(sed -n '2p' "$st_live")" == "cursor/grok-4.7@500k high" ]] || fail "state file label line"
 sed -n '3p' "$st_live" | grep -Eq '^[0-9]+$' || fail "state file expiry line"
+: >"$tmpd/gate-live"
 wait "$live_pid"
 [[ ! -e "$st_live" ]] || fail "state file remained after the child"
 
@@ -643,7 +670,7 @@ exp_before="$(date +%s)"
 (
   unset PI_PROVIDER PI_MODEL PI_REASONING_LEVEL
   unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING
-  FAKE_PI_SLEEP=2 \
+  FAKE_PI_GATE="$tmpd/gate-exp" \
     PI_PROVIDER=cursor PI_MODEL='grok-4.7@500k' PI_REASONING_LEVEL=high \
     ICHY_SETUP_CONFIG="$tmpd/no-such-models.conf" \
     ICHY_MODE_TITLE_STATE="$st_exp" \
@@ -653,6 +680,7 @@ exp_pid=$!
 wait_for_file "$st_exp" || fail "state file missing for the expiry check"
 exp_line="$(sed -n '3p' "$st_exp")"
 exp_after="$(date +%s)"
+: >"$tmpd/gate-exp"
 wait "$exp_pid"
 [[ ! -e "$st_exp" ]] || fail "state file remained after the expiry check child"
 exp_min=$((exp_before + 90 + 60 - 5))
@@ -705,15 +733,10 @@ set -e
 assert_status 7 "$ec" "failure still returns the child status"
 [[ ! -e "$st_fail" ]] || fail "failure left the state file"
 
-st_to="$tmpd/st-timeout"
-set +e
-FAKE_PI_SLEEP=10 ICHY_MODE_TITLE_STATE="$st_to" bash "$D" review --title t --task x --timeout 1 >"$tmpd/o-to2" 2>"$tmpd/e-to2"
-ec=$?
-set -e
-assert_status 124 "$ec" "timeout still returns 124"
+assert_status 124 "$(cat "$tmpd/to-state.ec")" "timeout still returns 124"
 [[ ! -e "$st_to" ]] || fail "timeout left the state file"
-assert_contains "$(cat "$tmpd/e-to2")" "dispatch: model review ichy-review" "timeout keeps the model line"
-assert_contains "$(cat "$tmpd/e-to2")" "timed out" "timeout message remains"
+assert_contains "$(cat "$tmpd/to-state.err")" "dispatch: model review ichy-review" "timeout keeps the model line"
+assert_contains "$(cat "$tmpd/to-state.err")" "timed out" "timeout message remains"
 
 st_term="$tmpd/st-term"
 FAKE_PI_SLEEP=30 ICHY_MODE_TITLE_STATE="$st_term" bash "$D" review --title t --task x >/dev/null 2>&1 &
@@ -921,14 +944,9 @@ set -e
 assert_status 5 "$ec" "child exit 5 without a pattern stays 5"
 assert_not_contains "$(cat "$tmpd/q6.err")" "dispatch: usage limit" "plain exit 5 is not a usage limit"
 
-set +e
-FAKE_PI_STDERR_EARLY='quota exceeded' FAKE_PI_SLEEP=5 \
-  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
-  bash "$D" review --title t --task "x" --timeout 1 >"$tmpd/q7.out" 2>"$tmpd/q7.err"
-ec=$?
-set -e
-assert_status 124 "$ec" "timeout stays 124 when stderr matches"
-assert_not_contains "$(cat "$tmpd/q7.err")" "dispatch: usage limit" "timeout prints no usage-limit line"
+assert_contains "$(cat "$tmpd/to-quota.err")" "quota exceeded" "the matching child stderr reached dispatch"
+assert_status 124 "$(cat "$tmpd/to-quota.ec")" "timeout stays 124 when stderr matches"
+assert_not_contains "$(cat "$tmpd/to-quota.err")" "dispatch: usage limit" "timeout prints no usage-limit line"
 
 # A matching pattern rewrites every child status except 0 and 124.
 # Exit 5 is a usage limit only when the line is also present.

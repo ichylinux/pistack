@@ -16,6 +16,7 @@ for arg in "$@"; do
       echo "  default: offline checks only" >&2
       echo "  --links: offline checks + README URL checks" >&2
       echo "  --links-only: README URL checks only" >&2
+      echo "  env VERIFY_JOBS: tests run at once (default: CPU count, at most 8; 1 = one by one)" >&2
       exit 0
       ;;
     *)
@@ -205,15 +206,85 @@ if [[ ${#repo_test_scripts[@]} -gt 0 ]]; then
 fi
 ok "bash -n test/*/test-*.sh"
 
-repo_tests=0
-if [[ ${#repo_test_scripts[@]} -gt 0 ]]; then
-  for repo_test in "${repo_test_scripts[@]}"; do
-    [[ -x "$repo_test" ]] || fail "not executable: $repo_test"
-    "$repo_test"
-    ok "$(basename "$repo_test")"
-    repo_tests=1
+[[ ${#repo_test_scripts[@]} -gt 0 ]] || fail "no test/*/test-*.sh found"
+for repo_test in "${repo_test_scripts[@]}"; do
+  [[ -x "$repo_test" ]] || fail "not executable: $repo_test"
+done
+
+# 同時に動かす本数。CPU 数を超えて起動しない。上限 8 は、負荷で待ちの検査を落とさないため。
+default_jobs() {
+  local n
+  n="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+  [[ "$n" =~ ^[1-9][0-9]*$ ]] || n=1
+  [[ "$n" -le 8 ]] || n=8
+  printf '%s\n' "$n"
+}
+jobs_max="${VERIFY_JOBS:-$(default_jobs)}"
+[[ "$jobs_max" =~ ^[1-9][0-9]{0,2}$ ]] || fail "VERIFY_JOBS must be an integer from 1 to 999: $jobs_max"
+[[ "$jobs_max" -le ${#repo_test_scripts[@]} ]] || jobs_max=${#repo_test_scripts[@]}
+
+work="$(mktemp -d)"
+worker_pids=()
+stop_workers() {
+  local pid
+  for pid in ${worker_pids[@]+"${worker_pids[@]}"}; do
+    kill -TERM "-$pid" 2>/dev/null || true
   done
-fi
-[[ "$repo_tests" -eq 1 ]] || fail "no test/*/test-*.sh found"
+  wait 2>/dev/null || true
+}
+trap 'rm -rf "$work"' EXIT
+trap 'trap "" INT TERM; stop_workers; exit 130' INT
+trap 'trap "" INT TERM; stop_workers; exit 143' TERM
+
+# 並列の1本分。mkdir で未着手のテストを1つずつ取り、失敗が出たら新しいテストを始めない。
+# 通ったテストの出力は終わった順に、失敗したテストの出力は全部が止まってから出す。
+run_worker() {
+  local i=0 repo_test rc
+  for repo_test in "${repo_test_scripts[@]}"; do
+    i=$((i + 1))
+    [[ ! -e "$work/failed" ]] || return 0
+    mkdir "$work/$i" 2>/dev/null || continue
+    rc=0
+    "$repo_test" >"$work/$i/log" 2>&1 </dev/null || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+      ok "$(basename "$repo_test")" >>"$work/$i/log"
+      cat "$work/$i/log"
+    else
+      : >"$work/failed"
+    fi
+    printf '%s\n' "$rc" >"$work/$i/rc"
+  done
+}
+
+# set -m が無いと、& で起動したテストは SIGINT を無視したまま動き、INT の検査が成り立たない。
+# ワーカーごとのプロセスグループにもなり、中断のときにテストの子まで止められる。
+set -m
+n=0
+while [[ "$n" -lt "$jobs_max" ]]; do
+  run_worker &
+  worker_pids+=("$!")
+  n=$((n + 1))
+done
+set +m
+for pid in "${worker_pids[@]}"; do
+  wait "$pid" || : >"$work/failed"
+done
+
+failed_tests=""
+passed=0
+i=0
+for repo_test in "${repo_test_scripts[@]}"; do
+  i=$((i + 1))
+  rc="$(cat "$work/$i/rc" 2>/dev/null || true)"
+  if [[ "$rc" == "0" ]]; then
+    passed=$((passed + 1))
+  elif [[ -d "$work/$i" ]]; then
+    cat "$work/$i/log" >&2 2>/dev/null || true
+    failed_tests="$failed_tests ${repo_test#"$ROOT"/} (exit ${rc:-unknown})"
+  fi
+done
+[[ -z "$failed_tests" ]] || fail "tests failed:$failed_tests"
+[[ ! -e "$work/failed" && "$passed" -eq ${#repo_test_scripts[@]} ]] ||
+  fail "only $passed of ${#repo_test_scripts[@]} tests finished"
 
 echo "verify: all checks passed"
