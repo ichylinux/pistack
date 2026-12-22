@@ -335,6 +335,40 @@ set -e
 [[ "$(cat "$d/code")" == "1" ]] || fail "run of a failing command should return its status (got $(cat "$d/code"))"
 [[ ! -e "$d/.pistack/claims/a.claim" ]] || fail "run left the claim after a failing command"
 
+# 取得に失敗しても、前からある自分の claim は消さない。.claim への mv だけを失敗させる。
+fail_mv="$tmpd/fail-mv"
+mkdir -p "$fail_mv"
+cat >"$fail_mv/mv" <<EOF
+#!/bin/sh
+case "\$*" in
+  *.claim) : >mv-failed; exit 1 ;;
+esac
+exec "$(command -v mv)" "\$@"
+EOF
+chmod +x "$fail_mv/mv"
+d="$tmpd/ownfail"
+mkdir -p "$d"
+(
+  cd "$d"
+  env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \
+    bash "$SC" acquire --slug alpha >/dev/null
+)
+claim="$d/.pistack/claims/alpha.claim"
+cp "$claim" "$d/before"
+set +e
+(
+  set +e
+  cd "$d" || exit 1
+  PATH="$fail_mv:$PATH" env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \
+    bash "$SC" run --slug alpha -- touch started
+  echo $? >"$d/code"
+)
+set -e
+[[ -e "$d/mv-failed" ]] || fail "the claim write did not fail"
+[[ "$(cat "$d/code")" != "0" ]] || fail "run should fail when it cannot write the claim"
+[[ ! -e "$d/started" ]] || fail "run executed the command without a claim"
+cmp -s "$d/before" "$claim" || fail "failed run changed its own earlier claim"
+
 d="$tmpd/badlock"
 mkdir -p "$d"
 set +e
