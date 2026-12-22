@@ -163,7 +163,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`.pistack/adr` の AD
 
 ### ichy-mode
 
-依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。テストと検証の実行はそのステップの子（実装役）が行い、PdM はその結果を確かめる。子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
+依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。要件が複雑だと PdM が判断したときは、テックリードが先に SPEC を書き、実装者がその SPEC から実装する。テストと検証の実行はそのステップの子（実装役）が行い、PdM はその結果を確かめる。子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
 
 [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md)
 

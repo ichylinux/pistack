@@ -24,7 +24,7 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh host
 
 PdM が子の起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
 
-- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が `[pi] pool` から選んだ1件）、なければ親の `PI_*`。エフォートは、その起動の判断で決める。渡し方は「子起動時のエフォート」。
+- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が `[pi] pool` から選んだ1件）、なければ親の `PI_*`。エフォートは、その起動の判断で決める。渡し方は「子起動時のエフォート」。
 - `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > PdM が `cursor_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「子起動時のエフォート」。
 - `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > PdM が `claude_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「子起動時のエフォート」。
 - `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、子の作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
@@ -53,7 +53,7 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 
 ### pi
 
-`bash <skill-dir>/scripts/dispatch.sh <review|fix|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` で必須（無ければ exit 2）。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
+`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` / `spec` で必須（無ければ exit 2）。`spec` は `ichy-execute` を techlead として起動し、子の指示に `今回の範囲: 仕様のみ` を足す。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
 
 `--async` を付けると、子を裏で起動して `dispatch-async: <out_dir>` を1行出して戻る（exit 0）。子の stdout / stderr は `<out_dir>/stdout` / `<out_dir>/stderr`、終了コードは `<out_dir>/status` に書く。完了は `dispatch-await.sh <out_dir>...` で待つ（`<out_dir> status=<n>` を出す。待ち時間の上限は `ICHY_AWAIT_TIMEOUT`、超えたら exit 124）。`--label <text>` は stderr の `dispatch: model` 行と title 表示に、モデル表示の代わりに使う（並列候補は `<pool名> #<n>`）。`--async` の title state は `<base>-<run id>` に書き、同時に動く子が衝突しない。`arena.sh` は `--async` を候補の並列起動だけに使う。
 
@@ -67,6 +67,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 | ステップ | ロール（強さの幅） | `subagent_type` |
 | --- | --- | --- |
+| `spec` | `techlead` | `ichy-execute`（タスク文は `今回の範囲: 仕様のみ`） |
 | `execute` | `implementer` | `ichy-execute` |
 | `review` | `reviewer` | `ichy-review` |
 | `fix` | `implementer` | `ichy-fix` |
@@ -97,7 +98,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 1. 明示 env: `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が一覧から選んだ1件と、その起動のエフォート）
 2. 親の `PI_PROVIDER` / `PI_MODEL`。エフォートは、開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`。`xhigh` / `max` は `high`、`off` / `none` は段を渡さない）、それが記録されていないときだけ親の `PI_REASONING_LEVEL`
 
-`dispatch.sh` は `models.conf` からモデルもエフォートも解決しない（一覧の先頭を既定にしない）。ステップのロール（強さの幅を選ぶためだけに使う）は、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`（`dispatch.sh --dry-run` の `cfg_role=`）。`provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。
+`dispatch.sh` は `models.conf` からモデルもエフォートも解決しない（一覧の先頭を既定にしない）。ステップのロール（強さの幅を選ぶためだけに使う）は、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`（`dispatch.sh --dry-run` の `cfg_role=`）。`provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。
 
 `get pool` と `list` は、`pi --list-models` に無い要素を外して返す（順序は保つ）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は未設定として扱う。
 
@@ -233,7 +234,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 `dispatch: model <role> <skill> <label>`
 
-`role` は `review` / `fix` / `execute` / `cleanup` / `retro`。`skill` は `ichy-review` / `ichy-fix` / `ichy-execute` / `ichy-cleanup` / `ichy-retrospective`。`retro` の skill は `ichy-retrospective`。
+`role` は `review` / `fix` / `spec` / `execute` / `cleanup` / `retro`。`skill` は `ichy-review` / `ichy-fix` / `ichy-execute` / `ichy-cleanup` / `ichy-retrospective`。`retro` の skill は `ichy-retrospective`、`spec` の skill は `ichy-execute`。
 
 同じ skill と label を状態ファイルへ書く。パスは `ICHY_MODE_TITLE_STATE` が空でなければそのファイル。空なら `${TMPDIR:-/tmp}/pistack-subagent-title-<key>` で、`<key>` はリポジトリルートの実パスと、親セッションの id（空なら親の cwd の実パス）を `/` でつないだ文字列の `/` と `:` を `_` にしたもの。1行目が skill、2行目が label、3行目が期限（epoch 秒。`--timeout` + 60秒）。書けないときは警告を1行出して続行し、子は起動する。子の終了時（成功、失敗、タイムアウト、シグナル）に消す。`--dry-run` では行もファイルも出さない。
 
@@ -307,7 +308,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's`）も終端とする。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
 
-代替の候補は同じ一覧（`[pi]` の `pool`）で、末尾に暗黙の `inherit` がある。並びが探索順。ロール別の代替列は無い。`--role` は強さの幅を選ぶだけで、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` は `techlead`。一覧が未設定なら再起動は起きない。失敗したモデルは除く。代替でも、サブスクを先に採る（「難易度で一覧から選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
+代替の候補は同じ一覧（`[pi]` の `pool`）で、末尾に暗黙の `inherit` がある。並びが探索順。ロール別の代替列は無い。`--role` は強さの幅を選ぶだけで、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`。一覧が未設定なら再起動は起きない。失敗したモデルは除く。代替でも、サブスクを先に採る（「難易度で一覧から選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
 設定例（実在のモデル ID ではない）:
 

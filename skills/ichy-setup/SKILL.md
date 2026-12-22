@@ -17,7 +17,7 @@ description: Configure the list of models pistack may use, one list per host. Ro
 | --- | --- | --- |
 | `implementer` | `ichy-execute` / `ichy-fix` | `weaker`〜`same` |
 | `reviewer` | `ichy-review` | `same`〜`stronger` |
-| `techlead` | `ichy-retrospective` | `same`〜`stronger` |
+| `techlead` | `ichy-retrospective` / `ichy-execute`（複雑な要件の仕様のみ） | `same`〜`stronger` |
 | `staff` | `ichy-cleanup` | `weaker`〜`same` |
 
 - 子のロール差は、PdM（`ichy-mode` 本体）のモデルを基準にした強さの幅だけで表す。幅は既定値に固定で、設定しない。PdM はロールではなく、設定しない（基準は `ichy-mode` 開始時のスナップショット）。
