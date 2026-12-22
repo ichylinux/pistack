@@ -9,14 +9,16 @@
 # are the union of the in paths of every --scope file, minus the session files
 # themselves (<YYYY-MM-DD>-<slug>-<NNN>-<REVIEW|SPEC|ASK>.md under a
 # .pistack/sessions directory; cleanup deletes and commits them), plus every
-# --add path (the RETRO, and the .pistack/adr files ichy-adr changed; absolute, or
-# relative to the current directory). The outside paths are the out paths that
-# are in for no --scope file and are not an --add path.
+# --add path (the RETRO, the .pistack/adr files ichy-adr changed, and the out
+# paths the PdM judged from the session context to belong to the session;
+# absolute, or relative to the current directory). The outside paths are the
+# out paths that are in for no --scope file and are not an --add path.
 #
-# When no in path is left after removing the session files and an outside path
-# is not under .pistack/, nothing is staged or committed. Otherwise the targets
-# are staged and committed with --literal-pathspecs, so a path with [ * ? is not
-# a pattern; other staged changes stay staged and out of the commit.
+# When no target outside .pistack/ is left after removing the session files and
+# an outside path is not under .pistack/, nothing is staged or committed.
+# Otherwise the targets are staged and committed with --literal-pathspecs, so a
+# path with [ * ? is not a pattern; other staged changes stay staged and out of
+# the commit.
 #
 # stdout, every field tab-separated:
 #   out <path>                                one line per outside path, first
@@ -112,8 +114,10 @@ for a in "${adds[@]+"${adds[@]}"}"; do
 done
 
 impl=()
-for p in "${ins[@]+"${ins[@]}"}"; do
-  [[ "$p" =~ $session_path_re ]] || impl+=("$p")
+for p in "${ins[@]+"${ins[@]}"}" "${added[@]+"${added[@]}"}"; do
+  [[ "$p" =~ $session_path_re ]] && continue
+  [[ "$p" =~ $pistack_re ]] && continue
+  contains "$p" "${impl[@]+"${impl[@]}"}" || impl+=("$p")
 done
 
 outside=()

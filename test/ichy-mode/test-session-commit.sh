@@ -146,6 +146,38 @@ run_sc "$w" --scope "$tmpd/scope-a" --scope "$tmpd/scope-b" --subject 'feat(x): 
 [[ "$(grep -c $'^out\t' "$OUT_FILE")" -eq 1 ]] || fail "multi lists only one outside path"
 has_line $'out\tsrc/c.ts' "multi"
 
+# PdM がコンテキストからセッションに関係すると判断した out のパスは --add で対象に入り、範囲外に出ない
+w="$tmpd/judged"
+new_repo "$w"
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'o2\n' >>"$w/other.txt"
+printf 'retro\n' >"$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md"
+printf 'in\tsrc/a.ts\nout\tsrc/b.ts\nout\tother.txt\n' >"$tmpd/scope-judged"
+run_sc "$w" --scope "$tmpd/scope-judged" --subject 'feat(x): 判断' \
+  --add "$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md" \
+  --add src/b.ts
+[[ "$CODE" -eq 0 ]] || fail "judged out commit exit $CODE ($(cat "$ERR_FILE"))"
+want="$(printf '%s\n' '.pistack/retrospecives/2026-12-01-sess-RETRO.md' 'src/a.ts' 'src/b.ts' | sort)"
+[[ "$(head_files "$w")" == "$want" ]] || fail "judged out commit files: [$(head_files "$w")]"
+lacks_line $'out\tsrc/b.ts' "judged out is not outside"
+has_line $'out\tother.txt' "judged unrelated out stays outside"
+[[ "$(git -C "$w" show HEAD:other.txt)" == "o" ]] || fail "unrelated out is not committed"
+
+# セッションファイルしか in に無くても、関係すると判断した out の実装パスを --add すればコミットし、安全弁は止めない
+w="$tmpd/judged-stop"
+new_repo "$w"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'retro\n' >"$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md"
+printf 'in\t.pistack/sessions/2026-12-01-sess-001-SPEC.md\nout\tsrc/b.ts\nout\t.pistack/tmp/task.md\n' >"$tmpd/scope-judged-stop"
+run_sc "$w" --scope "$tmpd/scope-judged-stop" --subject 'feat(x): 判断' \
+  --add "$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md" \
+  --add src/b.ts
+[[ "$CODE" -eq 0 ]] || fail "judged safety exit $CODE ($(cat "$ERR_FILE"))"
+want="$(printf '%s\n' '.pistack/retrospecives/2026-12-01-sess-RETRO.md' 'src/b.ts' | sort)"
+[[ "$(head_files "$w")" == "$want" ]] || fail "judged safety files: [$(head_files "$w")]"
+has_line $'out\t.pistack/tmp/task.md' "judged safety lists uncommitted pistack out"
+
 # コミットの失敗（フック）は exit 1 で、成功の行を出さない
 w="$tmpd/hook"
 new_repo "$w"

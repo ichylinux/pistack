@@ -39,13 +39,13 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
   - `実装して`、`レビューして直して`、セッション完了の依頼: 最新 REVIEW の `review-state.sh` が `state=resolved`（must-fix / question / regression がすべて0）でループを抜け、ループ出口の `retro` の RETRO の保存を確認し、そのタイトルの `cleanup --apply` が成功した。
   - `振り返り`: `retro` が作成または追記したタイトルの `cleanup --apply` が成功した。`振り返り` が消せたタイトルは解決済み（残0件）とみなす。
   - `state=must-fix` / `question` / `regression` / `unclosed` のとき、retro を起動しなかったとき、retro が失敗したとき、cleanup に進まなかったとき、`cleanup --apply` が失敗したときはコミットしない。他の依頼（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`）でもコミットしない。
-- 対象の控え: `session-scope.sh` は slug の SPEC / REVIEW の引用から `in` を決めるので、`cleanup --apply` のあとでは使えない。`cleanup --apply` を子に渡す直前に、プロジェクトルートで `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` を実行し、`in` 行と `out` 行を控える。控えは `mktemp` で作ったファイルに stdout をそのまま保存する。`振り返り` では、cleanup に渡す slug ごとに実行し、slug ごとに別のファイルへ控える。
-- 対象: 控えた `in` 行のパス、その slug の RETRO（`retro` が返した絶対パス）、同じセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイル。`in` 行のうち `.pistack/sessions/` のセッションファイル自身は、cleanup が消して削除コミットするので外す。`out` 行のパスはコミットせず、報告の `範囲外` に書く（対象に入れた RETRO は書かない）。
-- 複数 slug: `振り返り` で複数 slug を控えるとき、対象はすべての slug の `in` の和集合とする。`範囲外` は、どの slug でも `in` にならなかった `out` のパスだけである。
-- 安全弁: 控えた `in` にセッションファイル以外のパスが1件も無く、`out` に `.pistack/` 以外のパスがあるときはコミットしない。`結果` に `コミット=なし（in に実装の変更が無い）` と書き、`残` に `out` の件数を1行書く。RETRO だけのコミットを成功として報告しない。
+- 対象の控え: `session-scope.sh` は slug の SPEC / REVIEW の引用から `in` を決めるので、`cleanup --apply` のあとでは使えない。`cleanup --apply` を子に渡す直前に、プロジェクトルートで `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` を実行し、`in` 行と `out` 行を控える。控えは `mktemp` で作ったファイルに stdout をそのまま保存する。`振り返り` では、cleanup に渡す slug ごとに実行し、slug ごとに別のファイルへ控える。控えた `out` 行のパスは、コミットの直前に PdM がそのセッションのコンテキストから関係するかを判断する。
+- 対象: 控えた `in` 行のパス、控えた `out` 行のうち PdM がコンテキストからセッションに関係すると判断したパス、その slug の RETRO（`retro` が返した絶対パス）、同じセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイル。`in` 行のうち `.pistack/sessions/` のセッションファイル自身は、cleanup が消して削除コミットするので外す。`out` 行のうちセッションに関係しないと判断したパスはコミットせず、報告の `範囲外` に書く（対象に入れた RETRO は書かない）。関係するかの判断は、そのセッションの SPEC / REVIEW、依頼、RETRO、差分のコンテキストから行い、引用の有無やファイル名の一致だけでは決めない。
+- 複数 slug: `振り返り` で複数 slug を控えるとき、対象はすべての slug の `in` の和集合と、PdM がコンテキストからセッションに関係すると判断した `out` のパスとする。`範囲外` は、どの slug でも `in` にならず、セッションに関係しないと判断した `out` のパスだけである。
+- 安全弁: 対象にセッションファイル以外の `.pistack/` 以外のパスが1件も無く、コミットしない `out` に `.pistack/` 以外のパスがあるときはコミットしない。`結果` に `コミット=なし（セッションの実装の変更が無い）` と書き、`残` に `out` の件数を1行書く。RETRO だけのコミットを成功として報告しない。
 - 時点: `cleanup --apply` の成功のあと、`ichy-adr` を実行したときはそのあとに1回だけコミットする。
-- 手順: プロジェクトルートで `bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...]` を1回実行する。`--scope` は控えたファイルで、slug ごとに1つ渡す。スクリプトは控えから対象、`範囲外`、安全弁を上の規則で決める。そのうえで `git --literal-pathspecs add -A -- <対象>` を実行する。`git --literal-pathspecs diff --cached --quiet -- <対象>` が exit 0（差分なし）ならコミットしない。差分があるときだけ `git --literal-pathspecs commit -m "<件名>" -- <対象>` で1コミットにする。pathspec を literal にするので、`[` `*` `?` を含むパスが範囲外のパスに一致しない。先にステージ済みの範囲外の変更は index に残り、コミットに入らない。対象を付けない `git add -A`、`git commit -a`、`--no-verify` は使わない。
-- スクリプトの出力: `out` TAB `<パス>` の行が `範囲外` である。`commit=<短いハッシュ>` TAB `<件名>` はコミットした。`commit=none` TAB `reason=no-diff` は差分なし。`commit=none` TAB `reason=no-implementation` TAB `out=<n>` は安全弁で、`残` に書く `out` の件数は n である。exit 0 以外はコミットの失敗である。
+- 手順: プロジェクトルートで `bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...] [--add <セッションに関係すると判断したパス> ...]` を1回実行する。`--scope` は控えたファイルで、slug ごとに1つ渡す。`--add` には RETRO、ADR のファイル、PdM がコンテキストからセッションに関係すると判断した `out` のパスを渡す。スクリプトは控えから対象、`範囲外`、安全弁を上の規則で決める。そのうえで `git --literal-pathspecs add -A -- <対象>` を実行する。`git --literal-pathspecs diff --cached --quiet -- <対象>` が exit 0（差分なし）ならコミットしない。差分があるときだけ `git --literal-pathspecs commit -m "<件名>" -- <対象>` で1コミットにする。pathspec を literal にするので、`[` `*` `?` を含むパスが範囲外のパスに一致しない。先にステージ済みの範囲外の変更は index に残り、コミットに入らない。対象を付けない `git add -A`、`git commit -a`、`--no-verify` は使わない。
+- スクリプトの出力: `out` TAB `<パス>` の行がコミットしない `out` で、報告の `範囲外` である。`commit=<短いハッシュ>` TAB `<件名>` はコミットした。`commit=none` TAB `reason=no-diff` は差分なし。`commit=none` TAB `reason=no-implementation` TAB `out=<n>` は安全弁で、`残` に書く `out` の件数は n である。exit 0 以外はコミットの失敗である。
 - 件名: 既存の規約に合わせる（例: `feat(ichy-mode): ...` / `fix(ichy-mode): ...` / `docs(ichy): ...`）。件名はそのセッションの内容を短く表す日本語にする。
 - 失敗: コミットが失敗したとき（フックの失敗を含む）は成功として報告しない。`残` に1行書く。`--no-verify` で通さない。
 - 報告: 報告の `結果` に `コミット=` として、コミットしたときは短いハッシュと件名、しなかったときは `なし` と理由を書く（「報告フォーマット」）。
@@ -570,7 +570,7 @@ review と fix の最大3周には数えない。
 - レビュータイトルを途中で変える（セッションが分裂し、`superseded` と採番が壊れる）。
 - 無限ループ。`commit-mode.sh` が `none` または `resolved` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットと、`resolved` の「セッション完了のコミット」は除く）。`pr` のときに、差分があるのにプルリクエストを作らせないこと。ユーザ確認なしの `cleanup --apply` を、手順の5と `振り返り`（「サブエージェントへのタスク文」）の条件の外で行わせること。`振り返り` の `cleanup --apply` を引数なし（完了済みの全タイトル）で実行させること。PdM が直接削除すること。
 - `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` の手順をこのスキルに写して再実装すること（各 SKILL.md が正）。
-- 「セッション完了のコミット」の条件を満たさないときにコミットすること。`out` 行のパスや他タイトルの変更をそのコミットに含めること。`--no-verify` を使うこと。`resolved` でプッシュやプルリクエストをすること。そのコミットを子にさせること。
+- 「セッション完了のコミット」の条件を満たさないときにコミットすること。セッションに関係しないと判断した `out` 行のパスや他タイトルの変更をそのコミットに含めること。`--no-verify` を使うこと。`resolved` でプッシュやプルリクエストをすること。そのコミットを子にさせること。
 - `busy` のセッションを再開して子を起動すること。`--steal` でも `ICHY_SESSION_STEAL=1` でもないのに、他の実行の claim を奪うこと。
 
 ## 報告フォーマット
@@ -584,7 +584,7 @@ review と fix の最大3周には数えない。
 - レポート: /abs/path/to/report.md
 - 残: <なし / 項目>
 - 他: <他の未完了セッション。無ければなし>
-- 範囲外: <セッションが引用していない変更。無ければなし>
+- 範囲外: <PdM がセッションに関係しないと判断した未コミットの変更。無ければなし>
 - 次: <実装して、仕様だけ先に、レビューして直して、指摘に対応して、はなし。序盤ゲートを打ち切ったとき、または同じ子が2回止まったときだけ、その内容。候補が2つ以上あるときは、この行に候補を書かず、何を決めるかだけを1行で書いて、下に番号付きの一覧を置く。無ければなし>
 ```
 
