@@ -268,12 +268,13 @@ esac
 exit "\$rc"
 EOF
 # 後始末で claim を消すときに、もう1回シグナルを送る rm の代役。
+# SIG_TO=0 では、rm 自身も含むプロセスグループ全体に送る。
 sig_rm="$tmpd/sig-rm"
 mkdir -p "$sig_rm"
 cat >"$sig_rm/rm" <<EOF
 #!/bin/sh
 case "\$*" in
-  *.claim) : >rm-signaled; kill -s "\$SIG" "\$PPID" ;;
+  *.claim) : >rm-signaled; kill -s "\$SIG" "\${SIG_TO:-\$PPID}" ;;
 esac
 exec "$(command -v rm)" "\$@"
 EOF
@@ -310,6 +311,10 @@ for pair in TERM:143 INT:130; do
   # 後始末の途中で2回目が届く。
   run_signal "$tmpd/sig-twice-$sig" "$sig" "$want" "$sig_rm:$sig_mv:" sh -c ': >started'
   [[ -e "$tmpd/sig-twice-$sig/rm-signaled" ]] || fail "$sig: the second signal was not sent"
+  # 2回目がプロセスグループ全体に届く。timeout が run を専用のグループで動かすので、
+  # このテスト自身には届かない。後始末で起動するコマンドも止まらない。
+  SIG_TO=0 run_signal "$tmpd/sig-group-$sig" "$sig" "$want" "$sig_rm:$sig_mv:" sh -c ': >started'
+  [[ -e "$tmpd/sig-group-$sig/rm-signaled" ]] || fail "$sig: the group signal was not sent"
   # コマンドが終わったあと、EXIT trap に入った直後。
   SC="$exit_sc" run_signal "$tmpd/sig-exit-$sig" "$sig" "$want" "" sh -c ': >started'
   [[ -e "$tmpd/sig-exit-$sig/started" ]] || fail "$sig: the command did not run before the exit signal"
