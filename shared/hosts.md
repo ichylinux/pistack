@@ -39,7 +39,7 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 | --- | --- | --- | --- |
 | 呼び出し記法 | `/skill:<name> <依頼>` | `/<name> <依頼>` | `/skill-<name> <依頼>` |
 | スキルのリンク先 | `~/.agents/skills/<name>`（`PI_SKILLS_DIR`） | `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR`） | `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR`） |
-| エージェント定義のリンク先 | 使わない | `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR`、Cloud Agents はリポジトリ内 `.cursor/agents/`） | `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR`） |
+| エージェント定義のリンク先 | 使わない | `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR`） | `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR`） |
 | 子の起動方法 | `dispatch.sh <role>` で子 pi プロセスを起動 | in-process の Task ツール | in-process の `Agent` ツール（`Task` は 2.1.63 以降の別名） |
 | `subagent_type` | 使わない（`dispatch.sh` の role） | `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` | 同左（`agents/*.md` の `name`） |
 | `run_in_background` | 使わない（`dispatch.sh --async` で並列） | `false`（arena の候補だけ `true`） | `false`（arena の候補だけ `true`。ただし claude は arena を起動しない） |

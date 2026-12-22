@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Cursor ワーカーエージェントのリンクと frontmatter の契約テスト。
-# プラグイン配布（.cursor-plugin）は廃止したので、リポジトリ内で配るのは agents リンクだけ。
+# Cursor ワーカーエージェントの frontmatter と配布方法の契約テスト。
+# 配布は link.sh のユーザーディレクトリリンクだけで、リポジトリ内に Cursor 用の複製は置かない。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -8,10 +8,6 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 fail() {
   echo "test-cursor-agents: FAIL: $*" >&2
   exit 1
-}
-
-resolve() {
-  node -e 'const fs=require("fs"); console.log(fs.realpathSync(process.argv[1]))' "$1"
 }
 
 front_name() {
@@ -30,8 +26,9 @@ front_name() {
 # プラグイン配布はしない（.cursor-plugin を戻すなら、このテストと README を同時に直す）
 [[ ! -e "$ROOT/.cursor-plugin" ]] || fail "must not ship .cursor-plugin"
 
-# リポジトリ内にスキルのリンクは置かない（ユーザーディレクトリと skills/ が正）
+# リポジトリ内にスキルとエージェントのリンクは置かない（ユーザーディレクトリと skills/、agents/ が正）
 [[ ! -e "$ROOT/.cursor/skills" ]] || fail "must not ship .cursor/skills"
+[[ ! -e "$ROOT/.cursor/agents" ]] || fail "must not ship .cursor/agents"
 
 # スキルの frontmatter name はディレクトリ名と一致する
 skill_count=0
@@ -51,7 +48,7 @@ for name in ichy-mode ichy-setup; do
   fi
 done
 
-# ワーカーは agents/<stem>.md を .cursor/agents/<stem>.md からリンクする
+# ワーカーの frontmatter name はファイル名と一致する
 worker_count=0
 for agent in "$ROOT"/agents/*.md; do
   [[ -e "$agent" ]] || fail "no worker agents"
@@ -62,9 +59,6 @@ for agent in "$ROOT"/agents/*.md; do
   if grep -qE '^tools:[[:space:]]*[^[:space:]]*,' "$agent"; then
     fail "$stem.md must not use a one-line comma-separated tools: list"
   fi
-  link="$ROOT/.cursor/agents/$stem.md"
-  [[ -L "$link" ]] || fail "$link is not a symlink"
-  [[ "$(resolve "$link")" == "$(resolve "$agent")" ]] || fail "$link does not resolve to $agent"
   worker_count=$((worker_count + 1))
 done
 [[ "$worker_count" -gt 0 ]] || fail "no worker agents"
