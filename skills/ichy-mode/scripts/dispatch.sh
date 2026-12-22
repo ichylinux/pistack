@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Run an ichy-* skill as an isolated subagent (child pi process).
 #
-#   dispatch.sh <review|fix|execute|cleanup|retro> [options]
+#   dispatch.sh <review|fix|spec|execute|cleanup|retro> [options]
 #
 # Options:
 #   --task <text>        Task text for the subagent. If omitted, read stdin.
 #   --task-file <path>   Read the task text from a file.
-#   --title <title>      Review title; required for review/fix/retro. Embedded in
-#                        the child's instructions.
+#   --title <title>      Review title; required for review/fix/retro/spec.
+#                        Embedded in the child's instructions.
 #   --cwd <dir>          Working directory for the child. Default: current dir.
 #   --timeout <seconds>  Hard timeout. Default: $ICHY_MODE_TIMEOUT or 1800.
 #   --dry-run            Print the resolved invocation; start nothing.
@@ -37,8 +37,8 @@
 # start effort, the parent's PI_REASONING_LEVEL. models.conf holds no role settings, so an
 # empty or missing list means the child inherits the parent. cfg_role is the
 # strength-range role of the step (execute/fix=implementer, review=reviewer,
-# cleanup=staff, retro=techlead). ICHY_MODE_PI_ARGS appends raw argv (words
-# split, globs not expanded); ICHY_PI overrides pi.
+# cleanup=staff, retro/spec=techlead). spec runs ichy-execute, SPEC only.
+# ICHY_MODE_PI_ARGS appends raw argv (split, no globs); ICHY_PI overrides pi.
 #
 # A real run also prints one stderr line before the child starts:
 # `dispatch: model <role> <skill> <label>` (same resolution; inherit when the
@@ -201,11 +201,11 @@ done
 case "$role" in
   review) skill="ichy-review" ;;
   fix) skill="ichy-fix" ;;
-  execute) skill="ichy-execute" ;;
+  spec | execute) skill="ichy-execute" ;;
   cleanup) skill="ichy-cleanup" ;;
   retro) skill="ichy-retrospective" ;;
   *)
-    echo "dispatch: unknown role: ${role:-<empty>} (expected review|fix|execute|cleanup|retro)" >&2
+    echo "dispatch: unknown role: ${role:-<empty>} (expected review|fix|spec|execute|cleanup|retro)" >&2
     exit 2
     ;;
 esac
@@ -213,13 +213,13 @@ esac
 # Map the dispatch role onto the role whose strength range applies.
 case "$role" in
   execute | fix) cfg_role="implementer" ;;
-  retro) cfg_role="techlead" ;;
+  retro | spec) cfg_role="techlead" ;;
   cleanup) cfg_role="staff" ;;
   *) cfg_role="reviewer" ;;
 esac
 
 case "$role" in
-  review | fix | retro)
+  review | fix | retro | spec)
     if [[ -z "$title" ]]; then
       echo "dispatch: --title is required for $role" >&2
       exit 2
@@ -307,6 +307,9 @@ sys_prompt="$tmp_dir/instructions.md"
   printf -- '- working directory: %s\n' "$cwd"
   if [[ -n "$title" ]]; then
     printf -- '- review title: %s\n' "$title"
+  fi
+  if [[ "$role" == "spec" ]]; then
+    printf -- '- 今回の範囲: 仕様のみ (write the SPEC, stop after Phase 1, change no other file)\n'
   fi
   printf '\nIn the instructions below, `<skill-dir>` means `%s`.\n' "$skill_dir"
   printf 'Return only the summary described by the skill (12 lines at most).\n'

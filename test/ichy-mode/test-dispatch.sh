@@ -108,10 +108,10 @@ version=1
 pool=list-a/list-model-a,list-b/list-model-b
 CONF
 
-for case_role in review fix execute cleanup retro; do
+for case_role in review fix spec execute cleanup retro; do
   case_args=(--task "config run" --dry-run)
   case "$case_role" in
-    review | fix | retro) case_args+=(--title "Cfg") ;;
+    review | fix | retro | spec) case_args+=(--title "Cfg") ;;
   esac
   out="$(
     PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
@@ -119,7 +119,7 @@ for case_role in review fix execute cleanup retro; do
   )"
   case "$case_role" in
     execute | fix) assert_contains "$out" "cfg_role=implementer" "$case_role cfg role" ;;
-    retro) assert_contains "$out" "cfg_role=techlead" "$case_role cfg role" ;;
+    retro | spec) assert_contains "$out" "cfg_role=techlead" "$case_role cfg role" ;;
     cleanup) assert_contains "$out" "cfg_role=staff" "$case_role cfg role" ;;
     *) assert_contains "$out" "cfg_role=reviewer" "$case_role cfg role" ;;
   esac
@@ -289,6 +289,25 @@ assert_contains "$(cat "$tmpd/cleanup.txt")" "skill_dir=$ROOT/skills/ichy-cleanu
 
 bash "$D" execute --task "build it" --dry-run >"$tmpd/execute.txt"
 assert_contains "$(cat "$tmpd/execute.txt")" "skill_dir=$ROOT/skills/ichy-execute" "execute role"
+
+# --- spec loads ichy-execute as the techlead, SPEC only (title is required) ---
+spec_out="$(bash "$D" spec --task "design it" --title "Spec" --dry-run --keep-tmp 2>/dev/null)"
+assert_contains "$spec_out" "role=spec" "spec role"
+assert_contains "$spec_out" "cfg_role=techlead" "spec cfg role"
+assert_contains "$spec_out" "skill_dir=$ROOT/skills/ichy-execute" "spec skill dir"
+spec_dir="$(printf '%s\n' "$spec_out" | sed -n 's/^tmp_dir=//p')"
+[[ -d "$spec_dir" ]] || fail "spec keep-tmp directory should exist"
+assert_contains "$(cat "$spec_dir/instructions.md")" "- 今回の範囲: 仕様のみ (" "spec instructions limit the scope"
+rm -rf "$spec_dir"
+exec_out="$(bash "$D" execute --task "build it" --title "Spec" --dry-run --keep-tmp 2>/dev/null)"
+exec_dir="$(printf '%s\n' "$exec_out" | sed -n 's/^tmp_dir=//p')"
+[[ -d "$exec_dir" ]] || fail "execute keep-tmp directory should exist"
+assert_not_contains "$(cat "$exec_dir/instructions.md")" "- 今回の範囲: 仕様のみ (" "execute has no scope limit"
+rm -rf "$exec_dir"
+set +e
+bash "$D" spec --task "design it" --dry-run >/dev/null 2>"$tmpd/spec.err"; ec=$?
+set -e
+assert_status 2 "$ec" "spec without a title"
 
 # --- retro loads ichy-retrospective with the techlead model (title is required) ---
 bash "$D" retro --task "distill it" --title "Retro" --dry-run >"$tmpd/retro.txt"

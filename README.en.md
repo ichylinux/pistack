@@ -161,7 +161,7 @@ Fixes the open findings of an `ichy-review` report, verifies them, and records t
 
 ### ichy-mode
 
-Breaks down a request and starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, then returns only the results. Tests and verification are run by the implementer of each step (the child), and the PdM checks their results. Before each child starts, the user is told in one sentence which role, step, and provider/model/effort it uses. In Pi use `/skill:ichy-mode`, in Cursor `/ichy-mode`, and in Claude Code `/skill-ichy-mode`.
+Breaks down a request and starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, then returns only the results. When the PdM judges the requirements to be complex, a tech lead writes the SPEC first and the implementer builds from it. Tests and verification are run by the implementer of each step (the child), and the PdM checks their results. Before each child starts, the user is told in one sentence which role, step, and provider/model/effort it uses. In Pi use `/skill:ichy-mode`, in Cursor `/ichy-mode`, and in Claude Code `/skill-ichy-mode`.
 
 [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md)
 

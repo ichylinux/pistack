@@ -44,10 +44,10 @@ trap 'rm -rf "$tmpd"' EXIT
 delegation="$(section "$skill" '## 委譲の一言')"
 [[ -n "$delegation" ]] || fail "SKILL.md lacks ## 委譲の一言"
 has_text "$delegation" '子を起動するたびに、その直前に PdM はユーザへ1文を出す。' '委譲の一言'
-has_text "$delegation" '対象は `execute` / `review` / `fix` / `retro` / `cleanup` の各子の起動、序盤ゲートの1回の再起動、利用上限の再起動である。' '委譲の一言'
+has_text "$delegation" '対象は `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` の各子の起動、序盤ゲートの1回の再起動、利用上限の再起動である。' '委譲の一言'
 has_text "$delegation" '再起動の直前にも出す。' '委譲の一言'
 has_text "$delegation" '担当ロール名（`implementer` / `reviewer` / `techlead` / `staff`）' '委譲の一言'
-has_text "$delegation" 'ステップ名（`execute` / `review` / `fix` / `retro` / `cleanup`）' '委譲の一言'
+has_text "$delegation" 'ステップ名（`spec` / `execute` / `review` / `fix` / `retro` / `cleanup`）' '委譲の一言'
 has_text "$delegation" 'その起動の provider・model・エフォート' '委譲の一言'
 has_text "$delegation" '値は、その起動に実際に渡す値である。' '委譲の一言'
 has_text "$delegation" '報告のモデル行と同じ書式' '委譲の一言'

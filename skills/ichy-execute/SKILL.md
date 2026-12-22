@@ -7,7 +7,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 
 依頼を**仕様（SPEC）**に落とし、その仕様から**初回実装**する。仕様が正であり、実装は仕様に従う。実装後は `ichy-review` → `ichy-fix` のループに渡す。
 
-同じエージェントが2つの帽子を順に被る。**Phase 1 は PdM（コードを書かない）**、**Phase 2 はエンジニア**。帽子を混ぜない。
+既定では、同じエージェントが2つの帽子を順に被る。`ichy-mode` が複雑な要件と判断したときは、テックリードが Phase 1 だけ（`仕様のみ`）、実装者が Phase 2 だけ（`実装のみ`）を、別のエージェントとして行う。**Phase 1 は PdM（コードを書かない）**、**Phase 2 はエンジニア**。帽子を混ぜない。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -25,8 +25,8 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 
 - ユーザの依頼（スキル呼び出しの引数、またはタスク文。呼び出し記法は `HOSTS.md`）。
 - 作業ディレクトリ。未指定ならカレント。
-- フェーズ指示。既定は「仕様作成 + 初回実装」。`今回の範囲: 仕様のみ` なら Phase 1 で止める。
-- 既存 SPEC が渡されたら、それを改訂するのか新規に起こすのかを従う（指定が無ければ新規）。
+- フェーズ指示。既定は「仕様作成 + 初回実装」。`今回の範囲: 仕様のみ` なら Phase 1 で止める。`今回の範囲: 実装のみ` なら、`仕様書:` の SPEC（`status: ready`）を `implementing` にして Phase 2 から始める。Phase 1 はせず、新しい SPEC も作らない。SPEC が無い、または `ready` でも `implementing` でもないときは、実装せず失敗として返す。
+- 既存 SPEC が渡されたら、それを改訂するのか新規に起こすのかを従う（指定が無ければ新規）。`仕様のみ` で `draft` の SPEC が渡されたら、新規に起こさず、その SPEC を書き上げる。
 
 ## Phase 1 — 要件化と SPEC 作成（PdM）
 
@@ -54,6 +54,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 4. **SPEC を埋める**
    - フロントマターの `status` を `draft` のまま、本文の各節を埋める。書けない項目は空欄で残す（捏造しない）。
    - 未解決の質問は「スコープ・振る舞い・受け入れ基準が変わるか」で **blocking / non-blocking** に分類する。判断があるときは blocking にしない。
+   - `仕様のみ` の SPEC は、会話を見ていない別の実装者が、この SPEC と ASK だけで実装できるように書く。「設計方針」に、選んだ設計とその理由、捨てた案、変更する箇所、守る既存の契約、実装の順序を書く。実装者に判断を残さない。
 5. **状態を決める**
    - 判断があるときは、`今回の範囲: 仕様のみ` なら `status: ready` にする。それ以外は `status: implementing` にして Phase 2 へ進む。
    - `判断:` の行が無いときだけ、blocking な質問があれば `status: blocked` にし、Phase 2 に進まず、質問を最大3件に絞って返す。質問が無ければ、仕様のみは `ready`、それ以外は `implementing` にする。
