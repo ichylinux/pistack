@@ -230,3 +230,5 @@
 | 検証と文書契約 | [ADR-022](verify.md#adr-022-テストでは-printf-の出力を-grep--q-にパイプで渡さず、grep--q--text-を使い、検査器で固定する) | テストでは `printf` の出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する | accepted | verify.md |
 | 検証と文書契約 | [ADR-023](verify.md#adr-023-文書を検査するテストは、結果がロケールで変わらない書き方にする) | 文書を検査するテストは、結果がロケールで変わらない書き方にする | accepted | verify.md |
 | 検証と文書契約 | [ADR-024](verify.md#adr-024-待ちの回数と期限の検査は仮想の時計で行い、実時間は下限だけを確かめる) | 待ちの回数と期限の検査は仮想の時計で行い、実時間は下限だけを確かめる | accepted | verify.md |
+| 検証と文書契約 | [ADR-025](verify.md#adr-025-verifysh-はテストを並列に実行し、本数は-verify_jobs-で変える) | verify.sh はテストを並列に実行し、本数は VERIFY_JOBS で変える | accepted | verify.md |
+| 検証と文書契約 | [ADR-026](verify.md#adr-026-並列の取り合いは-noclobber（o_excl）で決め、mkdir-の成否に頼らない) | 並列の取り合いは noclobber（O_EXCL）で決め、mkdir の成否に頼らない | accepted | verify.md |
