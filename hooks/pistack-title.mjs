@@ -28,6 +28,9 @@
  *     `tool_response` の `isAsync` / `status: async_launched` がそれを示すので、そのときは
  *     PostToolUse で子の表示を消さず、`SubagentStop` で `agent_id` が一致する子を消す。
  *     同期の Agent 呼び出しは従来どおり PostToolUse で消す。
+ *   - 裏のタスク（シェルなど）が動いたままターンが終わったときは `●` のままにする。Claude Code は
+ *     Stop の入力の `background_tasks` に実行中のものを入れ、終わると再開したターンの Stop で外す。
+ *     裏のタスクを手で止めて再開ターンが来ないときは、次の hook まで `●` が残る。
  *   - pi がホストのとき（`PI_CODING_AGENT=true` または `AI_AGENT=pi`）は何もしない。pi の
  *     cursor / claude-code provider はローカルのエージェント実行環境を子として起動するが、
  *     その中でもこの hooks 設定が走る（実測: `~/.claude/hooks/pistack-title.mjs` が pi の env を
@@ -557,6 +560,11 @@ function agentIdFromResponse(value) {
   return sanitize(value.agentId);
 }
 
+/** Stop の入力が、まだ動いている裏のタスクを示すか。欄が無いホスト（Cursor、古い Claude Code）では false。 */
+function hasBackgroundTasks(input) {
+  return Array.isArray(input.background_tasks) && input.background_tasks.length > 0;
+}
+
 /**
  * pi がホストか。pi は自分と子プロセスに `PI_CODING_AGENT=true` と `AI_AGENT=pi` を入れる。
  * provider（pi-cursor-sdk など）が起動する子のエージェント実行環境もこの env を継承するので、
@@ -677,7 +685,8 @@ function update(input, host, event, file, skillsDir, skills) {
       break;
     }
     case "Stop": {
-      state.running = false;
+      // 裏のタスクが残っていれば、終わったときに自動で再開するので、まだ入力待ちではない
+      state.running = hasBackgroundTasks(input);
       // バックグラウンドの子は止まるまで出す。同期の子の残りだけ消す
       state.overlays = state.overlays.filter((o) => o.background === true);
       break;

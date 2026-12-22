@@ -83,6 +83,30 @@ reset_out
 run_hook "$(claude s1 Stop '"stop_hook_active":false')"
 expect_out "$(title "✓ CC - proj · ichy-review anthropic/claude-opus-4-5")" "Stop waiting mark"
 
+# 裏のタスクが動いたままの Stop は ● のまま。再開したターンの Stop で空になれば ✓
+reset_out
+run_hook "$(claude s1b UserPromptSubmit '"prompt":"/ichy-fix"')"
+reset_out
+run_hook "$(claude s1b Stop '"stop_hook_active":false,"background_tasks":[{"id":"b1","type":"shell","status":"running","description":"x","command":"sleep 8"}],"session_crons":[]')"
+expect_out "$(title "● CC - proj · ichy-fix")" "Stop with a background shell keeps running mark"
+reset_out
+run_hook "$(claude s1b UserPromptSubmit '"prompt":"<task-notification>done</task-notification>"')"
+expect_out "$(title "● CC - proj · ichy-fix")" "background shell notification resumes"
+reset_out
+run_hook "$(claude s1b Stop '"stop_hook_active":false,"background_tasks":[],"session_crons":[]')"
+expect_out "$(title "✓ CC - proj · ichy-fix")" "Stop with no background task waits"
+# 配列でない値は無視する
+reset_out
+run_hook "$(claude s1b Stop '"background_tasks":"x"')"
+expect_out "$(title "✓ CC - proj · ichy-fix")" "malformed background_tasks waits"
+# 裏の子と裏のシェルが残る Stop のあと、子だけ止まっても ● のまま親に戻る
+run_hook "$(claude s1b PreToolUse '"tool_name":"Agent","tool_use_id":"bgs","tool_input":{"subagent_type":"ichy-execute","run_in_background":true}')"
+run_hook "$(claude s1b PostToolUse '"tool_name":"Agent","tool_use_id":"bgs","tool_input":{"subagent_type":"ichy-execute"},"tool_response":{"isAsync":true,"agentId":"agent-bgs"}')"
+run_hook "$(claude s1b Stop '"background_tasks":[{"id":"b2","type":"shell","status":"running"},{"id":"agent-bgs","type":"subagent","status":"running"}]')"
+reset_out
+run_hook "$(claude s1b SubagentStop '"agent_id":"agent-bgs","agent_type":"ichy-execute"')"
+expect_out "$(title "● CC - proj · ichy-fix")" "SubagentStop with a background shell keeps running mark"
+
 # AC-002: スキルの無いセッションでは何も書かない。pistack 外の名前でも書かない
 reset_out
 run_hook "$(claude s2 UserPromptSubmit '"prompt":"hello"')"
