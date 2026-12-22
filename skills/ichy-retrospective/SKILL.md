@@ -1,6 +1,6 @@
 ---
 name: ichy-retrospective
-description: Distill a finished ichy session into a retrospective — decisions and reasons (ADR-ready), lessons, reusable patterns, surprises, and handoff notes — saved under .pistack/retrospecives/ before ichy-cleanup deletes the SPEC / REVIEW / ASK files. Use before cleaning up a session, or when asked for a retrospective (振り返り, レトロスペクティブ, 学びを残して, 決定を残して). It never deletes session files; ichy-cleanup does.
+description: Distill a finished ichy session into a retrospective — decisions and reasons (ADR-ready), lessons, reusable patterns, surprises, and handoff notes — saved under .pistack/retrospecives/ before ichy-cleanup deletes the SPEC / REVIEW / ASK files. Internal skill started by ichy-mode; it is not a direct entry point. It never deletes session files; ichy-cleanup does.
 ---
 
 # ichy-retrospective
@@ -8,6 +8,8 @@ description: Distill a finished ichy session into a retrospective — decisions 
 セッション（その slug に現存する SPEC / REVIEW の最古の日付を開始日とし、現存するファイルは1セッションとして扱う）から、次の作業に効く知識だけを蒸留して **RETRO** に残す。**同じタイトル（同じ slug）の RETRO は1本**であり、後のセッションはその RETRO に追記する。決定は将来 ADR に切り出せる形（背景・決定・理由・影響）で書く。セッションのファイルの削除は `ichy-cleanup` の責務である。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+このスキルは `ichy-mode` が起動する内部スキルであり、直接実行の入口ではない。
 
 ## 原則
 

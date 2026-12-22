@@ -1,6 +1,6 @@
 ---
 name: ichy-execute
-description: Turn a user request into a written SPEC (goal, scope, requirements, acceptance criteria) and do the first implementation from that spec, with automated tests. Use when asked to build or implement a new feature or change from scratch (実装して, 機能を作って, 仕様を起こして), before the ichy-review / ichy-fix loop. Not for fixing review findings (ichy-fix) or reviewing (ichy-review).
+description: Turn a user request into a written SPEC (goal, scope, requirements, acceptance criteria) and do the first implementation from that spec, with automated tests. Internal skill started by ichy-mode; it is not a direct entry point. Not for fixing review findings (ichy-fix) or reviewing (ichy-review).
 ---
 
 # ichy-execute
@@ -10,6 +10,8 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 既定では、同じエージェントが2つの帽子を順に被る。`ichy-mode` が複雑な要件と判断したときは、テックリードが Phase 1 だけ（`仕様のみ`）、実装者が Phase 2 だけ（`実装のみ`）を、別のエージェントとして行う。**Phase 1 は PdM（コードを書かない）**、**Phase 2 はエンジニア**。帽子を混ぜない。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+このスキルは `ichy-mode` が起動する内部スキルであり、直接実行の入口ではない。
 
 ## 原則
 

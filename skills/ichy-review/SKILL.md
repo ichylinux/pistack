@@ -1,6 +1,6 @@
 ---
 name: ichy-review
-description: Run a structured review (code, diff, document, plan, design) and save the full findings to a dated markdown report while showing only a short summary. Use when asked to review, audit, critique, or check something (レビューして, コードレビュー, 設計レビュー, ドキュメントレビュー), or when review results must be handed to another agent.
+description: Run a structured review (code, diff, document, plan, design) and save the full findings to a dated markdown report while showing only a short summary. Internal skill started by ichy-mode; it is not a direct entry point.
 ---
 
 # ichy-review
@@ -8,6 +8,8 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 レビューの本体は Markdown ファイルに書き、チャットには要約だけを返す。ファイルが正であり、エージェント間の受け渡しはそのファイルで行う。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、子がユーザに質問できるか、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+このスキルは `ichy-mode` が起動する内部スキルであり、直接実行の入口ではない。
 
 ## 手順
 

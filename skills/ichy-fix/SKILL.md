@@ -1,6 +1,6 @@
 ---
 name: ichy-fix
-description: Read an ichy-review markdown report and resolve open findings — implement fixes and tests, verify, and update the report. Use when asked to address or implement review findings (レビュー対応, 指摘に対応, 指摘を直して). Re-review or verifying whether fixes landed is ichy-review, not ichy-fix.
+description: Read an ichy-review markdown report and resolve open findings — implement fixes and tests, verify, and update the report. Internal skill started by ichy-mode; it is not a direct entry point. Re-review or verifying whether fixes landed is ichy-review, not ichy-fix.
 ---
 
 # ichy-fix
@@ -8,6 +8,8 @@ description: Read an ichy-review markdown report and resolve open findings — i
 review レポートを唯一の入力として、`状態: open` の指摘を実際に直す。レポートは「何を直すか」の正であり、勝手に範囲を広げない。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、子がユーザに質問できるか、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+このスキルは `ichy-mode` が起動する内部スキルであり、直接実行の入口ではない。
 
 ## 手順
 

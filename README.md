@@ -111,7 +111,7 @@ Claude Code 向けの補足:
 
 ```text
 ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # run 中
-✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # 入力待ち（Stop のあと）
+✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # 入力待ち（Stop のあと。裏のタスクが残っていれば ●）
 ● CC - pistack · ichy-execute sonnet                         # ichy-mode の子（Agent）の実行中
 ● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
 ```
@@ -120,6 +120,7 @@ Claude Code 向けの補足:
 - モデルは Claude Code では `anthropic/<model> <effort>`。model は hook 入力の `model`、無ければ `ANTHROPIC_MODEL`。effort は hook 入力の `effort.level`、無ければ `CLAUDE_EFFORT`、次に `CLAUDE_CODE_EFFORT_LEVEL`。`CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` なら provider は `bedrock` / `vertex`。Cursor は `cursor/<model>` で effort は付けない。model が分からなければスキル名だけにする。制御文字は落としてから入れる
 - Claude Code は自分でもタイトルを書き、hook のタイトルを上書きする。そのため `scripts/link.sh`（`hook-config.mjs install --host claude`）は、hook の登録と一緒に `~/.claude/settings.json` の `env` へ `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` を入れ、Claude Code 自身のタイトル書き込みを止める。`env` の他のキーは残し、2回実行しても変わらない。Cursor の hooks.json には入れない
 - `Agent`（`Task`）の起動前に `subagent_type` が pistack スキルなら、その呼び出しが終わるまで `● <接頭辞> - <dir> · <subagent_type> <model>` を出す。model は `Agent` に渡した slug、省略したときは `inherit`。終わると親の直近スキルとモデルに戻る。同期の呼び出しは PostToolUse で消す。バックグラウンド起動（Claude Code は PostToolUse の `tool_response` が `isAsync: true` または `status: async_launched`、または `tool_input.run_in_background: true`）のときは PostToolUse で消さず、`SubagentStop` で `agent_id` が一致する子を消す。`SubagentStop` も `scripts/link.sh`（`hook-config.mjs install --host claude`）が登録する。`agent_id` を記録できていない起動待ちは、同じ `agent_type` のものを1つ消す。Stop と次のプロンプト送信では同期の子の残りだけ消し、バックグラウンドの子は `SubagentStop` まで残す。6時間を過ぎたものは無視する
+- 裏のシェルなどが動いたままターンが終わったとき（Claude Code の Stop の入力の `background_tasks` が空でないとき）は `●` のままにする。終わると Claude Code が自動で再開し、そのターンの Stop で `✓` になる。裏のタスクを手で止めて再開が無いときは、次の hook まで `●` が残る。開発サーバーのように動き続けるものがある間も `●` である。Cursor の入力にはこの欄が無いので、Stop で常に `✓` になる
 - SessionStart（`source` が `clear` / `compact` 以外）で `CSI 22 t`、SessionEnd（`reason` が `clear` 以外）で `CSI 23 t` を書く。対応する端末では起動前のタイトルに戻る
 - `TMUX` があれば、生のシーケンスに加えて tmux のパススルー（`ESC P tmux; ... ESC \`）でも書く。tmux 3.3 以降では `set -g allow-passthrough on` が要る。`STY`（screen）なら DCS で包んで書く
 - hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（Claude Code の hook は制御端末を持たない）ときは、祖先プロセスが持つ端末へ書く。探すのは自分と祖先のうち端末を持つ最初のプロセスだけで、それより遠い祖先へは登らない（Linux は `/proc/<pid>/fd/0,1,2` の `/dev/pts/N`、/proc が無い環境は `ps -A -o pid=,ppid=,tty=` を1回実行して `/dev/ttysNNN`。Linux の VT `/dev/ttyN` は対象外）。書き込み先は文字デバイスで所有者が自分のものだけ。端末がどこにも無い（IDE、CI）ときは何もしない。`PISTACK_TITLE_TTY` があれば常にそれを優先する。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない
@@ -127,35 +128,35 @@ Claude Code 向けの補足:
 
 ## スキル一覧
 
-手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、何をするかだけを書く。
+手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、何をするかだけを書く。直接の入口は `ichy-mode` と `ichy-setup` である。`ichy-mode` が `ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動し、`ichy-adr` と `ichy-ask` をインラインで実行する。
 
 ### ichy-adr
 
-RETRO の決定をジャンルごとの ADR にまとめ、`.pistack/adr` の ADR と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。そのうち、複数のスキルやホストに波及する、外部仕様・互換・データの形を決める、後戻りの大きい、代替案を捨てた決定だけを ADR にする。1関数・1テスト・フィクスチャ値のような局所の決定は ADR にしない。過去の決定を覆すときは新しい ADR を足して旧 ADR を `superseded` で残し、索引の状態列で現行の規範だけを辿れるようにする。評価の終わった RETRO は消す。消す前に、申し送りに残っている未対応の作業を、作業ごとに1つのタスクメモ（`in-progress` の ASK）へ移し、移した項目と捨てた項目を報告する。タスクメモは、依頼なしで `ichy-mode` を呼んだときの一覧から選べる。設定があるときは、内容が変わった原本のジャンルファイルだけを翻訳版へ同期し、翻訳版の索引と ADR 索引からのリンクを更新する。Pi は `/skill:ichy-adr`、Cursor は `/ichy-adr`、Claude Code は `/skill-ichy-adr`。
+RETRO の決定をジャンルごとの ADR にまとめ、`.pistack/adr` の ADR と索引を更新する。背景と理由がなぜその対応をしたかを説明している明確な決定だけを書く。そのうち、複数のスキルやホストに波及する、外部仕様・互換・データの形を決める、後戻りの大きい、代替案を捨てた決定だけを ADR にする。1関数・1テスト・フィクスチャ値のような局所の決定は ADR にしない。過去の決定を覆すときは新しい ADR を足して旧 ADR を `superseded` で残し、索引の状態列で現行の規範だけを辿れるようにする。評価の終わった RETRO は消す。消す前に、申し送りに残っている未対応の作業を、作業ごとに1つのタスクメモ（`in-progress` の ASK）へ移し、移した項目と捨てた項目を報告する。タスクメモは、依頼なしで `ichy-mode` を呼んだときの一覧から選べる。設定があるときは、内容が変わった原本のジャンルファイルだけを翻訳版へ同期し、翻訳版の索引と ADR 索引からのリンクを更新する。`ichy-mode` がインラインで実行する内部スキルである。
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 
 ### ichy-ask
 
-質問と回答を ASK ファイルに残す。実装、レビュー、修正はしない。Pi は `/skill:ichy-ask`、Cursor は `/ichy-ask`、Claude Code は `/skill-ichy-ask`。
+質問と回答を ASK ファイルに残す。実装、レビュー、修正はしない。`ichy-mode` の序盤ゲートとタスクメモ経由で PdM がインライン実行する内部スキルである。単独の質問依頼は受け付けない。
 
 [skills/ichy-ask/SKILL.md](skills/ichy-ask/SKILL.md)
 
 ### ichy-cleanup
 
-解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。未解決のセッションは残す。Pi は `/skill:ichy-cleanup`、Cursor は `/ichy-cleanup`、Claude Code は `/skill-ichy-cleanup`。
+解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。未解決のセッションは残す。`ichy-mode` がサブエージェントとして起動する内部スキルである。
 
 [skills/ichy-cleanup/SKILL.md](skills/ichy-cleanup/SKILL.md)
 
 ### ichy-execute
 
-依頼を SPEC に落とし、その仕様から初回実装する。Pi は `/skill:ichy-execute`、Cursor は `/ichy-execute`、Claude Code は `/skill-ichy-execute`。
+依頼を SPEC に落とし、その仕様から初回実装する。`ichy-mode` がサブエージェントとして起動する内部スキルである。
 
 [skills/ichy-execute/SKILL.md](skills/ichy-execute/SKILL.md)
 
 ### ichy-fix
 
-`ichy-review` の未対応の指摘を直し、検証して、レポートに記録する。Pi は `/skill:ichy-fix`、Cursor は `/ichy-fix`、Claude Code は `/skill-ichy-fix`。
+`ichy-review` の未対応の指摘を直し、検証して、レポートに記録する。`ichy-mode` がサブエージェントとして起動する内部スキルである。
 
 [skills/ichy-fix/SKILL.md](skills/ichy-fix/SKILL.md)
 
@@ -167,13 +168,13 @@ RETRO の決定をジャンルごとの ADR にまとめ、`.pistack/adr` の AD
 
 ### ichy-retrospective
 
-終わったセッションの決定と学びを RETRO に残す。同じタイトルの RETRO は1本にまとめ、後のセッションは追記する。セッションのファイルは消さない。削除は `ichy-cleanup` が行う。Pi は `/skill:ichy-retrospective`、Cursor は `/ichy-retrospective`、Claude Code は `/skill-ichy-retrospective`。
+終わったセッションの決定と学びを RETRO に残す。同じタイトルの RETRO は1本にまとめ、後のセッションは追記する。セッションのファイルは消さない。削除は `ichy-cleanup` が行う。`ichy-mode` がサブエージェントとして起動する内部スキルである。
 
 [skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
 
 ### ichy-review
 
-コード、diff、文書、設計をレビューする。詳細はレポートに残り、チャットには要約だけを返す。Pi は `/skill:ichy-review`、Cursor は `/ichy-review`、Claude Code は `/skill-ichy-review`。
+コード、diff、文書、設計をレビューする。詳細はレポートに残り、チャットには要約だけを返す。`ichy-mode` がサブエージェントとして起動する内部スキルである。
 
 [skills/ichy-review/SKILL.md](skills/ichy-review/SKILL.md)
 

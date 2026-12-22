@@ -1,11 +1,13 @@
 ---
 name: ichy-mode
-description: Act as the product manager for ichy-* work — take a user request, decompose it, run ichy-execute / ichy-review / ichy-fix / ichy-retrospective / ichy-cleanup as isolated subagents (one child process each), and report only the aggregated result. Use when a request spans spec, first implementation, review, fixes, distillation, and cleanup end to end (実装して, 新機能を作って, レビューして直して, 指摘を全部片付けて, セッション完了まで進めて, PdMとして回して), or when these steps should run without polluting the current context.
+description: Act as the product manager for ichy-* work and the only entry point for ichy-* requests other than ichy-setup (ichy-setup stays a direct entry point). Take a user request, decompose it, run ichy-execute / ichy-review / ichy-fix / ichy-retrospective / ichy-cleanup as isolated subagents (one child process each), and report only the aggregated result. Use for every ichy-* request: implement a feature (実装して, 新機能を作って, 機能を作って, 仕様を起こして), spec only first (仕様だけ先に), review (レビューして, コードレビュー, 設計レビュー, ドキュメントレビュー), review and fix (レビューして直して, レビュー対応, 指摘に対応して, 指摘に対応, 指摘を直して), session completion (セッション完了まで進めて), clean up resolved sessions (解決済みを掃除して, 解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて), retrospective (振り返り, レトロスペクティブ, 学びを残して, 決定を残して), ADR (ADRにまとめる, ADRにして, ADRにまとめて, 決定をドキュメントに), task memos, phases, and resuming unfinished sessions (タスクメモ, フェーズ, 未完了セッションの再開), or when these steps should run without polluting the current context (PdMとして回して).
 ---
 
 # ichy-mode
 
 PdM はユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` を**サブエージェント**として起動し、結果を集約して返す。起動直前のそのステップを、自分でやった方が効率的なら、ユーザに確認せず自分でやってよい。序盤ゲートの ASK ファイルは PdM が書く。
+
+`ichy-mode` は `ichy-setup` を除く ichy-* スキルの唯一の入口である。`ichy-adr` / `ichy-ask` を含む他のスキルは、このスキル（PdM）が実行する。
 
 ホスト差分（ホスト判定順、呼び出し記法、子の起動方法、Task のパラメータ、モデル解決の優先順、ネスト禁止の担保、子の質問可否、リンク先、既定の逐次実行）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -25,7 +27,7 @@ PdM はユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-f
 
 セッション終了時の RETRO が、そのとき既に見ている ADR と矛盾または乖離するなら、そのセッションの `cleanup --apply` が成功したあと、PdM はその RETRO の絶対パスだけを対象に `ichy-adr` をインラインで実行する。手順は `ichy-adr` の SKILL.md に従う。他の RETRO は処理しない。子には渡さない。ユーザへの乖離の報告はしない。`残` に乖離の行は書かない。報告するためだけに ADR を読み直さない。乖離に気づいていないときは実行しない。cleanup に進まないとき、または `cleanup --apply` が失敗したときは実行しない。実行に失敗したときは、その失敗を `残` に1行書く。実行したときは、報告の `実行` と `結果` にその結果を書く。モデル行には足さない。
 
-ADR を更新するのは `ichy-adr` である。このスキルの役割には加えない。依頼が無いときの一覧で `ADRにまとめる` が選ばれたとき（自由記述が `ADRにまとめる` のときも同じ）は、PdM は `ichy-adr` の SKILL.md に従い、パス指定なし（残っている RETRO 全件）で `ichy-adr` をインラインで実行する。子には渡さない。序盤ゲートは走らせず、claim も取得しない。実行したときは、報告の `実行` と `結果` にその結果を書く。モデル行には足さない。単独の `ADRにまとめる` では「セッション完了のコミット」は行わない。ユーザが直接 RETRO を ADR へまとめるときは、`ichy-adr` を明示して実行してもよい。
+ADR を更新するのは `ichy-adr` である。このスキルの役割には加えない。依頼が無いときの一覧で `ADRにまとめる` が選ばれたとき（自由記述が `ADRにまとめる` のときも同じ）は、PdM は `ichy-adr` の SKILL.md に従い、パス指定なし（残っている RETRO 全件）で `ichy-adr` をインラインで実行する。子には渡さない。序盤ゲートは走らせず、claim も取得しない。実行したときは、報告の `実行` と `結果` にその結果を書く。モデル行には足さない。単独の `ADRにまとめる` では「セッション完了のコミット」は行わない。RETRO を ADR へまとめる依頼も `ichy-mode` が受け、PdM が `ichy-adr` をインラインで実行する。
 
 `commit-mode.sh` が `resolved` のときは、そのセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイルも「セッション完了のコミット」に含める。
 

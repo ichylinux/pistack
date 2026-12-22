@@ -1,6 +1,6 @@
 ---
 name: ichy-ask
-description: Interview the user to collect answers — ask questions only, save the Q&A to a dated ASK markdown report, and show only a short summary in chat. Use when asked to clarify requirements or decisions by asking questions (質問して, 聞き出して, インタビューして, 要件を確認したい), or when an unresolved question blocks a SPEC or implementation. It never implements, reviews, or fixes code.
+description: Interview the user to collect answers — ask questions only, save the Q&A to a dated ASK markdown report, and show only a short summary in chat. Internal skill that the PdM runs inline in ichy-mode's early gate and through task memos; it is not a direct entry point and does not accept standalone question requests. It never implements, reviews, or fixes code.
 ---
 
 # ichy-ask
@@ -8,6 +8,8 @@ description: Interview the user to collect answers — ask questions only, save 
 質問をして回答を得るだけのスキル。聞いたことと答えを **ASK ファイル**に残し、チャットには要約だけを返す。ファイルが正であり、エージェント間の受け渡しはそのファイルで行う。
 
 ホスト差分（呼び出し記法、子から起動されるか、子がユーザに質問できるか、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+このスキルは単独実行の入口ではない。`ichy-mode` の序盤ゲートでは PdM がインラインで実行し、タスクメモ経由でも `ichy-mode` から使う。単独の質問依頼は受け付けない。
 
 ## 原則
 

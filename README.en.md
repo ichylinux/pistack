@@ -111,7 +111,7 @@ Notes for Claude Code:
 
 ```text
 ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # running
-✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # waiting for input (after Stop)
+✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # waiting for input (after Stop; ● while background tasks remain)
 ● CC - pistack · ichy-execute sonnet                         # an ichy-mode child (Agent) is running
 ● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
 ```
@@ -120,6 +120,7 @@ Notes for Claude Code:
 - In Claude Code the model is `anthropic/<model> <effort>`. The model is the hook input's `model`, else `ANTHROPIC_MODEL`. The effort is the hook input's `effort.level`, else `CLAUDE_EFFORT`, then `CLAUDE_CODE_EFFORT_LEVEL`. With `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` the provider is `bedrock` / `vertex`. In Cursor it is `cursor/<model>` without an effort. If the model is unknown, only the skill name is shown. Control characters are removed first
 - Claude Code also writes the title itself and would overwrite the hook's. So `scripts/link.sh` (`hook-config.mjs install --host claude`) puts `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` into the `env` of `~/.claude/settings.json` together with the hook registration, which stops Claude Code from writing the title. Other `env` keys are kept, and running it twice changes nothing. Cursor's hooks.json is not touched
 - Before an `Agent` (`Task`) call whose `subagent_type` is a pistack skill, the title becomes `● <prefix> - <dir> · <subagent_type> <model>` until that call ends. The model is the slug passed to `Agent`, or `inherit` when omitted. Afterwards it returns to the parent's most recent skill and model. Synchronous calls are cleared on PostToolUse. For a background launch (in Claude Code, when the PostToolUse `tool_response` has `isAsync: true` or `status: async_launched`, or when `tool_input.run_in_background: true`), PostToolUse keeps it and `SubagentStop` removes the child whose `agent_id` matches. `scripts/link.sh` (`hook-config.mjs install --host claude`) registers `SubagentStop` too. A pending launch with no recorded `agent_id` is cleared by matching `agent_type`. Stop and the next prompt submit clear only synchronous leftovers; a background child stays until `SubagentStop`. Entries older than 6 hours are ignored
+- When a turn ends while a background shell or other task is still running (Claude Code's Stop input has a non-empty `background_tasks`), the mark stays `●`. When the task finishes, Claude Code resumes by itself and that turn's Stop changes it to `✓`. If you stop the task by hand and no turn follows, `●` stays until the next hook. Something that keeps running, such as a dev server, also keeps it at `●`. Cursor's input has no such field, so Stop always shows `✓`
 - SessionStart (`source` other than `clear` / `compact`) writes `CSI 22 t`, and SessionEnd (`reason` other than `clear`) writes `CSI 23 t`. Terminals that support it return to the title from before startup
 - With `TMUX` set, each sequence is written raw and again through tmux passthrough (`ESC P tmux; ... ESC \`). tmux 3.3 or later needs `set -g allow-passthrough on`. With `STY` (screen) it is also wrapped in DCS
 - The hook writes nothing to stdout and always exits 0. When `/dev/tty` cannot be opened (hooks started by Claude Code have no controlling terminal), it writes to a terminal held by an ancestor process (only the first process among itself and its ancestors that holds one; it does not climb past that. On Linux a `/dev/pts/N` found through `/proc/<pid>/fd/0,1,2`; where /proc is missing, one run of `ps -A -o pid=,ppid=,tty=` giving `/dev/ttysNNN`. Linux VTs `/dev/ttyN` are ignored). The target must be a character device owned by the user. When no terminal exists anywhere (IDE, CI) it does nothing. `PISTACK_TITLE_TTY` always takes priority. State lives in `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>`, and files not owned by the user are not read
@@ -127,35 +128,35 @@ Notes for Claude Code:
 
 ## Skills
 
-Procedures are written in each `skills/<name>/SKILL.md`. This list only states what each skill does.
+Procedures are written in each `skills/<name>/SKILL.md`. This list only states what each skill does. The direct entry points are `ichy-mode` and `ichy-setup`. `ichy-mode` starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, and runs `ichy-adr` and `ichy-ask` inline.
 
 ### ichy-adr
 
-Distills RETRO decisions into per-genre ADRs and updates the canonical `.pistack/adr` files and index. It writes only clear decisions whose background and reasons explain why the response was chosen, and of those only the ones with a wide blast radius: it keeps a decision when it reaches several skills or hosts, fixes an external contract, a compatibility promise, or the shape of stored data, is costly to undo, or deliberately rejects an alternative. Local choices inside one function, one test, or one fixture value are not ADRs. When a later decision overturns an earlier one, it appends a new ADR and leaves the old one as `superseded`, so the status column lets a reader follow only the rules in force. RETROs that have been evaluated are deleted. Before that, unfinished work left in their handoff notes is saved as task memos (`in-progress` ASK files), one per piece of work, and the moved and dropped items are reported. The memos can be picked from the list that `ichy-mode` shows when it is called without a request. When settings exist, it syncs only the canonical genre files whose content changed to the translation, and updates the translation index and the links from the canonical index. In Pi use `/skill:ichy-adr`, in Cursor `/ichy-adr`, and in Claude Code `/skill-ichy-adr`.
+Distills RETRO decisions into per-genre ADRs and updates the canonical `.pistack/adr` files and index. It writes only clear decisions whose background and reasons explain why the response was chosen, and of those only the ones with a wide blast radius: it keeps a decision when it reaches several skills or hosts, fixes an external contract, a compatibility promise, or the shape of stored data, is costly to undo, or deliberately rejects an alternative. Local choices inside one function, one test, or one fixture value are not ADRs. When a later decision overturns an earlier one, it appends a new ADR and leaves the old one as `superseded`, so the status column lets a reader follow only the rules in force. RETROs that have been evaluated are deleted. Before that, unfinished work left in their handoff notes is saved as task memos (`in-progress` ASK files), one per piece of work, and the moved and dropped items are reported. The memos can be picked from the list that `ichy-mode` shows when it is called without a request. When settings exist, it syncs only the canonical genre files whose content changed to the translation, and updates the translation index and the links from the canonical index. Internal skill that `ichy-mode` runs inline.
 
 [skills/ichy-adr/SKILL.md](skills/ichy-adr/SKILL.md)
 
 ### ichy-ask
 
-Records questions and answers in an ASK file. It does not implement, review, or fix anything. In Pi use `/skill:ichy-ask`, in Cursor `/ichy-ask`, and in Claude Code `/skill-ichy-ask`.
+Records questions and answers in an ASK file. It does not implement, review, or fix anything. Internal skill that the PdM runs inline at the early gate of `ichy-mode` and through task memos. Standalone question requests are not accepted.
 
 [skills/ichy-ask/SKILL.md](skills/ichy-ask/SKILL.md)
 
 ### ichy-cleanup
 
-Deletes finished sessions (SPEC, REVIEW, and ASK files with the same title). Unfinished sessions are kept. In Pi use `/skill:ichy-cleanup`, in Cursor `/ichy-cleanup`, and in Claude Code `/skill-ichy-cleanup`.
+Deletes finished sessions (SPEC, REVIEW, and ASK files with the same title). Unfinished sessions are kept. Internal skill that `ichy-mode` starts as a subagent.
 
 [skills/ichy-cleanup/SKILL.md](skills/ichy-cleanup/SKILL.md)
 
 ### ichy-execute
 
-Turns a request into a SPEC and does the first implementation from that spec. In Pi use `/skill:ichy-execute`, in Cursor `/ichy-execute`, and in Claude Code `/skill-ichy-execute`.
+Turns a request into a SPEC and does the first implementation from that spec. Internal skill that `ichy-mode` starts as a subagent.
 
 [skills/ichy-execute/SKILL.md](skills/ichy-execute/SKILL.md)
 
 ### ichy-fix
 
-Fixes the open findings of an `ichy-review` report, verifies them, and records the result in the report. In Pi use `/skill:ichy-fix`, in Cursor `/ichy-fix`, and in Claude Code `/skill-ichy-fix`.
+Fixes the open findings of an `ichy-review` report, verifies them, and records the result in the report. Internal skill that `ichy-mode` starts as a subagent.
 
 [skills/ichy-fix/SKILL.md](skills/ichy-fix/SKILL.md)
 
@@ -167,13 +168,13 @@ Breaks down a request and starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ich
 
 ### ichy-retrospective
 
-Records the decisions and lessons of a finished session in a RETRO. Only one RETRO is kept per title, and later sessions append to it. Session files are not deleted here; `ichy-cleanup` does the deletion. In Pi use `/skill:ichy-retrospective`, in Cursor `/ichy-retrospective`, and in Claude Code `/skill-ichy-retrospective`.
+Records the decisions and lessons of a finished session in a RETRO. Only one RETRO is kept per title, and later sessions append to it. Session files are not deleted here; `ichy-cleanup` does the deletion. Internal skill that `ichy-mode` starts as a subagent.
 
 [skills/ichy-retrospective/SKILL.md](skills/ichy-retrospective/SKILL.md)
 
 ### ichy-review
 
-Reviews code, diffs, documents, and designs. Details are kept in the report, and the chat gets only a summary. In Pi use `/skill:ichy-review`, in Cursor `/ichy-review`, and in Claude Code `/skill-ichy-review`.
+Reviews code, diffs, documents, and designs. Details are kept in the report, and the chat gets only a summary. Internal skill that `ichy-mode` starts as a subagent.
 
 [skills/ichy-review/SKILL.md](skills/ichy-review/SKILL.md)
 

@@ -1,6 +1,6 @@
 ---
 name: ichy-adr
-description: Distill RETRO decisions into canonical ADRs under .pistack/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Only decisions that are both clear and cross-cutting become ADRs; local implementation choices stay in the RETRO and vanish with it. When a later decision overturns an earlier one, append a new ADR and mark the old one superseded by default; rewrite in place only for corrections. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Use when asked to turn retrospectives into ADRs (ADRにして, ADRにまとめて, 決定をドキュメントに). Before a RETRO is deleted, the unfinished work in its handoff notes (次回への申し送り) is saved as task memos, one in-progress ASK per piece of work. A RETRO is deleted once it has been evaluated. It is not a role of ichy-mode.
+description: Distill RETRO decisions into canonical ADRs under .pistack/adr — one file per genre, rewritten in place, with an index of genre, status, and path. Only decisions that are both clear and cross-cutting become ADRs; local implementation choices stay in the RETRO and vanish with it. When a later decision overturns an earlier one, append a new ADR and mark the old one superseded by default; rewrite in place only for corrections. When the project config names a canonical language, a translation language, and a translation directory, translate only genre files whose canonical bytes changed and refresh that directory's index. Before a RETRO is deleted, the unfinished work in its handoff notes (次回への申し送り) is saved as task memos, one in-progress ASK per piece of work. A RETRO is deleted once it has been evaluated. Internal skill run inline by ichy-mode; it is not a direct entry point.
 ---
 
 # ichy-adr
@@ -10,6 +10,8 @@ RETRO の決定を、将来参照する ADR にまとめ上げる。保存先は
 **ADR は累積するだけでは価値を失う。** 全件が `accepted` で並ぶ索引は「今の規範」を読めない。だから書く基準を絞り（横断的で後戻りの大きい決定だけ）、覆したものは消さずに `superseded` にする。索引の状態列を `accepted` で辿れば現行の規範だけが残る。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+このスキルは `ichy-mode` がインラインで実行する内部スキルであり、直接実行の入口ではない。
 
 ## 原則
 

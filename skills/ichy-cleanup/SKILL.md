@@ -1,6 +1,6 @@
 ---
 name: ichy-cleanup
-description: Delete finished ichy-review / ichy-execute sessions — a session (all SPEC, REVIEW, and ASK files sharing one title, 001..NNN) is deleted only after every REVIEW in it is resolved and a RETRO with the same slug and session_date exists; unresolved sessions, sessions with no matching RETRO, and SPEC-only sessions that still need review are never touched, except that a SPEC-only session whose SPECs are all superseded is deleted once that RETRO exists. A slug with no SPEC and no REVIEW is a session only when every ASK is done, and a session with a SPEC or REVIEW is kept whole while any of its ASKs is not done. The ASK records of a deleted session are deleted with it. `--slug` limits a run to the named titles. Use when asked to clean up or delete finished review reports and their specs (解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて). Fixing findings is ichy-fix, not this skill.
+description: Delete finished ichy-review / ichy-execute sessions — a session (all SPEC, REVIEW, and ASK files sharing one title, 001..NNN) is deleted only after every REVIEW in it is resolved and a RETRO with the same slug and session_date exists; unresolved sessions, sessions with no matching RETRO, and SPEC-only sessions that still need review are never touched, except that a SPEC-only session whose SPECs are all superseded is deleted once that RETRO exists. A slug with no SPEC and no REVIEW is a session only when every ASK is done, and a session with a SPEC or REVIEW is kept whole while any of its ASKs is not done. The ASK records of a deleted session are deleted with it. `--slug` limits a run to the named titles. Internal skill started by ichy-mode; it is not a direct entry point. Fixing findings is ichy-fix, not this skill.
 ---
 
 # ichy-cleanup
@@ -8,6 +8,8 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 `ichy-review` / `ichy-execute` が `<cwd>/.pistack/sessions/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC / REVIEW / ASK の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになり、かつそのセッションの RETRO が保存されているときだけ、セッションの SPEC / REVIEW / ASK をすべて削除する。REVIEW の解決判定はフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。ASK は、そのセッションを削除するときだけ一緒に削除する。
 
 ホスト差分（呼び出し記法、子の起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+
+このスキルは `ichy-mode` が起動する内部スキルであり、直接実行の入口ではない。
 
 **SPEC だけのセッションは、`superseded` 以外の SPEC を含む限り削除しない。** REVIEW が1件もない SPEC は未レビューの仕様として残す（`status` が `draft` / `implementing` / `blocked` / `implemented` のいずれでも同じ扱い）。ただし `--keep-latest` 指定時はこの限りではなく、セッション内の最新1件だけを残す。また、そのセッションの SPEC が**すべて `superseded`**（置換済み）なら、残しても次の cleanup で `spec only` として永久に残るだけなので削除対象にする。
 
