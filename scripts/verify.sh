@@ -231,13 +231,11 @@ stop_workers() {
     kill -TERM "-$pid" 2>/dev/null || true
   done
   wait 2>/dev/null || true
+  worker_pids=()
 }
-trap 'rm -rf "$work"' EXIT
-trap 'trap "" INT TERM; stop_workers; exit 130' INT
-trap 'trap "" INT TERM; stop_workers; exit 143' TERM
 
 # 並列の1本分。mkdir で未着手のテストを1つずつ取り、失敗が出たら新しいテストを始めない。
-# 通ったテストの出力は終わった順に、失敗したテストの出力は全部が止まってから出す。
+# 出力は log、終了コードは rc に置き、表示は親に任せる（rc は log が揃ってから現れる）。
 run_worker() {
   local i=0 repo_test rc
   for repo_test in "${repo_test_scripts[@]}"; do
@@ -246,15 +244,61 @@ run_worker() {
     mkdir "$work/$i" 2>/dev/null || continue
     rc=0
     "$repo_test" >"$work/$i/log" 2>&1 </dev/null || rc=$?
-    if [[ "$rc" -eq 0 ]]; then
-      ok "$(basename "$repo_test")" >>"$work/$i/log"
-      cat "$work/$i/log"
-    else
-      : >"$work/failed"
-    fi
-    printf '%s\n' "$rc" >"$work/$i/rc"
+    [[ "$rc" -eq 0 ]] || : >"$work/failed"
+    printf '%s\n' "$rc" >"$work/$i/rc.tmp"
+    mv "$work/$i/rc.tmp" "$work/$i/rc"
   done
 }
+
+# 終わったテストを、終わった順に出す。書くのは親だけなので、テストどうしの出力は混ざらない。
+passed=0
+failed_tests=""
+report_finished() {
+  local i=0 repo_test rc
+  for repo_test in "${repo_test_scripts[@]}"; do
+    i=$((i + 1))
+    [[ -e "$work/$i/rc" && ! -e "$work/$i/shown" ]] || continue
+    cat "$work/$i/log"
+    : >"$work/$i/shown"
+    rc="$(cat "$work/$i/rc")"
+    if [[ "$rc" == "0" ]]; then
+      passed=$((passed + 1))
+      ok "$(basename "$repo_test")"
+    else
+      failed_tests="$failed_tests ${repo_test#"$ROOT"/} (exit $rc)"
+      echo "verify: FAIL: ${repo_test#"$ROOT"/} (exit $rc)" >&2
+    fi
+  done
+}
+
+# 始めたのに終了コードが無いテスト。中断したか、ワーカーが途中で消えた。
+report_unfinished() {
+  local i=0 repo_test
+  for repo_test in "${repo_test_scripts[@]}"; do
+    i=$((i + 1))
+    [[ -d "$work/$i" && ! -e "$work/$i/rc" ]] || continue
+    cat "$work/$i/log" 2>/dev/null || true
+    failed_tests="$failed_tests ${repo_test#"$ROOT"/} (did not finish)"
+  done
+}
+
+# 中断。端末が閉じていると表示は失敗しうるので、失敗しても止める処理まで進む。
+interrupted() { # <exit status>
+  trap '' HUP INT TERM
+  set +e
+  # 止められて落ちたテストを、失敗として数えないように、止める前に終わっていた分を出す
+  : >"$work/failed"
+  report_finished
+  report_unfinished
+  stop_workers
+  echo "verify: FAIL: interrupted:$failed_tests" >&2
+  exit "$1"
+}
+# EXIT でも止める。INT / TERM / HUP 以外で終わるとき（出力先が閉じたなど）にテストを残さない。
+trap 'stop_workers; rm -rf "$work"' EXIT
+trap 'interrupted 129' HUP
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
 
 # set -m が無いと、& で起動したテストは SIGINT を無視したまま動き、INT の検査が成り立たない。
 # ワーカーごとのプロセスグループにもなり、中断のときにテストの子まで止められる。
@@ -266,23 +310,24 @@ while [[ "$n" -lt "$jobs_max" ]]; do
   n=$((n + 1))
 done
 set +m
+
+workers_running() {
+  local pid
+  for pid in "${worker_pids[@]}"; do
+    ! kill -0 "$pid" 2>/dev/null || return 0
+  done
+  return 1
+}
+while workers_running; do
+  report_finished
+  sleep 0.1 || true
+done
 for pid in "${worker_pids[@]}"; do
   wait "$pid" || : >"$work/failed"
 done
-
-failed_tests=""
-passed=0
-i=0
-for repo_test in "${repo_test_scripts[@]}"; do
-  i=$((i + 1))
-  rc="$(cat "$work/$i/rc" 2>/dev/null || true)"
-  if [[ "$rc" == "0" ]]; then
-    passed=$((passed + 1))
-  elif [[ -d "$work/$i" ]]; then
-    cat "$work/$i/log" >&2 2>/dev/null || true
-    failed_tests="$failed_tests ${repo_test#"$ROOT"/} (exit ${rc:-unknown})"
-  fi
-done
+worker_pids=()
+report_finished
+report_unfinished
 [[ -z "$failed_tests" ]] || fail "tests failed:$failed_tests"
 [[ ! -e "$work/failed" && "$passed" -eq ${#repo_test_scripts[@]} ]] ||
   fail "only $passed of ${#repo_test_scripts[@]} tests finished"

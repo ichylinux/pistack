@@ -374,7 +374,8 @@ has "$HOSTS" '選出と state の更新の前に検証する' "hosts.md checks e
 has "$SETUP" '幅は既定値に固定で、設定しない' "ichy-setup says the range is fixed"
 has "$SETUP" '強さの幅やエフォートを設定として聞く・書き込むこと' "ichy-setup does not ask for the range"
 has "$SETUP" '| `range <role>` |' "ichy-setup lists the range command"
-if grep -hF 'フロンティア' "$HOSTS" "$MODE" "$SETUP" | grep -vqF 'で区分けしない'; then
+split_lines="$(grep -hF 'フロンティア' "$HOSTS" "$MODE" "$SETUP" | grep -vF 'で区分けしない' || true)"
+if [[ -n "$split_lines" ]]; then
   fail "the documents do not split models into frontier and non-frontier"
 fi
 # スクリプトは強さの順序表やモデル名からの推定を持たない

@@ -659,7 +659,7 @@ live_pid=$!
 wait_for_file "$st_live" || fail "state file missing while the child runs"
 [[ "$(sed -n '1p' "$st_live")" == "ichy-execute" ]] || fail "state file skill line"
 [[ "$(sed -n '2p' "$st_live")" == "cursor/grok-4.7@500k high" ]] || fail "state file label line"
-sed -n '3p' "$st_live" | grep -Eq '^[0-9]+$' || fail "state file expiry line"
+grep -Eq '^[0-9]+$' <<<"$(sed -n '3p' "$st_live")" || fail "state file expiry line"
 : >"$tmpd/gate-live"
 wait "$live_pid"
 [[ ! -e "$st_live" ]] || fail "state file remained after the child"

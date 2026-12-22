@@ -87,7 +87,7 @@ expected=$'ab12\td\nclaude\ta\ngpt\tb\nllama\tc\nopus\tg\nsonnet\te'
 norm="$(ICHY_PI="$tmpd/pi2" bash "$S" candidates --host pi)"
 assert_eq "$expected" "$norm" "normalization branches"
 loc=en_US.UTF-8
-locale -a 2>/dev/null | grep -qix 'ja_JP.utf-\?8' && loc=ja_JP.UTF-8
+grep -qix 'ja_JP.utf-\?8' <<<"$(locale -a 2>/dev/null)" && loc=ja_JP.UTF-8
 normloc="$(LC_ALL="$loc" ICHY_PI="$tmpd/pi2" bash "$S" candidates --host pi)"
 assert_eq "$expected" "$normloc" "output is locale independent"
 eq="$(ICHY_PI="$tmpd/pi" bash "$S" candidates --name=opus --provider=commandcode --host pi)"

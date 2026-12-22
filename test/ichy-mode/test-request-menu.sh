@@ -132,7 +132,7 @@ out="$(menu resolve resume 1 1 --answer bar)"
 rows="$(menu build resume 0 0 | sed 1d)"
 [[ "$rows" == "1"$'\t'"resume"$'\t'"review-open foo dirty"$'\t'"foo"$'\t'"$S/2026-12-01-foo-002-REVIEW.md"$'\n'"2"$'\t'"session"$'\t'"spec-pending bar clean"$'\t'"bar"$'\t'"$S/2026-12-02-bar-001-SPEC.md"$'\n'"3"$'\t'"session"$'\t'"review-open baz clean"$'\t'"baz"$'\t'"$S/2026-11-30-baz-003-REVIEW.md" ]] ||
   fail "resume session rows ($rows)"
-menu build resume 2 1 | cut -f2 | grep -qxE 'implement|spec-only' && fail "resume must not list implement / spec-only"
+grep -qxE 'implement|spec-only' <<<"$(menu build resume 2 1 | cut -f2)" && fail "resume must not list implement / spec-only"
 out="$(menu resolve resume 1 1 --answer 1)"
 [[ "$out" == $'kind=ask\tslug=依頼なし一覧\tpath='"$S/2026-12-09-依頼なし一覧-001-ASK.md" ]] || fail "1 is the ASK row ($out)"
 # 行の表示名
