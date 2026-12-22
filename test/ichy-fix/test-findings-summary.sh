@@ -34,15 +34,15 @@ out="$(bash "$LF" "$tmpd/a.md" --summary)"
 grep -qF 'high: 3' "$tmpd/a.md" || fail "--summary must not write the file"
 out2="$(bash "$LF" "$tmpd/a.md" --sync-frontmatter)"
 [[ "$out2" == "$out" ]] || fail "--sync-frontmatter prints the same line"
-fm "$tmpd/a.md" | grep -qxF 'severity: { critical: 0, high: 2, medium: 1 }' || fail "severity is synced ($(fm "$tmpd/a.md"))"
-fm "$tmpd/a.md" | grep -qxF 'status: open' || fail "status stays open"
-fm "$tmpd/a.md" | grep -qxF 'supersedes: []' || fail "other front matter is kept"
+grep -qxF 'severity: { critical: 0, high: 2, medium: 1 }' <<<"$(fm "$tmpd/a.md")" || fail "severity is synced ($(fm "$tmpd/a.md"))"
+grep -qxF 'status: open' <<<"$(fm "$tmpd/a.md")" || fail "status stays open"
+grep -qxF 'supersedes: []' <<<"$(fm "$tmpd/a.md")" || fail "other front matter is kept"
 
 # regression を含むと partial（fixed と書かれていても）
 report "$tmpd/r.md" '{ critical: 0, high: 1, medium: 1 }' fixed "R-001 high fixed" "R-002 medium regression"
 out="$(bash "$LF" "$tmpd/r.md" --sync-frontmatter)"
 [[ "$out" == *$'\tregression=1\tstatus=partial' ]] || fail "a regression makes partial ($out)"
-fm "$tmpd/r.md" | grep -qxF 'status: partial' || fail "status is synced to partial"
+grep -qxF 'status: partial' <<<"$(fm "$tmpd/r.md")" || fail "status is synced to partial"
 
 # 全部閉じた → fixed、一部 → partial、question だけ残る → partial
 report "$tmpd/f.md" '{ critical: 0, high: 0, medium: 0 }' open "R-001 high fixed" "R-002 medium wontfix"
@@ -56,18 +56,18 @@ report "$tmpd/q.md" '{ critical: 0, high: 0, medium: 0 }' open "R-001 high quest
 printf -- '---\nseverity: { critical: 0, high: 1, medium: 0 }\nstatus: open\n---\n\n## 指摘事項\n\nなし\n' >"$tmpd/n.md"
 out="$(bash "$LF" "$tmpd/n.md" --sync-frontmatter)"
 [[ "$out" == $'critical=0\thigh=0\tmedium=0\topen=0\tquestion=0\tregression=0\tstatus=ok' ]] || fail "no findings is ok ($out)"
-fm "$tmpd/n.md" | grep -qxF 'status: ok' || fail "status synced to ok"
+grep -qxF 'status: ok' <<<"$(fm "$tmpd/n.md")" || fail "status synced to ok"
 
 # superseded は変えない
 report "$tmpd/s.md" '{ critical: 0, high: 0, medium: 0 }' superseded "R-001 high open"
 bash "$LF" "$tmpd/s.md" --sync-frontmatter >/dev/null
-fm "$tmpd/s.md" | grep -qxF 'status: superseded' || fail "superseded is kept"
-fm "$tmpd/s.md" | grep -qxF 'severity: { critical: 0, high: 1, medium: 0 }' || fail "superseded still gets counts"
+grep -qxF 'status: superseded' <<<"$(fm "$tmpd/s.md")" || fail "superseded is kept"
+grep -qxF 'severity: { critical: 0, high: 1, medium: 0 }' <<<"$(fm "$tmpd/s.md")" || fail "superseded still gets counts"
 
 # 旧レポートの low / info は severity に足す
 report "$tmpd/l.md" '{ critical: 0, high: 0, medium: 0 }' open "R-001 low open" "R-002 info fixed"
 bash "$LF" "$tmpd/l.md" --sync-frontmatter >/dev/null
-fm "$tmpd/l.md" | grep -qxF 'severity: { critical: 0, high: 0, medium: 0, low: 1, info: 1 }' || fail "low and info are kept"
+grep -qxF 'severity: { critical: 0, high: 0, medium: 0, low: 1, info: 1 }' <<<"$(fm "$tmpd/l.md")" || fail "low and info are kept"
 
 # status 行が無い / ディレクトリ指定 → exit 1
 printf -- '---\ntitle: x\n---\n\n### R-001 [high] t\n- 状態: open\n' >"$tmpd/nos.md"

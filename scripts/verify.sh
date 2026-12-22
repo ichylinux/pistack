@@ -16,6 +16,7 @@ for arg in "$@"; do
       echo "  default: offline checks only" >&2
       echo "  --links: offline checks + README URL checks" >&2
       echo "  --links-only: README URL checks only" >&2
+      echo "  env VERIFY_JOBS: tests run at once (default: CPU count, at most 8; 1 = one by one)" >&2
       exit 0
       ;;
     *)
@@ -176,7 +177,7 @@ if [[ -n "$test_dirs" ]]; then
     if [[ "$td" == "tooling" ]]; then
       continue
     fi
-    if ! printf '%s\n' "$skill_dirs" | grep -qxF "$td"; then
+    if ! grep -qxF "$td" <<<"$skill_dirs"; then
       fail "test/$td has no matching skills/$td (use test/tooling/ for repo-only tests)"
     fi
   done <<<"$test_dirs"
@@ -205,15 +206,133 @@ if [[ ${#repo_test_scripts[@]} -gt 0 ]]; then
 fi
 ok "bash -n test/*/test-*.sh"
 
-repo_tests=0
-if [[ ${#repo_test_scripts[@]} -gt 0 ]]; then
-  for repo_test in "${repo_test_scripts[@]}"; do
-    [[ -x "$repo_test" ]] || fail "not executable: $repo_test"
-    "$repo_test"
-    ok "$(basename "$repo_test")"
-    repo_tests=1
+[[ ${#repo_test_scripts[@]} -gt 0 ]] || fail "no test/*/test-*.sh found"
+for repo_test in "${repo_test_scripts[@]}"; do
+  [[ -x "$repo_test" ]] || fail "not executable: $repo_test"
+done
+
+# 同時に動かす本数。CPU 数を超えて起動しない。上限 8 は、負荷で待ちの検査を落とさないため。
+default_jobs() {
+  local n
+  n="$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)"
+  [[ "$n" =~ ^[1-9][0-9]*$ ]] || n=1
+  [[ "$n" -le 8 ]] || n=8
+  printf '%s\n' "$n"
+}
+jobs_max="${VERIFY_JOBS:-$(default_jobs)}"
+[[ "$jobs_max" =~ ^[1-9][0-9]{0,2}$ ]] || fail "VERIFY_JOBS must be an integer from 1 to 999: $jobs_max"
+[[ "$jobs_max" -le ${#repo_test_scripts[@]} ]] || jobs_max=${#repo_test_scripts[@]}
+
+work="$(mktemp -d)"
+worker_pids=()
+stop_workers() {
+  local pid
+  for pid in ${worker_pids[@]+"${worker_pids[@]}"}; do
+    kill -TERM "-$pid" 2>/dev/null || true
   done
-fi
-[[ "$repo_tests" -eq 1 ]] || fail "no test/*/test-*.sh found"
+  wait 2>/dev/null || true
+  worker_pids=()
+}
+
+# 並列の1本分。未着手のテストを1つずつ取り、失敗が出たら新しいテストを始めない。
+# 取り合いは bash の noclobber（O_EXCL）で決める。外部の mkdir の成否には頼らない。
+# 競合で負けても、ディレクトリがあれば成功を返す実装（uutils 0.8）がある。
+# 出力は log、終了コードは rc に置き、表示は親に任せる（rc は log が揃ってから現れる）。
+run_worker() {
+  local i=0 repo_test rc
+  for repo_test in "${repo_test_scripts[@]}"; do
+    i=$((i + 1))
+    [[ ! -e "$work/failed" ]] || return 0
+    ( set -C; : >"$work/$i.claim" ) 2>/dev/null || continue
+    mkdir "$work/$i"
+    rc=0
+    "$repo_test" >"$work/$i/log" 2>&1 </dev/null || rc=$?
+    [[ "$rc" -eq 0 ]] || : >"$work/failed"
+    printf '%s\n' "$rc" >"$work/$i/rc.tmp"
+    mv "$work/$i/rc.tmp" "$work/$i/rc"
+  done
+}
+
+# まだ出していない結果を出し、passed と failed_tests を数え直す。
+# 書くのは親だけなので、テストどうしの出力は混ざらない。
+# final では、始めたのに終了コードが無いテスト（中断したか、ワーカーが消えた）も出す。
+# 件数と名前は shown の印に頼らないので、表示の途中で中断しても失敗の名前は漏れない。
+report_results() { # <live|final>
+  local i=0 repo_test rel rc
+  passed=0
+  failed_tests=""
+  for repo_test in "${repo_test_scripts[@]}"; do
+    i=$((i + 1))
+    rel="${repo_test#"$ROOT"/}"
+    rc=""
+    if [[ -e "$work/$i/rc" ]]; then
+      read -r rc <"$work/$i/rc" || true
+    elif [[ "$1" != final || ! -d "$work/$i" ]]; then
+      continue
+    fi
+    if [[ ! -e "$work/$i/shown" ]]; then
+      cat "$work/$i/log" 2>/dev/null || true
+      if [[ "$rc" == "0" ]]; then
+        ok "$(basename "$repo_test")"
+      else
+        echo "verify: FAIL: $rel (${rc:+exit }${rc:-did not finish})" >&2
+      fi
+      : >"$work/$i/shown"
+    fi
+    if [[ "$rc" == "0" ]]; then
+      passed=$((passed + 1))
+    else
+      failed_tests="$failed_tests $rel (${rc:+exit }${rc:-did not finish})"
+    fi
+  done
+}
+
+# 中断。端末が閉じていると表示は失敗しうるので、失敗しても止める処理まで進む。
+interrupted() { # <exit status>
+  trap '' HUP INT TERM
+  set +e
+  # 止められて落ちたテストを、失敗として数えないように、止める前に終わっていた分を出す
+  : >"$work/failed"
+  report_results final
+  stop_workers
+  echo "verify: FAIL: interrupted:$failed_tests" >&2
+  exit "$1"
+}
+# EXIT でも止める。INT / TERM / HUP 以外で終わるとき（出力先が閉じたなど）にテストを残さない。
+trap 'stop_workers; rm -rf "$work"' EXIT
+trap 'interrupted 129' HUP
+trap 'interrupted 130' INT
+trap 'interrupted 143' TERM
+
+# set -m が無いと、& で起動したテストは SIGINT を無視したまま動き、INT の検査が成り立たない。
+# ワーカーごとのプロセスグループにもなり、中断のときにテストの子まで止められる。
+set -m
+n=0
+while [[ "$n" -lt "$jobs_max" ]]; do
+  run_worker &
+  worker_pids+=("$!")
+  n=$((n + 1))
+done
+set +m
+
+workers_running() {
+  local pid
+  for pid in "${worker_pids[@]}"; do
+    ! kill -0 "$pid" 2>/dev/null || return 0
+  done
+  return 1
+}
+while workers_running; do
+  report_results live
+  sleep 0.1 || true
+done
+for pid in "${worker_pids[@]}"; do
+  wait "$pid" || : >"$work/failed"
+done
+worker_pids=()
+report_results final
+[[ -z "$failed_tests" ]] || fail "tests failed:$failed_tests"
+[[ ! -e "$work/failed" && "$passed" -eq ${#repo_test_scripts[@]} ]] ||
+  fail "only $passed of ${#repo_test_scripts[@]} tests finished"
 
 echo "verify: all checks passed"

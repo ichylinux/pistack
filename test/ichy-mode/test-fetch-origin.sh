@@ -1115,7 +1115,7 @@ rebase_apply_dir="$(git -C "$WORK" rev-parse --path-format=absolute --git-path r
 [[ -d "$rebase_apply_dir" ]] || fail "setup: rebase --apply did not stop"
 assert_eq "$(sha "$WORK" HEAD)" "$(git -C "$WORK" rev-parse origin/HEAD)" \
   "setup: rebase --apply should stop at the tip"
-git -C "$WORK" status --porcelain=v1 | grep -qx 'UU file.txt' \
+grep -qx 'UU file.txt' <<<"$(git -C "$WORK" status --porcelain=v1)" \
   || fail "setup: rebase --apply should leave a conflicted file.txt"
 branch_before="$(branch_of "$WORK")"
 head_before="$(sha "$WORK" HEAD)"

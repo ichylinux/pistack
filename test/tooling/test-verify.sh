@@ -83,10 +83,11 @@ exit 0
 EOF
   chmod +x "$d/test/ichy-fix/test-never.sh"
   set +e
-  out="$(run_verify "$d" 2>&1)"
+  out="$(VERIFY_JOBS=1 run_verify "$d" 2>&1)"
   ec=$?
   set -e
   [[ "$ec" -ne 0 ]] || fail "(b) verify should fail on test-fail.sh"
+  assert_contains "$out" "test/ichy-fix/test-fail.sh (exit 1)" "(b) message names the failed test"
   assert_not_contains "$out" "should not run" "(b) must not run later tests"
   assert_not_contains "$out" "OK: test-never.sh" "(b) must stop after failure"
 }
@@ -570,8 +571,212 @@ EOF
   grep -qF 'https://ja-only.example/' "$log" || fail "(en-links) Japanese README URL must be checked"
 }
 
+# 並列: 2本が互いの開始を待つ。同時に動かなければ通らない
+case_parallel() {
+  local d="$tmpd/case-parallel" me other
+  skeleton_repo "$d"
+  for me in one two; do
+    other=two
+    [[ "$me" == one ]] || other=one
+    cat >"$d/test/ichy-fix/test-$me.sh" <<EOF
+#!/usr/bin/env bash
+: >"$d/$me.started"
+i=0
+while [[ ! -e "$d/$other.started" ]]; do
+  [[ "\$i" -lt 200 ]] || exit 1
+  sleep 0.05
+  i=\$((i + 1))
+done
+echo "output of $me"
+EOF
+    chmod +x "$d/test/ichy-fix/test-$me.sh"
+  done
+  out="$(VERIFY_JOBS=2 run_verify "$d")" || fail "(parallel) two tests should run at once: $out"
+  assert_contains "$out" $'output of one\nverify: OK: test-one.sh' "(parallel) output stays with its test (one)"
+  assert_contains "$out" $'output of two\nverify: OK: test-two.sh' "(parallel) output stays with its test (two)"
+}
+
+# 並列でも失敗を伝える。同時に動いていたテストの失敗もすべて名指しする
+case_parallel_failure() {
+  local d="$tmpd/case-parallel-fail" name ec
+  skeleton_repo "$d"
+  for name in a b; do
+    cat >"$d/test/ichy-fix/test-$name.sh" <<EOF
+#!/usr/bin/env bash
+: >"$d/$name.started"
+i=0
+while [[ ! -e "$d/a.started" || ! -e "$d/b.started" ]]; do
+  [[ "\$i" -lt 200 ]] || exit 9
+  sleep 0.05
+  i=\$((i + 1))
+done
+echo "reason of $name" >&2
+exit 3
+EOF
+    chmod +x "$d/test/ichy-fix/test-$name.sh"
+  done
+  set +e
+  out="$(VERIFY_JOBS=2 run_verify "$d")"
+  ec=$?
+  set -e
+  [[ "$ec" -eq 1 ]] || fail "(parallel-fail) verify should exit 1, got $ec"
+  for name in a b; do
+    assert_contains "$out" "reason of $name" "(parallel-fail) shows the output of $name"
+    assert_contains "$out" "test/ichy-fix/test-$name.sh (exit 3)" "(parallel-fail) names $name"
+  done
+  assert_not_contains "$out" "all checks passed" "(parallel-fail) must not report success"
+}
+
+case_jobs_invalid() {
+  local d="$tmpd/case-jobs" value ec
+  skeleton_repo "$d"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/test/ichy-fix/test-ok.sh"
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  for value in 0 -1 two 1000; do
+    set +e
+    out="$(VERIFY_JOBS="$value" run_verify "$d")"
+    ec=$?
+    set -e
+    [[ "$ec" -eq 1 ]] || fail "(jobs) VERIFY_JOBS=$value should exit 1, got $ec"
+    assert_contains "$out" "VERIFY_JOBS must be" "(jobs) message for $value"
+  done
+}
+
+# テストの中で SIGINT を trap できる（& の起動で無視されたままにならない）
+case_sigint_not_ignored() {
+  local d="$tmpd/case-sigint"
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-int.sh" <<'EOF'
+#!/usr/bin/env bash
+trap 'exit 0' INT
+kill -INT "$$"
+exit 1
+EOF
+  chmod +x "$d/test/ichy-fix/test-int.sh"
+  out="$(run_verify "$d")" || fail "(sigint) a test must be able to trap SIGINT: $out"
+}
+
+# 大きい出力どうしも混ざらない。読み手が遅いパイプでは、4096 バイトを超える書き込みが分割される
+case_parallel_large_output() {
+  local d="$tmpd/case-large" name got
+  skeleton_repo "$d"
+  for name in a b; do
+    cat >"$d/test/ichy-fix/test-$name.sh" <<EOF
+#!/usr/bin/env bash
+awk 'BEGIN { for (i = 0; i < 6000; i++) print "large output line of $name" }'
+EOF
+    chmod +x "$d/test/ichy-fix/test-$name.sh"
+  done
+  (cd "$d" && VERIFY_JOBS=2 ./scripts/verify.sh 2>&1) | { sleep 1; cat; } >"$d/out" ||
+    fail "(large) verify should pass"
+  got="$(grep 'large output' "$d/out" | uniq -c | awk '{ print $1, $NF }' | sort -k2)"
+  [[ "$got" == $'6000 a\n6000 b' ]] || fail "(large) outputs are mixed: $got"
+}
+
+# 競合で負けた mkdir が成功を返す環境（uutils 0.8）でも、同じテストを二重に動かさない
+case_claim_without_mkdir() {
+  local d="$tmpd/case-claim" stub="$tmpd/stub-mkdir" real name
+  real="$(command -v mkdir)"
+  skeleton_repo "$d"
+  mkdir -p "$stub"
+  cat >"$stub/mkdir" <<EOF
+#!/usr/bin/env bash
+[[ \$# -eq 1 ]] || exec "$real" "\$@"
+[[ ! -e "\$1" ]] || exit 1
+sleep 0.3
+"$real" "\$1" 2>/dev/null || [[ -d "\$1" ]]
+EOF
+  chmod +x "$stub/mkdir"
+  for name in a b; do
+    printf '#!/usr/bin/env bash\necho "%s" >>"%s/runs"\nsleep 0.2\n' "$name" "$d" >"$d/test/ichy-fix/test-$name.sh"
+    chmod +x "$d/test/ichy-fix/test-$name.sh"
+  done
+  out="$(PATH="$stub:$PATH" VERIFY_JOBS=2 run_verify "$d")" || fail "(claim) verify should pass: $out"
+  [[ "$(sort "$d/runs")" == $'a\nb' ]] || fail "(claim) each test runs once: $(cat "$d/runs")"
+}
+
+# 出力を出したあと、終了コードを読むのに時間がかかる環境。その間に中断が届いても名前は漏れない
+slow_cat_dir() {
+  local stub="$tmpd/stub-cat" real
+  real="$(command -v cat)"
+  mkdir -p "$stub"
+  cat >"$stub/cat" <<EOF
+#!/usr/bin/env bash
+case "\$*" in */rc) sleep 1 ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$stub/cat"
+  printf '%s\n' "$stub"
+}
+
+# verify を止めたら、動いているテストとその子も止まり、一時ディレクトリも残らない。
+# 先に失敗していたテストと、止めたときに動いていたテストは名前と出力が分かる。
+case_interrupt() { # <signal> <exit status> [PATH に足すディレクトリ]
+  local sig="$1" want="$2" extra="${3:-}" d="$tmpd/case-stop-$1${3:+-slow}" pid child i=0 ec
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-long.sh" <<EOF
+#!/usr/bin/env bash
+echo "progress of long"
+sleep 60 &
+echo "\$!" >"$d/child.tmp"
+mv "$d/child.tmp" "$d/child"
+wait
+EOF
+  cat >"$d/test/ichy-fix/test-bad.sh" <<EOF
+#!/usr/bin/env bash
+while [[ ! -e "$d/child" ]]; do sleep 0.05; done
+echo "reason of bad"
+exit 1
+EOF
+  chmod +x "$d/test/ichy-fix/test-long.sh" "$d/test/ichy-fix/test-bad.sh"
+  mkdir -p "$d/work-tmp"
+  # set -m: & で起動した verify が SIGINT を無視した状態にならないようにする
+  set +e
+  (
+    cd "$d" || exit 1
+    set -m
+    PATH="${extra:+$extra:}$PATH" VERIFY_JOBS=2 TMPDIR="$d/work-tmp" ./scripts/verify.sh >"$d/out" 2>&1 &
+    pid=$!
+    while ! grep -q 'reason of bad' "$d/out" && [[ "$i" -lt 200 ]]; do
+      sleep 0.05
+      i=$((i + 1))
+    done
+    kill -s "$sig" "$pid"
+    wait "$pid"
+  ) 2>/dev/null
+  ec=$?
+  set -e
+  out="$(cat "$d/out")"
+  [[ -e "$d/child" ]] || fail "($sig) the test did not start: $out"
+  [[ "$ec" -eq "$want" ]] || fail "($sig) verify should exit $want, got $ec"
+  child="$(cat "$d/child")"
+  i=0
+  while kill -0 "$child" 2>/dev/null && [[ "$i" -lt 100 ]]; do
+    # 親を失った子は、回収されるまで zombie で残ることがある
+    [[ "$(ps -o stat= -p "$child" 2>/dev/null)" != Z* ]] || break
+    sleep 0.05
+    i=$((i + 1))
+  done
+  [[ "$i" -lt 100 ]] || { kill "$child" 2>/dev/null || true; fail "($sig) the child of a test is still running"; }
+  [[ -z "$(ls -A "$d/work-tmp")" ]] || fail "($sig) verify left its temporary directory"
+  assert_contains "$out" "reason of bad" "($sig) shows the output of the failed test"
+  assert_contains "$out" "test/ichy-fix/test-bad.sh (exit 1)" "($sig) names the failed test"
+  assert_contains "$out" "progress of long" "($sig) shows the output of the running test"
+  assert_contains "$out" "test/ichy-fix/test-long.sh (did not finish)" "($sig) names the running test"
+}
+
 case_a
 case_b
+case_parallel
+case_parallel_failure
+case_jobs_invalid
+case_sigint_not_ignored
+case_parallel_large_output
+case_interrupt TERM 143
+case_interrupt INT 130
+case_interrupt HUP 129
+case_interrupt TERM 143 "$(slow_cat_dir)"
+case_claim_without_mkdir
 case_c
 case_d
 case_no_test_dir

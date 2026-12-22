@@ -1442,6 +1442,16 @@ wait_for_e2e_state() { # <dir>
   return 1
 }
 
+wait_for_model_line() { # <stderr file>
+  local i=0
+  while [[ "$i" -lt 100 ]]; do
+    ! grep -q 'dispatch: model execute ichy-execute cursor/grok-4.7@500k high' "$1" || return 0
+    sleep 0.05
+    i=$((i + 1))
+  done
+  return 1
+}
+
 check_e2e_leftovers() { # <dir>
   local leftover
   for leftover in "$1"/pistack-subagent-title-*; do
@@ -1477,7 +1487,8 @@ run_e2e_case() { # <name> <parent has PI_SESSION_ID: 1|0> <node-args...>
   if ! wait_for_e2e_state "$dir/tmp"; then
     fail "dispatch ($name) did not write a default state file: $(cat "$dir/err")"
   fi
-  grep -q 'dispatch: model execute ichy-execute cursor/grok-4.7@500k high' "$dir/err" ||
+  # dispatch は状態ファイルのあとにモデル行を出すので、行が出るまで待つ
+  wait_for_model_line "$dir/err" ||
     fail "dispatch ($name) did not print the model line: $(cat "$dir/err")"
   run_harness_e2e "$dir/tmp" "$ctx_session" \
     "ichy-execute cursor/grok-4.7@500k high" "$@"
