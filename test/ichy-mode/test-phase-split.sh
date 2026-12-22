@@ -52,9 +52,14 @@ has_text "$rule" '`## 前提` に `- フェーズ:` の行がある ASK を使�
 has_text "$rule" '分割し直さず、新しい ASK も作らない。' 'フェーズへの分割'
 # 前のフェーズを選び直したときの続き、飛ばしたときの全体の質問、題名での依頼
 has_text "$rule" '最新 REVIEW が解決済みでも、最新の SPEC を `spec-pending` の再開として扱う（`ready` なら `execute`（実装のみ）から、`implemented` なら `review` から始める）' 'フェーズへの分割'
-# 仕様のレビューの指摘が解決しても、未実装なら蒸留と掃除に進まない。直接の再開でも同じ
-has_text "$rule" '（`review-open` なら、下の「仕様のレビューの続き」も使う）' 'フェーズへの分割'
-has_text "$rule" '前のフェーズの確認から来たときも、未完了セッションの行から直接再開したときも同じである。`ready` なら、まだ実装していないので、`retro` にも `cleanup` にも進まない。その SPEC で `execute`（実装のみ）を起動し、`実装して` の順序を続ける。' 'フェーズへの分割'
+# 仕様のレビューの指摘が解決しても、implemented 以外なら蒸留と掃除に進まない。入り口は問わない
+has_text "$rule" '`next=retro` を返したら、依頼と再開の状態を問わず、`retro` の前に最新の SPEC' 'フェーズへの分割'
+has_text "$rule" '`implemented` でなければ（`superseded` でない SPEC が無いときも含む）、実装が終わっていないので、`retro` にも `cleanup` にも進まない。' 'フェーズへの分割'
+has_text "$rule" '`ready` なら `execute`（実装のみ）を起動し、ほかの `status` なら「未完了セッション」の `spec-pending` の規則で続け、SPEC が無ければその ASK の行を選んだときと同じに扱う。' 'フェーズへの分割'
+has_text "$rule" 'この依頼で既に `execute` を起動していたときも、起動し直さず、同じように止まる。' 'フェーズへの分割'
+has_text "$(section "$mode" '## 手順')" '（フェーズの ASK を持つセッションでは、先に「フェーズへの分割」' '手順'
+has_text "$(section "$mode" '## 未完了セッション')" '最新の SPEC が `implemented` でなければ、ループ出口に進まない' '未完了セッション'
+has_text "$(section "$mode" '## 未完了セッション')" '- `draft`、`implementing`、`blocked` は、その SPEC で `execute` を続ける。' '未完了セッション'
 has_text "$rule" '`--request implement` と、実装後の初回 `review` が作った REVIEW を `--start` として渡す' 'フェーズへの分割'
 has_text "$rule" 'フェーズの ASK が無いセッションでは、この規則を使わない。' 'フェーズへの分割'
 for s in '## 手順' '## 未完了セッション'; do
@@ -140,21 +145,30 @@ got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/latest-session-file.sh
 [[ "$got" -ef "$spec" ]] || fail "the ready SPEC must be found by slug: [$got]"
 
 # 仕様のレビューに指摘が残るフェーズは review-open に出る。指摘が解決すると loop-next.sh は
-# retro を返すが、最新の SPEC は ready のままなので、SPEC の status で未実装と分かる
+# SPEC の status に関係なく retro を返す。implemented と読めるのは、実装済みのときだけ
 finding() { # <状態>
   printf -- '---\nstatus: open\n---\n\n## 指摘事項\n\n### R-001 [high] 仕様の抜け\n- 場所: a:1\n- 問題: x\n- 状態: %s\n' "$1"
 }
 r1="$s/.pistack/sessions/2026-01-01-$slug1-003-REVIEW.md"
 r2="$s/.pistack/sessions/2026-01-01-$slug1-004-REVIEW.md"
-finding open >"$r1"
-got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/list-open-sessions.sh" | cut -f1,2)"
-[[ "$got" == "review-open"$'\t'"$slug1" ]] || fail "a spec review with must-fix must be review-open: [$got]"
-finding fixed >"$r1"
-printf -- '---\nstatus: ok\n---\n\n# レビュー\n' >"$r2"
-got="$(bash "$ROOT/skills/ichy-mode/scripts/loop-next.sh" --request resume --start "$r1" --latest "$r2")"
-[[ "$got" == "next=retro"* ]] || fail "the resolved loop must reach its exit: [$got]"
-got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/latest-session-file.sh" --slug "$slug1" --kind SPEC)"
-grep -qx 'status: ready' "$got" || fail "the latest SPEC must still be ready: [$got]"
+for st in draft ready implementing blocked superseded none implemented; do
+  rm -f "$spec" "$r2"
+  [[ "$st" == none ]] || printf -- '---\nstatus: %s\n---\n' "$st" >"$spec"
+  finding open >"$r1"
+  got="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/list-open-sessions.sh" | cut -f1,2)"
+  [[ "$got" == "review-open"$'\t'"$slug1" ]] || fail "$st: a review with must-fix must be review-open: [$got]"
+  finding fixed >"$r1"
+  printf -- '---\nstatus: ok\n---\n\n# レビュー\n' >"$r2"
+  for req in resume review-fix; do
+    got="$(bash "$ROOT/skills/ichy-mode/scripts/loop-next.sh" --request "$req" --start "$r1" --latest "$r2")"
+    [[ "$got" == "next=retro"* ]] || fail "$st: the resolved $req loop must reach its exit: [$got]"
+  done
+  latest="$(cd "$s" && bash "$ROOT/skills/ichy-cleanup/scripts/latest-session-file.sh" --slug "$slug1" --kind SPEC 2>/dev/null)" || latest=""
+  case "$st" in
+    superseded | none) [[ -z "$latest" ]] || fail "$st: no SPEC must be found: [$latest]" ;;
+    *) grep -qx "status: $st" "$latest" || fail "$st: the latest SPEC must keep its status: [$latest]" ;;
+  esac
+done
 
 # プッシュ済みの確認は、コミットもプッシュもされていない ASK を通さない
 pushed() { # <repo> <リポジトリ相対パス>
