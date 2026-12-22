@@ -16,8 +16,6 @@ pstack はスキルを1ディレクトリに集積し、エージェントプラ
 
 ```
 pistack/
-├── .cursor/
-│   └── agents/                 # ../../agents/<worker>.md へのリンク（ワーカー5つ、Cloud Agents 用）
 ├── agents/
 │   ├── ichy-execute.md
 │   ├── ichy-review.md
@@ -72,9 +70,9 @@ pistack/
 
 Cursor 向けの補足:
 
-- `.cursor-plugin` としては配布しない。`link.sh` のユーザーディレクトリリンクと、リポジトリ内 `.cursor/agents/` のシンボリックリンクだけを配る
-- スキルはリポジトリ内に `.cursor/skills` を置かない（clone 先に効かない複製を増やさない）。`link.sh` 後は `~/.cursor/skills` と `~/.agents/skills` のリンクから読まれる
-- Cloud Agents は `~/.cursor/agents` を読まない。ワーカー用 `.md` はプロジェクトの `.cursor/agents/` リンクが必要（上記 `CURSOR_AGENTS_DIR` へのリンクはローカルエディタ向け）
+- `.cursor-plugin` としては配布しない。`link.sh` のユーザーディレクトリリンクだけを配る
+- リポジトリ内に `.cursor/skills` と `.cursor/agents` を置かない（clone 先に効かない複製を増やさない）。`link.sh` 後、スキルは `~/.cursor/skills` と `~/.agents/skills` のリンクから読まれる
+- Cloud Agents には対応しない（`~/.cursor/agents` を読まないため、ワーカーが見つからない）
 - Cursor は `~/.agents/skills` も読む。両方へリンクするとローカルのスキルメニューに同じ名前が 2 回出ることがある。呼び出しは各スキル見出しの通り（Pi は `/skill:<name>`、Cursor は `/ichy-*`）
 
 Claude Code 向けの補足:

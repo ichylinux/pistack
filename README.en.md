@@ -16,8 +16,6 @@ The code in this repository is an original implementation. Where the wording or 
 
 ```
 pistack/
-├── .cursor/
-│   └── agents/                 # links to ../../agents/<worker>.md (five workers, for Cloud Agents)
 ├── agents/
 │   ├── ichy-execute.md
 │   ├── ichy-review.md
@@ -72,9 +70,9 @@ Session files are kept in `sessions/`, and RETRO files go in its sibling `retros
 
 Notes for Cursor:
 
-- Not distributed as a `.cursor-plugin`. Only the user-directory links made by `link.sh` and the symlinks to `.cursor/agents/` in the repository are distributed
-- The repository does not contain `.cursor/skills` for skills (so no duplicate copy that has no effect after cloning). After `link.sh`, skills are read from the links at `~/.cursor/skills` and `~/.agents/skills`
-- Cloud Agents do not read `~/.cursor/agents`. The worker `.md` files need the project's `.cursor/agents/` links (the link to `CURSOR_AGENTS_DIR` above is for the local editor)
+- Not distributed as a `.cursor-plugin`. Only the user-directory links made by `link.sh` are distributed
+- The repository does not contain `.cursor/skills` or `.cursor/agents` (so no duplicate copy that has no effect after cloning). After `link.sh`, skills are read from the links at `~/.cursor/skills` and `~/.agents/skills`
+- Cloud Agents are not supported (they do not read `~/.cursor/agents`, so the workers are not found)
 - Cursor also reads `~/.agents/skills`. Linking to both may show the same name twice in the local skill menu. Invoke skills as given in each skill heading (Pi uses `/skill:<name>`, Cursor uses `/ichy-*`)
 
 Notes for Claude Code:
