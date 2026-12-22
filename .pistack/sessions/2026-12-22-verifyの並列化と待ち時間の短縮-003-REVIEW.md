@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "git diff 2d71c73..HEAD -- scripts test (0e20006) と scripts/verify.sh 全体"
 scope: "前回 R-001〜R-004 の解消確認と、修正分の全件"
 severity: { critical: 0, high: 1, medium: 2 }
-status: partial
+status: superseded
 supersedes: ["2026-12-22-verifyの並列化と待ち時間の短縮-002-REVIEW.md"]
 ---
 
