@@ -48,7 +48,7 @@ HEAD の CI は2回とも `verify` ジョブが失敗している。`mkdir` で�
   - GNU の `mkdir` では、同時の2回が両方成功したのは1500回中0回だった。
 - 修正案: 外部の `mkdir` の終了コードに排他を頼らない。例: bash の noclobber（サブシェルの `set -C` と `: >"$work/$i.claim"`、O_EXCL で作る）で取り、取れたワーカーだけが `mkdir "$work/$i"` をする。bash 3.2 でも使える。
 - 確認方法: 上のスタブ（存在確認、短い待ち、作成、既存なら成功）を PATH の先頭に置き、`VERIFY_JOBS=2` で2本を動かす integration テストを `test-verify.sh` に足す。各テストが1回だけ動き、exit 0 になることを見る。プッシュ後に CI の `verify` ジョブが通ることも見る。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [medium] 失敗を表示した直後に中断すると、失敗したテストの名前と終了コードが出ない
 - 観点: errors
@@ -70,7 +70,7 @@ HEAD の CI は2回とも `verify` ジョブが失敗している。`mkdir` で�
 - 根拠: このリポジトリの `skills/` の一覧と同じ式を8本同時に3000回ずつ動かすと、24000回中12回失敗した。単独の3000回では0回。verify は1回の実行でこの式を9回評価する。
 - 修正案: `grep -qxF "$td" <<<"$skill_dirs"` にする。`test-no-printf-grep-pipe.sh` の走査対象に `scripts/*.sh` を足す。
 - 確認方法: 走査対象を広げた検査器が現在の行を検出し、直したあとに通ることを見る。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -99,3 +99,8 @@ HEAD の CI は2回とも `verify` ジョブが失敗している。`mkdir` で�
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+- 2026-12-22 / R-001 / テストの取り合いを bash の noclobber（O_EXCL）に替えた / `case_claim_without_mkdir`（uutils 0.8 の判定順のスタブ）pass、旧コードでは失敗 / `scripts/verify.sh`、`test/tooling/test-verify.sh`
+- 2026-12-22 / R-002 / ユーザが修正を指示した（回帰の打ち切り後の判断）。件数と名前を `shown` の印に頼らず数え直し、完了と未完了を1回の走査で判定する / `rc` の読み取りを遅らせた `case_interrupt TERM 143` pass、旧コードでは失敗。`test-verify.sh` 8本同時で失敗0。状態は規則により `regression` のまま残し、解消は次のレビューが判定する / 同上
+- 2026-12-22 / R-003 / `<<<` に替え、`test-no-printf-grep-pipe.sh` の走査対象に `scripts/*.sh` を足した / pass、旧コードでは検出 / `scripts/verify.sh`、`test/tooling/test-no-printf-grep-pipe.sh`
+- 2026-12-22 / 全体検証 / `./scripts/verify.sh` pass（88本、2回）。所要は92秒と87秒。同じ時点で単体テストも最初の計測の約1.7倍かかっており、環境の揺れと判断した

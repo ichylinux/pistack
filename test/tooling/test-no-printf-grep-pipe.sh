@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# テストがコマンドの出力を grep -q へパイプで渡さないこと（printf に限らない）。
+# テストと scripts/ がコマンドの出力を grep -q へパイプで渡さないこと（printf に限らない）。
 # grep -q は一致した時点で終わる。pipefail だと、負荷で書き手が SIGPIPE になり、
 # 一致していても失敗になる。否定の検査では違反を見逃す。grep -q ... <<<"$text" を使う。
 set -euo pipefail
@@ -88,7 +88,7 @@ n="$(printf '%s\n' "$a" | grep -c x)"; tool -q
 FIX
 [[ -z "$(scan "$tmp/good.sh")" ]] || fail "scanner rejected a safe form: $(scan "$tmp/good.sh")"
 
-hits="$(scan "$ROOT"/test/*/*.sh)"
+hits="$(scan "$ROOT"/test/*/*.sh "$ROOT"/scripts/*.sh)"
 [[ -z "$hits" ]] || fail "use grep -q ... <<<\"\$text\" instead of a pipe:
 $hits"
 

@@ -177,7 +177,7 @@ if [[ -n "$test_dirs" ]]; then
     if [[ "$td" == "tooling" ]]; then
       continue
     fi
-    if ! printf '%s\n' "$skill_dirs" | grep -qxF "$td"; then
+    if ! grep -qxF "$td" <<<"$skill_dirs"; then
       fail "test/$td has no matching skills/$td (use test/tooling/ for repo-only tests)"
     fi
   done <<<"$test_dirs"
@@ -234,14 +234,17 @@ stop_workers() {
   worker_pids=()
 }
 
-# 並列の1本分。mkdir で未着手のテストを1つずつ取り、失敗が出たら新しいテストを始めない。
+# 並列の1本分。未着手のテストを1つずつ取り、失敗が出たら新しいテストを始めない。
+# 取り合いは bash の noclobber（O_EXCL）で決める。外部の mkdir の成否には頼らない。
+# 競合で負けても、ディレクトリがあれば成功を返す実装（uutils 0.8）がある。
 # 出力は log、終了コードは rc に置き、表示は親に任せる（rc は log が揃ってから現れる）。
 run_worker() {
   local i=0 repo_test rc
   for repo_test in "${repo_test_scripts[@]}"; do
     i=$((i + 1))
     [[ ! -e "$work/failed" ]] || return 0
-    mkdir "$work/$i" 2>/dev/null || continue
+    ( set -C; : >"$work/$i.claim" ) 2>/dev/null || continue
+    mkdir "$work/$i"
     rc=0
     "$repo_test" >"$work/$i/log" 2>&1 </dev/null || rc=$?
     [[ "$rc" -eq 0 ]] || : >"$work/failed"
@@ -250,35 +253,37 @@ run_worker() {
   done
 }
 
-# 終わったテストを、終わった順に出す。書くのは親だけなので、テストどうしの出力は混ざらない。
-passed=0
-failed_tests=""
-report_finished() {
-  local i=0 repo_test rc
+# まだ出していない結果を出し、passed と failed_tests を数え直す。
+# 書くのは親だけなので、テストどうしの出力は混ざらない。
+# final では、始めたのに終了コードが無いテスト（中断したか、ワーカーが消えた）も出す。
+# 件数と名前は shown の印に頼らないので、表示の途中で中断しても失敗の名前は漏れない。
+report_results() { # <live|final>
+  local i=0 repo_test rel rc
+  passed=0
+  failed_tests=""
   for repo_test in "${repo_test_scripts[@]}"; do
     i=$((i + 1))
-    [[ -e "$work/$i/rc" && ! -e "$work/$i/shown" ]] || continue
-    cat "$work/$i/log"
-    : >"$work/$i/shown"
-    rc="$(cat "$work/$i/rc")"
+    rel="${repo_test#"$ROOT"/}"
+    rc=""
+    if [[ -e "$work/$i/rc" ]]; then
+      read -r rc <"$work/$i/rc" || true
+    elif [[ "$1" != final || ! -d "$work/$i" ]]; then
+      continue
+    fi
+    if [[ ! -e "$work/$i/shown" ]]; then
+      cat "$work/$i/log" 2>/dev/null || true
+      if [[ "$rc" == "0" ]]; then
+        ok "$(basename "$repo_test")"
+      else
+        echo "verify: FAIL: $rel (${rc:+exit }${rc:-did not finish})" >&2
+      fi
+      : >"$work/$i/shown"
+    fi
     if [[ "$rc" == "0" ]]; then
       passed=$((passed + 1))
-      ok "$(basename "$repo_test")"
     else
-      failed_tests="$failed_tests ${repo_test#"$ROOT"/} (exit $rc)"
-      echo "verify: FAIL: ${repo_test#"$ROOT"/} (exit $rc)" >&2
+      failed_tests="$failed_tests $rel (${rc:+exit }${rc:-did not finish})"
     fi
-  done
-}
-
-# 始めたのに終了コードが無いテスト。中断したか、ワーカーが途中で消えた。
-report_unfinished() {
-  local i=0 repo_test
-  for repo_test in "${repo_test_scripts[@]}"; do
-    i=$((i + 1))
-    [[ -d "$work/$i" && ! -e "$work/$i/rc" ]] || continue
-    cat "$work/$i/log" 2>/dev/null || true
-    failed_tests="$failed_tests ${repo_test#"$ROOT"/} (did not finish)"
   done
 }
 
@@ -288,8 +293,7 @@ interrupted() { # <exit status>
   set +e
   # 止められて落ちたテストを、失敗として数えないように、止める前に終わっていた分を出す
   : >"$work/failed"
-  report_finished
-  report_unfinished
+  report_results final
   stop_workers
   echo "verify: FAIL: interrupted:$failed_tests" >&2
   exit "$1"
@@ -319,15 +323,14 @@ workers_running() {
   return 1
 }
 while workers_running; do
-  report_finished
+  report_results live
   sleep 0.1 || true
 done
 for pid in "${worker_pids[@]}"; do
   wait "$pid" || : >"$work/failed"
 done
 worker_pids=()
-report_finished
-report_unfinished
+report_results final
 [[ -z "$failed_tests" ]] || fail "tests failed:$failed_tests"
 [[ ! -e "$work/failed" && "$passed" -eq ${#repo_test_scripts[@]} ]] ||
   fail "only $passed of ${#repo_test_scripts[@]} tests finished"

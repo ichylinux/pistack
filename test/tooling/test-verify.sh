@@ -673,10 +673,46 @@ EOF
   [[ "$got" == $'6000 a\n6000 b' ]] || fail "(large) outputs are mixed: $got"
 }
 
+# 競合で負けた mkdir が成功を返す環境（uutils 0.8）でも、同じテストを二重に動かさない
+case_claim_without_mkdir() {
+  local d="$tmpd/case-claim" stub="$tmpd/stub-mkdir" real name
+  real="$(command -v mkdir)"
+  skeleton_repo "$d"
+  mkdir -p "$stub"
+  cat >"$stub/mkdir" <<EOF
+#!/usr/bin/env bash
+[[ \$# -eq 1 ]] || exec "$real" "\$@"
+[[ ! -e "\$1" ]] || exit 1
+sleep 0.3
+"$real" "\$1" 2>/dev/null || [[ -d "\$1" ]]
+EOF
+  chmod +x "$stub/mkdir"
+  for name in a b; do
+    printf '#!/usr/bin/env bash\necho "%s" >>"%s/runs"\nsleep 0.2\n' "$name" "$d" >"$d/test/ichy-fix/test-$name.sh"
+    chmod +x "$d/test/ichy-fix/test-$name.sh"
+  done
+  out="$(PATH="$stub:$PATH" VERIFY_JOBS=2 run_verify "$d")" || fail "(claim) verify should pass: $out"
+  [[ "$(sort "$d/runs")" == $'a\nb' ]] || fail "(claim) each test runs once: $(cat "$d/runs")"
+}
+
+# 出力を出したあと、終了コードを読むのに時間がかかる環境。その間に中断が届いても名前は漏れない
+slow_cat_dir() {
+  local stub="$tmpd/stub-cat" real
+  real="$(command -v cat)"
+  mkdir -p "$stub"
+  cat >"$stub/cat" <<EOF
+#!/usr/bin/env bash
+case "\$*" in */rc) sleep 1 ;; esac
+exec "$real" "\$@"
+EOF
+  chmod +x "$stub/cat"
+  printf '%s\n' "$stub"
+}
+
 # verify を止めたら、動いているテストとその子も止まり、一時ディレクトリも残らない。
 # 先に失敗していたテストと、止めたときに動いていたテストは名前と出力が分かる。
-case_interrupt() { # <signal> <exit status>
-  local sig="$1" want="$2" d="$tmpd/case-stop-$1" pid child i=0 ec
+case_interrupt() { # <signal> <exit status> [PATH に足すディレクトリ]
+  local sig="$1" want="$2" extra="${3:-}" d="$tmpd/case-stop-$1${3:+-slow}" pid child i=0 ec
   skeleton_repo "$d"
   cat >"$d/test/ichy-fix/test-long.sh" <<EOF
 #!/usr/bin/env bash
@@ -699,7 +735,7 @@ EOF
   (
     cd "$d" || exit 1
     set -m
-    VERIFY_JOBS=2 TMPDIR="$d/work-tmp" ./scripts/verify.sh >"$d/out" 2>&1 &
+    PATH="${extra:+$extra:}$PATH" VERIFY_JOBS=2 TMPDIR="$d/work-tmp" ./scripts/verify.sh >"$d/out" 2>&1 &
     pid=$!
     while ! grep -q 'reason of bad' "$d/out" && [[ "$i" -lt 200 ]]; do
       sleep 0.05
@@ -739,6 +775,8 @@ case_parallel_large_output
 case_interrupt TERM 143
 case_interrupt INT 130
 case_interrupt HUP 129
+case_interrupt TERM 143 "$(slow_cat_dir)"
+case_claim_without_mkdir
 case_c
 case_d
 case_no_test_dir
