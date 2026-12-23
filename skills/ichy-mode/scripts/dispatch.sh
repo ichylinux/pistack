@@ -285,6 +285,9 @@ if [[ "$dry_run" -ne 1 ]] && ! command -v "$pi_bin" >/dev/null 2>&1; then
 fi
 
 cleanup_dispatch() {
+  # An INT/TERM trap that exits here would skip the rest of the cleanup. The
+  # exit status and the child's fate are already settled when this runs.
+  trap '' INT TERM
   remove_dispatch_snapshot
   if [[ -n "${title_state:-}" ]]; then
     rm -f "$title_state"

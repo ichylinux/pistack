@@ -838,6 +838,47 @@ assert_status 143 "$ec" "SIGTERM with a failed mv ends the dispatch"
   fail "SIGTERM with a failed mv removed or changed the existing state file"
 assert_no_temp_state "$st_mv" "SIGTERM with a failed mv left the temp file"
 
+# --- 後始末の実行中に SIGTERM を受けても、残りの後始末を飛ばさない ---
+# 偽 rm が、スナップショットを消すときだけ dispatch へ SIGTERM を送る。bash は rm の
+# 終了を待ってから trap を動かすので、信号は必ず後始末の途中で処理される。
+mkdir -p "$tmpd/rm-bin"
+real_rm="$(command -v rm)"
+cat >"$tmpd/rm-bin/rm" <<FAKE_RM
+#!/usr/bin/env bash
+for a in "\$@"; do
+  if [[ -n "\${ICHY_DISPATCH_SNAPSHOT_PATH:-}" && "\$a" == "\$ICHY_DISPATCH_SNAPSHOT_PATH" ]]; then
+    kill -TERM "\$DISPATCH_PID" && : >"\$FAKE_RM_DONE"
+  fi
+done
+exec "$real_rm" "\$@"
+FAKE_RM
+chmod +x "$tmpd/rm-bin/rm"
+
+run_fake_rm() { # <name> <PATH prefix>; sets ec, st_rm and rm_tmp
+  st_rm="$tmpd/st-rm-$1"
+  rm_tmp="$tmpd/rm-tmp-$1"
+  mkdir -p "$rm_tmp"
+  set +e
+  PATH="$2:$PATH" TMPDIR="$rm_tmp" FAKE_RM_DONE="$tmpd/rm-done-$1" \
+    FAKE_MV_MODE=after FAKE_MV_DONE="$tmpd/rm-mv-done-$1" \
+    ICHY_MODE_TITLE_STATE="$st_rm" \
+    bash "$tmpd/mv-wrapper.sh" >"$tmpd/o-rm-$1" 2>"$tmpd/e-rm-$1"
+  ec=$?
+  set -e
+  [[ -e "$tmpd/rm-done-$1" ]] || fail "the fake rm ($1) did not send SIGTERM"
+  [[ ! -e "$st_rm" ]] || fail "SIGTERM during the cleanup ($1) left the state file"
+  [[ -z "$(ls -A "$rm_tmp")" ]] || fail "SIGTERM during the cleanup ($1) left temp files: $(ls -A "$rm_tmp")"
+}
+
+# 子が正常に終わった後の後始末。終了コードは子のまま。
+run_fake_rm child-done "$tmpd/rm-bin"
+assert_status 0 "$ec" "SIGTERM during the cleanup keeps the child status"
+assert_contains "$(cat "$tmpd/o-rm-child-done")" "child summary line" "the child ran before the cleanup"
+# 書き込み中の SIGTERM で始まった後始末の間に、2回目が来る。
+run_fake_rm second-term "$tmpd/rm-bin:$tmpd/mv-bin"
+[[ -e "$tmpd/rm-mv-done-second-term" ]] || fail "the fake mv (second-term) did not run"
+assert_status 143 "$ec" "a second SIGTERM during the cleanup keeps status 143"
+
 # --- 書けない状態パスでも子は起動し、警告とモデル行を出す ---------
 set +e
 ICHY_MODE_TITLE_STATE="$tmpd/no-such-dir/state" \
