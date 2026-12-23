@@ -20,12 +20,12 @@
 # build stdout: the first line is state=<no open session|resume|choose|busy>.
 # Each next line is one numbered row:
 #   <n> TAB <kind> TAB <label> TAB <slug> TAB <absolute path>
-# kind is ask, resume, session, other-request, wait, retro, or adr. The order: ASK
+# kind is ask, resume, session, handoff, other-request, wait, retro, or adr. The order: ASK
 # rows first (newest first), then the rows of the state (resume: every open
 # session, one row each, the session to resume first as kind resume and the
 # others as kind session in list-open-sessions.sh order; choose: one session
 # row per line; a session row's label is <state> <slug> <dirty|clean>;
-# busy: 別の依頼を書く / 保持中の実行が終わってから、もう一度依頼する;
+# busy: 保持中のセッション（handoff）/ 別の依頼を書く / 保持中の実行が終わってから、もう一度依頼する;
 # no open session: none), then 振り返り when there is at least one TARGET,
 # then ADRにまとめる when list-retros.sh succeeds and prints at least one line
 # (when list-retros.sh fails, its stderr is kept and the adr row is omitted).
@@ -249,6 +249,11 @@ if [[ "$cmd" == "build" ]]; then
       done < <(printf '%s\n' "$pick" | sed '1d')
       ;;
     busy)
+      while IFS=$'\t' read -r b_kind b_state b_slug b_path b_who; do
+        [[ "$b_kind" == busy && -n "$b_path" ]] || continue
+        who="${b_who:-?}"
+        add_row handoff "引き継ぐ ${b_state} ${b_slug}（保持 ${who}）" "$b_slug" "$b_path"
+      done < <(printf '%s\n' "$pick" | sed '1d')
       add_row other-request "別の依頼を書く" "" ""
       add_row wait "保持中の実行が終わってから、もう一度依頼する" "" ""
       ;;
