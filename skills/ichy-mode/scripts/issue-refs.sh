@@ -110,7 +110,7 @@ cmd_check() {
       missing=1
     elif [[ "$rc" -eq 4 ]]; then
       printf '#%s\tunverified\tgh not logged in\n' "$n"
-    elif [[ "$rc" -eq 124 ]]; then
+    elif [[ "$rc" -eq 124 || "$rc" -eq 143 ]]; then # 143: BusyBox timeout
       printf '#%s\tunverified\tgh timed out\n' "$n"
     else
       printf '#%s\tunverified\t%s\n' "$n" "${out:-gh exit $rc}"

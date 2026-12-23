@@ -71,6 +71,7 @@ case "$3" in
   4) echo "none of the git remotes configured for this repository point to a known GitHub host." >&2; exit 1 ;;
   5) exit 1 ;;
   6) sleep 5 ;;
+  7) exit 143 ;; # BusyBox の timeout が打ち切ったときの終了コード
 esac
 GH
 chmod +x "$tmpd/gh"
@@ -101,6 +102,8 @@ check 4
 expect "no GitHub remote" 0 $'#4\tunverified\tnone of the git remotes configured for this repository point to a known GitHub host.'
 check 5
 expect "silent failure" 0 $'#5\tunverified\tgh exit 1'
+check 7
+expect "too slow, BusyBox timeout" 0 $'#7\tunverified\tgh timed out'
 check 65 99 1
 expect "one missing number decides the exit code" 1 $'#65\tfound\n#99\tnot-found\tno such issue\n#1\tunverified\tgh not logged in'
 if command -v timeout >/dev/null 2>&1; then
