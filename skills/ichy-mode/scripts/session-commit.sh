@@ -153,11 +153,13 @@ if ((${#impl[@]} == 0 && foreign == 1)); then
 fi
 
 targets=()
+changes=() # the targets outside .pistack/; a path of impl may be left out of the commit
 for p in "${impl[@]+"${impl[@]}"}" "${added[@]+"${added[@]}"}"; do
   contains "$p" "${targets[@]+"${targets[@]}"}" && continue
   if [[ -e "$top/$p" || -L "$top/$p" ]] ||
     [[ -n "$(git --literal-pathspecs -C "$top" ls-files -- "$p")" ]]; then
     targets+=("$p")
+    [[ "$p" =~ $pistack_re ]] || changes+=("$p")
   fi
 done
 if ((${#targets[@]} == 0)); then
@@ -173,8 +175,8 @@ if git --literal-pathspecs -C "$top" diff --cached --quiet -- "${targets[@]}"; t
   printf 'commit=none\treason=no-diff\n'
   exit 0
 fi
-if ((${#impl[@]} > 0)) &&
-  ! git --literal-pathspecs -C "$top" diff --cached --quiet -- "${impl[@]}"; then
+if ((${#changes[@]} > 0)) &&
+  ! git --literal-pathspecs -C "$top" diff --cached --quiet -- "${changes[@]}"; then
   subject="$refs_subject"
 fi
 if ! msg="$(git --literal-pathspecs -C "$top" commit -q -m "$subject" -- "${targets[@]}" 2>&1)"; then

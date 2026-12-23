@@ -226,6 +226,20 @@ run bash "$SC" --scope "$tmpd/scope" --subject 'feat(x): 番号なし'
 [[ "$CODE" -eq 0 && "$(git log -1 --format=%s)" == 'feat(x): 番号なし' ]] ||
   fail "without --issue the subject must not change: $(git log -1 --format=%s)"
 
+# 件名の refs は、コミットに入った変更だけで決まる。git rm 済みの削除が入らないコミットには付けない
+git rm -q src/a.ts
+printf 'retro3\n' >>"$retro"
+run bash "$SC" --scope "$tmpd/scope" --subject 'fix(x): a を削除' --issue 65 --add "$retro"
+[[ "$CODE" -eq 0 ]] || fail "session-commit with a staged removal: exit $CODE ($(cat "$tmpd/err"))"
+committed="$(git -c core.quotePath=false show --format= --name-only HEAD)"
+grep -qxF -- "$retro" <<<"$committed" || fail "the RETRO must be in the commit: $committed"
+want='fix(x): a を削除'
+if grep -qv '^\.pistack/' <<<"$committed"; then
+  want="$want (refs #65)"
+fi
+[[ "$(git log -1 --format=%s)" == "$want" ]] ||
+  fail "refs must follow the committed paths: [$(git log -1 --format=%s)], want [$want]"
+
 # --- 文書の契約 ---
 cd "$ROOT"
 has() { # <file> <needle>
