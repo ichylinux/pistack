@@ -215,7 +215,7 @@ has_text "$commit_sec" '`cleanup --apply` を子に渡す直前に、プロジ�
 has_text "$commit_sec" '`out` 行のうちセッションに関係しないと判断したパスはコミットせず、報告の `範囲外` に書く' 'セッション完了のコミット'
 has_text "$commit_sec" '関係するかの判断は、そのセッションの SPEC / REVIEW、依頼、RETRO、差分のコンテキストから行い、引用の有無やファイル名の一致だけでは決めない。' 'セッション完了のコミット'
 has_text "$commit_sec" '同じセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイル' 'セッション完了のコミット'
-has_text "$commit_sec" '`bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...] [--add <セッションに関係すると判断したパス> ...]` を1回実行する。' 'セッション完了のコミット'
+has_text "$commit_sec" '`bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...] [--add <セッションに関係すると判断したパス> ...]` を1回実行する。' 'セッション完了のコミット'
 has_text "$commit_sec" '`git --literal-pathspecs add -A -- <対象>` を実行する。' 'セッション完了のコミット'
 has_text "$commit_sec" '`git --literal-pathspecs diff --cached --quiet -- <対象>` が exit 0（差分なし）ならコミットしない。' 'セッション完了のコミット'
 has_text "$commit_sec" '`git --literal-pathspecs commit -m "<件名>" -- <対象>` で1コミットにする。' 'セッション完了のコミット'

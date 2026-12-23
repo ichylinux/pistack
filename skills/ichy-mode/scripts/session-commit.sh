@@ -2,7 +2,7 @@
 # Make the one commit of a finished session from the saved session-scope.sh output.
 #
 #   session-commit.sh --scope <file> [--scope <file> ...] --subject <subject>
-#                     [--add <path> ...]
+#                     [--issue <n> ...] [--add <path> ...]
 #
 # Each --scope file is the saved stdout of session-scope.sh --slug <slug> for
 # one slug, run at the top of the work tree before cleanup --apply. The targets
@@ -20,6 +20,11 @@
 # path with [ * ? is not a pattern; other staged changes stay staged and out of
 # the commit.
 #
+# --issue names a GitHub issue (65 or #65; issue-refs.sh show gives the recorded
+# ones). When the commit changes a path outside .pistack/, the subject gets
+# " (refs #65)" at the end (issue-refs.sh subject). A commit of only .pistack/
+# paths, such as the RETRO alone, keeps the subject as it is.
+#
 # stdout, every field tab-separated:
 #   out <path>                                one line per outside path, first
 #   commit=<short hash> <subject>             committed
@@ -28,7 +33,8 @@
 #                                             the safety stop above; n is the
 #                                             number of outside paths
 # Exit 0 when a commit= line is printed, 1 when git fails (stderr has
-# "session-commit: <one line>"), 2 on a usage error or a missing --scope file.
+# "session-commit: <one line>"), 2 on a usage error, a missing --scope file, or a
+# value of --issue that is not an issue number (nothing is staged).
 set -euo pipefail
 
 session_path_re='(^|/)\.pistack/sessions/[0-9]{4}-[0-9]{2}-[0-9]{2}-[^/]+-[0-9]+-(REVIEW|SPEC|ASK)\.md$'
@@ -37,20 +43,22 @@ pistack_re='(^|/)\.pistack/'
 usage() {
   cat >&2 <<'USAGE'
 usage: session-commit.sh --scope <file> [--scope <file> ...] --subject <subject>
-                         [--add <path> ...]
+                         [--issue <n> ...] [--add <path> ...]
 USAGE
 }
 
 scopes=()
 adds=()
+issues=()
 subject=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --scope | --subject | --add)
+    --scope | --subject | --issue | --add)
       [[ $# -ge 2 && -n "$2" ]] || { usage; exit 2; }
       case "$1" in
         --scope) scopes+=("$2") ;;
         --subject) subject="$2" ;;
+        --issue) issues+=("$2") ;;
         --add) adds+=("$2") ;;
       esac
       shift 2
@@ -65,6 +73,13 @@ done
 for f in "${scopes[@]}"; do
   [[ -f "$f" ]] || { echo "session-commit: scope file not found: $f" >&2; exit 2; }
 done
+
+# Built here so that a bad number stops before anything is staged.
+refs_subject="$subject"
+if ((${#issues[@]} > 0)); then
+  refs_subject="$(bash "${BASH_SOURCE[0]%/*}/issue-refs.sh" subject \
+    --subject "$subject" "${issues[@]}")" || exit 2
+fi
 
 one_line() {
   printf '%s' "$1" | tr '\n' ' ' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'
@@ -157,6 +172,10 @@ fi
 if git --literal-pathspecs -C "$top" diff --cached --quiet -- "${targets[@]}"; then
   printf 'commit=none\treason=no-diff\n'
   exit 0
+fi
+if ((${#impl[@]} > 0)) &&
+  ! git --literal-pathspecs -C "$top" diff --cached --quiet -- "${impl[@]}"; then
+  subject="$refs_subject"
 fi
 if ! msg="$(git --literal-pathspecs -C "$top" commit -q -m "$subject" -- "${targets[@]}" 2>&1)"; then
   echo "session-commit: $(one_line "$msg")" >&2
