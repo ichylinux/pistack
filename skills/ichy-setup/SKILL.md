@@ -21,7 +21,7 @@ description: Configure the list of models pistack may use, one list per host. Ro
 | `staff` | `ichy-cleanup` | `weaker`〜`same` |
 
 - 子のロール差は、PdM（`ichy-mode` 本体）のモデルを基準にした強さの幅だけで表す。幅は既定値に固定で、設定しない。PdM はロールではなく、設定しない（基準は `ichy-mode` 開始時のスナップショット）。
-- PdM は子を起動するたびに、一覧をその子のロールの幅で絞り、難易度とサブスク優先で1件を選ぶ。エフォートも起動ごとに PdM が判断する（判断が付かないときは PdM の開始時エフォート）。
+- PdM は子を起動するたびに、一覧をその子のロールの幅で絞り、難易度とサブスク優先で1件を選ぶ（判断が付かないときは `inherit`。PdM のモデルを継承する）。エフォートも起動ごとに PdM が判断する（判断が付かないときは PdM の開始時エフォート）。
 - 一覧が空か未設定なら、子は全員 PdM のモデルを継承する。
 - 利用上限の代替も同じ一覧から選び直す（失敗したモデルを除き、最後は親の継承）。
 - arena の候補は一覧を `implementer` の幅で絞った最大3件（幅の外で埋めない）、judge は `reviewer` の幅の中から親と別 provider。
@@ -42,7 +42,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - v0 の扱い: 設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの v1 ファイルで置き換える（一覧はこのスキルで作り直す）。`unset` は v0 のファイルを書き換えない。`migrate` は廃止したままで、実行すると exit 2 で何も変えない。
 - 未知のバージョン（v0 でも `version=1` でもない）は未対応。読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2。
 - 読み込みは I/O の成否を判定できる操作で全体を読み、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（診断にパス、`validate` は `ok:` を出さない）、`set` / `unset` は exit 2 で何も書かない（`mv` を呼ばず、一時ファイルも残さない）。
-- 一覧はカンマ区切りで、並びは選んだ順。要素の書式（`provider/model` か slug か）は `HOSTS.md` のモデル節に従う。具体値だけを書く（`inherit` は不可）。完全に同じ要素の重複は書き込み時に除く（先のものを残す）。
+- 一覧はカンマ区切りで、並びは選んだ順。並び順は優先順位ではない（子のモデルは PdM が難易度で選ぶ）。使いたい順に書くよう求めない。並び順が効くのは、arena の候補と judge、利用上限の代替だけである（ホスト差は `HOSTS.md`）。要素の書式（`provider/model` か slug か）は `HOSTS.md` のモデル節に従う。具体値だけを書く（`inherit` は不可）。完全に同じ要素の重複は書き込み時に除く（先のものを残す）。
 - `provider/model` の要素の `@` はモデル ID の一部である（例: `<provider>/<model>@300k`）。一覧は effort を持たない。一覧 CLI に無い要素は、一覧を返すときに外れる（保存値は書き換えない）。
 - 設定例（実在のモデル ID ではない）: `version=1` の下に `pool=<provider>/<model>, <provider>/<model>`、`claude_pool=<slug>, <slug>`
 - **source しない**。値は安全な文字種に限定して検証する。

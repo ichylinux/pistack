@@ -116,6 +116,14 @@ has "$MODE" 'ホストごとの「利用可能なモデルの一覧」1本から
 has "$MODE" '子を起動する直前に、`bash <ichy-setup-dir>/scripts/ichy-models.sh list` で一覧を読む' "ichy-mode reads the list before a launch"
 has "$MODE" 'この起動の難易度で1件を選ぶ' "ichy-mode picks one entry by difficulty"
 has "$MODE" '一覧の外のモデルは選ばない' "ichy-mode never picks outside the list"
+has "$MODE" '判断が付かないときは `inherit` にする（モデルを渡さず親を継承する' "ichy-mode inherits when undecided"
+has "$HOSTS" '判断が付かないときは `inherit`（モデルを渡さず親を継承する' "hosts.md inherits when undecided"
+has "$SETUP" '並び順は優先順位ではない' "ichy-setup says the list order is not a priority"
+for f in "$MODE" "$HOSTS"; do
+  for old in '絞った結果の先頭' '出力の先頭。' '付かなければ先頭'; do
+    lacks "$f" "$old" "undecided picks no longer use the first entry"
+  done
+done
 has "$MODE" '一覧が無い（exit 1）、または読めないときは、モデルを渡さず親を継承する' "ichy-mode inherits without a list"
 has "$MODE" '`HOSTS.md` の「難易度で一覧から選ぶ」' "ichy-mode points to the host list section"
 has "$MODE" '判断が付かないときは開始時エフォート' "ichy-mode falls back to the start effort"
