@@ -467,6 +467,9 @@ write_title_state() { # <label>; never fails the dispatch
   if (
     trap '' INT TERM
     set -C
+    # noclobber only refuses regular files: opening a FIFO would block here with
+    # the signals ignored, and a device would accept the write.
+    [[ ! -e "$tmp" && ! -L "$tmp" ]] || exit 1
     exec 3>"$tmp" || exit 1
     if printf '%s\n%s\n%s\n' "$skill" "$1" "$expires" >&3 && exec 3>&- && mv -f "$tmp" "$dest"; then
       exit 0

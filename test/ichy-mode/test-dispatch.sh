@@ -945,6 +945,47 @@ assert_contains "$(cat "$tmpd/e-pre")" "cannot write title state" "a pre-created
   fail "the pre-created temp file was removed or changed"
 [[ ! -e "$st_pre" ]] || fail "the state file must not be written over a pre-created temp file"
 
+# FIFO とデバイスへの symlink は noclobber が拒まない。開かず、動かさず、消さない。
+# 開くと FIFO の読み手を待って止まるので、上限を過ぎたら KILL して失敗にする。
+cat >"$tmpd/special-wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+case "\$1" in
+  fifo) mkfifo "\$ICHY_MODE_TITLE_STATE.tmp.\$\$" ;;
+  device) ln -s /dev/null "\$ICHY_MODE_TITLE_STATE.tmp.\$\$" ;;
+esac
+exec bash "$D" execute --task t
+WRAP
+for kind in fifo device; do
+  st_special="$tmpd/st-$kind"
+  ICHY_MODE_TITLE_STATE="$st_special" \
+    bash "$tmpd/special-wrapper.sh" "$kind" >"$tmpd/o-$kind" 2>"$tmpd/e-$kind" &
+  special_pid=$!
+  i=0
+  while kill -0 "$special_pid" 2>/dev/null; do
+    if [[ "$i" -ge 600 ]]; then
+      # FIFO で止まっているのは TERM を無視するサブシェルなので、子も KILL する。
+      special_kids="$(pgrep -P "$special_pid" || true)"
+      kill -KILL "$special_pid" $special_kids 2>/dev/null || true
+      wait "$special_pid" 2>/dev/null || true
+      fail "a pre-created $kind at the temp path blocked the dispatch"
+    fi
+    sleep 0.05
+    i=$((i + 1))
+  done
+  ec=0
+  wait "$special_pid" || ec=$?
+  assert_status 0 "$ec" "a pre-created $kind must not stop the child"
+  assert_contains "$(cat "$tmpd/o-$kind")" "child summary line" "a pre-created $kind still runs the child"
+  assert_contains "$(cat "$tmpd/e-$kind")" "cannot write title state" "a pre-created $kind warns"
+  left="$tmpd/st-$kind.tmp.$special_pid"
+  case "$kind" in
+    fifo) [[ -p "$left" ]] || fail "the pre-created fifo was removed or moved" ;;
+    device) [[ -L "$left" && "$(readlink "$left")" == "/dev/null" ]] ||
+      fail "the pre-created device symlink was removed or moved" ;;
+  esac
+  [[ ! -e "$st_special" && ! -L "$st_special" ]] || fail "the state path must stay empty with a pre-created $kind"
+done
+
 # --- 既定パスは TMPDIR と親セッションで分かれる ----------
 sess_tmp="$tmpd/session-tmp"
 mkdir -p "$sess_tmp"
