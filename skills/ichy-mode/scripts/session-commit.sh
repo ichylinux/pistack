@@ -19,8 +19,8 @@
 # Otherwise the targets are staged and committed with --literal-pathspecs, so a
 # path with [ * ? is not a pattern; other staged changes stay staged and out of
 # the commit. A target whose removal is already staged (git rm, the old side of
-# git mv) is committed as a removal; a target that is in neither the work tree,
-# the index, nor HEAD is skipped.
+# git mv) is committed as a removal; a target that differs from HEAD in nothing
+# after staging is skipped, such as a new file staged and then deleted.
 #
 # --issue names a GitHub issue (65 or #65; issue-refs.sh show gives the recorded
 # ones). When the commit changes a path outside .pistack/, the subject gets
@@ -156,7 +156,6 @@ fi
 
 targets=()
 present=() # the targets git add can match; a staged removal is in HEAD only
-changes=() # the targets outside .pistack/; a path of impl may be left out of the commit
 for p in "${impl[@]+"${impl[@]}"}" "${added[@]+"${added[@]}"}"; do
   contains "$p" "${targets[@]+"${targets[@]}"}" && continue
   if [[ -e "$top/$p" || -L "$top/$p" ]] ||
@@ -166,7 +165,6 @@ for p in "${impl[@]+"${impl[@]}"}" "${added[@]+"${added[@]}"}"; do
     continue
   fi
   targets+=("$p")
-  [[ "$p" =~ $pistack_re ]] || changes+=("$p")
 done
 if ((${#targets[@]} == 0)); then
   printf 'commit=none\treason=no-diff\n'
@@ -179,15 +177,19 @@ if ((${#present[@]} > 0)) &&
   echo "session-commit: $(one_line "$msg")" >&2
   exit 1
 fi
-if git --literal-pathspecs -C "$top" diff --cached --quiet -- "${targets[@]}"; then
+# git add drops a new path that is gone from the work tree out of the index, and
+# git commit fails on a pathspec that is in neither the index nor HEAD.
+staged=()
+for p in "${targets[@]}"; do
+  git --literal-pathspecs -C "$top" diff --cached --quiet -- "$p" && continue
+  staged+=("$p")
+  [[ "$p" =~ $pistack_re ]] || subject="$refs_subject"
+done
+if ((${#staged[@]} == 0)); then
   printf 'commit=none\treason=no-diff\n'
   exit 0
 fi
-if ((${#changes[@]} > 0)) &&
-  ! git --literal-pathspecs -C "$top" diff --cached --quiet -- "${changes[@]}"; then
-  subject="$refs_subject"
-fi
-if ! msg="$(git --literal-pathspecs -C "$top" commit -q -m "$subject" -- "${targets[@]}" 2>&1)"; then
+if ! msg="$(git --literal-pathspecs -C "$top" commit -q -m "$subject" -- "${staged[@]}" 2>&1)"; then
   echo "session-commit: $(one_line "$msg")" >&2
   exit 1
 fi
