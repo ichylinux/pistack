@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "bc82f66..1c7d58d"
 scope: "全件（SPEC 002 と ASK 001 に対する実装。35be2fe を含む）"
 severity: { critical: 0, high: 0, medium: 1 }
-status: fixed
+status: superseded
 supersedes: []
 ---
 
