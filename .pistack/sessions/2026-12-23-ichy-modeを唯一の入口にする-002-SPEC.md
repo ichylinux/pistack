@@ -67,7 +67,7 @@ supersedes: []
 ## 6. 設計方針
 
 - 変更するファイル / モジュール: `skills/ichy-mode/SKILL.md`、`skills/ichy-adr/SKILL.md`、`skills/ichy-ask/SKILL.md`、`skills/ichy-cleanup/SKILL.md`、`skills/ichy-execute/SKILL.md`、`skills/ichy-fix/SKILL.md`、`skills/ichy-retrospective/SKILL.md`、`skills/ichy-review/SKILL.md`、`README.md`、`README.en.md`、`test/tooling/test-entry-points.sh`。
-- 既存パターンとの整合: description は英語で書き、既存の日本語トリガー語は ichy-mode の description に集約する。SKILL.md 本文の追記は `HOSTS.md` 参照行の直後に1段落置く。README は既存の `###` 見出しを維持し、各エントリの呼び出し案内だけを内部スキルの説明に置き換える。
+- 既存パターンとの整合: description は英語で書き、既存の日本語トリガー語は ichy-mode の description に集約する。ただし「指摘を全部片付けて」は廃止し、どの description にも載せない（ASK の Q-002）。SKILL.md 本文の追記は `HOSTS.md` 参照行の直後に1段落置く。README は既存の `###` 見出しを維持し、各エントリの呼び出し案内だけを内部スキルの説明に置き換える。
 - データ・API・権限: 変更なし。
 - 代替案と却下理由: README の見出し構造を変える案は verify の突合と既存テストの契約に反するため却下。shared/hosts.md はホスト差分の正本であり、入口方針はホスト非依存なので変更しない。
 
@@ -99,3 +99,4 @@ supersedes: []
 | 日付 | 版 | 変更 |
 | --- | --- | --- |
 | 2026-12-23 | 002 | 初版 |
+| 2026-12-23 | 002 | トリガー語「指摘を全部片付けて」の廃止を追記（ASK の Q-002） |

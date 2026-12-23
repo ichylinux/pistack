@@ -32,9 +32,11 @@ worker_triggers=(
   '振り返り' 'レトロスペクティブ' '学びを残して' '決定を残して'
   'レビューして' 'コードレビュー' '設計レビュー' 'ドキュメントレビュー'
 )
+# ワーカーから移した語ではなく、もともと ichy-mode にあった語
+mode_triggers=('新機能を作って' 'セッション完了まで進めて' 'PdMとして回して')
 
 mode_desc="$(desc_of ichy-mode)"
-for word in 'only entry point' 'ichy-setup' '実装して' '仕様だけ先に' 'レビューして' 'レビューして直して' '指摘に対応して' 'セッション完了' '解決済みを掃除して' '振り返り' 'ADRにまとめる' 'タスクメモ' 'フェーズ' '未完了セッション' "${worker_triggers[@]}"; do
+for word in 'only entry point' 'ichy-setup' '実装して' '仕様だけ先に' 'レビューして' 'レビューして直して' '指摘に対応して' 'セッション完了' '解決済みを掃除して' '振り返り' 'ADRにまとめる' 'タスクメモ' 'フェーズ' '未完了セッション' "${worker_triggers[@]}" "${mode_triggers[@]}"; do
   case "$mode_desc" in
     *"$word"*) ;;
     *) fail "ichy-mode description lacks: $word" ;;

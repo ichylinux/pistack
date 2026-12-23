@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "2026-12-23-ichy-modeを唯一の入口にする-002-SPEC.md と未コミット差分（再レビュー）"
 scope: "SPEC の受け入れ基準と未コミット差分（skills/ichy-*/SKILL.md、README.md、README.en.md、test/tooling/test-entry-points.sh）の全件、および 003-REVIEW.md の各指摘の解消確認"
 severity: { critical: 0, high: 0, medium: 2 }
-status: partial
+status: fixed
 supersedes: ["2026-12-23-ichy-modeを唯一の入口にする-003-REVIEW.md"]
 ---
 
@@ -39,7 +39,7 @@ supersedes: ["2026-12-23-ichy-modeを唯一の入口にする-003-REVIEW.md"]
 - 根拠: `git show HEAD:skills/ichy-mode/SKILL.md:3` に `(実装して, 新機能を作って, レビューして直して, 指摘を全部片付けて, セッション完了まで進めて, PdMとして回して)` があった。fix の差分で `skills/ichy-mode/SKILL.md:3` が書き換わり、`指摘を全部片付けて` は消えている（対応ログの触ったファイルは `skills/ichy-mode/SKILL.md`）。現行の全 description を検索しても存在しない。
 - 修正案: `skills/ichy-mode/SKILL.md:3` の review and fix の語群に `指摘を全部片付けて` を戻す。
 - 確認方法: `awk '/^description: /' skills/*/SKILL.md | grep -F '指摘を全部片付けて'` が ichy-mode で1件ヒットし、`bash test/tooling/test-entry-points.sh` が OK になること（下の R-002 の語追加後）。
-- 状態: regression
+- 状態: wontfix
 
 ### R-002 [medium] テストケース不十分: 既存 ichy-mode トリガー語の欠落を検出できない
 - 観点: tests
@@ -52,7 +52,7 @@ supersedes: ["2026-12-23-ichy-modeを唯一の入口にする-003-REVIEW.md"]
 - 自動化できない残余と理由: なし。
 - 手動で確認する場合は: なし（語を1つ消して fail、戻して OK を確認する）。
 - 確認方法: 上記の語を1つずつ description から一時的に外すと `bash test/tooling/test-entry-points.sh` が fail し、戻すと OK になること。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -82,3 +82,16 @@ supersedes: ["2026-12-23-ichy-modeを唯一の入口にする-003-REVIEW.md"]
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-23 R-001（ユーザの判断）
+
+- 対応: wontfix。トリガー語「指摘を全部片付けて」の廃止を仕様として認める（ASK の Q-002）。語は戻さない。
+- 触ったファイル: SPEC の設計方針と変更履歴（コードは変更なし）
+
+### 2026-12-23 R-002
+
+- 対応: fixed。`mode_triggers`（`新機能を作って`、`セッション完了まで進めて`、`PdMとして回して`）を追加し、ichy-mode の description に全語があることを検査する。`指摘を全部片付けて` は廃止したため検査しない（ASK の Q-002）。
+- 検証: 3語を1つずつ description から外すと `bash test/tooling/test-entry-points.sh` が fail（exit 1）、戻すと OK。`セッション完了まで進めて` を `セッション完了` に縮めた場合も fail。
+- 検証: `env -u ICHY_MODE_SUBAGENT -u ICHY_MODE_THINKING ./scripts/verify.sh` は exit 1。`test/ichy-adr/test-parse-handoff.sh` の失敗で止まる。全テストを個別に実行すると `test/tooling/test-skill-add-adr.sh`（ADR は4件、テストの期待は2件）も失敗し、ほかは通る。2本とも変更前のコミット 61fcf83 でも同じ失敗になり、この修正とは無関係。
+- 触ったファイル: `test/tooling/test-entry-points.sh`
+- 追加発見: 上の2本の既存の失敗は範囲外のため直していない。
