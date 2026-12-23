@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "2026-12-23-ichy-modeを唯一の入口にする-002-SPEC.md と未コミット差分（再レビュー）"
 scope: "SPEC の受け入れ基準と未コミット差分（skills/ichy-*/SKILL.md、README.md、README.en.md、test/tooling/test-entry-points.sh）の全件、および 003-REVIEW.md の各指摘の解消確認"
 severity: { critical: 0, high: 0, medium: 2 }
-status: fixed
+status: superseded
 supersedes: ["2026-12-23-ichy-modeを唯一の入口にする-003-REVIEW.md"]
 ---
 
