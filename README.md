@@ -86,35 +86,51 @@ Claude Code 向けの補足:
 
 ## pistack スキルの表示
 
-`extensions/pistack-title.ts` は、直近に実行した pistack スキルと、そのセッションのモデルをターミナルのウィンドウタイトルに出す。先頭に状態記号を付ける。実行中は `●`、完了は `✓`、ユーザの答えや操作を待っているときは `?`（「質問待ちの記号」）。スキル名とモデルは実行が終わっても戻さない。例外は ichy-mode が子を動かしている間だけで、その間は子のスキル名とモデルに差し替え、子が終わると親の直近スキルとモデルに戻す。子の実行中も先頭は `●`（答え待ちの間は `?`）で、戻したあとの記号は親がそのとき run 中なら `●`、落ち着いたあとなら `✓` か `?` である。
+ターミナルのタイトルの先頭の記号で、今の状態と、席を外してよいかが分かる。pi、Claude Code、Cursor で同じである。
+
+| 記号 | 状態 | どうすればよいか |
+| --- | --- | --- |
+| `●` | 実行中。PdM との調整中か、通常の会話で、子はまだ動いていない | 近くで待つ。このあと質問が来ることがある |
+| `▶` | 自律走行中。最初の子が起動してから、完了か質問で止まるまで | 席を外してよい。`?` か `✓` に変わったら戻る |
+| `?` | 答えか操作を待って止まっている（質問、許可確認、ダイアログ） | 画面を開いて、答えるか操作する |
+| `✓` | 完了 | 結果を確認し、次の依頼を送る |
+
+記号の無いタイトルは、pistack のスキルをまだ実行していない。ホストによって検知できない待ちがあるので、「記号の決まり方」の表も見る。
+
+### pi
+
+`extensions/pistack-title.ts` は、直近に実行した pistack スキルと、そのセッションのモデルをターミナルのウィンドウタイトルに出す。スキル名とモデルは実行が終わっても戻さない。例外は ichy-mode が子を動かしている間だけで、その間は子のスキル名とモデルに差し替え、子が終わると親の直近スキルとモデルに戻す。
 
 ```text
 π - pistack                    # スキル未実行（pi の既定タイトル。拡張は触らない）
-● π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # セッションの run 中（pistack 以外の run でも ●。表示は直近のスキル）
+● π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # セッションの run 中（pistack 以外の run でも同じ。表示は直近のスキル）
 ✓ π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # 完了（スキル名とモデルは残す）
 ? π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # 質問待ち（質問で終わった run と、拡張のダイアログの表示中）
-● π - pistack · ichy-execute cursor/grok-4.7@500k high  # ichy-mode の子の実行中（overlay が優先）
+▶ π - pistack · ichy-execute cursor/grok-4.7@500k high  # 自律走行中。ichy-mode の子の実行中（overlay が優先）
+▶ π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # 自律走行中。子と子の間に親が動いている間
 ```
 
 - 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。スキルがリンクされていないセッションでは出ない
 - モデルは `ctx.model` の provider / id と `ctx.thinkingLevel` から `<provider>/<model> <effort>` に組む。thinking level が空なら `<provider>/<model>` だけで、末尾に空白は残さない。model が無い、または provider / id が空のときは `<base> · <skill>` のままにする。制御文字は落としてから入れる。`/model` と Ctrl+P（`model_select`）、思考レベルの変更（`thinking_level_select`）はその場で書き直す
 - pi が展開する `/skill:<name>` を送ったとき（run が始まってから出すので、認証エラーなどで実行されなかった入力では出ない）と、モデルがその `SKILL.md` の read に成功したとき（暗黙起動）に出す。失敗した read では出ない
-- エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名とモデルを出したままにする。先頭の記号だけ `●` から `✓`（質問で終わった run なら `?`）に変わる。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名とモデルを `●` で書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。UI があり stdout が TTY のとき、プロセスで最初の `session_start` でタイトルスタックへ `CSI 22 t` を1回だけ書き、終了時（`session_shutdown` の reason が `quit`）は pi の既定タイトルを書いたあと `CSI 23 t` を1回だけ書く。対応する端末では pi の起動前のタイトルに戻る。異常終了では戻らない。対応しない端末ではシーケンスは無視され、終了時に書いた既定タイトルが残る。`/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと UI が無いときはシーケンスを書かない
+- エージェントが落ち着いても（`agent_settled`）タイトルは戻さず、直近のスキル名とモデルを出したままにする。先頭の記号だけ `✓`（質問で終わった run なら `?`）に変わる。複数ターミナルで review と fix を交互に回っても、どのターミナルがどの段階だったかを見分けられる。run を開始するたびに直近のスキル名とモデルを `●`（自律走行中の再試行では `▶` のまま）で書き直す（tmux の `rename-window` など外部がタイトルを変えても次の run で戻る）。別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで残る。UI があり stdout が TTY のとき、プロセスで最初の `session_start` でタイトルスタックへ `CSI 22 t` を1回だけ書き、終了時（`session_shutdown` の reason が `quit`）は pi の既定タイトルを書いたあと `CSI 23 t` を1回だけ書く。対応する端末では pi の起動前のタイトルに戻る。異常終了では戻らない。対応しない端末ではシーケンスは無視され、終了時に書いた既定タイトルが残る。`/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと UI が無いときはシーケンスを書かない
 - `/name` はその場で（`session_info_changed`）付け直す。セッション切替・`/reload` は新しい拡張インスタンスになるので付け直し不要
 - 「実行中」は `/skill:` 起動と `SKILL.md` の read による近似なので、モデルが説明のために `SKILL.md` を読んだだけでも出て、そのまま残る
 - スキル名を付けるときの接頭辞は pi の既定タイトルを複製している（`π - <session> - <dir>`）。リブランド配布（`piConfig.name` あり）では接頭辞が pi と異なり、スキル実行中のタイトルだけ `π - ...` になる
-- `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親は、子の実行中だけタイトルを子のスキル名とモデルに差し替え、先頭は `●`（ダイアログの表示中は `?`）にする。子が終わると ichy-mode に戻す。戻るタイトルには、その時点の親のモデルも付く。戻ったときの記号は、親がまだ run 中なら `●`、`agent_settled` のあとなら `✓` か `?` である。overlay の途中で別の pistack スキルが active になっていれば、戻る先はそのスキルである。子の値は状態ファイル経由で、子の終了時にそのファイルは消える。書式と仕組みは変えない。子の overlay が出ている間は、親のモデル付きタイトルより overlay が優先される。強制終了で残ったファイルは、dispatch が書いた期限（`--timeout` + 60秒）を過ぎると無視する（期限の無いファイルは更新から6時間）。直近のスキル名とモデルを残す方針は、この差し替えには使わない
+- `ichy-mode` が起動する子 pi は `--mode text`（UI なし）でタイトルを触らない。親は、子の実行中だけタイトルを子のスキル名とモデルに差し替え、先頭は `▶`（ダイアログの表示中は `?`、中断の前から残っている子は、次の run でも `●`）にする。子が終わると ichy-mode に戻す。戻るタイトルには、その時点の親のモデルも付く。戻ったときの記号は、親がまだ run 中なら `▶`、`agent_settled` のあとなら `✓` か `?` である。overlay の途中で別の pistack スキルが active になっていれば、戻る先はそのスキルである。子の値は状態ファイル経由で、子の終了時にそのファイルは消える。書式と仕組みは変えない。子の overlay が出ている間は、親のモデル付きタイトルより overlay が優先される。強制終了で残ったファイルは、dispatch が書いた期限（`--timeout` + 60秒）を過ぎると無視する（期限の無いファイルは更新から6時間）。直近のスキル名とモデルを残す方針は、この差し替えには使わない
 - 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
 
-### 質問待ちの記号
+### 記号の決まり方
 
 3ホストとも、先頭の記号は次の順で最初に当てはまるものにする。
 
 1. 許可確認かダイアログが答えを待っている: `?`
-2. ichy-mode の子の表示中: `●`
-3. 実行中（裏のタスクが残る Stop を含む。残りがシェルだけで、質問で終わったときは除く）: `●`
+2. ichy-mode の子の表示中か実行中（裏のタスクが残る Stop を含む。残りがシェルだけで、質問で終わったときは除く）で、自律走行中: `▶`
+3. 子の表示中か実行中で、自律走行中でない: `●`
 4. 直前のターンが質問で終わった: `?`
 5. それ以外: `✓`
+
+自律走行は、pistack の子の起動で始まり、ターンが完了、質問、中断のどれかで終わると終わる。依頼の種類は問わない。pistack 以外の子では始まらない。次に入力を送ると `●` から始まり、子が起動すると `▶` になる。
 
 | ホスト | 質問で終わったターン | 許可確認 | 質問ダイアログ |
 | --- | --- | --- | --- |
@@ -123,12 +139,16 @@ Claude Code 向けの補足:
 | Cursor | 対応 | 非対応（表示を知らせる hook が無い） | 非対応（同じ理由） |
 
 - 質問で終わったかは、最後の応答の末尾の文（疑問符、「〜ますか」、「番号で答えてください」など）からの近似で決める。質問なのに `✓`、報告なのに `?` になることがある。迷う形は `?` に寄せる。本文が取れないときは `✓` になる
-- 裏の子が残っている間は、質問で終わったターンでも `●` のままである（終わると自動で再開する）。残りが開発サーバーなどのシェルだけなら、質問で終わったターンは `?`、報告で終わったターンは `●` になる
+- 裏の子が残っている間は、質問で終わったターンでも実行中の記号（自律走行中なら `▶`、それ以外は `●`）のままである（終わると自動で再開する）。残りが開発サーバーなどのシェルだけなら、質問で終わったターンは `?`、報告で終わったターンは実行中の記号になる
+- Claude Code が自動で再開したときは `▶` を続ける。自動の再開は、入力の先頭（`<task-notification>` か `<agent-message>`）で見分ける。裏の子が動いていないときに自分で入力を送ると、次の子が起動するまで `●` になる
+- 中断したあとも裏の子が動いているとき、その表示は `●` になる
+- pi は子を 50 ms ごとに確認する。起動してすぐ失敗した子は見落とし、`●` のままになることがある
 - Claude Code には許可した瞬間を知らせる hook が無い。許可した長いコマンドは、終わるまで `?` が残る。ほかの hook が自動で許可したときも、ツールが終わるまで `?` が出る
-- Claude Code で、答え待ちが無いときに Esc で止めると、次の hook まで `●` が残る。許可確認を拒否してターンが終わったときは `✓` になる
+- Claude Code で、自律走行中に Esc で止めたときと、許可確認を拒否してターンが終わったときは `✓` になる。`●` のとき、答え待ちが無いまま Esc で止めると、次の hook まで `●` が残る
+- Claude Code で API エラーによりターンが終わると、次の hook まで `●` か `▶` が残る
 - Claude Code の sandbox のネットワーク許可は、通知だけで分かるので、`?` が出るまで約6秒かかる
 - pi の `ctx.ui.custom` は待ち時間の表示にも使われるが、区別できないので `?` になる。起動時の信頼確認など、pi 本体の画面は検知できない
-- 必要な版は、Claude Code の `Interrupt`（許可確認の拒否で `✓` にする）が 2.1.335 以降、pi の `ui_prompt_start` / `ui_prompt_end`（ダイアログ）が 0.84.4 以降である
+- 必要な版は、Claude Code の `Interrupt`（中断と許可確認の拒否で `✓` にする）が 2.1.335 以降、pi の `ui_prompt_start` / `ui_prompt_end`（ダイアログ）が 0.84.4 以降である
 - hook の登録が増えたので、以前にリンクした環境では `./scripts/link.sh` を再実行する。再実行するまで、Claude Code の許可確認とダイアログ、Cursor の質問は `?` にならない
 
 ### Claude Code / Cursor
@@ -137,17 +157,18 @@ Claude Code 向けの補足:
 
 ```text
 ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # run 中
-✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # 完了（Stop のあと。裏のタスクが残っていれば ●。シェルだけが残る質問は ?）
+✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # 完了（Stop のあと）
 ? CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # 質問待ち（質問で終わったターンと、許可確認やダイアログの表示中）
-● CC - pistack · ichy-execute sonnet                         # ichy-mode の子（Agent）の実行中
+▶ CC - pistack · ichy-execute sonnet                         # 自律走行中。ichy-mode の子（Agent）の実行中
+▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # 自律走行中。子と子の間に親が動いている間
 ● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
 ```
 
 - スキル名は、`/skill-<name>` か `/<name>` の送信、`Skill` ツール、`skills/<name>/SKILL.md` の read で決める。対象はこのリポジトリの `skills/` にあるスキルだけ。サブエージェントの中の hook（入力に `agent_id` がある）はスキル名を変えない。pistack のスキルがまだ出ていないセッションではタイトルを書かない
 - モデルは Claude Code では `anthropic/<model> <effort>`。model は hook 入力の `model`、無ければ `ANTHROPIC_MODEL`。effort は hook 入力の `effort.level`、無ければ `CLAUDE_EFFORT`、次に `CLAUDE_CODE_EFFORT_LEVEL`。`CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` なら provider は `bedrock` / `vertex`。Cursor は `cursor/<model>` で effort は付けない。model が分からなければスキル名だけにする。制御文字は落としてから入れる
 - Claude Code は自分でもタイトルを書き、hook のタイトルを上書きする。そのため `scripts/link.sh`（`hook-config.mjs install --host claude`）は、hook の登録と一緒に `~/.claude/settings.json` の `env` へ `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` を入れ、Claude Code 自身のタイトル書き込みを止める。`env` の他のキーは残し、2回実行しても変わらない。Cursor の hooks.json には入れない
-- `Agent`（`Task`）の起動前に `subagent_type` が pistack スキルなら、その呼び出しが終わるまで `● <接頭辞> - <dir> · <subagent_type> <model>` を出す。model は `Agent` に渡した slug、省略したときは `inherit`。終わると親の直近スキルとモデルに戻る。同期の呼び出しは PostToolUse で消す。バックグラウンド起動（Claude Code は PostToolUse の `tool_response` が `isAsync: true` または `status: async_launched`、または `tool_input.run_in_background: true`）のときは PostToolUse で消さず、`SubagentStop` で `agent_id` が一致する子を消す。`SubagentStop` も `scripts/link.sh`（`hook-config.mjs install --host claude`）が登録する。`agent_id` を記録できていない起動待ちは、同じ `agent_type` のものを1つ消す。Stop と次のプロンプト送信では同期の子の残りだけ消し、バックグラウンドの子は `SubagentStop` まで残す。6時間を過ぎたものは無視する
-- 裏のシェルなどが動いたままターンが終わったとき（Claude Code の Stop の入力の `background_tasks` が空でないとき）は `●` のままにする。ただし、残りがシェルだけで質問で終わったときは `?` にする。終わると Claude Code が自動で再開し、そのターンの Stop で `✓`（質問で終われば `?`）になる。裏のタスクを手で止めて再開が無いときは、次の hook まで `●` が残る。開発サーバーのように動き続けるものがある間も、質問で終わらない限り `●` である。Cursor の入力にはこの欄が無いので、裏のタスクが残っていても Stop で `✓` か `?` になる
+- `Agent`（`Task`）の起動前に `subagent_type` が pistack スキルなら、その呼び出しが終わるまで `▶ <接頭辞> - <dir> · <subagent_type> <model>` を出す。model は `Agent` に渡した slug、省略したときは `inherit`。終わると親の直近スキルとモデルに戻る。同期の呼び出しは PostToolUse で消す。バックグラウンド起動（Claude Code は PostToolUse の `tool_response` が `isAsync: true` または `status: async_launched`、または `tool_input.run_in_background: true`）のときは PostToolUse で消さず、`SubagentStop` で `agent_id` が一致する子を消す。`SubagentStop` も `scripts/link.sh`（`hook-config.mjs install --host claude`）が登録する。`agent_id` を記録できていない起動待ちは、同じ `agent_type` のものを1つ消す。Stop と次のプロンプト送信では同期の子の残りだけ消し、バックグラウンドの子は `SubagentStop` まで残す。6時間を過ぎたものは無視する
+- 裏のシェルなどが動いたままターンが終わったとき（Claude Code の Stop の入力の `background_tasks` が空でないとき）は実行中の記号（自律走行中なら `▶`、それ以外は `●`）のままにする。ただし、残りがシェルだけで質問で終わったときは `?` にする。終わると Claude Code が自動で再開し、そのターンの Stop で `✓`（質問で終われば `?`）になる。裏のタスクを手で止めて再開が無いときは、次の hook までその記号が残る。開発サーバーのように動き続けるものがある間も、質問で終わらない限り同じである。Cursor の入力にはこの欄が無いので、裏のタスクが残っていても Stop で `✓` か `?` になる
 - SessionStart（`source` が `clear` / `compact` 以外）で `CSI 22 t`、SessionEnd（`reason` が `clear` 以外）で `CSI 23 t` を書く。対応する端末では起動前のタイトルに戻る
 - `TMUX` があれば、生のシーケンスに加えて tmux のパススルー（`ESC P tmux; ... ESC \`）でも書く。tmux 3.3 以降では `set -g allow-passthrough on` が要る。`STY`（screen）なら DCS で包んで書く
 - hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（Claude Code の hook は制御端末を持たない）ときは、祖先プロセスが持つ端末へ書く。探すのは自分と祖先のうち端末を持つ最初のプロセスだけで、それより遠い祖先へは登らない（Linux は `/proc/<pid>/fd/0,1,2` の `/dev/pts/N`、/proc が無い環境は `ps -A -o pid=,ppid=,tty=` を1回実行して `/dev/ttysNNN`。Linux の VT `/dev/ttyN` は対象外）。書き込み先は文字デバイスで所有者が自分のものだけ。端末がどこにも無い（IDE、CI）ときは何もしない。`PISTACK_TITLE_TTY` があれば常にそれを優先する。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない

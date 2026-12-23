@@ -224,6 +224,9 @@
 | pistack タイトル拡張 | [ADR-032](title.md#adr-032-シェルだけが裏に残る質問は-、ほかの裏のタスクが残る-stop-は-●-にする) | シェルだけが裏に残る質問は `?`、ほかの裏のタスクが残る Stop は `●` にする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-033](title.md#adr-033-cursor-の許可確認と質問ダイアログは検知しない) | Cursor の許可確認と質問ダイアログは検知しない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-034](title.md#adr-034-質問の判定は-hook-と-pi-拡張に1つずつ置き、共通のケースで一致を保つ) | 質問の判定は hook と pi 拡張に1つずつ置き、共通のケースで一致を保つ | accepted | title.md |
+| pistack タイトル拡張 | [ADR-035](title.md#adr-035-自律走行中の実行の記号を-▶-にし、●-は子を起動していない実行中に絞る) | 自律走行中の実行の記号を `▶` にし、`●` は子を起動していない実行中に絞る | accepted | title.md |
+| pistack タイトル拡張 | [ADR-036](title.md#adr-036-claude-code-の自動の再開は、userpromptsubmit-の本文の先頭で見分けて自律走行を続ける) | Claude Code の自動の再開は、UserPromptSubmit の本文の先頭で見分けて自律走行を続ける | accepted | title.md |
+| pistack タイトル拡張 | [ADR-037](title.md#adr-037-pi-の自律走行は、既存の-tick-が子の状態ファイルを見つけたときに始める) | pi の自律走行は、既存の tick が子の状態ファイルを見つけたときに始める | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | accepted | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |

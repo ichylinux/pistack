@@ -44,6 +44,25 @@ idle_line="$(printf '%s\n' "$readme_section" | grep -F 'スキル未実行' || t
 [[ "$readme_section" == *"CSI 22 t"* ]] || fail "README CSI 22 t missing"
 [[ "$readme_section" == *"CSI 23 t"* ]] || fail "README CSI 23 t missing"
 [[ "$readme_section" == *"対応しない端末"* ]] || fail "README unsupported-terminal behavior missing"
+# 記号の意味の表は、タイトルの例と実装の箇条書きより先に置き、状態と行動の欄を埋める
+check_mark_table() { # <section> <label>
+  local mark
+  for mark in '●' '▶' '?' '✓'; do
+    awk -v mark="$mark" '
+      /^```/ || /^- / { exit }
+      index($0, "| `" mark "` |") == 1 {
+        n = split($0, c, "|")
+        gsub(/ /, "", c[3]); gsub(/ /, "", c[4])
+        if (n == 5 && c[3] != "" && c[4] != "") found = 1
+      }
+      END { exit !found }
+    ' <<<"$1" || fail "$2: no state and action for $mark before the examples"
+  done
+  [[ "$1" == *"▶ π - pistack"* ]] || fail "$2: autonomous example (pi) missing"
+  [[ "$1" == *"▶ CC - pistack"* ]] || fail "$2: autonomous example (CC) missing"
+}
+check_mark_table "$readme_section" README
+check_mark_table "$readme_en_section" README.en
 command -v node >/dev/null 2>&1 || fail "node is required (node 22.6+ with TypeScript stripping)"
 
 tmp="$(mktemp -d)"
@@ -223,9 +242,13 @@ async function loaded(handlers, ctx, skills) {
 
 const BASE = `π - ${path.basename(repo)}`;
 const MARK_RUNNING = "\u25cf";
+const MARK_AUTONOMOUS = "\u25b6";
 const MARK_WAITING = "\u2713";
 function runningTitle(body) {
   return `${MARK_RUNNING} ${body}`;
+}
+function autonomousTitle(body) {
+  return `${MARK_AUTONOMOUS} ${body}`;
 }
 function waitingTitle(body) {
   return `${MARK_WAITING} ${body}`;
@@ -240,7 +263,7 @@ if (process.env.PISTACK_TITLE_E2E === "1") {
   await loaded(h, ctx, [MODE]);
   await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
   await h.agent_start({}, ctx);
-  const expected = runningTitle(`${BASE} · ${process.env.PISTACK_TITLE_E2E_TITLE}`);
+  const expected = autonomousTitle(`${BASE} · ${process.env.PISTACK_TITLE_E2E_TITLE}`);
   const visible = await waitUntil(() => titles.at(-1) === expected, 5000);
   eq(visible, true, `dispatch default state path drives the title (${expected})`);
   if (failures > 0) {
@@ -270,7 +293,7 @@ if (process.env.PISTACK_TITLE_E2E === "1") {
     await h.agent_start({}, ctx);
     writeFileSync(runState, "ichy-execute\nimplementer_pool #1\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute implementer_pool #1`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute implementer_pool #1`)),
       true,
       "a per-run state file <base>-<run id> drives the title",
     );
@@ -307,7 +330,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     writeFileSync(state, "ichy-execute\ncursor/once high\n");
     const firstReads = readCalls;
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/once high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/once high`)),
       true,
       "overlay appears after the state file is written",
     );
@@ -320,7 +343,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     writeFileSync(state, "ichy-execute\ncursor/twice high\n");
     const secondReads = readCalls;
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/twice high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/twice high`)),
       true,
       "a later mtime change updates the title",
     );
@@ -461,14 +484,14 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   try {
     writeFileSync(state, "ichy-execute\nsonnet\n");
     const child = `${BASE} · ichy-execute sonnet`;
-    eq(await waitUntil(() => titles.at(-1) === runningTitle(child)), true, "overlay before the dialog");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(child)), true, "overlay before the dialog");
     await h.ui_prompt_start({}, ctx);
     eq(titles.at(-1), `? ${child}`, "a dialog keeps the child's body");
     const held = titles.length;
     await sleep(150);
     eq(titles.length, held, "ticks do not rewrite the title during the dialog");
     await h.ui_prompt_end({}, ctx);
-    eq(titles.at(-1), runningTitle(child), "the child's running mark returns");
+    eq(titles.at(-1), autonomousTitle(child), "the child's running mark returns");
   } finally {
     try { unlinkSync(state); } catch {}
     if (savedState === undefined) delete process.env.ICHY_MODE_TITLE_STATE;
@@ -744,7 +767,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
-    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`);
+    const childTitle = autonomousTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`);
     eq(await waitUntil(() => titles.at(-1) === childTitle), true, "state file switches the title to the child skill and model");
     const mid = titles.length;
     await h.agent_settled({}, ctx);
@@ -753,7 +776,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     unlinkSync(state);
     eq(await waitUntil(() => titles.at(-1) === waitingTitle(`${BASE} · ichy-mode`)), true, "removing the state file restores ichy-mode");
     writeFileSync(state, "ichy-fix\n\n");
-    eq(await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-fix inherit`)), true, "an empty model line is inherit");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-fix inherit`)), true, "an empty model line is inherit");
     unlinkSync(state);
     eq(await waitUntil(() => titles.at(-1) === waitingTitle(`${BASE} · ichy-mode`)), true, "clearing the empty model line restores ichy-mode");
     const before = titles.length;
@@ -780,7 +803,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
     const before = titles.length;
     await h.agent_settled({}, ctx);
-    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    const childTitle = autonomousTitle(`${BASE} · ichy-execute cursor/x high`);
     eq(titles.length, before + 1, "agent_settled writes the child title once when the state file appears before the tick");
     eq(titles.at(-1), childTitle, "the title written before the tick is the running child title");
     await sleep(200);
@@ -819,7 +842,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
-    eq(await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`)), true, "overlay is visible before shutdown");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`)), true, "overlay is visible before shutdown");
     await h.session_shutdown({}, ctx);
     eq(titles.at(-1), BASE, "shutdown restores the base title while a dispatch file exists");
     const n = titles.length;
@@ -855,13 +878,13 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   try {
     writeFileSync(state, "ichy-retrospective\ninherit\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-retrospective inherit`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-retrospective inherit`)),
       true,
       "the default state path is read without ICHY_MODE_TITLE_STATE",
     );
     // 環境変数の key に書いても、ctx のセッション id を使うので読まない
     unlinkSync(state);
-    eq(await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)), true, "removing the ctx-key file restores ichy-mode");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-mode`)), true, "removing the ctx-key file restores ichy-mode");
     const before = titles.length;
     writeFileSync(defaultStatePath(`env-session-${process.pid}`), "ichy-fix\ncursor/env high\n");
     await sleep(250);
@@ -901,7 +924,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     eq(defaultStatePath(`session-a-${process.pid}`) !== defaultStatePath(`session-b-${process.pid}`), true, "different ctx session ids give different state paths");
     writeFileSync(defaultStatePath(`session-a-${process.pid}`), "ichy-execute\ncursor/a high\n");
     eq(
-      await waitUntil(() => a.titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/a high`)),
+      await waitUntil(() => a.titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/a high`)),
       true,
       "session a sees its own state file",
     );
@@ -937,13 +960,13 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "a stale state file does not change the title");
     writeFileSync(state, "ichy-execute\ncursor/fresh high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/fresh high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/fresh high`)),
       true,
       "a fresh state file still overlays",
     );
     utimesSync(state, old, old);
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-mode`)),
       true,
       "an overlay ends when its state file becomes stale",
     );
@@ -966,15 +989,15 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   try {
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/x high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/x high`)),
       true,
       "overlay starts on the child title",
     );
     await h.tool_result({ toolName: "read", isError: false, input: { path: "skills/ichy-fix/SKILL.md" } }, ctx);
-    eq(titles.at(-1), runningTitle(`${BASE} · ichy-execute cursor/x high`), "the overlay stays while the state file exists");
+    eq(titles.at(-1), autonomousTitle(`${BASE} · ichy-execute cursor/x high`), "the overlay stays while the state file exists");
     unlinkSync(state);
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-fix`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-fix`)),
       true,
       "ending the overlay falls back to the current active skill",
     );
@@ -997,14 +1020,14 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   try {
     writeFileSync(state, "ichy-execute\ncursor/x \u001b]0;pwned\u0007 high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/x ]0;pwned high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/x ]0;pwned high`)),
       true,
       "control bytes are stripped from the label",
     );
     eq(titles.at(-1).includes("\u001b"), false, "no ESC reaches setTitle");
     writeFileSync(state, "\u001bichy-fix\ncursor/y high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-fix cursor/y high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-fix cursor/y high`)),
       true,
       "control bytes are stripped from the skill line",
     );
@@ -1032,14 +1055,14 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     writeFileSync(state, `ichy-execute\ncursor/future high\n${future}\n`);
     utimesSync(state, old, old);
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/future high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/future high`)),
       true,
       "a future expiry overrides a stale mtime",
     );
     // (b) 期限が過去なら、mtime が直近でも解除する
     writeFileSync(state, `ichy-execute\ncursor/past high\n${past}\n`);
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-mode`)),
       true,
       "a past expiry ends the overlay even with a fresh mtime",
     );
@@ -1047,10 +1070,10 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     writeFileSync(state, "ichy-execute\ncursor/nonnum high\nnot-a-number\n");
     utimesSync(state, old, old);
     await sleep(250);
-    eq(titles.at(-1), runningTitle(`${BASE} · ichy-mode`), "a non-numeric expiry falls back to the stale mtime rule");
+    eq(titles.at(-1), autonomousTitle(`${BASE} · ichy-mode`), "a non-numeric expiry falls back to the stale mtime rule");
     writeFileSync(state, "ichy-execute\ncursor/nonnum high\nnot-a-number\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/nonnum high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/nonnum high`)),
       true,
       "a non-numeric expiry with a fresh mtime still overlays",
     );
@@ -1074,20 +1097,20 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   try {
     writeFileSync(state, "ichy-execute\ncursor/uid high\n");
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/uid high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/uid high`)),
       true,
       "the owner's state file is read",
     );
     // 所有者だけを変える（chown には root が要るので uid 比較の入力を差し替える）
     process.getuid = () => realGetuid() + 1;
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-mode`)),
       true,
       "a state file owned by another uid is ignored",
     );
     process.getuid = realGetuid;
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-execute cursor/uid high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/uid high`)),
       true,
       "the overlay returns when the uid matches again",
     );
@@ -1185,14 +1208,14 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/grok-4.7@500k high\n");
-    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`);
+    const childTitle = autonomousTitle(`${BASE} · ichy-execute cursor/grok-4.7@500k high`);
     eq(await waitUntil(() => titles.at(-1) === childTitle), true, "the overlay wins over the parent model");
     ctx.model = { provider: "cursor", id: "other" };
     await h.model_select({ model: ctx.model, source: "set" }, ctx);
     eq(titles.at(-1), childTitle, "model_select does not replace an active overlay");
     unlinkSync(state);
     eq(
-      await waitUntil(() => titles.at(-1) === runningTitle(`${BASE} · ichy-mode cursor/other high`)),
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-mode cursor/other high`)),
       true,
       "ending the overlay restores the parent model title",
     );
@@ -1263,7 +1286,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
-    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    const childTitle = autonomousTitle(`${BASE} · ichy-execute cursor/x high`);
     eq(await waitUntil(() => titles.at(-1) === childTitle), true, "a state file after settle shows the running child title");
     unlinkSync(state);
     eq(
@@ -1277,6 +1300,90 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   }
 }
 
+// 自律走行: 子の起動から run が落ち着くまで ▶。次の run は ● から始まる
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  const savedState = process.env.ICHY_MODE_TITLE_STATE;
+  const state = path.join(os.tmpdir(), `pistack-title-autonomous-${process.pid}`);
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  const parent = `${BASE} · ichy-mode`;
+  const child = `${BASE} · ichy-execute cursor/x high`;
+  const runChild = async (label) => {
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(child)), true, `${label}: the child shows the autonomous mark`);
+    unlinkSync(state);
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(parent)), true, `${label}: the parent keeps it between children`);
+  };
+  try {
+    await loaded(h, ctx, [MODE]);
+    await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(parent), "a run without a child is not autonomous");
+    await runChild("first child");
+    eq(titles.at(-1).codePointAt(0), 0x25b6, "the autonomous mark is U+25B6");
+    eq(titles.at(-1).codePointAt(1), 0x20, "the autonomous mark is followed by one space");
+    await h.ui_prompt_start({}, ctx);
+    eq(titles.at(-1), `? ${parent}`, "a dialog between children wins");
+    await h.ui_prompt_end({}, ctx);
+    eq(titles.at(-1), autonomousTitle(parent), "the autonomous mark returns after the dialog");
+    await h.agent_end({ messages: [assistant("", { stopReason: "error" })] }, ctx);
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), autonomousTitle(parent), "a retry keeps the autonomous mark");
+    await h.agent_end({ messages: [assistant("実装しました。")] }, ctx);
+    await h.agent_settled({}, ctx);
+    eq(titles.at(-1), waitingTitle(parent), "an autonomous run finishes");
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(parent), "the next run starts with the running mark");
+    await runChild("second run");
+    await h.agent_end({ messages: [assistant(ASK_TEXT)] }, ctx);
+    await h.agent_settled({}, ctx);
+    eq(titles.at(-1), `? ${parent}`, "an autonomous run ends with a question");
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(parent), "the answer starts with the running mark");
+    await runChild("third run");
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(child)), true, "a child before the interrupt");
+    await h.agent_settled({ aborted: true }, ctx);
+    eq(await waitUntil(() => titles.at(-1) === runningTitle(child)), true, "a child left after an interrupt is not autonomous");
+    unlinkSync(state);
+    eq(await waitUntil(() => titles.at(-1) === waitingTitle(parent)), true, "the interrupted run is finished");
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(parent), "the run after an interrupt starts with the running mark");
+
+    // 中断では dispatch.sh が SIGKILL され、状態ファイルが残る。次の run の子とは扱わない
+    await runChild("run before a leftover");
+    const expiry = Math.floor(Date.now() / 1000) + 2;
+    writeFileSync(state, `ichy-execute\ncursor/x high\n${expiry}\n`);
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(child)), true, "a child before the kill");
+    await h.agent_settled({ aborted: true }, ctx);
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(child), "a leftover file does not make the next run autonomous");
+    await sleep(120);
+    eq(titles.at(-1), runningTitle(child), "the ticks keep the running mark for a leftover file");
+    await sleep(Math.max(0, (expiry * 1000) - Date.now()));
+    eq(await waitUntil(() => titles.at(-1) === runningTitle(parent)), true, "an expired leftover leaves the run not autonomous");
+    await runChild("a new child after a leftover");
+
+    // 残ったファイルを新しい子が書き直したら、期限切れを待たずに ▶ になる
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(child)), true, "a child before the second kill");
+    await h.agent_settled({ aborted: true }, ctx);
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(child), "the second leftover is not autonomous");
+    await sleep(20);
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(child)), true, "rewriting the leftover file starts the autonomous run");
+    unlinkSync(state);
+    eq(await waitUntil(() => titles.at(-1) === autonomousTitle(parent)), true, "the rewritten child keeps the run autonomous");
+    await h.session_shutdown({}, ctx);
+  } finally {
+    try { unlinkSync(state); } catch {}
+    if (savedState === undefined) delete process.env.ICHY_MODE_TITLE_STATE;
+    else process.env.ICHY_MODE_TITLE_STATE = savedState;
+  }
+}
+
 // 33. active が無いまま overlay が出て消えると、記号なしの base に戻る
 {
   const { ctx, titles } = makeCtx();
@@ -1287,7 +1394,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
-    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    const childTitle = autonomousTitle(`${BASE} · ichy-execute cursor/x high`);
     eq(await waitUntil(() => titles.at(-1) === childTitle), true, "an overlay appears with no active skill");
     unlinkSync(state);
     eq(await waitUntil(() => titles.at(-1) === BASE), true, "removing that overlay restores the unmarked base title");
@@ -1326,7 +1433,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   process.env.ICHY_MODE_TITLE_STATE = state;
   try {
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
-    const childTitle = runningTitle(`${BASE} · ichy-execute cursor/x high`);
+    const childTitle = autonomousTitle(`${BASE} · ichy-execute cursor/x high`);
     eq(await waitUntil(() => titles.at(-1) === childTitle), true, "overlay is showing before thinking_level_select");
     ctx.thinkingLevel = "low";
     await h.thinking_level_select({ level: "low" }, ctx);

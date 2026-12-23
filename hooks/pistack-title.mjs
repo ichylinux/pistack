@@ -7,12 +7,15 @@
  *   ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （実行中）
  *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （完了）
  *   ? CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （質問待ち。許可確認とダイアログも同じ）
- *   ● CC - pistack · ichy-execute sonnet                           （ichy-mode の子の実行中）
+ *   ▶ CC - pistack · ichy-execute sonnet                           （自律走行中。ichy-mode の子の実行中）
+ *   ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high      （自律走行中。子と子の間に親が動いている間）
+ *
+ * 自律走行は、pistack の子の起動から、ターンが完了、質問、中断のどれかで終わるまでである。
  *
  * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
  *
  * 1回の hook 呼び出しは1イベントで、stdin に JSON が来る。イベントをまたぐ値
- * （直近のスキル、run 状態、親のモデル、子の一覧、答え待ちの一覧）はセッションごとの状態ファイルに置く。
+ * （直近のスキル、run 状態、自律走行か、親のモデル、子の一覧、答え待ちの一覧）はセッションごとの状態ファイルに置く。
  * タイトルは `/dev/tty` に OSC 0 で書く。`/dev/tty` を開けないとき（Claude Code の hook は制御端末を持たない）は、
  * 祖先プロセスが持つ自分の端末デバイスへ書く。stdout には何も書かない（Claude は
  * SessionStart と UserPromptSubmit の stdout を会話の文脈に入れる）。どの失敗でも exit 0。
@@ -29,13 +32,16 @@
  *     `tool_response` の `isAsync` / `status: async_launched` がそれを示すので、そのときは
  *     PostToolUse で子の表示を消さず、`SubagentStop` で `agent_id` が一致する子を消す。
  *     同期の Agent 呼び出しは従来どおり PostToolUse で消す。
- *   - 裏のタスク（シェルなど）が動いたままターンが終わったときは `●` のままにする。ただし、残りが
+ *   - 裏のタスク（シェルなど）が動いたままターンが終わったときは実行中（`●` か `▶`）のままにする。ただし、残りが
  *     シェルだけで質問で終わったときは `?` にする（開発サーバーは終わらず、再開が来ない）。Claude Code は
  *     Stop の入力の `background_tasks` に実行中のものを入れ、終わると再開したターンの Stop で外す。
- *     裏のタスクを手で止めて再開ターンが来ないときは、次の hook まで `●` が残る。
+ *     裏のタスクを手で止めて再開ターンが来ないときは、次の hook まで実行中の記号が残る。
+ *   - 裏の子やタスクが終わると、Claude Code は自分で UserPromptSubmit を出して再開する。入力に出どころの
+ *     欄は無いので、本文の先頭で見分ける（`isAutomaticPrompt`）。知らない形は `●` に落ち、次の子で `▶` に戻る。
+ *   - API エラーで終わったターンは Stop が来ないので、次の hook まで実行中の記号が残る。
  *   - 質問で終わったかは、最後の応答の末尾の文からの近似である（`asksUser`）。
  *   - 許可した瞬間を知らせるイベントは無い。許可した長いコマンドが終わるまで `?` が残る。
- *   - Cursor には許可確認と質問ダイアログの表示を知らせる hook が無く、その間は `●` のまま。
+ *   - Cursor には許可確認と質問ダイアログの表示を知らせる hook が無く、その間は `●` か `▶` のまま。
  *   - pi がホストのとき（`PI_CODING_AGENT=true` または `AI_AGENT=pi`）は何もしない。pi の
  *     cursor / claude-code provider はローカルのエージェント実行環境を子として起動するが、
  *     その中でもこの hooks 設定が走る（実測: `~/.claude/hooks/pistack-title.mjs` が pi の env を
@@ -51,6 +57,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const STATUS_RUNNING = "●";
+/** 自律走行中。席を外してよい。 */
+const STATUS_AUTONOMOUS = "▶";
 /** 完了。 */
 const STATUS_WAITING = "✓";
 /** ユーザの答えや操作を待っている。 */
@@ -242,7 +250,7 @@ function stateFile(host, input) {
 }
 
 function emptyState() {
-  return { active: null, running: false, model: "", effort: "", overlays: [], asked: false, waits: [] };
+  return { active: null, running: false, autonomous: false, model: "", effort: "", overlays: [], asked: false, waits: [] };
 }
 
 function readState(file) {
@@ -259,6 +267,7 @@ function readState(file) {
     const state = emptyState();
     if (typeof parsed.active === "string") state.active = parsed.active;
     state.running = parsed.running === true;
+    state.autonomous = parsed.autonomous === true;
     if (typeof parsed.model === "string") state.model = parsed.model;
     if (typeof parsed.effort === "string") state.effort = parsed.effort;
     if (Array.isArray(parsed.overlays)) {
@@ -458,6 +467,14 @@ function skillFromPrompt(prompt, skills) {
   return skills.has(head) ? head : null;
 }
 
+/** 裏の子やタスクが終わって Claude Code が自分で始めた入力か。ユーザの入力と区別する欄は無い。 */
+function isAutomaticPrompt(prompt) {
+  return (
+    typeof prompt === "string" &&
+    /^\s*(?:Another Claude session sent a message:\s*)?<(?:task-notification|agent-message)[\s>]/.test(prompt)
+  );
+}
+
 /** ツール入力のパスが `skills/<name>/SKILL.md` を実パスで指していれば、その name。 */
 function skillFromReadPath(toolInput, cwd, skillsDir, skills) {
   if (!toolInput || typeof toolInput !== "object") return null;
@@ -493,7 +510,7 @@ function parentLabel(host, state) {
 /** 先頭の記号。答え待ち、子の表示、実行中、質問で終わったターン、完了の順に見る。 */
 function markFor(state) {
   if (state.waits.length > 0) return STATUS_ASKING;
-  if (state.overlays.length > 0 || state.running) return STATUS_RUNNING;
+  if (state.overlays.length > 0 || state.running) return state.autonomous ? STATUS_AUTONOMOUS : STATUS_RUNNING;
   return state.asked ? STATUS_ASKING : STATUS_WAITING;
 }
 
@@ -772,8 +789,11 @@ function update(input, host, event, file, skillsDir, skills) {
     case "SessionStart": {
       const source = typeof input.source === "string" ? input.source : "";
       if (source !== "clear" && source !== "compact") chunks.push(TITLE_STACK_PUSH);
-      state.running = false;
-      state.overlays = [];
+      // 自律走行の途中の圧縮では、親がそのまま動き続ける
+      if (source !== "compact") state.autonomous = false;
+      if (!state.autonomous) state.running = false;
+      // 裏の子は圧縮のあとも動き続け、終わりは SubagentStop で来る
+      state.overlays = source === "compact" ? state.overlays.filter((o) => o.background === true) : [];
       if (source !== "compact") {
         state.asked = false;
         state.waits = [];
@@ -787,6 +807,11 @@ function update(input, host, event, file, skillsDir, skills) {
       state.waits = withoutNotice(state.waits).filter((w) => w.agent !== "");
       // 実行中のバックグラウンドの子は残し、起動前に取り残された表示だけ消す
       state.overlays = state.overlays.filter((o) => o.background === true);
+      // ユーザの入力で始まる実行は、裏の子が動いていなければ自律走行ではない。
+      // Cursor は裏の子の終わりを知らせないので、残った表示では判断しない
+      if (!inSubagent && !isAutomaticPrompt(input.prompt)) {
+        state.autonomous = host !== "cursor" && state.overlays.length > 0;
+      }
       const name = inSubagent ? null : skillFromPrompt(input.prompt, skills);
       if (name) state.active = name;
       break;
@@ -807,6 +832,7 @@ function update(input, host, event, file, skillsDir, skills) {
         const overlay = { key, skill: toolInput.subagent_type, model, expires: now + OVERLAY_MAX_AGE_MS };
         if (toolInput.run_in_background === true) overlay.background = true;
         state.overlays.push(overlay);
+        state.autonomous = true;
       }
       break;
     }
@@ -874,6 +900,8 @@ function update(input, host, event, file, skillsDir, skills) {
       else if (input.status === "aborted" || input.status === "error") state.asked = false;
       // バックグラウンドの子は止まるまで出す。同期の子の残りだけ消す
       state.overlays = state.overlays.filter((o) => o.background === true);
+      // 裏の子かタスクが残っていれば、自動の再開まで自律走行を続ける。Cursor は残りが分からないので終える
+      if (host === "cursor" || (!state.running && state.overlays.length === 0)) state.autonomous = false;
       break;
     }
     case "PermissionRequest": {
@@ -901,8 +929,9 @@ function update(input, host, event, file, skillsDir, skills) {
       break;
     }
     case "Interrupt": {
-      // 許可確認の拒否では Stop が来ない。待ちの無い中断は、次の hook に任せる
-      if (state.waits.length === 0 && input.reason !== "permission_denied") return;
+      // 中断では Stop が来ない。待ちも自律走行も無い中断は、次の hook に任せる
+      if (state.waits.length === 0 && !state.autonomous && input.reason !== "permission_denied") return;
+      state.autonomous = false;
       state.waits = [];
       state.asked = false;
       state.running = false;

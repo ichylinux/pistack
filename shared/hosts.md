@@ -251,7 +251,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 セッション id は両者で同じ値を使う。`dispatch.sh` は bash ツールが子に注入する `PI_SESSION_ID` を読む。pi は `PI_SESSION_ID` を bash / powershell ツールの子プロセスにだけ注入し、拡張の `process.env` には入れない。したがって拡張は環境変数ではなく、`ExtensionContext` の `ctx.sessionManager.getSessionId()` を key にする（環境変数は ctx から取れないときの上書きにだけ使う）。この一致は bash ツールが `PI_SESSION_ID` を子に注入する構成（pi の既定）が前提である。`exposeSessionEnvironment: false` で bash ツールを作り直す構成ではタイトルは出ない（stderr のモデル行と PdM の報告は影響を受けない）。
 
-`extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。ファイルがある間、タイトルは子の skill と label になる。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
+`extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。ファイルがある間、タイトルは子の skill と label になり、先頭の記号は `▶` になる。ダイアログの表示中は `?`、中断の前から残っているファイルの子は、次の run でも `●` である（新しい子が起動すれば `▶`）。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
 
 `--verbose` の argv はこの行とは別である。子の stderr を tail するのは `--verbose` か子の失敗のときだけである。
 
@@ -261,7 +261,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致する子を消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
 
-先頭の記号は、質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は `●` である。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は README の「質問待ちの記号」にある。
+先頭の記号は、実行中が `●`、最初の子の起動からターンが完了、質問、中断のどれかで終わるまで（自律走行）が `▶`、完了が `✓` である。質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は実行中の記号（自律走行中なら `▶`）である。裏の子が終わったあとの自動の再開では `▶` を続け、`UserPromptSubmit` の `prompt` の先頭（`<task-notification>` か `<agent-message>`）でユーザの入力と見分ける。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は README の「記号の決まり方」にある。
 
 ### 委譲の一言
 

@@ -12,6 +12,10 @@
  *                                     （完了。スキル名とモデルは残す）
  *   ? π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
  *                                     （質問待ち。質問で終わったターンと、拡張のダイアログの表示中）
+ *   ▶ π - pistack · ichy-execute cursor/grok-4.7@500k high
+ *                                     （自律走行中。ichy-mode の子の実行中と、子と子の間に親が動いている間）
+ *
+ * 自律走行は、子の状態ファイルを run 中に見つけてから、run が落ち着くまでである。
  *
  * 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。次のどちらかで
  * 「実行中」とみなす。
@@ -22,7 +26,7 @@
  * エージェントが落ち着いても（`agent_settled`）スキル名とモデルは戻さない。
  * 先頭の記号だけ `●` から `✓`（質問で終わったターンなら `?`）に変える。通知もベルも出さない。別の
  * pistack スキルが始まったときだけ名前を差し替え、それ以外は run 開始ごとに
- * 同じ名前を `●` で書き直す。モデルは `ctx.model`（provider / id）と
+ * 同じ名前を `●`（自律走行中の再試行なら `▶`）で書き直す。モデルは `ctx.model`（provider / id）と
  * `ctx.thinkingLevel` から `<provider>/<model> <effort>` に組む。model が
  * 無い、または provider / id が空のときはスキル名だけにする。thinkingLevel が
  * 空なら effort を付けず、末尾の空白も残さない。`/model` と Ctrl+P は
@@ -48,9 +52,11 @@
  *     `/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと
  *     UI が無いときはシーケンスを書かない。
  *   - ichy-mode が起動する子 pi は `--mode text`（UI なし）なのでタイトルを触らない。
- *     親は、状態ファイルがある間だけ子のスキル名とモデルを `●` 付きで出し、ファイルが消えたら
+ *     親は、状態ファイルがある間だけ子のスキル名とモデルを `▶` 付きで出し、ファイルが消えたら
  *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
- *     親がまだ run 中なら `●`、落ち着いたあとなら `✓` か `?`。子の名前は残さない。
+ *     親がまだ run 中なら `▶`、落ち着いたあとなら `✓` か `?`。子の名前は残さない。
+ *     中断の前から残っている子の表示は、次の run でも `●` にする。新しい子が起動すれば `▶` になる。
+ *   - 子は 50 ms ごとの確認で見つける。起動してすぐ失敗した子は見落とし、`●` のままになりうる。
  *   - ただし子 pi が cursor / claude-code provider を使うと、その provider が起動する
  *     ローカルのエージェント実行環境で hooks が走り、`hooks/pistack-title.mjs` が
  *     `● CC - <dir> · <skill> cursor/<model>` を同じ端末へ書いてしまう（実測）。
@@ -106,6 +112,8 @@ function popTitleOnce(ctx: ExtensionContext): void {
 
 /** 実行中。タブの先頭で分かるように、制御文字ではない記号だけを使う。 */
 const STATUS_RUNNING = "●";
+/** 自律走行中。席を外してよい。 */
+const STATUS_AUTONOMOUS = "▶";
 /** 完了。 */
 const STATUS_WAITING = "✓";
 /** ユーザの答えや操作を待っている。 */
@@ -407,8 +415,13 @@ export default function (pi: ExtensionAPI) {
   // タイトルに出している pistack スキル。agent_settled でも消さず、次に別の
   // pistack スキルが始まるまで残す。
   let active: string | null = null;
-  // agent_start から agent_settled まで真。overlay の記号はこれとは別に常に実行中。
+  // agent_start から agent_settled まで真。
   let agentRunning = false;
+  // run 中に子を見つけてから agent_settled まで真。agent_start は再試行でも来るので、そこでは消さない。
+  let autonomous = false;
+  // 最後に中断した時刻（epoch ミリ秒）。中断では dispatch.sh が SIGKILL され、状態ファイルが残る。
+  // これ以前に書かれたファイルは、次の run の子とは扱わない。
+  let interruptedAt = 0;
   // 直前の run が質問で終わったか。次の run の開始で消す。
   let asked = false;
   // 拡張のダイアログが答えを待っているか。
@@ -458,8 +471,21 @@ export default function (pi: ExtensionAPI) {
   /** 子の表示が無いときの記号。答え待ち、実行中、質問で終わった run、完了の順に見る。 */
   function parentMark(): string {
     if (prompting) return STATUS_ASKING;
-    if (agentRunning) return STATUS_RUNNING;
+    if (agentRunning) return autonomous ? STATUS_AUTONOMOUS : STATUS_RUNNING;
     return asked ? STATUS_ASKING : STATUS_WAITING;
+  }
+
+  /** 表示中の子の状態ファイルが、最後の中断より前に書かれたものか。 */
+  function isLeftover(): boolean {
+    const body = overlayCache.body;
+    // Date.now() は整数なので、mtime の端数を落として比べる
+    return body !== null && Math.floor(body.mtimeMs) <= interruptedAt;
+  }
+
+  /** 子の表示中の記号。中断の前から残っている子だけなら、自律走行としない。 */
+  function overlayMark(): string {
+    if (prompting) return STATUS_ASKING;
+    return isLeftover() && !autonomous ? STATUS_RUNNING : STATUS_AUTONOMOUS;
   }
 
   function skillTitle(ctx: ExtensionContext, skill: string): string {
@@ -470,11 +496,12 @@ export default function (pi: ExtensionAPI) {
   }
 
   function beginOverlay(ctx: ExtensionContext, skill: string, model: string, force: boolean) {
+    if (agentRunning && !isLeftover()) autonomous = true;
     if (!overlaying) {
       overlaying = true;
       returnActive = active;
     }
-    const title = statusTitle(`${baseTitle(ctx)} · ${skill} ${model}`, prompting ? STATUS_ASKING : STATUS_RUNNING);
+    const title = statusTitle(`${baseTitle(ctx)} · ${skill} ${model}`, overlayMark());
     if (!force && title === overlayShown) return;
     overlayShown = title;
     if (ctx.hasUI) ctx.ui.setTitle(title);
@@ -657,8 +684,10 @@ export default function (pi: ExtensionAPI) {
   pi.on("agent_settled", async (event, ctx) => {
     remember(ctx);
     if (event.aborted) asked = false;
+    if (event.aborted) interruptedAt = Date.now();
     pending = null;
     agentRunning = false;
+    autonomous = false;
     if (overlaying) return;
     if (active) apply(ctx);
   });
@@ -671,6 +700,8 @@ export default function (pi: ExtensionAPI) {
     active = null;
     pending = null;
     agentRunning = false;
+    autonomous = false;
+    interruptedAt = 0;
     overlaying = false;
     overlayShown = null;
     returnActive = null;
