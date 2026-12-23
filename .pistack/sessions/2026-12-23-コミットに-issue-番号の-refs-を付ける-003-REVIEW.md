@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "bc82f66..1c7d58d"
 scope: "全件（SPEC 002 と ASK 001 に対する実装。35be2fe を含む）"
 severity: { critical: 0, high: 0, medium: 1 }
-status: open
+status: fixed
 supersedes: []
 ---
 
@@ -45,7 +45,7 @@ R-001 は、`git rm` 済みの削除だけが実装の変更のとき、RETRO �
 - 根拠:
 - 修正案:
 - 確認方法:
-- 状態: open
+- 状態: fixed
 -->
 
 ### R-001 [medium] 実装の変更が入らないコミットに refs が付く（`git rm` 済みの削除）
@@ -56,7 +56,7 @@ R-001 は、`git rm` 済みの削除だけが実装の変更のとき、RETRO �
 - 根拠: `skills/ichy-mode/scripts/session-commit.sh:158-161` が、存在せず `ls-files` にも出ないパスを `targets` から外す。同 `:176-179` は `"${impl[@]}"` で差分を調べる。一時リポジトリで再現した: 控えは `in src/a.ts`、出力は `commit=2083a4d fix: a を削除 (refs #65)`、`git show --name-status` は `A .pistack/retrospecives/r.md` だけだった。
 - 修正案: `targets` のうち `.pistack/` の外のパスだけを集め、その差分があるときだけ `refs_subject` を使う。`--issue` が無いときの挙動は変えない。削除がコミットから落ちること自体は変更前からの問題なので、この指摘では現状維持とする（「未確認・前提」）。
 - 確認方法: `test/ichy-mode/test-issue-refs.sh` に integration のケースを足す。`git rm` した `in` のパスと RETRO を渡し、コミットに `.pistack/` の外の変更が無いなら件名に refs が無いことを確かめる。修正前は失敗する。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -88,3 +88,15 @@ R-001 は、`git rm` 済みの削除だけが実装の変更のとき、RETRO �
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-23 R-001 fixed
+
+- 対応: refs を付けるかを、コミットする `targets` のうち `.pistack/` の外のパスの差分で決めるようにした（870f65b）。根拠は ASK の Q-002（対応内容のコミットだけ）。`--issue` が無いときの挙動は変えていない。
+- テスト: `git rm` 済みの `in` のパスと RETRO を渡し、コミットに `.pistack/` の外の変更が無いなら件名に refs が無いことを確かめるケースを足した。
+- 検証:
+  - `bash test/ichy-mode/test-issue-refs.sh`: 修正前のスクリプトでは exit 1（件名が `fix(x): a を削除 (refs #65)`）、修正後は OK
+  - `bash test/ichy-mode/test-session-commit.sh`、`bash test/ichy-mode/test-session-cleanup.sh`: OK
+  - `./scripts/verify.sh`: 1回実行し exit 0（all checks passed）
+- 未確認: bash 3.2 での実行（手元では実行していない）。
+- 触ったファイル: `skills/ichy-mode/scripts/session-commit.sh`、`test/ichy-mode/test-issue-refs.sh`
+- 現状維持: `git rm` 済みの削除がコミットから落ちる問題と、`loop-next.sh` の `pipefail` の問題は、範囲外なので直していない。
