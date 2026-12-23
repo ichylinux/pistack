@@ -21,9 +21,16 @@ index=".pistack/adr/README.md"
 [[ -f "$adr" ]] || fail "missing $adr"
 has "$adr" 'genre: "スキルの追加"'
 has "$adr" 'slug: "skill-add"'
-has "$adr" '## ADR-001 スキルを追加する手順は README に置かず、この決定に残す'
-has "$adr" '## ADR-002 README の英語版を同期する規則は README に書かず、この決定に残す'
-[[ "$(grep -c '^## ADR-' "$adr")" -eq 2 ]] || fail "expected two ADRs in skill-add.md"
+# ADR は増えるので総数は見ず、対象の見出しと番号がそれぞれ1件だけあることを見る。
+for heading in \
+  '## ADR-001 スキルを追加する手順は README に置かず、この決定に残す' \
+  '## ADR-002 README の英語版を同期する規則は README に書かず、この決定に残す'
+do
+  [[ "$(grep -cxF -- "$heading" "$adr")" -eq 1 ]] || fail "$adr should have exactly one heading: $heading"
+  id="${heading#"## "}"
+  id="${id%% *}"
+  [[ "$(grep -c "^## $id " "$adr")" -eq 1 ]] || fail "$adr should have exactly one $id"
+done
 adr001="$(awk 'BEGIN { p=0 } /^## ADR-001 / { p=1; print; next } /^## / { if (p) exit } p { print }' "$adr")"
 [[ -n "$adr001" ]] || fail "missing ADR-001 section"
 if grep -qF -- '- source:' <<<"$adr001"; then
