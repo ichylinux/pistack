@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ichy-models.sh candidates の契約テスト。モデル名のまとめ、実モデル ID、一覧 CLI の無いホスト。
+# ichy-models.sh candidates の契約テスト。モデル名のまとめ、実モデル ID、slug のホスト、一覧が出せないとき。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -127,19 +127,150 @@ set -e
 assert_status 2 "$ec" "--annotate without --name exits 2"
 grep -qF -- '--annotate needs --name' "$tmpd/err" || fail "--annotate without --name should say why"
 
-# AC-004: cursor and claude have no list CLI and do not run pi
-for host in cursor claude; do
-  marker="$tmpd/mark-$host"
+# --- slug hosts (cursor / claude): fake list CLIs only --------------------------
+cat >"$tmpd/agent" <<'FAKE'
+#!/usr/bin/env bash
+printf 'agent %s\n' "$*" >>"${SLUG_MARKER:-/dev/null}"
+[[ "${1:-}" == "--list-models" ]] || exit 1
+printf 'Available models\n\n'
+printf 'grok-4.7-high - Grok\n'
+printf 'grok-4.7-high-fast - Grok Fast\n'
+printf 'cursor-grok-4.6-high - Grok\n'
+printf 'claude-opus-5-5-high - Opus\n'
+printf 'Tip: ignore\n'
+FAKE
+cat >"$tmpd/badpi" <<'FAKE'
+#!/usr/bin/env bash
+printf 'pi\n' >>"${SLUG_MARKER:-/dev/null}"
+exit 1
+FAKE
+cat >"$tmpd/failagent" <<'FAKE'
+#!/usr/bin/env bash
+printf 'secret-slug - Secret\n'
+exit 1
+FAKE
+cat >"$tmpd/emptyagent" <<'FAKE'
+#!/usr/bin/env bash
+printf 'Available models\n\ninherit - Parent\n-bad - Bad\nba$d - Bad\nTip: secret-slug\n'
+FAKE
+# surrounding spaces, Unicode spaces (NBSP, U+3000, U+2003), CR, duplicates
+cat >"$tmpd/messyagent" <<'FAKE'
+#!/usr/bin/env bash
+printf '  gpt-5.5-xhigh - GPT\r\n'
+printf '\302\240gpt-5.5-xhigh\302\240- GPT\n'
+printf '\343\200\200composer-2.5-fast\342\200\203 - Composer\n'
+printf 'auto\r\n'
+FAKE
+cat >"$tmpd/claude" <<'FAKE'
+#!/usr/bin/env bash
+printf 'claude %s\n' "$*" >>"${SLUG_MARKER:-/dev/null}"
+[[ "${1:-}" == "--list-models" ]] || exit 1
+printf 'claude-opus-5-5 - Opus\nclaude-sonnet-5 - Sonnet\n'
+FAKE
+cat >"$tmpd/oldclaude" <<'FAKE'
+#!/usr/bin/env bash
+echo "error: unknown option '--list-models'" >&2
+printf 'secret-slug\n'
+exit 1
+FAKE
+chmod +x "$tmpd/agent" "$tmpd/badpi" "$tmpd/failagent" "$tmpd/emptyagent" "$tmpd/messyagent" \
+  "$tmpd/claude" "$tmpd/oldclaude"
+marker="$tmpd/slug-marker"
+export SLUG_MARKER="$marker"
+
+slug_run() { # <agent> <claude> <candidates args...>; sets ec, $tmpd/out and $tmpd/err
+  local a="$1" c="$2"
+  shift 2
   : >"$marker"
-  set +e
-  ICHY_CANDIDATES_MARKER="$marker" ICHY_PI="$tmpd/pi" bash "$S" candidates --host "$host" >"$tmpd/out" 2>"$tmpd/err"
-  ec=$?
-  set -e
-  assert_status 3 "$ec" "$host exits 3"
-  assert_eq "" "$(cat "$tmpd/out")" "$host stdout is empty"
-  grep -qF 'no model list CLI' "$tmpd/err" || fail "$host stderr should say there is no model list CLI"
-  assert_eq "" "$(cat "$marker")" "$host must not invoke pi"
+  ec=0
+  LC_ALL="${SLUG_LC:-C}" ICHY_CURSOR_AGENT="$tmpd/$a" ICHY_CLAUDE="$tmpd/$c" ICHY_PI="$tmpd/badpi" \
+    bash "$S" candidates "$@" >"$tmpd/out" 2>"$tmpd/err" || ec=$?
+}
+
+# model names only: no provider column, no display name, no "cursor" name; pi is not run
+slug_run agent claude --host cursor
+assert_status 0 "$ec" "cursor lists model names"
+assert_eq $'grok\nopus' "$(cat "$tmpd/out")" "cursor model names"
+assert_eq "agent --list-models" "$(cat "$marker")" "cursor runs only its own list CLI"
+
+# every real slug of one name, Fast included
+slug_run agent claude --name Grok --host cursor
+assert_status 0 "$ec" "cursor --name exits 0"
+assert_eq $'cursor-grok-4.6-high\ngrok-4.7-high\ngrok-4.7-high-fast' "$(cat "$tmpd/out")" "cursor --name lists every slug"
+slug_run agent claude --name grok --annotate --host cursor
+expected=$'cursor-grok-4.6-high\tgrok-4-6, high\ngrok-4.7-high\tgrok-4-7, high\ngrok-4.7-high-fast\tgrok-4-7, fast, high'
+assert_eq "$expected" "$(cat "$tmpd/out")" "cursor --annotate adds the family and its tags"
+slug_run agent claude --name nope --host cursor
+assert_status 0 "$ec" "unknown cursor name exits 0"
+assert_eq "" "$(cat "$tmpd/out")" "unknown cursor name prints nothing"
+
+# spaces are trimmed and duplicates dropped, in any locale
+for l in C "$loc"; do
+  SLUG_LC="$l" slug_run messyagent claude --host cursor
+  assert_eq $'auto\ncomposer\ngpt' "$(cat "$tmpd/out")" "spaces around slugs are removed ($l)"
+  SLUG_LC="$l" slug_run messyagent claude --name gpt --annotate --host cursor
+  assert_eq $'gpt-5.5-xhigh\tgpt-5-5, xhigh' "$(cat "$tmpd/out")" "duplicate slugs are one line ($l)"
 done
+slug_run messyagent claude --name composer --annotate --host cursor
+assert_eq $'composer-2.5-fast\tcomposer-2-5, fast' "$(cat "$tmpd/out")" "fast without an effort word"
+slug_run messyagent claude --name auto --annotate --host cursor
+assert_eq $'auto\tauto' "$(cat "$tmpd/out")" "a slug without tags has only its family"
+
+# usage errors
+for host in cursor claude; do
+  for args in '--provider anything' '--provider=' '--annotate' '--nope'; do
+    # shellcheck disable=SC2086
+    slug_run agent claude $args --host "$host"
+    assert_status 2 "$ec" "$host candidates $args exits 2"
+    assert_eq "" "$(cat "$tmpd/out")" "$host candidates $args prints nothing"
+  done
+done
+[[ ! -e "$tmpd/models.conf" ]] || fail "slug candidates must not create the config"
+
+# a missing, failing, or empty list prints no slug
+for bad in no-such failagent emptyagent; do
+  for args in '' '--name secret'; do
+    # shellcheck disable=SC2086
+    slug_run "$bad" claude $args --host cursor
+    assert_status 3 "$ec" "cursor with $bad exits 3"
+    assert_eq "" "$(cat "$tmpd/out")" "cursor with $bad prints nothing"
+    [[ -s "$tmpd/err" ]] || fail "cursor with $bad should say why"
+    ! grep -qF 'secret-slug' "$tmpd/err" || fail "cursor with $bad leaked a slug"
+  done
+done
+for bad in no-such oldclaude emptyagent; do
+  slug_run agent "$bad" --host claude
+  assert_status 3 "$ec" "claude with $bad exits 3"
+  assert_eq "" "$(cat "$tmpd/out")" "claude with $bad prints nothing"
+  assert_eq "" "$(cat "$marker")" "claude with $bad runs neither pi nor agent"
+done
+
+slug_run agent claude --host claude
+assert_status 0 "$ec" "claude lists model names"
+assert_eq $'opus\nsonnet' "$(cat "$tmpd/out")" "claude model names"
+assert_eq "claude --list-models" "$(cat "$marker")" "claude runs only its own list CLI"
+slug_run agent claude --name opus --host claude
+assert_eq "claude-opus-5-5" "$(cat "$tmpd/out")" "claude --name lists real slugs"
+
+# without the overrides: agent on PATH, then cursor-agent; claude on PATH
+mkdir "$tmpd/bin1" "$tmpd/bin2"
+cp "$tmpd/agent" "$tmpd/bin1/agent"
+cp "$tmpd/failagent" "$tmpd/bin1/cursor-agent"
+cp "$tmpd/claude" "$tmpd/bin1/claude"
+out="$(env -u ICHY_CURSOR_AGENT PATH="$tmpd/bin1:$PATH" bash "$S" candidates --host cursor)"
+assert_eq $'grok\nopus' "$out" "agent on PATH comes first"
+out="$(env -u ICHY_CLAUDE PATH="$tmpd/bin1:$PATH" bash "$S" candidates --host claude)"
+assert_eq $'opus\nsonnet' "$out" "claude on PATH is used"
+# a PATH with only the tools the script needs, so a real agent cannot be found
+for tool in bash awk sort tr sed cat dirname; do
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(command -v "$tool")" >"$tmpd/bin2/$tool"
+  chmod +x "$tmpd/bin2/$tool"
+done
+bash_bin="$(command -v bash)"
+sed "1s|.*|#!$bash_bin|" "$tmpd/messyagent" >"$tmpd/bin2/cursor-agent"
+chmod +x "$tmpd/bin2/cursor-agent"
+out="$(env -u ICHY_CURSOR_AGENT PATH="$tmpd/bin2" "$bash_bin" "$S" candidates --host cursor)"
+assert_eq $'auto\ncomposer\ngpt' "$out" "cursor-agent is the fallback"
 
 # AC-005: missing pi, and a failing list command, invent no ids
 set +e
