@@ -750,6 +750,94 @@ kill -TERM "$term_pid" 2>/dev/null || true
 wait "$term_pid" 2>/dev/null || true
 [[ ! -e "$st_term" ]] || fail "SIGTERM left the state file"
 
+# --- 状態ファイルの書き込み中に SIGTERM を受けても残さない ----------
+# PATH の先頭の偽 mv が、置く前後の決まった時点で dispatch へ SIGTERM を送る。
+# wrapper の $$ は exec で引き継がれるので、偽 mv は dispatch の pid を知っている。
+mkdir -p "$tmpd/mv-bin"
+real_mv="$(command -v mv)"
+cat >"$tmpd/mv-bin/mv" <<FAKE_MV
+#!/usr/bin/env bash
+case "\$FAKE_MV_MODE" in
+  after)
+    "$real_mv" "\$@"
+    kill -TERM "\$DISPATCH_PID"
+    ;;
+  before)
+    # dispatch が mv を待たずに終わるなら、終わった後で置く。待つなら上限で進む。
+    kill -TERM "\$DISPATCH_PID"
+    i=0
+    while kill -0 "\$DISPATCH_PID" 2>/dev/null && [[ "\$i" -lt 20 ]]; do
+      sleep 0.05
+      i=\$((i + 1))
+    done
+    "$real_mv" "\$@"
+    ;;
+  group)
+    "$real_mv" "\$@"
+    kill -TERM "\$DISPATCH_PID" "\$\$"
+    ;;
+  fail) ;;
+  fail-term) kill -TERM "\$DISPATCH_PID" ;;
+esac
+ec=\$?
+: >"\$FAKE_MV_DONE"
+case "\$FAKE_MV_MODE" in
+  fail*) exit 1 ;;
+esac
+exit "\$ec"
+FAKE_MV
+cat >"$tmpd/mv-wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+export DISPATCH_PID=\$\$
+exec bash "$D" execute --task t
+WRAP
+chmod +x "$tmpd/mv-bin/mv"
+
+run_fake_mv() { # <mode>; sets ec and st_mv
+  st_mv="$tmpd/st-mv-$1"
+  set +e
+  PATH="$tmpd/mv-bin:$PATH" FAKE_MV_MODE="$1" FAKE_MV_DONE="$tmpd/mv-done-$1" \
+    FAKE_PI_ARGS="$tmpd/mv-args-$1" ICHY_MODE_TITLE_STATE="$st_mv" \
+    bash "$tmpd/mv-wrapper.sh" >"$tmpd/o-mv-$1" 2>"$tmpd/e-mv-$1"
+  ec=$?
+  set -e
+}
+
+assert_no_temp_state() { # <state path> <msg>
+  local f
+  for f in "$1".tmp.*; do
+    [[ ! -e "$f" && ! -L "$f" ]] || fail "$2"
+  done
+}
+
+for mode in after before group; do
+  run_fake_mv "$mode"
+  # group では偽 mv 自身も止まりうるので、完了の印を待たない。
+  if [[ "$mode" != "group" ]]; then
+    wait_for_file "$tmpd/mv-done-$mode" || fail "the fake mv ($mode) did not run"
+  fi
+  assert_status 143 "$ec" "SIGTERM during the state write ($mode) ends the dispatch"
+  [[ ! -e "$st_mv" ]] || fail "SIGTERM during the state write ($mode) left the state file"
+  assert_no_temp_state "$st_mv" "SIGTERM during the state write ($mode) left the temp file"
+  [[ ! -e "$tmpd/mv-args-$mode" ]] || fail "SIGTERM during the state write ($mode) started the child"
+done
+
+# mv が失敗したら、先にあった他人の状態ファイルを消さない。
+printf 'someone else\n' >"$tmpd/st-mv-fail"
+run_fake_mv fail
+assert_status 0 "$ec" "a failed mv must not stop the child"
+assert_contains "$(cat "$tmpd/o-mv-fail")" "child summary line" "a failed mv still runs the child"
+assert_contains "$(cat "$tmpd/e-mv-fail")" "cannot write title state" "a failed mv warns"
+[[ "$(cat "$st_mv")" == "someone else" ]] || fail "a failed mv removed or changed the existing state file"
+assert_no_temp_state "$st_mv" "a failed mv left the temp file"
+
+printf 'someone else\n' >"$tmpd/st-mv-fail-term"
+run_fake_mv fail-term
+assert_status 143 "$ec" "SIGTERM with a failed mv ends the dispatch"
+[[ "$(cat "$st_mv")" == "someone else" ]] ||
+  fail "SIGTERM with a failed mv removed or changed the existing state file"
+assert_no_temp_state "$st_mv" "SIGTERM with a failed mv left the temp file"
+
 # --- 書けない状態パスでも子は起動し、警告とモデル行を出す ---------
 set +e
 ICHY_MODE_TITLE_STATE="$tmpd/no-such-dir/state" \
@@ -791,6 +879,30 @@ assert_contains "$(cat "$tmpd/e-symlink")" "cannot write title state" "a pre-cre
 assert_contains "$(cat "$tmpd/e-symlink")" \
   "dispatch: model execute ichy-execute test-provider/test-model" \
   "a pre-created temp symlink still prints the model line"
+
+sym_left=0
+for f in "$st_sym".tmp.*; do
+  if [[ -L "$f" ]]; then sym_left=1; fi
+done
+[[ "$sym_left" -eq 1 ]] || fail "the pre-created temp symlink was removed"
+
+# 通常ファイルが先にあっても、書き換えず消さない。
+st_pre="$tmpd/st-precreated"
+cat >"$tmpd/precreated-wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+printf 'keep me\\n' >"$st_pre.tmp.\$\$"
+exec bash "$D" execute --task t
+WRAP
+set +e
+ICHY_MODE_TITLE_STATE="$st_pre" \
+  bash "$tmpd/precreated-wrapper.sh" >"$tmpd/o-pre" 2>"$tmpd/e-pre"
+ec=$?
+set -e
+assert_status 0 "$ec" "a pre-created temp file must not stop the child"
+assert_contains "$(cat "$tmpd/e-pre")" "cannot write title state" "a pre-created temp file warns"
+[[ "$(cat "$st_pre".tmp.* 2>/dev/null)" == "keep me" ]] ||
+  fail "the pre-created temp file was removed or changed"
+[[ ! -e "$st_pre" ]] || fail "the state file must not be written over a pre-created temp file"
 
 # --- 既定パスは TMPDIR と親セッションで分かれる ----------
 sess_tmp="$tmpd/session-tmp"

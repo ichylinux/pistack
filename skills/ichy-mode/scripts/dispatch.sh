@@ -287,7 +287,7 @@ fi
 cleanup_dispatch() {
   remove_dispatch_snapshot
   if [[ -n "${title_state:-}" ]]; then
-    rm -f "$title_state" "${title_state}.tmp.$$"
+    rm -f "$title_state"
   fi
   if [[ "$keep_tmp" -eq 1 ]]; then
     printf "dispatch: kept %s\n" "$tmp_dir" >&2
@@ -447,27 +447,40 @@ title_state_base() {
 }
 
 write_title_state() { # <label>; never fails the dispatch
-  local dest tmp expires
+  local dest tmp expires signaled=0
   dest="$(title_state_path)"
   tmp="${dest}.tmp.$$"
   # The extension stops trusting the file after this. A child killed with SIGKILL
   # never reaches the EXIT trap, so the fixed 6h fallback would be too coarse for
   # --timeout values above it. One minute of slack for the final cleanup.
   expires="$(( $(date +%s) + timeout_s + 60 ))"
-  # noclobber: never clobber a file or symlink someone else placed at the temp path.
-  if ! ( set -C; printf '%s\n%s\n%s\n' "$skill" "$1" "$expires" >"$tmp" ) 2>/dev/null; then
-    rm -f "$tmp" 2>/dev/null || true
-    printf 'dispatch: warning: cannot write title state %s (continuing without it)\n' "$dest" >&2
+  # Hold INT/TERM until the file is registered for cleanup. Without a trap, bash
+  # runs the EXIT trap without waiting for a running mv, which can then place
+  # the file after the cleanup.
+  trap 'signaled=1' INT TERM
+  # The subshell ignores both signals, so status 0 means exactly "we placed dest".
+  # noclobber: never clobber a file or symlink someone else placed at the temp
+  # path, and remove the temp file only when this run created it.
+  if (
+    trap '' INT TERM
+    set -C
+    exec 3>"$tmp" || exit 1
+    if printf '%s\n%s\n%s\n' "$skill" "$1" "$expires" >&3 && exec 3>&- && mv -f "$tmp" "$dest"; then
+      exit 0
+    fi
+    rm -f "$tmp"
+    exit 1
+  ) 2>/dev/null; then
+    title_state="$dest"
+  else
     title_state=""
-    return 0
-  fi
-  if ! mv -f "$tmp" "$dest" 2>/dev/null; then
-    rm -f "$tmp" 2>/dev/null || true
     printf 'dispatch: warning: cannot write title state %s (continuing without it)\n' "$dest" >&2
-    title_state=""
-    return 0
   fi
-  title_state="$dest"
+  # Replace the trap instead of resetting it: a signal that arrives here is kept.
+  trap 'exit 143' INT TERM
+  if [[ "$signaled" -eq 1 ]]; then
+    exit 143
+  fi
 }
 
 model_label="$(model_display_label)"
