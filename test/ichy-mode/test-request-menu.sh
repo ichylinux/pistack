@@ -69,9 +69,9 @@ for k in 0 1 2; do
       if [[ "$a" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:adr,"; fi
       got="$(A="$a" kinds choose "$k" "$r")"
       [[ "$got" == "$want" ]] || fail "choose k=$k r=$r a=$a: $got (want $want)"
-      # busy
-      n=$((k + 2))
-      want="${ask}$((k + 1)):other-request,$((k + 2)):wait,"
+      # busy（pick-busy は保持中1件）
+      n=$((k + 3))
+      want="${ask}$((k + 1)):handoff,$((k + 2)):other-request,$((k + 3)):wait,"
       if [[ "$r" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:retro,"; fi
       if [[ "$a" -eq 1 ]]; then n=$((n + 1)); want="${want}${n}:adr,"; fi
       got="$(A="$a" kinds busy "$k" "$r")"
@@ -155,10 +155,10 @@ out="$(A=1 menu resolve resume 1 0 --answer 5)"
 [[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "5 is adr in resume k=1 r=0 a=1 ($out)"
 out="$(A=1 menu resolve choose 0 1 --answer 4)"
 [[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "4 is adr in choose k=0 r=1 a=1 ($out)"
-out="$(A=1 menu resolve busy 0 0 --answer 3)"
-[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "3 is adr in busy k=0 r=0 a=1 ($out)"
-out="$(A=1 menu resolve busy 0 1 --answer 4)"
-[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "4 is adr in busy k=0 r=1 a=1 ($out)"
+out="$(A=1 menu resolve busy 0 0 --answer 4)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "4 is adr in busy k=0 r=0 a=1 ($out)"
+out="$(A=1 menu resolve busy 0 1 --answer 5)"
+[[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "5 is adr in busy k=0 r=1 a=1 ($out)"
 out="$(A=1 menu resolve none 0 0 --answer 1)"
 [[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "1 is adr in none k=0 r=0 a=1 ($out)"
 out="$(menu resolve choose 0 0 --answer ADRにまとめる)"
@@ -187,8 +187,10 @@ set -e
 # choose 以外の自由記述は依頼
 out="$(menu resolve none 0 0 --answer "ログイン画面を直して")"
 [[ "$out" == $'kind=free-text\tslug=\tpath=' ]] || fail "free text is the request ($out)"
-out="$(menu resolve busy 0 1 --answer 2)"
-[[ "$out" == $'kind=wait\tslug=\tpath=' ]] || fail "busy 2 is wait ($out)"
+out="$(menu resolve busy 0 1 --answer 1)"
+[[ "$out" == $'kind=handoff\tslug=foo\tpath='"$S/2026-12-01-foo-002-REVIEW.md" ]] || fail "busy 1 is handoff ($out)"
+out="$(menu resolve busy 0 1 --answer 3)"
+[[ "$out" == $'kind=wait\tslug=\tpath=' ]] || fail "busy 3 is wait ($out)"
 
 # build --save は stdout と同じ一覧を保存する
 out="$(bash "$RM" build --pick-out "$tmpd/pick-resume" --asks-out "$tmpd/asks-1" --retro-out "$tmpd/retro-1" --retros-out "$tmpd/retros-1" --open-out "$tmpd/open" --save "$tmpd/shown")"
