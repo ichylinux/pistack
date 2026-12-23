@@ -236,8 +236,9 @@
 | 検証と文書契約 | [ADR-014](verify.md#adr-014-verifysh-は-readmeenmd-を必須ファイルとし、readmemd-と同じ検証をかける) | verify.sh は README.en.md を必須ファイルとし、README.md と同じ検証をかける | accepted | verify.md |
 | 検証と文書契約 | [ADR-020](verify.md#adr-020-linksh-を呼ぶテストは-home-と-hook-系-env-を-tmp-に向け、それを検査するテストを置く) | link.sh を呼ぶテストは HOME と hook 系 env を tmp に向け、それを検査するテストを置く | accepted | verify.md |
 | 検証と文書契約 | [ADR-021](verify.md#adr-021-テストの時刻付け・時間計測・pid-取得は-node-と-posix-sh-に寄せる) | テストの時刻付け・時間計測・pid 取得は node と POSIX sh に寄せる | accepted | verify.md |
-| 検証と文書契約 | [ADR-022](verify.md#adr-022-テストでは-printf-の出力を-grep--q-にパイプで渡さず、grep--q--text-を使い、検査器で固定する) | テストでは `printf` の出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する | accepted | verify.md |
+| 検証と文書契約 | [ADR-022](verify.md#adr-022-テストでは-printf-の出力を-grep--q-にパイプで渡さず、grep--q--text-を使い、検査器で固定する) | テストでは `printf` の出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する | superseded | verify.md |
 | 検証と文書契約 | [ADR-023](verify.md#adr-023-文書を検査するテストは、結果がロケールで変わらない書き方にする) | 文書を検査するテストは、結果がロケールで変わらない書き方にする | accepted | verify.md |
 | 検証と文書契約 | [ADR-024](verify.md#adr-024-待ちの回数と期限の検査は仮想の時計で行い、実時間は下限だけを確かめる) | 待ちの回数と期限の検査は仮想の時計で行い、実時間は下限だけを確かめる | accepted | verify.md |
 | 検証と文書契約 | [ADR-025](verify.md#adr-025-verifysh-はテストを並列に実行し、本数は-verify_jobs-で変える) | verify.sh はテストを並列に実行し、本数は VERIFY_JOBS で変える | accepted | verify.md |
 | 検証と文書契約 | [ADR-026](verify.md#adr-026-並列の取り合いは-noclobber（o_excl）で決め、mkdir-の成否に頼らない) | 並列の取り合いは noclobber（O_EXCL）で決め、mkdir の成否に頼らない | accepted | verify.md |
+| 検証と文書契約 | [ADR-027](verify.md#adr-027-テストと-skills・scripts-のスクリプトでは、コマンドの出力を-grep--q-にパイプで渡さず、grep--q--text-を使い、検査器で固定する) | テストと `skills/`・`scripts/` のスクリプトでは、コマンドの出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する | accepted | verify.md |
