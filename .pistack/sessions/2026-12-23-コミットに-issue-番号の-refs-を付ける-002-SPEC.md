@@ -4,7 +4,7 @@ slug: "コミットに-issue-番号の-refs-を付ける"
 number: 002
 date: 2026-12-23
 owner: "agent"
-status: implementing
+status: implemented
 supersedes: []
 ---
 
@@ -44,36 +44,36 @@ supersedes: []
 
 ### 機能要件
 
-- [ ] FR-001: 番号は `65` か `#65` の形で受ける。1以上の整数でないものは使い方の誤り（exit 2）にする。複数の番号を受け、重複は1つにする。
-- [ ] FR-002: 件名の末尾に ` (refs #65)` を付ける。複数なら ` (refs #65, #66)`。既に同じ末尾があれば重ねない。番号が無ければ件名を変えない。
-- [ ] FR-003: 実在確認は番号ごとに `found` / `not-found` / `unverified` を出す。`not-found` は、GitHub がその番号を解決できないと答えたときと、その番号がプルリクエストのときだけである。`gh` が無い、未ログイン、不通、時間切れ、GitHub のリポジトリでない、その他の失敗は `unverified` とし、理由を1行添える。
-- [ ] FR-004: `not-found` が1件でもあれば exit 1、それ以外は exit 0。PdM は exit 1 なら、序盤ゲート、claim の取得、子の起動より前に知らせて止まる。`unverified` では止まらず、報告に「未確認」と書く。
-- [ ] FR-005: 指定された番号は、その slug の ASK の `## 前提` に `- refs を付ける Issue: #65` の行として残す。ASK の `status` を問わず書け、書き直すと置き換わる。`--none` で行を消す。フェーズに分けたときは全フェーズの ASK に残す。
-- [ ] FR-006: 記録した番号は slug で読み出せる。ASK が無い、または行が無いときは何も出さず exit 0。行があるのに読めないときは exit 1（黙って落とさない）。
-- [ ] FR-007: `session-commit.sh` は `--issue <番号>`（複数可）を受け、コミットに `.pistack/` 以外の変更が入るときだけ件名に refs を付ける。`--issue` が無いときの挙動は今までと同じである。不正な番号は、何もステージせず exit 2 にする。
-- [ ] FR-008: 子がコミットするとき（`pr`、またはユーザがコミットを明示したとき）、PdM は `execute` と `fix` のタスク文にだけ `Issue:` の行を書き、子は実装・修正のコミットの件名をスクリプトで組み立てる。
-- [ ] FR-009: ichy-mode の手順に、番号を受けてからコミットするまでの流れと、再開時の読み出しを書く。
+- [x] FR-001: 番号は `65` か `#65` の形で受ける。1以上の整数でないものは使い方の誤り（exit 2）にする。複数の番号を受け、重複は1つにする。
+- [x] FR-002: 件名の末尾に ` (refs #65)` を付ける。複数なら ` (refs #65, #66)`。既に同じ末尾があれば重ねない。番号が無ければ件名を変えない。
+- [x] FR-003: 実在確認は番号ごとに `found` / `not-found` / `unverified` を出す。`not-found` は、GitHub がその番号を解決できないと答えたときと、その番号がプルリクエストのときだけである。`gh` が無い、未ログイン、不通、時間切れ、GitHub のリポジトリでない、その他の失敗は `unverified` とし、理由を1行添える。
+- [x] FR-004: `not-found` が1件でもあれば exit 1、それ以外は exit 0。PdM は exit 1 なら、序盤ゲート、claim の取得、子の起動より前に知らせて止まる。`unverified` では止まらず、報告に「未確認」と書く。
+- [x] FR-005: 指定された番号は、その slug の ASK の `## 前提` に `- refs を付ける Issue: #65` の行として残す。ASK の `status` を問わず書け、書き直すと置き換わる。`--none` で行を消す。フェーズに分けたときは全フェーズの ASK に残す。
+- [x] FR-006: 記録した番号は slug で読み出せる。ASK が無い、または行が無いときは何も出さず exit 0。行があるのに読めないときは exit 1（黙って落とさない）。
+- [x] FR-007: `session-commit.sh` は `--issue <番号>`（複数可）を受け、コミットに `.pistack/` 以外の変更が入るときだけ件名に refs を付ける。`--issue` が無いときの挙動は今までと同じである。不正な番号は、何もステージせず exit 2 にする。
+- [x] FR-008: 子がコミットするとき（`pr`、またはユーザがコミットを明示したとき）、PdM は `execute` と `fix` のタスク文にだけ `Issue:` の行を書き、子は実装・修正のコミットの件名をスクリプトで組み立てる。
+- [x] FR-009: ichy-mode の手順に、番号を受けてからコミットするまでの流れと、再開時の読み出しを書く。
 
 ### 非機能要件
 
-- [ ] NFR-001: スクリプトは bash 3.2 で動く構文にし、GitHub へ書き込まず、`gh` の設定やログイン状態を変えない。
-- [ ] NFR-002: テストは偽の `gh` だけを使い、ネットワークに出ない。
+- [x] NFR-001: スクリプトは bash 3.2 で動く構文にし、GitHub へ書き込まず、`gh` の設定やログイン状態を変えない。
+- [x] NFR-002: テストは偽の `gh` だけを使い、ネットワークに出ない。
 
 ## 5. 受け入れ基準
 
 各基準は自動テストで判定できる形で書く。
 
-- [ ] AC-001: `issue-refs.sh subject --subject 'feat(x): 件名' 65` が `feat(x): 件名 (refs #65)` を出す。複数、重複、既に付いている件名、番号なし、不正な番号（`0`、`abc`、`owner/repo#65`、`-1`）が FR-001 と FR-002 のとおりになる。
-- [ ] AC-002: 偽の `gh` が Issue の URL を返すと `found` / exit 0、「Could not resolve to an issue or pull request」を返すと `not-found` / exit 1、プルリクエストの URL を返すと `not-found` / exit 1 になる。
-- [ ] AC-003: `gh` が PATH に無い、exit 4（未ログイン）、接続の失敗、リポジトリを解決できない、GitHub のリモートが無い、時間切れのどれでも `unverified` / exit 0 になり、理由が出る。
-- [ ] AC-004: `gh` に渡る引数は `issue view` の読み取りだけである。
-- [ ] AC-005: `record` した番号を、別プロセスの `show` が slug で読み出せる。`status: done` の ASK にも書け、書き直すと置き換わり、`--none` で消え、ASK の他の行は変わらない。
-- [ ] AC-006: ASK が無い、行が無いとき `show` は空で exit 0、壊れた行では exit 1。
-- [ ] AC-007: `session-commit.sh --issue 65` のコミットの件名と `commit=` の行が `(refs #65)` で終わる。`--issue` なしでは件名が変わらない。
-- [ ] AC-008: RETRO だけのコミットでは、`--issue` を渡しても refs が付かない。
-- [ ] AC-009: 不正な `--issue` は exit 2 で、コミットもステージもしない。
-- [ ] AC-010: ichy-mode の SKILL.md、`shared/hosts.md`、ichy-execute と ichy-fix の SKILL.md、README の日英に、FR-004、FR-005、FR-008、FR-009 の規則がある（文書の契約テスト）。
-- [ ] AC-011: `./scripts/verify.sh` が通る。
+- [x] AC-001: `issue-refs.sh subject --subject 'feat(x): 件名' 65` が `feat(x): 件名 (refs #65)` を出す。複数、重複、既に付いている件名、番号なし、不正な番号（`0`、`abc`、`owner/repo#65`、`-1`）が FR-001 と FR-002 のとおりになる。
+- [x] AC-002: 偽の `gh` が Issue の URL を返すと `found` / exit 0、「Could not resolve to an issue or pull request」を返すと `not-found` / exit 1、プルリクエストの URL を返すと `not-found` / exit 1 になる。
+- [x] AC-003: `gh` が PATH に無い、exit 4（未ログイン）、接続の失敗、リポジトリを解決できない、GitHub のリモートが無い、時間切れのどれでも `unverified` / exit 0 になり、理由が出る。
+- [x] AC-004: `gh` に渡る引数は `issue view` の読み取りだけである。
+- [x] AC-005: `record` した番号を、別プロセスの `show` が slug で読み出せる。`status: done` の ASK にも書け、書き直すと置き換わり、`--none` で消え、ASK の他の行は変わらない。
+- [x] AC-006: ASK が無い、行が無いとき `show` は空で exit 0、壊れた行では exit 1。
+- [x] AC-007: `session-commit.sh --issue 65` のコミットの件名と `commit=` の行が `(refs #65)` で終わる。`--issue` なしでは件名が変わらない。
+- [x] AC-008: RETRO だけのコミットでは、`--issue` を渡しても refs が付かない。
+- [x] AC-009: 不正な `--issue` は exit 2 で、コミットもステージもしない。
+- [x] AC-010: ichy-mode の SKILL.md、`shared/hosts.md`、ichy-execute と ichy-fix の SKILL.md、README の日英に、FR-004、FR-005、FR-008、FR-009 の規則がある（文書の契約テスト）。
+- [x] AC-011: `./scripts/verify.sh` が通る。
 
 ## 6. 設計方針
 
@@ -112,11 +112,24 @@ supersedes: []
 ## 9. 実装メモ
 
 - 変更ファイル:
+  - `skills/ichy-mode/scripts/issue-refs.sh`、`skills/ichy-mode/scripts/session-commit.sh`
+  - `skills/ichy-mode/SKILL.md`、`skills/ichy-execute/SKILL.md`、`skills/ichy-fix/SKILL.md`、`shared/hosts.md`、`README.md`、`README.en.md`
+  - `test/ichy-mode/test-issue-refs.sh`、`test/ichy-mode/test-session-cleanup.sh`
+- 途中の実装（35be2fe）との突き合わせで直したこと:
+  - FR-005: `abandoned` の ASK に `record` できなかった。ほかに ASK が無いときは書けるようにした。
+  - FR-006: 同じ slug に ASK が増えると、前の ASK に記録した番号が黙って読めなくなった。行のある最新の ASK から読む。`--none` は読む対象の ASK すべてから行を消す。CRLF の ASK の行も読む。
+  - AC-010: README の日英に、確かめられないときの扱いと、番号が再開時に残ることを足した。
 - 検証コマンドと結果:
+  - `bash test/ichy-mode/test-issue-refs.sh`: OK（足したケースは 35be2fe のスクリプトでは失敗する）
+  - `bash test/ichy-mode/test-session-commit.sh`、`bash test/ichy-mode/test-session-cleanup.sh`: OK
+  - `./scripts/verify.sh`: exit 0（all checks passed）
 - 残課題:
+  - 未確認: bash 3.2 での実行。この環境では Docker デーモンが動かず、`./scripts/verify-bash32.sh` を実行できない。構文は 3.2 の範囲で書いた。
+  - 未確認: 実際の GitHub での `found` / `not-found`。この環境の `gh` は GraphQL が 403 になる。`check` は `unverified` / exit 0 を返した。
 
 ## 10. 変更履歴
 
 | 日付 | 版 | 変更 |
 | --- | --- | --- |
 | 2026-12-23 | 002 | 初版 |
+| 2026-12-23 | 002 | 実装を完了し、検証結果を記録（status: implemented） |

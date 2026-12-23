@@ -150,6 +150,31 @@ run bash "$IR" record --slug sess --none
 expect "record --none" 0 "$ask"
 run bash "$IR" show --slug sess
 expect "show after --none" 0 ''
+bash "$ASK_DIR_SCRIPTS/finalize-ask.sh" "$ask" --status abandoned >/dev/null
+run bash "$IR" record --slug sess 72
+expect "record on an abandoned ASK" 0 "$ask"
+run bash "$IR" show --slug sess
+expect "show on an abandoned ASK" 0 '#72'
+bash "$ASK_DIR_SCRIPTS/finalize-ask.sh" "$ask" --status done >/dev/null
+
+# セッションの途中で ASK が増えても、前の ASK の番号は読める
+ask2="$(bash "$ASK_DIR_SCRIPTS/new-ask-file.sh" "Sess")"
+[[ "$ask2" != "$ask" ]] || fail "the second ASK must be another file"
+run bash "$IR" show --slug sess
+expect "a later ASK does not hide the numbers" 0 '#72'
+run bash "$IR" record --slug sess 73
+expect "record writes the newest ASK" 0 "$ask2"
+run bash "$IR" show --slug sess
+expect "show reads the newest line" 0 '#73'
+run bash "$IR" record --slug sess --none
+expect "record --none with two ASKs" 0 "$ask2"
+run bash "$IR" show --slug sess
+expect "--none does not bring an older line back" 0 ''
+bash "$IR" record --slug sess 74 >/dev/null
+bash "$ASK_DIR_SCRIPTS/finalize-ask.sh" "$ask2" --status abandoned >/dev/null
+run bash "$IR" show --slug sess
+expect "an abandoned ASK is not read while another remains" 0 ''
+rm "$ask2"
 run bash "$IR" show --slug other
 expect "show for another session" 0 ''
 bash "$IR" record --slug sess 65 >/dev/null
@@ -157,6 +182,9 @@ sed 's/^- refs を付ける Issue: #65$/- refs を付ける Issue: たぶん 65/
 cp "$tmpd/broken" "$ask"
 run bash "$IR" show --slug sess
 expect "show does not drop a broken line silently" 1 ''
+sed 's/^- refs を付ける Issue: .*/- refs を付ける Issue: #65/' "$tmpd/broken" | awk '{ printf "%s\r\n", $0 }' >"$ask"
+run bash "$IR" show --slug sess
+expect "show reads an ASK with CRLF" 0 '#65'
 
 # --- session-commit.sh --issue ---
 git init -q
@@ -215,9 +243,14 @@ has "$mode" 'closes / fixes など、Issue を閉じるキーワードは使わ�
 has shared/hosts.md '実装・修正のコミットの件名を `bash <ichy-mode-dir>/scripts/issue-refs.sh subject'
 for skill in skills/ichy-execute/SKILL.md skills/ichy-fix/SKILL.md; do
   has "$skill" 'タスクに `Issue:` の行があるときは、'
+  has "$skill" 'コミットの件名を `issue-refs.sh subject` で組み立て'
   has "$skill" '行が無ければ付けない。'
 done
 has README.md '`(refs #65)`'
+has README.md '番号はセッションの ASK に残る'
+has README.md '作業を始める前に知らせて止まる'
 has README.en.md '`(refs #65)`'
+has README.en.md 'The number is kept in the ASK of the session'
+has README.en.md 'stops before any work starts'
 
 echo "test-issue-refs: OK"
