@@ -110,7 +110,11 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 2. PdM が `[cursor] cursor_pool` から選んだ slug（Task の `model`）
 3. `model` を省き、親のモデルを継承
 
-Cursor には一覧 CLI が無い。`ichy-models.sh candidates` は一覧を出さず前提不足（exit 3）で止まる。slug はユーザがカンマ区切りで書く。推測で slug を作らない。
+Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、無ければ `cursor-agent`。`ICHY_CURSOR_AGENT` で上書きできる）。`ichy-models.sh candidates` は、この一覧の slug をモデル名ごとに1行へまとめて出す（provider 列は無い。`--provider` は exit 2）。`--name` を渡すと、そのモデル名の実 slug を全件出す（Fast 付きも減らさない）。`--annotate` を `--name` と一緒に渡すと、2列目に家族と種類を出す。
+
+- 一覧が出せたとき、ichy-setup は pi と同じ2段の番号選択を1回だけ行う。選んだ slug がそのまま一覧の要素になる。
+- CLI が無い、失敗した、または slug が0件のとき、`candidates` は何も出さず exit 3 で終わる。そのときは2段にせず、slug はユーザがカンマ区切りで書く。
+- 推測で slug を作らない。pi の `cursor` provider のモデル ID（例: `grok-4.7@256k`）は Cursor の slug（例: `grok-4.7-high`）と形式が違うので、slug に写さない。
 
 ### Claude Code
 
@@ -118,7 +122,11 @@ Cursor には一覧 CLI が無い。`ichy-models.sh candidates` は一覧を出�
 2. PdM が `[claude] claude_pool` から選んだ slug（`Agent` の `model`）
 3. `model` を省き、親のモデルを継承
 
-Claude Code には一覧 CLI が無い。`ichy-models.sh candidates` は一覧を出さず前提不足（exit 3）で止まる。slug はユーザがカンマ区切りで書く。推測で slug を作らない。
+`ichy-models.sh candidates` は `claude --list-models` を試す（`ICHY_CLAUDE` で実行ファイルを上書きできる）。このオプションを受け付けない版では失敗する。
+
+- slug を1件以上出せたときだけ、Cursor と同じ形で候補を出し、ichy-setup は同じ2段の番号選択をする。
+- 出せないとき、`candidates` は何も出さず exit 3 で終わる。そのときは2段にせず、slug はユーザがカンマ区切りで書く。
+- 推測で slug を作らない。
 
 `models.conf` は1ファイルで、セクションは `[pi]` / `[cursor]` / `[claude]`、キーはそれぞれ `pool` / `cursor_pool` / `claude_pool` の1つだけである。書式はバージョン v1 で、セクションより前に `version=1` の行を1つ持つ。`set` が作るファイルはヘッダーに続けて `version=1` を書く。一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける（フィールドがセクションを決める）。空文字はそのキーを消す。`unset` は選択中ホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）の一覧を消す。ロールの引数と、廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2 である。`launch` は廃止した。
 
