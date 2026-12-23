@@ -889,6 +889,72 @@ assert_eq "$(sha "$WORK" HEAD)" "$head_before" "pistack plus edit moved HEAD"
 assert_eq "$(cat "$WORK/file.txt")" "$body" "pistack plus edit reverted the file"
 assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "session" "pistack plus edit removed the session"
 
+# 追跡した ASK の未ステージの変更は、resolved のときだけ未コミットに数えない。
+tracked_ask() {
+  pair "$1"
+  mkdir -p "$ORIGIN/.pistack/sessions"
+  printf 'memo\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
+  printf 'review\n' >"$ORIGIN/.pistack/sessions/x-REVIEW.md"
+  git -C "$ORIGIN" add .pistack
+  git -C "$ORIGIN" commit -qm memo
+  git -C "$WORK" pull -q --ff-only
+  printf 'edited\n' >"$WORK/.pistack/sessions/x-ASK.md"
+  head_before="$(sha "$WORK" HEAD)"
+}
+run_resolved() {
+  run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=resolved
+}
+stays_dirty() {
+  assert_eq "$run_status" 1 "$1"
+  assert_file "$tmpd/stderr.txt" "fetch-origin: $2" "$1 stderr"
+  assert_eq "$(sha "$WORK" HEAD)" "$head_before" "$1 moved HEAD"
+  assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "edited" "$1 reverted the ASK"
+}
+
+tracked_ask ask-edited
+advance ask-edited-remote 'remote'
+run_resolved
+assert_eq "$run_status" 0 "tracked ask"
+assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "tracked ask stdout"
+assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "tracked ask missed the tip"
+assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "edited" "tracked ask reverted the ASK"
+
+tracked_ask ask-conflict
+printf 'theirs\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
+git -C "$ORIGIN" commit -qam theirs
+run_resolved
+stays_dirty "tracked ask changed at the tip" "checkout failed"
+
+# 既定ブランチ以外から切り替える経路でも、上書きせず ref も動かさない。
+tracked_ask ask-conflict-branch
+git -C "$WORK" switch -q -c topic
+main_before="$(sha "$WORK" refs/heads/main)"
+printf 'theirs\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
+git -C "$ORIGIN" commit -qam theirs
+run_resolved
+stays_dirty "tracked ask on a branch" "checkout failed"
+assert_eq "$(branch_of "$WORK")" "topic" "tracked ask on a branch left the branch"
+assert_eq "$(sha "$WORK" refs/heads/main)" "$main_before" "tracked ask on a branch moved main"
+
+for m in none pr; do
+  tracked_ask "ask-$m"
+  advance "ask-$m-remote" 'remote'
+  run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE="$m"
+  stays_dirty "tracked ask in $m" "uncommitted changes"
+done
+
+tracked_ask ask-staged
+git -C "$WORK" add .pistack
+advance ask-staged-remote 'remote'
+run_resolved
+stays_dirty "staged tracked ask" "uncommitted changes"
+
+tracked_ask ask-review
+printf 'more\n' >>"$WORK/.pistack/sessions/x-REVIEW.md"
+advance ask-review-remote 'remote'
+run_resolved
+stays_dirty "tracked review" "uncommitted changes"
+
 # 追跡した .pistack の削除（ D）は、先端が進んでいると uncommitted changes で止まる。
 pair pistack-deleted
 mkdir -p "$WORK/.pistack/sessions"

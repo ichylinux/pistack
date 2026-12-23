@@ -198,7 +198,7 @@ has_text "$task" '`scripts/commit-mode.sh` が `none` または `resolved` な�
 has_text "$task" '`resolved` のとき、子のタスク文に「セッション完了のコミット」を書かない。子にそのコミットをさせない。' 'タスク文'
 lacks_text "$task" '`scripts/commit-mode.sh` が `none` ならコミット・プッシュしない。' 'タスク文'
 has_text "$avoid" '`commit-mode.sh` が `none` または `resolved` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットと、`resolved` の「セッション完了のコミット」は除く）。' 'やらないこと'
-has_text "$avoid" '「セッション完了のコミット」の条件を満たさないときにコミットすること。セッションに関係しないと判断した `out` 行のパスや他タイトルの変更をそのコミットに含めること。`--no-verify` を使うこと。`resolved` でプッシュやプルリクエストをすること。そのコミットを子にさせること。' 'やらないこと'
+has_text "$avoid" '「セッション完了のコミット」の条件を満たさないときにコミットすること。セッションに関係しないと判断した `out` 行のパスや他タイトルの変更をそのコミットに含めること（「セッション完了のコミット」の対象に挙げた ASK は除く）。`--no-verify` を使うこと。`resolved` でプッシュやプルリクエストをすること。そのコミットを子にさせること。' 'やらないこと'
 
 # resolved のときだけ、PdM がセッション完了の最後に1コミットする。
 commit_sec="$(section skills/ichy-mode/SKILL.md '## セッション完了のコミット')"
@@ -215,10 +215,13 @@ has_text "$commit_sec" '`cleanup --apply` を子に渡す直前に、プロジ�
 has_text "$commit_sec" '`out` 行のうちセッションに関係しないと判断したパスはコミットせず、報告の `範囲外` に書く' 'セッション完了のコミット'
 has_text "$commit_sec" '関係するかの判断は、そのセッションの SPEC / REVIEW、依頼、RETRO、差分のコンテキストから行い、引用の有無やファイル名の一致だけでは決めない。' 'セッション完了のコミット'
 has_text "$commit_sec" '同じセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイル' 'セッション完了のコミット'
-has_text "$commit_sec" '`bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...] [--add <セッションに関係すると判断したパス> ...]` を1回実行する。' 'セッション完了のコミット'
+has_text "$commit_sec" '`bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...] [--add <タスクメモか残りのフェーズの ASK> ...] [--add <セッションに関係すると判断したパス> ...]` を1回実行する。' 'セッション完了のコミット'
 has_text "$commit_sec" '`git --literal-pathspecs add -A -- <対象>` を実行する。' 'セッション完了のコミット'
 has_text "$commit_sec" '`git --literal-pathspecs diff --cached --quiet -- <対象>` が exit 0（差分なし）ならコミットしない。' 'セッション完了のコミット'
 has_text "$commit_sec" '`git --literal-pathspecs commit -m "<件名>" -- <対象>` で1コミットにする。' 'セッション完了のコミット'
+has_text "$commit_sec" '`git check-ignore -q -- <ASK>` が exit 0 のものは、無視されていてコミットできないので対象から外し' 'セッション完了のコミット'
+has_text "$commit_sec" '`abandoned` にした ASK は、HEAD にあるもの（`git cat-file -e "HEAD:<リポジトリ相対パス>"` が exit 0）に未コミットの変更があるときだけ' 'セッション完了のコミット'
+has_text "$commit_sec" 'それ以外の別のセッションの ASK は対象に入れない。' 'セッション完了のコミット'
 lacks_text "$commit_sec" '`git add -A -- <対象>`' 'セッション完了のコミット'
 lacks_text "$commit_sec" '`git diff --cached --quiet -- <対象>`' 'セッション完了のコミット'
 lacks_text "$commit_sec" '`git commit -m "<件名>" -- <対象>`' 'セッション完了のコミット'

@@ -296,7 +296,10 @@ if ! git -c color.ui=false status --porcelain=v1 --untracked-files=normal >/dev/
   die "uncommitted changes"
 fi
 # 未追跡の .pistack はセッションファイルなので未コミットに数えない。
-# ステージ済み、追跡ファイルの変更、それ以外の未追跡は止める。
+# commit-mode が resolved のときは、セッション完了のコミットで追跡された ASK に回答や
+# 取りやめを書くことがあるので、その未ステージの変更も数えない。先端が同じ ASK を
+# 変えているときは、merge --ff-only と switch が拒むので上書きしない。
+# ステージ済み、ほかの追跡ファイルの変更、それ以外の未追跡は止める。
 dirty=0
 expect_new=0
 while IFS= read -r -d '' entry || [[ -n "${entry:-}" ]]; do
@@ -316,6 +319,11 @@ while IFS= read -r -d '' entry || [[ -n "${entry:-}" ]]; do
   if [[ "$xy" == "??" ]]; then
     case "$path" in
       .pistack | .pistack/ | .pistack/*) continue ;;
+    esac
+  fi
+  if [[ "$commit_mode" == "resolved" && "$xy" == " M" ]]; then
+    case "$path" in
+      .pistack/sessions/*-ASK.md) continue ;;
     esac
   fi
   dirty=1

@@ -306,6 +306,32 @@ run_sc "$w" --scope "$tmpd/scope-add-rm" --subject 'fix(x): 無い'
 has_line $'commit=none\treason=no-diff' "add then rm only"
 [[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "add then rm only must not commit"
 
+# --add した別タイトルの ASK は実装と同じコミットに入り、渡さない ASK は範囲外に残る
+w="$tmpd/memo"
+new_repo "$w"
+memo='.pistack/sessions/2026-12-01-申し送りの作業-001-ASK.md'
+other='.pistack/sessions/2026-12-01-別件-001-ASK.md'
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'memo\n' >"$w/$memo"
+printf 'other\n' >"$w/$other"
+printf 'in\tsrc/a.ts\nout\t%s\n' "$other" >"$tmpd/scope-memo"
+run_sc "$w" --scope "$tmpd/scope-memo" --subject 'fix(x): 直す' --add "$w/$memo"
+[[ "$CODE" -eq 0 ]] || fail "memo exit $CODE ($(cat "$ERR_FILE"))"
+files="$(git -C "$w" -c core.quotePath=false show --name-only --format= HEAD | sort)"
+[[ "$files" == "$(printf '%s\n' "$memo" src/a.ts | sort)" ]] || fail "memo commit: [$files]"
+has_line $'out\t'"$other" "memo"
+lacks_line $'out\t'"$memo" "memo"
+
+# ASK だけでは実装の変更とみなさず、範囲外に実装があれば安全弁で止まる
+printf 'more\n' >>"$w/$memo"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'out\tsrc/b.ts\n' >"$tmpd/scope-memo-only"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-memo-only" --subject 'fix(x): 無い' --add "$w/$memo"
+[[ "$CODE" -eq 0 ]] || fail "memo only exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-implementation\tout=1' "memo only"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "memo only must not commit"
+
 # コミットの失敗（フック）は exit 1 で、成功の行を出さない
 w="$tmpd/hook"
 new_repo "$w"

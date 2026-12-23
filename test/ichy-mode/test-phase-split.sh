@@ -76,7 +76,7 @@ has_text "$rule" '要らないフェーズの ASK も `abandoned` にする。' 
 # commit-mode ごとの扱い
 has_text "$rule" '`git cat-file -e "origin/<作業ブランチ>:<リポジトリ相対パス>"` と `git diff --quiet "origin/<作業ブランチ>" -- <ASK>` がどちらも exit 0' 'フェーズへの分割'
 has_text "$rule" '「着手の前に、この ASK をコミットして作業ブランチにプッシュする」' 'フェーズへの分割'
-has_text "$rule" '残りのフェーズの ASK は「セッション完了のコミット」に入れない。' 'フェーズへの分割'
+has_text "$rule" '残りのフェーズの ASK（`status` が `in-progress` か `ready` のもの）を「セッション完了のコミット」に含める。' 'フェーズへの分割'
 has_text "$rule" '- `none`: コミットしない。' 'フェーズへの分割'
 
 # 他の節から辿れる
@@ -218,12 +218,25 @@ printf -- '---\nslug: "%s"\nsession_date: %s\n---\n' "$slug1" "$day" >"$retro"
 [[ ! -e "$review" && ! -e "${asks[1]}" ]] || fail "phase 1 must be deleted: $(cat "$tmpd/cleanup")"
 [[ -f "${asks[2]}" && -f "${asks[3]}" ]] || fail "the remaining phases must stay"
 
-# 完了のコミットに残りのフェーズの ASK は入らない
+# 完了のコミットに残りのフェーズの ASK も入り、範囲外に出ない
 (cd "$w" && bash "$ROOT/skills/ichy-mode/scripts/session-commit.sh" --scope "$tmpd/scope" \
-  --subject 'feat: フェーズ1' --add "$retro") >"$tmpd/commit"
+  --subject 'feat: フェーズ1' --add "$retro" --add "${asks[2]}" --add "${asks[3]}") >"$tmpd/commit"
 grep -q '^commit=[0-9a-f]' "$tmpd/commit" || fail "phase 1 must be committed: $(cat "$tmpd/commit")"
 files="$(git -C "$w" -c core.quotePath=false show --name-only --format= HEAD | sort)"
-want="$(printf '%s\n' ".pistack/retrospecives/$day-$slug1-RETRO.md" src/a.ts | sort)"
-[[ "$files" == "$want" ]] || fail "the commit must hold phase 1 only: [$files]"
+want="$(printf '%s\n' ".pistack/retrospecives/$day-$slug1-RETRO.md" src/a.ts \
+  ".pistack/sessions/${asks[2]##*/}" ".pistack/sessions/${asks[3]##*/}" | sort)"
+[[ "$files" == "$want" ]] || fail "the commit must hold phase 1 and the remaining ASKs: [$files]"
+if grep -q '^out' "$tmpd/commit"; then
+  fail "the remaining ASKs must not be reported as outside: $(cat "$tmpd/commit")"
+fi
+
+# コミット済みの ASK を取りやめたら、次の完了コミットに入る
+bash "$ROOT/skills/ichy-ask/scripts/finalize-ask.sh" "${asks[3]}" --status abandoned >/dev/null
+printf 'a3\n' >"$w/src/a.ts"
+printf 'in\tsrc/a.ts\nout\t%s\n' ".pistack/sessions/${asks[3]##*/}" >"$tmpd/scope2"
+(cd "$w" && bash "$ROOT/skills/ichy-mode/scripts/session-commit.sh" --scope "$tmpd/scope2" \
+  --subject 'feat: 次' --add "${asks[3]}") >"$tmpd/commit2"
+git -C "$w" show "HEAD:.pistack/sessions/${asks[3]##*/}" | grep -xF 'status: abandoned' >/dev/null ||
+  fail "an abandoned tracked ASK must be committed: $(cat "$tmpd/commit2")"
 
 echo "test-phase-split: OK"

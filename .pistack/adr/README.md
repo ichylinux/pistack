@@ -126,7 +126,8 @@
 | セッション進行と retro / cleanup | [ADR-040](ichy-mode.md#adr-040-一覧の-dirty--clean-は-pick-resume-sessionsh-と同じ規則を共有ライブラリで付ける) | 一覧の dirty / clean は `pick-resume-session.sh` と同じ規則を共有ライブラリで付ける | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-041](ichy-mode.md#adr-041-コミットモードに-resolved-を足し、残0件のセッション完了でコミットする) | コミットモードに `resolved` を足し、残0件のセッション完了でコミットする | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-042](ichy-mode.md#adr-042-残0件のセッション完了のコミットは-pdm-自身が1回だけ行う) | 残0件のセッション完了のコミットは PdM 自身が1回だけ行う | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-043](ichy-mode.md#adr-043-完了コミットの対象は、セッションが引用する-in-と-retro-と-adr-に限り、実装が無いときはコミットしない) | 完了コミットの対象は、セッションが引用する `in` と RETRO と ADR に限り、実装が無いときはコミットしない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-043](ichy-mode.md#adr-043-完了コミットの対象は、セッションが引用する-in-と-retro-と-adr-に限り、実装が無いときはコミットしない) | 完了コミットの対象は、セッションが引用する `in` と RETRO と ADR に限り、実装が無いときはコミットしない | superseded | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-044](ichy-mode.md#adr-044-完了コミットの対象に、別セッションへ引き継ぐ-ask（タスクメモと残りのフェーズ）を加える) | 完了コミットの対象に、別セッションへ引き継ぐ ASK（タスクメモと残りのフェーズ）を加える | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -136,13 +137,14 @@
 | 起動時の origin 同期 | [ADR-001](origin-sync.md#adr-001-起動時に-fetch-し、originhead-の既定ブランチへ作業ツリーを合わせる) | 起動時に fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-002](origin-sync.md#adr-002-取得に失敗したら止め、子を起動しない) | 取得に失敗したら止め、子を起動しない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-003](origin-sync.md#adr-003-合わせられないときは止め、作業ツリーを動かさない) | 合わせられないときは止め、作業ツリーを動かさない | accepted | origin-sync.md |
-| 起動時の origin 同期 | [ADR-004](origin-sync.md#adr-004-未追跡の-pistack-だけは-dirty-判定から外す) | 未追跡の .pistack/ だけは dirty 判定から外す | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-004](origin-sync.md#adr-004-未追跡の-pistack-だけは-dirty-判定から外す) | 未追跡の .pistack/ だけは dirty 判定から外す | superseded | origin-sync.md |
 | 起動時の origin 同期 | [ADR-005](origin-sync.md#adr-005-先端が-head-の祖先であるときは-dirty-でも止めない) | 先端が HEAD の祖先であるときは dirty でも止めない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-006](origin-sync.md#adr-006-無視ファイルを上書きしうるときは成功扱いにしない) | 無視ファイルを上書きしうるときは成功扱いにしない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-007](origin-sync.md#adr-007-ref-は-switch-が成功してから進め、失敗したら戻す) | ref は switch が成功してから進め、失敗したら戻す | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-008](origin-sync.md#adr-008-detached-で先端が祖先でないときは止める) | detached で先端が祖先でないときは止める | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-009](origin-sync.md#adr-009-エージェントセッションごとの-fetch-は初回だけ) | エージェントセッションごとの fetch は初回だけ | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-010](origin-sync.md#adr-010-クラウド環境では作業ブランチに留まり、既定ブランチを取り込む) | クラウド環境では作業ブランチに留まり、既定ブランチを取り込む | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-011](origin-sync.md#adr-011-dirty-判定から外すのは、未追跡の-pistack-と、resolved-での追跡された-ask-の未ステージの変更だけにする) | dirty 判定から外すのは、未追跡の .pistack/ と、`resolved` での追跡された ASK の未ステージの変更だけにする | accepted | origin-sync.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は背景と理由が書けるものだけを-d-にする) | 残す内容は5分類。決定は背景と理由が書けるものだけを D にする | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-同じタイトル（同じ-slug）の-retro-は1本。後続セッションは既存-retro-に追記する) | 同じタイトル（同じ slug）の RETRO は1本。後続セッションは既存 RETRO に追記する | accepted | retrospective.md |

@@ -38,7 +38,8 @@ slug: "origin-sync"
 ## ADR-004 未追跡の .pistack/ だけは dirty 判定から外す
 
 - id: ADR-004
-- status: accepted
+- status: superseded
+- superseded-by: ADR-011
 - source: ichy-mode-origin-fetch D-004
 - 背景: `.pistack/` は無視してはならず、セッションファイルは未追跡のまま残る。取得は未完了セッション判定より前なので、セッションが1件でもあると必ず止まった。
 - 決定: 未追跡のうち `.pistack/` とその配下だけを判定から外す。`.pistack/` 配下でもステージ済み・追跡ファイルの変更は止める。
@@ -104,4 +105,14 @@ slug: "origin-sync"
 - 決定: `scripts/commit-mode.sh` が `pr` のとき、現在ブランチが既定ブランチでなく先端が HEAD の祖先でないときは checkout しない。作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward（`fast-forward`）、できなければマージコミット（`merge`）。既定ブランチの ref は動かさない。衝突したら取り込みを取り消し、`merge conflict` で止める。`none` と、既定ブランチ上・detached・未コミット・sequencer 途中の扱いは従来どおり。commit-mode が判定できないときは `commit-mode failed` で止める。
 - 理由: 取得の意図は最新の既定ブランチを取り込むことで、どのブランチで作業するかを変えることではない。クラウド環境のブランチ指定と両立させる。
 - 影響: `fetch-origin.sh` は自分の位置から `scripts/commit-mode.sh` を呼ぶ（無いときは `none`）。stdout に `merge` が増える。契約テストは既定を `ICHY_COMMIT_MODE=none` に固定し、`pr` の経路を別に検証する。
+
+## ADR-011 dirty 判定から外すのは、未追跡の .pistack/ と、`resolved` での追跡された ASK の未ステージの変更だけにする
+
+- id: ADR-011
+- status: accepted
+- source: 申し送りのメモをセッション完了のコミットに含める D-002
+- 背景: 引き継ぎの ASK が完了コミットで追跡ファイルになると、あとで回答や `abandoned` を書いた変更が作業ツリーに残る。ADR-004 は追跡ファイルの変更をすべて止めるので、origin が進むと `uncommitted changes` で止まった（レビューで再現）。
+- 決定: 未追跡の `.pistack/` とその配下は、これまでどおり判定から外す。加えて commit-mode が `resolved` のときだけ、追跡された `.pistack/sessions/*-ASK.md` の未ステージの変更を外す。ステージ済み、ほかの追跡ファイルの変更、`.pistack/` 外の未追跡は止める。`pr` と `none` は変えない。
+- 理由: 取得は未完了セッションの判定より前なので、止まると次の依頼で子を起動できない。先端が同じ ASK を変えているときは git が拒むので、緩めても上書きしない。
+- 影響: 先端が同じ ASK を変えているときは `checkout failed` で止まり、作業ツリーと ref は動かない。
 
