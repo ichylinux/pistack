@@ -13,6 +13,8 @@ mkdir -p "$tmpd/bin"
 # HOME より優先されるので、残すと利用者の models.conf を読み、書き込みのテストが書き換える。
 # 隔離は、最後に外側の設定先を渡して自分を再実行して確かめる。
 unset ICHY_SETUP_CONFIG ICHY_SETUP_CONFIG_DIR XDG_CONFIG_HOME
+# Cloud VMs may mount /cursor/stores/user; do not pull/push into temp XDG configs.
+export ICHY_CLOUD_MODELS_PULL=0 ICHY_CLOUD_MODELS_PUSH=0
 export HOME="$tmpd/home-default"
 # 既定ホストは pi に固定する。検出は実行環境（Claude Code / Cursor）に依存するので、
 # 検出の確認は env -i で行う。
