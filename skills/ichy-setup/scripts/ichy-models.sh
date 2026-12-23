@@ -119,6 +119,39 @@ die() {
   exit 2
 }
 
+# Cursor Cloud: models.conf is persisted in the user store; start pulls on boot.
+cloud_models_conf_script() {
+  if [[ -n "${ICHY_CLOUD_MODELS_SYNC:-}" ]]; then
+    printf '%s\n' "$ICHY_CLOUD_MODELS_SYNC"
+    return 0
+  fi
+  local repo_root script
+  repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+  script="$repo_root/scripts/cloud-models-conf.sh"
+  if [[ -f "$script" ]]; then
+    printf '%s\n' "$script"
+  fi
+}
+
+cloud_models_conf_pull() {
+  # Tests pin ICHY_SETUP_CONFIG; do not overwrite their temp file from the user store.
+  [[ "${ICHY_CLOUD_MODELS_PULL:-1}" == 1 ]] || return 0
+  [[ -z "${ICHY_SETUP_CONFIG:-}" ]] || return 0
+  local script
+  script="$(cloud_models_conf_script || true)"
+  [[ -n "$script" ]] || return 0
+  bash "$script" pull
+}
+
+cloud_models_conf_push() {
+  [[ "${ICHY_CLOUD_MODELS_PUSH:-1}" == 1 ]] || return 0
+  [[ -z "${ICHY_SETUP_CONFIG:-}" ]] || return 0
+  local script
+  script="$(cloud_models_conf_script || true)"
+  [[ -n "$script" ]] || return 0
+  bash "$script" push
+}
+
 config_dir() {
   if [[ -n "${ICHY_SETUP_CONFIG_DIR:-}" ]]; then
     printf '%s\n' "$ICHY_SETUP_CONFIG_DIR"
@@ -671,6 +704,7 @@ write_lists() { # <field> <value> [<field> <value>...]; an empty value removes t
   CONFIG_STATE=""
   CONFIG_CONTENT=""
   CONFIG_VERSION=""
+  cloud_models_conf_push
 }
 
 show_list() { # <host> <label>
@@ -1482,7 +1516,11 @@ case "$cmd" in
   validate) WARN_ON_LOAD=0 ;;
 esac
 case "$cmd" in
-  show | list | get | set | unset | validate) load_config ;;
+  show | list | get | set | unset)
+    cloud_models_conf_pull
+    load_config
+    ;;
+  validate) load_config ;;
 esac
 case "$cmd" in
   show) cmd_show ;;

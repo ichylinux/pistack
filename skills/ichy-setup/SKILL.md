@@ -47,6 +47,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 設定例（実在のモデル ID ではない）: `version=1` の下に `pool=<provider>/<model>, <provider>/<model>`、`claude_pool=<slug>, <slug>`
 - **source しない**。値は安全な文字種に限定して検証する。
 - 空文字を渡すとそのキーを消す。`unset` は選択中ホストの一覧を消す。
+- Cursor Cloud Agent で `models.conf` をユーザストアと同期する手順は `HOSTS.md` の「Cursor Cloud Agent と models.conf」に従う。
 
 ## 手順
 
