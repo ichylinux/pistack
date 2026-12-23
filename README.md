@@ -189,7 +189,7 @@ RETRO の決定をジャンルごとの ADR にまとめ、`.pistack/adr` の AD
 
 ### ichy-mode
 
-依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。要件が複雑だと PdM が判断したときは、テックリードが先に SPEC を書き、実装者がその SPEC から実装する。一つのセッションで終わらない大きな要件は、分割案をユーザに確認してからフェーズに分け、フェーズごとに ASK を作る。そのセッションでは最初のフェーズだけを進め、残りは次のセッションでタスクメモから選んで続ける。依頼で GitHub Issue の番号を指定すると、対応内容のコミットの件名の末尾に `(refs #65)` の形で番号を付ける。`gh` で確かめられるときは、その Issue が無ければ作業を始める前に知らせて止まる。テストと検証の実行はそのステップの子（実装役）が行い、PdM はその結果を確かめる。子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
+依頼を分解し、`ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動して、結果だけを返す。要件が複雑だと PdM が判断したときは、テックリードが先に SPEC を書き、実装者がその SPEC から実装する。一つのセッションで終わらない大きな要件は、分割案をユーザに確認してからフェーズに分け、フェーズごとに ASK を作る。そのセッションでは最初のフェーズだけを進め、残りは次のセッションでタスクメモから選んで続ける。依頼で GitHub Issue の番号を指定すると、対応内容のコミットの件名の末尾に `(refs #65)` の形で番号を付ける。`gh` で確かめられるときは、その Issue が無ければ作業を始める前に知らせて止まる。確かめられないときは止まらず、報告に「未確認」と書く。番号はセッションの ASK に残るので、再開するときに言い直さなくてよい。テストと検証の実行はそのステップの子（実装役）が行い、PdM はその結果を確かめる。子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。Pi は `/skill:ichy-mode`、Cursor は `/ichy-mode`、Claude Code は `/skill-ichy-mode`。
 
 [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md)
 

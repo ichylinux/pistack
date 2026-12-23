@@ -178,6 +178,134 @@ want="$(printf '%s\n' '.pistack/retrospecives/2026-12-01-sess-RETRO.md' 'src/b.t
 [[ "$(head_files "$w")" == "$want" ]] || fail "judged safety files: [$(head_files "$w")]"
 has_line $'out\t.pistack/tmp/task.md' "judged safety lists uncommitted pistack out"
 
+# ステージ済みの削除と改名元の削除も、対象のパスならコミットする。範囲外の削除は index に残す
+head_status() {
+  git -C "$1" -c core.quotePath=false show --no-renames --name-status --format= HEAD
+}
+w="$tmpd/removed"
+new_repo "$w"
+cat >"$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md" <<'MD'
+## 9. 実装メモ
+
+- 変更ファイル: `src/a.ts`、`src/b.ts`、`src/b2.ts`、`src/c.ts`、`app/[id]/page.tsx`
+MD
+git -C "$w" rm -q -- src/a.ts
+git -C "$w" mv src/b.ts src/b2.ts
+rm -f "$w/src/c.ts"
+git -C "$w" --literal-pathspecs rm -q -- 'app/[id]/page.tsx'
+git -C "$w" rm -q -- app/i/page.tsx other.txt
+(cd "$w" && bash "$SS" --slug sess) >"$tmpd/scope-removed"
+rm -f "$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md"
+run_sc "$w" --scope "$tmpd/scope-removed" --subject 'fix(x): 削除'
+[[ "$CODE" -eq 0 ]] || fail "removal exit $CODE ($(cat "$ERR_FILE"))"
+want="$(printf 'D\tapp/[id]/page.tsx\nD\tsrc/a.ts\nD\tsrc/b.ts\nA\tsrc/b2.ts\nD\tsrc/c.ts')"
+[[ "$(head_status "$w")" == "$want" ]] || fail "removal commit: [$(head_status "$w")]"
+has_line $'out\tapp/i/page.tsx' "removal"
+has_line $'out\tother.txt' "removal"
+[[ "$(git -C "$w" diff --cached --name-status)" == "$(printf 'D\tapp/i/page.tsx\nD\tother.txt')" ]] ||
+  fail "the outside removals stay staged: [$(git -C "$w" diff --cached --name-status)]"
+
+# 対象がステージ済みの削除だけのときも、ほかの未コミットの変更をステージしない
+w="$tmpd/removed-only"
+new_repo "$w"
+git -C "$w" rm -q -- src/a.ts
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'new\n' >"$w/src/new.ts"
+printf 'in\tsrc/a.ts\nout\tsrc/b.ts\nout\tsrc/new.ts\n' >"$tmpd/scope-removed-only"
+run_sc "$w" --scope "$tmpd/scope-removed-only" --subject 'fix(x): 削除だけ'
+[[ "$CODE" -eq 0 ]] || fail "removal only exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'D\tsrc/a.ts' ]] || fail "removal only commit: [$(head_status "$w")]"
+[[ -z "$(git -C "$w" diff --cached --name-only)" ]] || fail "removal only must not stage other changes"
+[[ "$(git -C "$w" status --porcelain=v1)" == $' M src/b.ts\n?? src/new.ts' ]] ||
+  fail "removal only leaves the other changes: [$(git -C "$w" status --porcelain=v1)]"
+
+# HEAD にも無いパスは対象にしない
+head_before="$(git -C "$w" rev-parse HEAD)"
+printf 'in\tsrc/gone.ts\n' >"$tmpd/scope-gone"
+run_sc "$w" --scope "$tmpd/scope-gone" --subject 'fix(x): 無い'
+[[ "$CODE" -eq 0 ]] || fail "gone path exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-diff' "gone path"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "gone path must not commit"
+
+# 改名元が範囲外なら、改名先だけをコミットし、改名元の削除は index に残す
+w="$tmpd/rename-out"
+new_repo "$w"
+git -C "$w" mv src/b.ts src/b2.ts
+printf 'in\tsrc/b2.ts\nout\tsrc/b.ts\n' >"$tmpd/scope-rename-out"
+run_sc "$w" --scope "$tmpd/scope-rename-out" --subject 'fix(x): 改名先'
+[[ "$CODE" -eq 0 ]] || fail "rename out exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'A\tsrc/b2.ts' ]] || fail "rename out commit: [$(head_status "$w")]"
+has_line $'out\tsrc/b.ts' "rename out"
+[[ "$(git -C "$w" diff --cached --name-status)" == $'D\tsrc/b.ts' ]] || fail "rename out stays staged"
+
+# 改名先をステージ後に消しても、改名元の削除をコミットする。範囲外のステージ済みの変更は index に残す
+w="$tmpd/rename-rm"
+new_repo "$w"
+cat >"$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md" <<'MD'
+## 9. 実装メモ
+
+- 変更ファイル: `src/b.ts`、`src/b2.ts`
+MD
+git -C "$w" mv src/b.ts src/b2.ts
+rm -f "$w/src/b2.ts"
+printf 'o2\n' >>"$w/other.txt"
+git -C "$w" add -- other.txt
+(cd "$w" && bash "$SS" --slug sess) >"$tmpd/scope-rename-rm"
+grep -qxF $'in\tsrc/b2.ts' "$tmpd/scope-rename-rm" || fail "session-scope must put the deleted src/b2.ts in"
+rm -f "$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md"
+run_sc "$w" --scope "$tmpd/scope-rename-rm" --subject 'fix(x): 改名後に削除' --issue 65
+[[ "$CODE" -eq 0 ]] || fail "rename then rm exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'D\tsrc/b.ts' ]] || fail "rename then rm commit: [$(head_status "$w")]"
+[[ "$(git -C "$w" log -1 --format=%s)" == 'fix(x): 改名後に削除 (refs #65)' ]] || fail "rename then rm subject"
+[[ "$(git -C "$w" diff --cached --name-status)" == $'M\tother.txt' ]] ||
+  fail "rename then rm keeps the outside change staged: [$(git -C "$w" diff --cached --name-status)]"
+
+# git mv のあと別名へ mv したときは、改名元の削除と最後の名前の追加をコミットする
+w="$tmpd/rename-mv"
+new_repo "$w"
+git -C "$w" mv src/b.ts src/b2.ts
+mv "$w/src/b2.ts" "$w/src/b3.ts"
+printf 'in\tsrc/b.ts\nin\tsrc/b2.ts\nin\tsrc/b3.ts\n' >"$tmpd/scope-rename-mv"
+run_sc "$w" --scope "$tmpd/scope-rename-mv" --subject 'fix(x): 二度の改名'
+[[ "$CODE" -eq 0 ]] || fail "rename then mv exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'D\tsrc/b.ts\nA\tsrc/b3.ts' ]] || fail "rename then mv commit: [$(head_status "$w")]"
+[[ -z "$(git -C "$w" status --porcelain=v1)" ]] || fail "rename then mv leaves nothing"
+
+# 新規ファイルを git add してから消しても、ほかの対象の編集をコミットする
+w="$tmpd/add-rm"
+new_repo "$w"
+printf 'new\n' >"$w/src/new.ts"
+git -C "$w" add -- src/new.ts
+rm -f "$w/src/new.ts"
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'in\tsrc/new.ts\nin\tsrc/a.ts\n' >"$tmpd/scope-add-rm"
+run_sc "$w" --scope "$tmpd/scope-add-rm" --subject 'fix(x): 編集だけ'
+[[ "$CODE" -eq 0 ]] || fail "add then rm exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'M\tsrc/a.ts' ]] || fail "add then rm commit: [$(head_status "$w")]"
+[[ -z "$(git -C "$w" status --porcelain=v1)" ]] || fail "add then rm leaves nothing"
+
+# 消した新規ファイルのほかに .pistack/ の変更しか無ければ、refs を付けない
+printf 'new\n' >"$w/src/new.ts"
+git -C "$w" add -- src/new.ts
+rm -f "$w/src/new.ts"
+printf 'retro\n' >"$w/.pistack/retrospecives/2026-12-01-sess-RETRO.md"
+run_sc "$w" --scope "$tmpd/scope-add-rm" --subject 'docs(x): 振り返り' --issue 65 \
+  --add .pistack/retrospecives/2026-12-01-sess-RETRO.md
+[[ "$CODE" -eq 0 ]] || fail "add then rm with retro exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_files "$w")" == ".pistack/retrospecives/2026-12-01-sess-RETRO.md" ]] ||
+  fail "add then rm with retro commit: [$(head_files "$w")]"
+[[ "$(git -C "$w" log -1 --format=%s)" == 'docs(x): 振り返り' ]] || fail "a commit of only .pistack/ has no refs"
+
+# 消した新規ファイルだけなら、差分なしでコミットしない
+printf 'new\n' >"$w/src/new.ts"
+git -C "$w" add -- src/new.ts
+rm -f "$w/src/new.ts"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-add-rm" --subject 'fix(x): 無い'
+[[ "$CODE" -eq 0 ]] || fail "add then rm only exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-diff' "add then rm only"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "add then rm only must not commit"
+
 # コミットの失敗（フック）は exit 1 で、成功の行を出さない
 w="$tmpd/hook"
 new_repo "$w"

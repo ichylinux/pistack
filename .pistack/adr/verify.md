@@ -147,7 +147,8 @@ slug: "verify"
 ## ADR-022 テストでは `printf` の出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する
 
 - id: ADR-022
-- status: accepted
+- status: superseded
+- superseded-by: ADR-027
 - source: 環境と負荷で落ちるテストを直す D-003
 - 背景: `pipefail` のもとで `grep -q` が一致した時点で終わると、負荷で `printf` が SIGPIPE（141）になり、一致していてもパイプが失敗する。同じ形を12並列で動かすと3600回中4回起きた。テスト24ファイルにこの形があった。
 - 決定: 肯定、否定、多段の絞り込みのどれも、パイプを使わない形に書き換える。`test/tooling/test-no-printf-grep-pipe.sh` が全テストを走査し、この形があれば失敗する。
@@ -193,4 +194,14 @@ slug: "verify"
 - 決定: サブシェルの `set -C` と `: >file` で取り、取れたワーカーだけがディレクトリを作る。
 - 理由: uutils coreutils 0.8.0 の `mkdir` は、作成が競合で負けてもディレクトリがあれば成功を返す（ソースで確認）。2つのワーカーが同じテストを取り、全テストが通っても exit 1 になりうる。noclobber は bash 3.2 でも使える。
 - 影響: 外部コマンドの実装差に排他が依存しない。uutils の判定順をまねたスタブの検査が `test-verify.sh` にある。
+
+## ADR-027 テストと `skills/`・`scripts/` のスクリプトでは、コマンドの出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する
+
+- id: ADR-027
+- status: accepted
+- source: 完了コミットの削除漏れと周回判定の不安定を直す D-002
+- 背景: `pipefail` のもとで `grep -q` が一致した時点で終わると、負荷で書き手が SIGPIPE（141）になり、一致していてもパイプが失敗する。ADR-022 はテストでこの形を禁止していたが、`skills/` のスクリプト9本に18か所残っていた。`loop-next.sh` では、同じ指摘が残っていても `next=fix` を返しうる状態で、`verify.sh` が `test-loop-next.sh` で1回落ちた。
+- 決定: `skills/` のスクリプトにも同じ禁止を適用し、18か所すべてを `grep -q ... <<<"$text"` に書き換える。`test/tooling/test-no-printf-grep-pipe.sh` の走査対象に `skills/*/scripts/*.sh` を足す。`loop-next.sh` だけを直す案と、`grep -q` をやめて出力を捨てる案は採らない。
+- 理由: 本番のスクリプトでは、まれな偽の結果が判定そのものを誤らせる。走査対象を広げれば再発を検査で止められる。直す範囲はユーザの回答で確定した。出力を捨てる案は、テストで既に使っている形と揃わない。
+- 影響: 検査器は `test/*/*.sh`、`scripts/*.sh`、`skills/*/scripts/*.sh` を走査し、`printf` に限らず、どのコマンドの出力でも `grep -q` へのパイプを検出する。`| { grep -q x; }` と `| \grep -q x` は検出しない。`grep -q` 以外の、途中で読むのをやめるコマンドは見ない。
 

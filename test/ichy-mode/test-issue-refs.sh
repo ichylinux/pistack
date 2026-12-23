@@ -71,6 +71,7 @@ case "$3" in
   4) echo "none of the git remotes configured for this repository point to a known GitHub host." >&2; exit 1 ;;
   5) exit 1 ;;
   6) sleep 5 ;;
+  7) exit 143 ;; # BusyBox の timeout が打ち切ったときの終了コード
 esac
 GH
 chmod +x "$tmpd/gh"
@@ -101,6 +102,8 @@ check 4
 expect "no GitHub remote" 0 $'#4\tunverified\tnone of the git remotes configured for this repository point to a known GitHub host.'
 check 5
 expect "silent failure" 0 $'#5\tunverified\tgh exit 1'
+check 7
+expect "too slow, BusyBox timeout" 0 $'#7\tunverified\tgh timed out'
 check 65 99 1
 expect "one missing number decides the exit code" 1 $'#65\tfound\n#99\tnot-found\tno such issue\n#1\tunverified\tgh not logged in'
 if command -v timeout >/dev/null 2>&1; then
@@ -150,6 +153,31 @@ run bash "$IR" record --slug sess --none
 expect "record --none" 0 "$ask"
 run bash "$IR" show --slug sess
 expect "show after --none" 0 ''
+bash "$ASK_DIR_SCRIPTS/finalize-ask.sh" "$ask" --status abandoned >/dev/null
+run bash "$IR" record --slug sess 72
+expect "record on an abandoned ASK" 0 "$ask"
+run bash "$IR" show --slug sess
+expect "show on an abandoned ASK" 0 '#72'
+bash "$ASK_DIR_SCRIPTS/finalize-ask.sh" "$ask" --status done >/dev/null
+
+# セッションの途中で ASK が増えても、前の ASK の番号は読める
+ask2="$(bash "$ASK_DIR_SCRIPTS/new-ask-file.sh" "Sess")"
+[[ "$ask2" != "$ask" ]] || fail "the second ASK must be another file"
+run bash "$IR" show --slug sess
+expect "a later ASK does not hide the numbers" 0 '#72'
+run bash "$IR" record --slug sess 73
+expect "record writes the newest ASK" 0 "$ask2"
+run bash "$IR" show --slug sess
+expect "show reads the newest line" 0 '#73'
+run bash "$IR" record --slug sess --none
+expect "record --none with two ASKs" 0 "$ask2"
+run bash "$IR" show --slug sess
+expect "--none does not bring an older line back" 0 ''
+bash "$IR" record --slug sess 74 >/dev/null
+bash "$ASK_DIR_SCRIPTS/finalize-ask.sh" "$ask2" --status abandoned >/dev/null
+run bash "$IR" show --slug sess
+expect "an abandoned ASK is not read while another remains" 0 ''
+rm "$ask2"
 run bash "$IR" show --slug other
 expect "show for another session" 0 ''
 bash "$IR" record --slug sess 65 >/dev/null
@@ -157,6 +185,9 @@ sed 's/^- refs を付ける Issue: #65$/- refs を付ける Issue: たぶん 65/
 cp "$tmpd/broken" "$ask"
 run bash "$IR" show --slug sess
 expect "show does not drop a broken line silently" 1 ''
+sed 's/^- refs を付ける Issue: .*/- refs を付ける Issue: #65/' "$tmpd/broken" | awk '{ printf "%s\r\n", $0 }' >"$ask"
+run bash "$IR" show --slug sess
+expect "show reads an ASK with CRLF" 0 '#65'
 
 # --- session-commit.sh --issue ---
 git init -q
@@ -195,6 +226,30 @@ run bash "$SC" --scope "$tmpd/scope" --subject 'feat(x): 番号なし'
 [[ "$CODE" -eq 0 && "$(git log -1 --format=%s)" == 'feat(x): 番号なし' ]] ||
   fail "without --issue the subject must not change: $(git log -1 --format=%s)"
 
+# 件名の refs は、コミットに入った変更だけで決まる。git rm だけの変更も実装の変更なので付ける
+committed_paths() { git -c core.quotePath=false show --format= --name-only HEAD; }
+printf 'b\n' >src/b.ts
+git add -- src/b.ts
+git commit -qm b
+git rm -q src/a.ts
+printf 'retro3\n' >>"$retro"
+run bash "$SC" --scope "$tmpd/scope" --subject 'fix(x): a を削除' --issue 65 --add "$retro"
+[[ "$CODE" -eq 0 ]] || fail "session-commit with a staged removal: exit $CODE ($(cat "$tmpd/err"))"
+[[ "$(committed_paths)" == "$retro"$'\n'src/a.ts ]] ||
+  fail "the RETRO and the removal must be in the commit: $(committed_paths)"
+[[ "$(git log -1 --format=%s)" == 'fix(x): a を削除 (refs #65)' ]] ||
+  fail "a removal must have the refs: $(git log -1 --format=%s)"
+
+# 控えの in に実装のパスがあり、範囲外の削除がステージ済みでも、コミットに実装の変更が入らなければ付けない
+printf 'in\tsrc/a.ts\nout\tsrc/b.ts\n' >"$tmpd/scope"
+git rm -q src/b.ts
+printf 'retro4\n' >>"$retro"
+run bash "$SC" --scope "$tmpd/scope" --subject 'docs(x): 削除のあと' --issue 65 --add "$retro"
+[[ "$CODE" -eq 0 ]] || fail "session-commit after the removal: exit $CODE ($(cat "$tmpd/err"))"
+[[ "$(committed_paths)" == "$retro" ]] || fail "only the RETRO must be in the commit: $(committed_paths)"
+[[ "$(git log -1 --format=%s)" == 'docs(x): 削除のあと' ]] ||
+  fail "refs must follow the committed paths: $(git log -1 --format=%s)"
+
 # --- 文書の契約 ---
 cd "$ROOT"
 has() { # <file> <needle>
@@ -215,9 +270,14 @@ has "$mode" 'closes / fixes など、Issue を閉じるキーワードは使わ�
 has shared/hosts.md '実装・修正のコミットの件名を `bash <ichy-mode-dir>/scripts/issue-refs.sh subject'
 for skill in skills/ichy-execute/SKILL.md skills/ichy-fix/SKILL.md; do
   has "$skill" 'タスクに `Issue:` の行があるときは、'
+  has "$skill" 'コミットの件名を `issue-refs.sh subject` で組み立て'
   has "$skill" '行が無ければ付けない。'
 done
 has README.md '`(refs #65)`'
+has README.md '番号はセッションの ASK に残る'
+has README.md '作業を始める前に知らせて止まる'
 has README.en.md '`(refs #65)`'
+has README.en.md 'The number is kept in the ASK of the session'
+has README.en.md 'stops before any work starts'
 
 echo "test-issue-refs: OK"

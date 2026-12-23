@@ -750,6 +750,135 @@ kill -TERM "$term_pid" 2>/dev/null || true
 wait "$term_pid" 2>/dev/null || true
 [[ ! -e "$st_term" ]] || fail "SIGTERM left the state file"
 
+# --- 状態ファイルの書き込み中に SIGTERM を受けても残さない ----------
+# PATH の先頭の偽 mv が、置く前後の決まった時点で dispatch へ SIGTERM を送る。
+# wrapper の $$ は exec で引き継がれるので、偽 mv は dispatch の pid を知っている。
+mkdir -p "$tmpd/mv-bin"
+real_mv="$(command -v mv)"
+cat >"$tmpd/mv-bin/mv" <<FAKE_MV
+#!/usr/bin/env bash
+case "\$FAKE_MV_MODE" in
+  after)
+    "$real_mv" "\$@"
+    kill -TERM "\$DISPATCH_PID"
+    ;;
+  before)
+    # dispatch が mv を待たずに終わるなら、終わった後で置く。待つなら上限で進む。
+    kill -TERM "\$DISPATCH_PID"
+    i=0
+    while kill -0 "\$DISPATCH_PID" 2>/dev/null && [[ "\$i" -lt 20 ]]; do
+      sleep 0.05
+      i=\$((i + 1))
+    done
+    "$real_mv" "\$@"
+    ;;
+  group)
+    "$real_mv" "\$@"
+    kill -TERM "\$DISPATCH_PID" "\$\$"
+    ;;
+  fail) ;;
+  fail-term) kill -TERM "\$DISPATCH_PID" ;;
+esac
+ec=\$?
+: >"\$FAKE_MV_DONE"
+case "\$FAKE_MV_MODE" in
+  fail*) exit 1 ;;
+esac
+exit "\$ec"
+FAKE_MV
+cat >"$tmpd/mv-wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+export DISPATCH_PID=\$\$
+exec bash "$D" execute --task t
+WRAP
+chmod +x "$tmpd/mv-bin/mv"
+
+run_fake_mv() { # <mode>; sets ec and st_mv
+  st_mv="$tmpd/st-mv-$1"
+  set +e
+  PATH="$tmpd/mv-bin:$PATH" FAKE_MV_MODE="$1" FAKE_MV_DONE="$tmpd/mv-done-$1" \
+    FAKE_PI_ARGS="$tmpd/mv-args-$1" ICHY_MODE_TITLE_STATE="$st_mv" \
+    bash "$tmpd/mv-wrapper.sh" >"$tmpd/o-mv-$1" 2>"$tmpd/e-mv-$1"
+  ec=$?
+  set -e
+}
+
+assert_no_temp_state() { # <state path> <msg>
+  local f
+  for f in "$1".tmp.*; do
+    [[ ! -e "$f" && ! -L "$f" ]] || fail "$2"
+  done
+}
+
+for mode in after before group; do
+  run_fake_mv "$mode"
+  # group では偽 mv 自身も止まりうるので、完了の印を待たない。
+  if [[ "$mode" != "group" ]]; then
+    wait_for_file "$tmpd/mv-done-$mode" || fail "the fake mv ($mode) did not run"
+  fi
+  assert_status 143 "$ec" "SIGTERM during the state write ($mode) ends the dispatch"
+  [[ ! -e "$st_mv" ]] || fail "SIGTERM during the state write ($mode) left the state file"
+  assert_no_temp_state "$st_mv" "SIGTERM during the state write ($mode) left the temp file"
+  [[ ! -e "$tmpd/mv-args-$mode" ]] || fail "SIGTERM during the state write ($mode) started the child"
+done
+
+# mv が失敗したら、先にあった他人の状態ファイルを消さない。
+printf 'someone else\n' >"$tmpd/st-mv-fail"
+run_fake_mv fail
+assert_status 0 "$ec" "a failed mv must not stop the child"
+assert_contains "$(cat "$tmpd/o-mv-fail")" "child summary line" "a failed mv still runs the child"
+assert_contains "$(cat "$tmpd/e-mv-fail")" "cannot write title state" "a failed mv warns"
+[[ "$(cat "$st_mv")" == "someone else" ]] || fail "a failed mv removed or changed the existing state file"
+assert_no_temp_state "$st_mv" "a failed mv left the temp file"
+
+printf 'someone else\n' >"$tmpd/st-mv-fail-term"
+run_fake_mv fail-term
+assert_status 143 "$ec" "SIGTERM with a failed mv ends the dispatch"
+[[ "$(cat "$st_mv")" == "someone else" ]] ||
+  fail "SIGTERM with a failed mv removed or changed the existing state file"
+assert_no_temp_state "$st_mv" "SIGTERM with a failed mv left the temp file"
+
+# --- 後始末の実行中に SIGTERM を受けても、残りの後始末を飛ばさない ---
+# 偽 rm が、スナップショットを消すときだけ dispatch へ SIGTERM を送る。bash は rm の
+# 終了を待ってから trap を動かすので、信号は必ず後始末の途中で処理される。
+mkdir -p "$tmpd/rm-bin"
+real_rm="$(command -v rm)"
+cat >"$tmpd/rm-bin/rm" <<FAKE_RM
+#!/usr/bin/env bash
+for a in "\$@"; do
+  if [[ -n "\${ICHY_DISPATCH_SNAPSHOT_PATH:-}" && "\$a" == "\$ICHY_DISPATCH_SNAPSHOT_PATH" ]]; then
+    kill -TERM "\$DISPATCH_PID" && : >"\$FAKE_RM_DONE"
+  fi
+done
+exec "$real_rm" "\$@"
+FAKE_RM
+chmod +x "$tmpd/rm-bin/rm"
+
+run_fake_rm() { # <name> <PATH prefix>; sets ec, st_rm and rm_tmp
+  st_rm="$tmpd/st-rm-$1"
+  rm_tmp="$tmpd/rm-tmp-$1"
+  mkdir -p "$rm_tmp"
+  set +e
+  PATH="$2:$PATH" TMPDIR="$rm_tmp" FAKE_RM_DONE="$tmpd/rm-done-$1" \
+    FAKE_MV_MODE=after FAKE_MV_DONE="$tmpd/rm-mv-done-$1" \
+    ICHY_MODE_TITLE_STATE="$st_rm" \
+    bash "$tmpd/mv-wrapper.sh" >"$tmpd/o-rm-$1" 2>"$tmpd/e-rm-$1"
+  ec=$?
+  set -e
+  [[ -e "$tmpd/rm-done-$1" ]] || fail "the fake rm ($1) did not send SIGTERM"
+  [[ ! -e "$st_rm" ]] || fail "SIGTERM during the cleanup ($1) left the state file"
+  [[ -z "$(ls -A "$rm_tmp")" ]] || fail "SIGTERM during the cleanup ($1) left temp files: $(ls -A "$rm_tmp")"
+}
+
+# 子が正常に終わった後の後始末。終了コードは子のまま。
+run_fake_rm child-done "$tmpd/rm-bin"
+assert_status 0 "$ec" "SIGTERM during the cleanup keeps the child status"
+assert_contains "$(cat "$tmpd/o-rm-child-done")" "child summary line" "the child ran before the cleanup"
+# 書き込み中の SIGTERM で始まった後始末の間に、2回目が来る。
+run_fake_rm second-term "$tmpd/rm-bin:$tmpd/mv-bin"
+[[ -e "$tmpd/rm-mv-done-second-term" ]] || fail "the fake mv (second-term) did not run"
+assert_status 143 "$ec" "a second SIGTERM during the cleanup keeps status 143"
+
 # --- 書けない状態パスでも子は起動し、警告とモデル行を出す ---------
 set +e
 ICHY_MODE_TITLE_STATE="$tmpd/no-such-dir/state" \
@@ -791,6 +920,71 @@ assert_contains "$(cat "$tmpd/e-symlink")" "cannot write title state" "a pre-cre
 assert_contains "$(cat "$tmpd/e-symlink")" \
   "dispatch: model execute ichy-execute test-provider/test-model" \
   "a pre-created temp symlink still prints the model line"
+
+sym_left=0
+for f in "$st_sym".tmp.*; do
+  if [[ -L "$f" ]]; then sym_left=1; fi
+done
+[[ "$sym_left" -eq 1 ]] || fail "the pre-created temp symlink was removed"
+
+# 通常ファイルが先にあっても、書き換えず消さない。
+st_pre="$tmpd/st-precreated"
+cat >"$tmpd/precreated-wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+printf 'keep me\\n' >"$st_pre.tmp.\$\$"
+exec bash "$D" execute --task t
+WRAP
+set +e
+ICHY_MODE_TITLE_STATE="$st_pre" \
+  bash "$tmpd/precreated-wrapper.sh" >"$tmpd/o-pre" 2>"$tmpd/e-pre"
+ec=$?
+set -e
+assert_status 0 "$ec" "a pre-created temp file must not stop the child"
+assert_contains "$(cat "$tmpd/e-pre")" "cannot write title state" "a pre-created temp file warns"
+[[ "$(cat "$st_pre".tmp.* 2>/dev/null)" == "keep me" ]] ||
+  fail "the pre-created temp file was removed or changed"
+[[ ! -e "$st_pre" ]] || fail "the state file must not be written over a pre-created temp file"
+
+# FIFO とデバイスへの symlink は noclobber が拒まない。開かず、動かさず、消さない。
+# 開くと FIFO の読み手を待って止まるので、上限を過ぎたら KILL して失敗にする。
+cat >"$tmpd/special-wrapper.sh" <<WRAP
+#!/usr/bin/env bash
+case "\$1" in
+  fifo) mkfifo "\$ICHY_MODE_TITLE_STATE.tmp.\$\$" ;;
+  device) ln -s /dev/null "\$ICHY_MODE_TITLE_STATE.tmp.\$\$" ;;
+esac
+exec bash "$D" execute --task t
+WRAP
+for kind in fifo device; do
+  st_special="$tmpd/st-$kind"
+  ICHY_MODE_TITLE_STATE="$st_special" \
+    bash "$tmpd/special-wrapper.sh" "$kind" >"$tmpd/o-$kind" 2>"$tmpd/e-$kind" &
+  special_pid=$!
+  i=0
+  while kill -0 "$special_pid" 2>/dev/null; do
+    if [[ "$i" -ge 600 ]]; then
+      # FIFO で止まっているのは TERM を無視するサブシェルなので、子も KILL する。
+      special_kids="$(pgrep -P "$special_pid" || true)"
+      kill -KILL "$special_pid" $special_kids 2>/dev/null || true
+      wait "$special_pid" 2>/dev/null || true
+      fail "a pre-created $kind at the temp path blocked the dispatch"
+    fi
+    sleep 0.05
+    i=$((i + 1))
+  done
+  ec=0
+  wait "$special_pid" || ec=$?
+  assert_status 0 "$ec" "a pre-created $kind must not stop the child"
+  assert_contains "$(cat "$tmpd/o-$kind")" "child summary line" "a pre-created $kind still runs the child"
+  assert_contains "$(cat "$tmpd/e-$kind")" "cannot write title state" "a pre-created $kind warns"
+  left="$tmpd/st-$kind.tmp.$special_pid"
+  case "$kind" in
+    fifo) [[ -p "$left" ]] || fail "the pre-created fifo was removed or moved" ;;
+    device) [[ -L "$left" && "$(readlink "$left")" == "/dev/null" ]] ||
+      fail "the pre-created device symlink was removed or moved" ;;
+  esac
+  [[ ! -e "$st_special" && ! -L "$st_special" ]] || fail "the state path must stay empty with a pre-created $kind"
+done
 
 # --- 既定パスは TMPDIR と親セッションで分かれる ----------
 sess_tmp="$tmpd/session-tmp"

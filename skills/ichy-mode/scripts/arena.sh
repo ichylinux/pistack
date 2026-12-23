@@ -204,7 +204,7 @@ candidate_entries() {
     while IFS= read -r p; do
       p="$(printf '%s' "$p" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
       [[ -n "$p" ]] || die "--pick has an empty entry"
-      printf '%s\n' "$list" | grep -qxF -- "$p" || die "--pick entry is not in the model list: $p"
+      grep -qxF -- "$p" <<<"$list" || die "--pick entry is not in the model list: $p"
       [[ "$seen" != *$'\n'"$p"$'\n'* ]] || die "--pick repeats an entry: $p"
       seen="$seen$p"$'\n'
       n=$((n + 1))
@@ -254,7 +254,7 @@ pick_judge() {
     while IFS= read -r e; do
       e="$(printf '%s' "$e" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
       [[ -n "$e" ]] || { echo "arena: --judge-from has an empty entry" >&2; return 1; }
-      printf '%s\n' "$all" | grep -qxF -- "$e" ||
+      grep -qxF -- "$e" <<<"$all" ||
         { echo "arena: --judge-from entry is not in the model list: $e" >&2; return 1; }
       list="$list$e"$'\n'
     done < <(printf '%s\n' "$from" | tr ',' '\n')

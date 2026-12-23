@@ -259,7 +259,7 @@ if [[ "$cmd" == "build" ]]; then
       ;;
   esac
 
-  if printf '%s\n' "$retro" | grep -q '^TARGET'$'\t'; then
+  if grep -q '^TARGET'$'\t' <<<"$retro"; then
     add_row retro "振り返り" "" ""
   fi
   if [[ -n "${retros//[[:space:]]/}" ]]; then

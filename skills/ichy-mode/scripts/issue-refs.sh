@@ -20,13 +20,15 @@
 #                                      or failed in any other way
 # Exit 1 when a number is not-found, else 0.
 #
-# record keeps the numbers in the ASK of the session (the one find-ask.sh gives
-# for in-progress, ready, or done) as one line of its 前提 section, whatever its
-# status is. The line replaces an earlier one; --none removes it. stdout is the
-# ASK path. Exit 1 when there is no such ASK or no 前提 section.
+# record keeps the numbers in the ASK of the session as one line of its 前提
+# section, whatever its status is. The ASK is the one with the highest number;
+# an abandoned one is used only when the session has no other. The line replaces
+# an earlier one; --none removes it from every ASK show reads. stdout is the ASK
+# path. Exit 1 when there is no such ASK or no 前提 section.
 #
-# show prints the recorded numbers, one #<n> per line. Nothing is printed when
-# there is no ASK or no line. Exit 1 when the line cannot be read.
+# show prints the recorded numbers, one #<n> per line, from the newest ASK that
+# has the line, so an ASK added later to the session does not hide them. Nothing
+# is printed when there is no ASK or no line. Exit 1 when the line cannot be read.
 #
 # subject prints the subject with " (refs #65)" or " (refs #65, #66)" at the end
 # of its first line. It is unchanged without numbers or when it already ends so.
@@ -37,6 +39,8 @@ set -euo pipefail
 
 here="${BASH_SOURCE[0]%/*}"
 label='- refs を付ける Issue:'
+ask_name_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-([0-9]+)-ASK\.md$'
+nl=$'\n'
 
 usage() {
   cat >&2 <<'USAGE'
@@ -106,7 +110,7 @@ cmd_check() {
       missing=1
     elif [[ "$rc" -eq 4 ]]; then
       printf '#%s\tunverified\tgh not logged in\n' "$n"
-    elif [[ "$rc" -eq 124 ]] || [[ "$rc" -eq 143 ]]; then
+    elif [[ "$rc" -eq 124 || "$rc" -eq 143 ]]; then # 143: BusyBox timeout
       printf '#%s\tunverified\tgh timed out\n' "$n"
     else
       printf '#%s\tunverified\t%s\n' "$n" "${out:-gh exit $rc}"
@@ -115,16 +119,49 @@ cmd_check() {
   return "$missing"
 }
 
-# find_ask (--slug <slug> | --title <title>): the path, or exit 1 when none
+# find_ask <status> (--slug <slug> | --title <title>): the path, or exit 1 when none
 find_ask() {
-  local row
-  row="$(bash "$here/../../ichy-ask/scripts/find-ask.sh" "$1" "$2" \
-    --status in-progress,ready,done 2>/dev/null)" || return $?
-  printf '%s\n' "${row##*$'\t'}"
+  bash "$here/../../ichy-ask/scripts/find-ask.sh" "$2" "$3" --status "$1" 2>/dev/null |
+    cut -f3-
+}
+
+# find_asks (--slug <slug> | --title <title>): the ASK paths of the session,
+# newest first, or exit 1 when none
+find_asks() {
+  local newest base slug f
+  if ! newest="$(find_ask in-progress,ready,done "$@")"; then
+    find_ask abandoned "$@"
+    return
+  fi
+  base="${newest##*/}"
+  [[ "$base" =~ $ask_name_re ]] || return 1
+  slug="${BASH_REMATCH[1]}"
+  for f in "${newest%/*}"/*-ASK.md; do
+    [[ "${f##*/}" =~ $ask_name_re && "${BASH_REMATCH[1]}" == "$slug" ]] || continue
+    ! is_abandoned "$f" || continue
+    printf '%d\t%s\n' "$((10#${BASH_REMATCH[2]}))" "$f"
+  done | sort -rn | cut -f2-
+}
+
+is_abandoned() {
+  awk '
+    NR > 1 && /^---\r?$/ { exit }
+    /^status:[ \t]*"?abandoned"?[ \t]*\r?$/ { found = 1; exit }
+    END { exit !found }
+  ' "$1"
+}
+
+# issue_line <ask>: the recorded line, empty when there is none
+issue_line() {
+  LABEL="$label" awk '
+    { sub(/\r$/, "") }
+    /^## / { in_sec = ($0 == "## 前提") }
+    in_sec && !found && index($0, ENVIRON["LABEL"]) == 1 { print; found = 1 }
+  ' "$1"
 }
 
 cmd_record() {
-  local by="" key="" none=0 ask line=""
+  local by="" key="" none=0 asks ask old line=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --slug | --title)
@@ -144,10 +181,23 @@ cmd_record() {
     ((${#numbers[@]} > 0)) || usage
     line="$label $(joined)"
   fi
-  if ! ask="$(find_ask "$by" "$key")"; then
+  if ! asks="$(find_asks "$by" "$key")"; then
     echo "issue-refs: no ASK for $key" >&2
     exit 1
   fi
+  ask="${asks%%"$nl"*}"
+  write_line "$ask" "$line"
+  if [[ "$none" -eq 1 ]]; then
+    while IFS= read -r old; do
+      [[ -z "$(issue_line "$old")" ]] || write_line "$old" ""
+    done <<<"$asks"
+  fi
+  printf '%s\n' "$ask"
+}
+
+# write_line <ask> <line>: replace the recorded line; an empty one removes it
+write_line() {
+  local ask="$1" line="$2"
   if [[ -L "$ask" ]]; then
     echo "issue-refs: refusing symlink: $ask" >&2
     exit 1
@@ -170,19 +220,18 @@ cmd_record() {
   ' "$ask" >"$tmp_ask"
   mv "$tmp_ask" "$ask"
   chmod 600 "$ask"
-  printf '%s\n' "$ask"
 }
 
 cmd_show() {
-  local ask line rest n rc=0
+  local asks ask line="" rest n rc=0
   [[ $# -eq 2 && "$1" == --slug && -n "$2" ]] || usage
-  ask="$(find_ask --slug "$2")" || rc=$?
+  asks="$(find_asks --slug "$2")" || rc=$?
   [[ "$rc" -ne 1 ]] || return 0
   [[ "$rc" -eq 0 ]] || exit "$rc"
-  line="$(LABEL="$label" awk '
-    /^## / { in_sec = ($0 == "## 前提") }
-    in_sec && index($0, ENVIRON["LABEL"]) == 1 { sub(/\r$/, ""); print; exit }
-  ' "$ask")"
+  while IFS= read -r ask; do
+    line="$(issue_line "$ask")"
+    [[ -z "$line" ]] || break
+  done <<<"$asks"
   [[ -n "$line" ]] || return 0
   rest="${line#"$label"}"
   rest="${rest# }"
@@ -208,7 +257,7 @@ cmd_subject() {
   done
   [[ -n "$subject" ]] || usage
   if ((${#numbers[@]} > 0)); then
-    first="${subject%%$'\n'*}"
+    first="${subject%%"$nl"*}"
     suffix=" (refs $(joined))"
     [[ "$first" == *"$suffix" ]] || subject="$first$suffix${subject#"$first"}"
   fi

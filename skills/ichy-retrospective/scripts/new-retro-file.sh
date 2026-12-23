@@ -315,7 +315,7 @@ retro_sources_intersect() { # <retro>
   local existing_source
   while IFS= read -r existing_source; do
     [[ -n "$existing_source" ]] || continue
-    if printf '%s' "$sources" | grep -qxF -- "$existing_source"; then
+    if grep -qxF -- "$existing_source" <<<"$sources"; then
       return 0
     fi
   done <<<"$(retro_frontmatter_field "$1" sources)"
@@ -696,14 +696,14 @@ if [[ -n "$slug_retros" && "$(printf '%s\n' "$slug_retros" | wc -l | tr -d ' ')"
     part_ids="$(retro_recorded_ids "$part")"
     while IFS= read -r one; do
       [[ -n "$one" ]] || continue
-      if ! printf '%s' "$merged_ids" | grep -qxF -- "$one"; then
+      if ! grep -qxF -- "$one" <<<"$merged_ids"; then
         merged_ids="$merged_ids$one"$'\n'
       fi
     done <<<"$part_ids"
     # 旧 RETRO の sources は和集合で残す。統合後も元のセッションを sources の交差で判定するため。
     while IFS= read -r one; do
       [[ -n "$one" ]] || continue
-      if ! printf '%s' "$merged_sources" | grep -qxF -- "$one"; then
+      if ! grep -qxF -- "$one" <<<"$merged_sources"; then
         merged_sources="$merged_sources$one"$'\n'
       fi
     done <<<"$(retro_frontmatter_field "$part" sources)"

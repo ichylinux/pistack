@@ -172,8 +172,8 @@ if [[ -n "$prev" ]]; then
   kept=""
   if [[ -n "$carried" && -n "$latest_must" && -n "$prev_ids" ]]; then
     while IFS=$'\t' read -r now was; do
-      printf '%s\n' "$latest_must" | grep -qxF "$now" || continue
-      printf '%s\n' "$prev_ids" | grep -qxF "$was" || continue
+      grep -qxF "$now" <<<"$latest_must" || continue
+      grep -qxF "$was" <<<"$prev_ids" || continue
       kept="${kept:+$kept,}$now<-$was"
     done <<<"$carried"
   fi
