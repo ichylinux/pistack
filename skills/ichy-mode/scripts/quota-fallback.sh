@@ -795,7 +795,7 @@ cmd_select() {
   strength_ok() { # <provider/model|inherit>
     [[ "$strength_on" -eq 1 ]] || return 0
     [[ "$1" != "inherit" ]] || return 0
-    printf '%s\n' "$strength_allowed" | grep -qxF -- "$1"
+    grep -qxF -- "$1" <<<"$strength_allowed"
   }
 
   # 0 for same or no label, 1 for weaker or stronger (labels were checked).
@@ -1003,7 +1003,7 @@ cmd_select() {
       sr_group=""
       while IFS= read -r one; do
         [[ -n "$one" && "$one" != "inherit" ]] || continue
-        printf '%s\n' "$sr_first" | grep -qxF -- "$one" && continue
+        grep -qxF -- "$one" <<<"$sr_first" && continue
         [[ "$(label_distance "$one")" == "$sr_d" ]] || continue
         sr_group="$sr_group$one"$'\n'
       done < <(printf '%s\n' "$sr_entries" | tr ',' '\n')

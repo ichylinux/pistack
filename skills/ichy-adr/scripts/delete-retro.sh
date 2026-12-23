@@ -215,7 +215,7 @@ process_one() {
     return 1
   fi
   for sk in $skipped; do
-    if ! printf '%s\n' "$ids" | grep -qxF -- "$sk"; then
+    if ! grep -qxF -- "$sk" <<<"$ids"; then
       echo "delete-retro: unknown skipped id: $sk" >&2
       echo "kept: $resolved"
       return 1

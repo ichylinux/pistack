@@ -52,6 +52,23 @@ out="$(bash "$LN" --request review-fix --start "$S/2026-12-01-foo-001-REVIEW.md"
 [[ "$out" == next=stop-no-progress$'\t'round=2$'\t'* ]] || fail "a renumbered carried finding stops ($out)"
 [[ "$out" == *"R-003<-R-001"* ]] || fail "the reason names the carried pair ($out)"
 
+# 指摘の ID がパイプの容量（64 KiB）を超えても、先頭の一致を見落とさない
+many() { # <name> <count> <state> [<prev-id of R-001>]
+  awk -v n="$2" -v st="$3" -v was="${4:-}" 'BEGIN {
+    printf "---\ntitle: \"t\"\nstatus: open\n---\n\n## 指摘事項\n\n"
+    for (i = 1; i <= n; i++) {
+      printf "### R-%03d [high] t\n- 場所: a.sh:1\n- 問題: x\n", i
+      if (i == 1 && was != "") printf "- 前回: %s\n", was
+      printf "- 状態: %s\n\n", st
+    }
+    printf "## 対応ログ\n"
+  }' >"$S/$1"
+}
+many 2026-12-01-many-001-REVIEW.md 30001 fixed
+many 2026-12-01-many-002-REVIEW.md 30000 open R-001
+out="$(bash "$LN" --request implement --start "$S/2026-12-01-many-001-REVIEW.md" --latest "$S/2026-12-01-many-002-REVIEW.md")"
+[[ "$out" == next=stop-no-progress$'\t'*"R-001<-R-001"* ]] || fail "a carried finding in a long list stops ($out)"
+
 # must-fix の数が減らない → stop-no-progress
 report 2026-12-01-foo-002-REVIEW.md "R-001 high open" "R-002 medium open"
 out="$(next_of --request implement --start "$S/2026-12-01-foo-001-REVIEW.md" --latest "$S/2026-12-01-foo-002-REVIEW.md")"

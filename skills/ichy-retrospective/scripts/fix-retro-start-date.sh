@@ -338,7 +338,7 @@ undistilled_report() { # sets undist_n / undist_dates
       if [[ ! "$sd" > "$d" ]]; then st="$sd"; fi
     done <<<"$starts"
     [[ -n "$st" ]] || st="$(printf '%s\n' "$starts" | sed -n '1p')"
-    if ! printf '%s\n' "$all_recorded" | grep -qxF -- "$st"; then
+    if ! grep -qxF -- "$st" <<<"$all_recorded"; then
       undist_n=$((undist_n + 1))
       undist_dates="$undist_dates$d"$'\n'
     fi

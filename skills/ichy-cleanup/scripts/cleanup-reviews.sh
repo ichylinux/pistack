@@ -243,7 +243,7 @@ fi
 # --slug が無ければすべての slug、あれば指定した slug だけを対象にする。
 slug_selected() { # <slug>
   ((slug_filter_set == 0)) && return 0
-  printf '%s' "$slug_filter" | grep -qxF -- "$1"
+  grep -qxF -- "$1" <<<"$slug_filter"
 }
 
 files=()
@@ -286,7 +286,7 @@ for a in "$dir"/*-ASK.md "$dir"/*-ARENA.md; do
     continue
   fi
   slug_selected "$ask_slug" || continue
-  if printf '%s' "$session_slugs" | grep -qxF -- "$ask_slug"; then
+  if grep -qxF -- "$ask_slug" <<<"$session_slugs"; then
     asks+=("$a")
     ask_slugs+=("$ask_slug")
     continue
@@ -295,7 +295,7 @@ for a in "$dir"/*-ASK.md "$dir"/*-ARENA.md; do
   [[ "${BASH_REMATCH[2]}" == "ASK" ]] || continue
   ask_only_files+=("$a")
   ask_only_file_slugs+=("$ask_slug")
-  if ! printf '%s' "$ask_only_slugs" | grep -qxF -- "$ask_slug"; then
+  if ! grep -qxF -- "$ask_slug" <<<"$ask_only_slugs"; then
     ask_only_slugs="$ask_only_slugs$ask_slug"$'\n'
   fi
 done
@@ -465,7 +465,7 @@ session_retro_matches() { # <slug>
   if [[ -z "$start" || -z "$retro_index" ]]; then
     return 1
   fi
-  if printf '%s' "$retro_index" | grep -qxF -- "${slug}"$'\t'"${start}"; then
+  if grep -qxF -- "${slug}"$'\t'"${start}" <<<"$retro_index"; then
     return 0
   fi
   return 1
@@ -539,7 +539,7 @@ retro_gate() { # <slug>
   done <<<"$retro_index"
   [[ -n "$min" ]] || return 0
   RETRO_REASON="RETRO date mismatch (retro=$min session=$start); run fix-retro-start-date.sh"
-  if ! printf '%s' "$mismatch_slugs" | grep -qxF -- "$slug"; then
+  if ! grep -qxF -- "$slug" <<<"$mismatch_slugs"; then
     mismatch_slugs="$mismatch_slugs$slug"$'\n'
     mismatch_info="$mismatch_info$slug"$'\t'"$min"$'\t'"$start"$'\t'"$SLUG_START_FILE"$'\n'
   fi

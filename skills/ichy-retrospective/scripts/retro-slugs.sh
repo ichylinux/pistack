@@ -80,7 +80,7 @@ while IFS= read -r line || [[ -n "$line" ]]; do
     echo "retro-slugs: slug mismatch: $path (${got:-none} != $slug)" >&2
     continue
   fi
-  if printf '%s' "$printed" | grep -qxF -- "$slug"; then
+  if grep -qxF -- "$slug" <<<"$printed"; then
     continue
   fi
   printed="$printed$slug"$'\n'
