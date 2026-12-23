@@ -118,13 +118,14 @@ supersedes: []
 - 途中の実装（35be2fe）との突き合わせで直したこと:
   - FR-005: `abandoned` の ASK に `record` できなかった。ほかに ASK が無いときは書けるようにした。
   - FR-006: 同じ slug に ASK が増えると、前の ASK に記録した番号が黙って読めなくなった。行のある最新の ASK から読む。`--none` は読む対象の ASK すべてから行を消す。CRLF の ASK の行も読む。
+  - AC-003 / NFR-001: BusyBox の `timeout` は打ち切りを 143 で返すため、理由が `gh exit 143` になっていた。`gh timed out` と出す。35be2fe から CI の verify-bash32 が失敗していた原因である。
   - AC-010: README の日英に、確かめられないときの扱いと、番号が再開時に残ることを足した。
 - 検証コマンドと結果:
   - `bash test/ichy-mode/test-issue-refs.sh`: OK（足したケースは 35be2fe のスクリプトでは失敗する）
   - `bash test/ichy-mode/test-session-commit.sh`、`bash test/ichy-mode/test-session-cleanup.sh`: OK
   - `./scripts/verify.sh`: exit 0（all checks passed）
+  - CI（コミット 597baf9）: verify と verify-bash32（`./scripts/verify-bash32.sh`、bash 3.2.57）が成功。手元では Docker デーモンが動かず実行していない。
 - 残課題:
-  - 未確認: bash 3.2 での実行。この環境では Docker デーモンが動かず、`./scripts/verify-bash32.sh` を実行できない。構文は 3.2 の範囲で書いた。
   - 未確認: 実際の GitHub での `found` / `not-found`。この環境の `gh` は GraphQL が 403 になる。`check` は `unverified` / exit 0 を返した。
 
 ## 10. 変更履歴
