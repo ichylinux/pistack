@@ -178,6 +178,66 @@ want="$(printf '%s\n' '.pistack/retrospecives/2026-12-01-sess-RETRO.md' 'src/b.t
 [[ "$(head_files "$w")" == "$want" ]] || fail "judged safety files: [$(head_files "$w")]"
 has_line $'out\t.pistack/tmp/task.md' "judged safety lists uncommitted pistack out"
 
+# ステージ済みの削除と改名元の削除も、対象のパスならコミットする。範囲外の削除は index に残す
+head_status() {
+  git -C "$1" -c core.quotePath=false show --no-renames --name-status --format= HEAD
+}
+w="$tmpd/removed"
+new_repo "$w"
+cat >"$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md" <<'MD'
+## 9. 実装メモ
+
+- 変更ファイル: `src/a.ts`、`src/b.ts`、`src/b2.ts`、`src/c.ts`、`app/[id]/page.tsx`
+MD
+git -C "$w" rm -q -- src/a.ts
+git -C "$w" mv src/b.ts src/b2.ts
+rm -f "$w/src/c.ts"
+git -C "$w" --literal-pathspecs rm -q -- 'app/[id]/page.tsx'
+git -C "$w" rm -q -- app/i/page.tsx other.txt
+(cd "$w" && bash "$SS" --slug sess) >"$tmpd/scope-removed"
+rm -f "$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md"
+run_sc "$w" --scope "$tmpd/scope-removed" --subject 'fix(x): 削除'
+[[ "$CODE" -eq 0 ]] || fail "removal exit $CODE ($(cat "$ERR_FILE"))"
+want="$(printf 'D\tapp/[id]/page.tsx\nD\tsrc/a.ts\nD\tsrc/b.ts\nA\tsrc/b2.ts\nD\tsrc/c.ts')"
+[[ "$(head_status "$w")" == "$want" ]] || fail "removal commit: [$(head_status "$w")]"
+has_line $'out\tapp/i/page.tsx' "removal"
+has_line $'out\tother.txt' "removal"
+[[ "$(git -C "$w" diff --cached --name-status)" == "$(printf 'D\tapp/i/page.tsx\nD\tother.txt')" ]] ||
+  fail "the outside removals stay staged: [$(git -C "$w" diff --cached --name-status)]"
+
+# 対象がステージ済みの削除だけのときも、ほかの未コミットの変更をステージしない
+w="$tmpd/removed-only"
+new_repo "$w"
+git -C "$w" rm -q -- src/a.ts
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'new\n' >"$w/src/new.ts"
+printf 'in\tsrc/a.ts\nout\tsrc/b.ts\nout\tsrc/new.ts\n' >"$tmpd/scope-removed-only"
+run_sc "$w" --scope "$tmpd/scope-removed-only" --subject 'fix(x): 削除だけ'
+[[ "$CODE" -eq 0 ]] || fail "removal only exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'D\tsrc/a.ts' ]] || fail "removal only commit: [$(head_status "$w")]"
+[[ -z "$(git -C "$w" diff --cached --name-only)" ]] || fail "removal only must not stage other changes"
+[[ "$(git -C "$w" status --porcelain=v1)" == $' M src/b.ts\n?? src/new.ts' ]] ||
+  fail "removal only leaves the other changes: [$(git -C "$w" status --porcelain=v1)]"
+
+# HEAD にも無いパスは対象にしない
+head_before="$(git -C "$w" rev-parse HEAD)"
+printf 'in\tsrc/gone.ts\n' >"$tmpd/scope-gone"
+run_sc "$w" --scope "$tmpd/scope-gone" --subject 'fix(x): 無い'
+[[ "$CODE" -eq 0 ]] || fail "gone path exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-diff' "gone path"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "gone path must not commit"
+
+# 改名元が範囲外なら、改名先だけをコミットし、改名元の削除は index に残す
+w="$tmpd/rename-out"
+new_repo "$w"
+git -C "$w" mv src/b.ts src/b2.ts
+printf 'in\tsrc/b2.ts\nout\tsrc/b.ts\n' >"$tmpd/scope-rename-out"
+run_sc "$w" --scope "$tmpd/scope-rename-out" --subject 'fix(x): 改名先'
+[[ "$CODE" -eq 0 ]] || fail "rename out exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'A\tsrc/b2.ts' ]] || fail "rename out commit: [$(head_status "$w")]"
+has_line $'out\tsrc/b.ts' "rename out"
+[[ "$(git -C "$w" diff --cached --name-status)" == $'D\tsrc/b.ts' ]] || fail "rename out stays staged"
+
 # コミットの失敗（フック）は exit 1 で、成功の行を出さない
 w="$tmpd/hook"
 new_repo "$w"

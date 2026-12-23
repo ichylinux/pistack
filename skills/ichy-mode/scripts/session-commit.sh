@@ -18,7 +18,9 @@
 # an outside path is not under .pistack/, nothing is staged or committed.
 # Otherwise the targets are staged and committed with --literal-pathspecs, so a
 # path with [ * ? is not a pattern; other staged changes stay staged and out of
-# the commit.
+# the commit. A target whose removal is already staged (git rm, the old side of
+# git mv) is committed as a removal; a target that is in neither the work tree,
+# the index, nor HEAD is skipped.
 #
 # --issue names a GitHub issue (65 or #65; issue-refs.sh show gives the recorded
 # ones). When the commit changes a path outside .pistack/, the subject gets
@@ -153,21 +155,27 @@ if ((${#impl[@]} == 0 && foreign == 1)); then
 fi
 
 targets=()
+present=() # the targets git add can match; a staged removal is in HEAD only
 changes=() # the targets outside .pistack/; a path of impl may be left out of the commit
 for p in "${impl[@]+"${impl[@]}"}" "${added[@]+"${added[@]}"}"; do
   contains "$p" "${targets[@]+"${targets[@]}"}" && continue
   if [[ -e "$top/$p" || -L "$top/$p" ]] ||
     [[ -n "$(git --literal-pathspecs -C "$top" ls-files -- "$p")" ]]; then
-    targets+=("$p")
-    [[ "$p" =~ $pistack_re ]] || changes+=("$p")
+    present+=("$p")
+  elif [[ -z "$(git --literal-pathspecs -C "$top" diff --cached --name-only -- "$p")" ]]; then
+    continue
   fi
+  targets+=("$p")
+  [[ "$p" =~ $pistack_re ]] || changes+=("$p")
 done
 if ((${#targets[@]} == 0)); then
   printf 'commit=none\treason=no-diff\n'
   exit 0
 fi
 
-if ! msg="$(git --literal-pathspecs -C "$top" add -A -- "${targets[@]}" 2>&1)"; then
+# Without a pathspec, git add -A would stage the whole work tree.
+if ((${#present[@]} > 0)) &&
+  ! msg="$(git --literal-pathspecs -C "$top" add -A -- "${present[@]}" 2>&1)"; then
   echo "session-commit: $(one_line "$msg")" >&2
   exit 1
 fi

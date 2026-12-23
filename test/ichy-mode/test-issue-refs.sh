@@ -226,19 +226,29 @@ run bash "$SC" --scope "$tmpd/scope" --subject 'feat(x): 番号なし'
 [[ "$CODE" -eq 0 && "$(git log -1 --format=%s)" == 'feat(x): 番号なし' ]] ||
   fail "without --issue the subject must not change: $(git log -1 --format=%s)"
 
-# 件名の refs は、コミットに入った変更だけで決まる。git rm 済みの削除が入らないコミットには付けない
+# 件名の refs は、コミットに入った変更だけで決まる。git rm だけの変更も実装の変更なので付ける
+committed_paths() { git -c core.quotePath=false show --format= --name-only HEAD; }
+printf 'b\n' >src/b.ts
+git add -- src/b.ts
+git commit -qm b
 git rm -q src/a.ts
 printf 'retro3\n' >>"$retro"
 run bash "$SC" --scope "$tmpd/scope" --subject 'fix(x): a を削除' --issue 65 --add "$retro"
 [[ "$CODE" -eq 0 ]] || fail "session-commit with a staged removal: exit $CODE ($(cat "$tmpd/err"))"
-committed="$(git -c core.quotePath=false show --format= --name-only HEAD)"
-grep -qxF -- "$retro" <<<"$committed" || fail "the RETRO must be in the commit: $committed"
-want='fix(x): a を削除'
-if grep -qv '^\.pistack/' <<<"$committed"; then
-  want="$want (refs #65)"
-fi
-[[ "$(git log -1 --format=%s)" == "$want" ]] ||
-  fail "refs must follow the committed paths: [$(git log -1 --format=%s)], want [$want]"
+[[ "$(committed_paths)" == "$retro"$'\n'src/a.ts ]] ||
+  fail "the RETRO and the removal must be in the commit: $(committed_paths)"
+[[ "$(git log -1 --format=%s)" == 'fix(x): a を削除 (refs #65)' ]] ||
+  fail "a removal must have the refs: $(git log -1 --format=%s)"
+
+# 控えの in に実装のパスがあり、範囲外の削除がステージ済みでも、コミットに実装の変更が入らなければ付けない
+printf 'in\tsrc/a.ts\nout\tsrc/b.ts\n' >"$tmpd/scope"
+git rm -q src/b.ts
+printf 'retro4\n' >>"$retro"
+run bash "$SC" --scope "$tmpd/scope" --subject 'docs(x): 削除のあと' --issue 65 --add "$retro"
+[[ "$CODE" -eq 0 ]] || fail "session-commit after the removal: exit $CODE ($(cat "$tmpd/err"))"
+[[ "$(committed_paths)" == "$retro" ]] || fail "only the RETRO must be in the commit: $(committed_paths)"
+[[ "$(git log -1 --format=%s)" == 'docs(x): 削除のあと' ]] ||
+  fail "refs must follow the committed paths: $(git log -1 --format=%s)"
 
 # --- 文書の契約 ---
 cd "$ROOT"
