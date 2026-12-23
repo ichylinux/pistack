@@ -205,7 +205,7 @@
 | pistack タイトル拡張 | [ADR-013](title.md#adr-013-モデルは保存せず、描画のたびに-ctx-から読む) | モデルは保存せず、描画のたびに ctx から読む | accepted | title.md |
 | pistack タイトル拡張 | [ADR-014](title.md#adr-014-タイトルの-sanitize-は-c0-と-del-を落とし、c1-と双方向制御は落とさない) | タイトルの sanitize は C0 と DEL を落とし、C1 と双方向制御は落とさない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-015](title.md#adr-015-スキル付きタイトルの先頭に-●（実行中）-✓（入力待ち）を置く) | スキル付きタイトルの先頭に ●（実行中）/ ✓（入力待ち）を置く | accepted | title.md |
-| pistack タイトル拡張 | [ADR-016](title.md#adr-016-完了と入力待ちは分けず、settled-は一律-✓-にする) | 完了と入力待ちは分けず、settled は一律 ✓ にする | accepted | title.md |
+| pistack タイトル拡張 | [ADR-016](title.md#adr-016-完了と入力待ちは分けず、settled-は一律-✓-にする) | 完了と入力待ちは分けず、settled は一律 ✓ にする | superseded | title.md |
 | pistack タイトル拡張 | [ADR-017](title.md#adr-017-通知・ベル・osc-を足さず、タイトルだけで知らせる) | 通知・ベル・OSC を足さず、タイトルだけで知らせる | accepted | title.md |
 | pistack タイトル拡張 | [ADR-020](title.md#adr-020-終了時は「pi-起動前のタイトル」へ戻す（端末のタイトルスタックを-push--pop-する）) | 終了時は「pi 起動前のタイトル」へ戻す（端末のタイトルスタックを push / pop する） | accepted | title.md |
 | pistack タイトル拡張 | [ADR-021](title.md#adr-021-タイトルスタック非対応の端末では何もしない) | タイトルスタック非対応の端末では何もしない | accepted | title.md |
@@ -216,6 +216,11 @@
 | pistack タイトル拡張 | [ADR-027](title.md#adr-027-接頭辞はホストを問わず-cc、形式は-pi-と同じ) | 接頭辞はホストを問わず `CC`、形式は pi と同じ | accepted | title.md |
 | pistack タイトル拡張 | [ADR-028](title.md#adr-028-サブエージェント実行中は、そのスキル名とモデルを-overlay-で出す) | サブエージェント実行中は、そのスキル名とモデルを overlay で出す | accepted | title.md |
 | pistack タイトル拡張 | [ADR-029](title.md#adr-029-依存は-node-だけにし、配布は-linksh-の経路に乗せる) | 依存は node だけにし、配布は link.sh の経路に乗せる | accepted | title.md |
+| pistack タイトル拡張 | [ADR-030](title.md#adr-030-質問待ちは-、完了は-✓-と分ける) | 質問待ちは `?`、完了は `✓` と分ける | accepted | title.md |
+| pistack タイトル拡張 | [ADR-031](title.md#adr-031-質問で終わったかは最後の応答の本文で判定し、ichy-mode-の質問の終え方を固定する) | 質問で終わったかは最後の応答の本文で判定し、ichy-mode の質問の終え方を固定する | accepted | title.md |
+| pistack タイトル拡張 | [ADR-032](title.md#adr-032-シェルだけが裏に残る質問は-、ほかの裏のタスクが残る-stop-は-●-にする) | シェルだけが裏に残る質問は `?`、ほかの裏のタスクが残る Stop は `●` にする | accepted | title.md |
+| pistack タイトル拡張 | [ADR-033](title.md#adr-033-cursor-の許可確認と質問ダイアログは検知しない) | Cursor の許可確認と質問ダイアログは検知しない | accepted | title.md |
+| pistack タイトル拡張 | [ADR-034](title.md#adr-034-質問の判定は-hook-と-pi-拡張に1つずつ置き、共通のケースで一致を保つ) | 質問の判定は hook と pi 拡張に1つずつ置き、共通のケースで一致を保つ | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | accepted | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |

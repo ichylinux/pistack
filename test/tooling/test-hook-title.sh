@@ -541,6 +541,204 @@ done
 [[ -f "$state14" && ! -L "$state14" ]] || fail "state file was not written as a regular file"
 node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' "$state14" || fail "state file is not JSON"
 
+# --- 質問待ち（?）---------------------------------------------------------
+
+# step <session> <event> <extra> <mark> <label> : 1イベントを渡し、ichy-fix のタイトルの記号を見る
+step() {
+  reset_out
+  run_hook "$(claude "$1" "$2" "$3")"
+  expect_out "$(title "$4 CC - proj · ichy-fix")" "$5"
+}
+# silent <session> <event> <extra> <label> : 何も書かず、状態ファイルも変えない
+silent() {
+  local file="$TMPDIR/pistack-hook-title-claude-$1" before
+  before="$(cat "$file")"
+  reset_out
+  run_hook "$(claude "$1" "$2" "$3")"
+  expect_out "" "$4"
+  [[ "$(cat "$file")" == "$before" ]] || fail "$4: state changed"
+}
+begin() { run_hook "$(claude "$1" UserPromptSubmit '"prompt":"/ichy-fix"')"; }
+waits_of() { # <session>
+  node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).waits.length)' "$TMPDIR/pistack-hook-title-claude-$1"
+}
+ASKS='"last_assistant_message":"変更しました。\n\nコミットもしますか？"'
+REPORTS='"last_assistant_message":"実装しました。テストは全件 pass です。"'
+BG='"background_tasks":[{"id":"x1","type":"subagent","status":"running"}]'
+SHELL_BG='"background_tasks":[{"id":"x2","type":"shell","status":"running"}]'
+MIXED_BG='"background_tasks":[{"id":"x2","type":"shell","status":"running"},{"id":"x1","type":"subagent","status":"running"}]'
+LS='"tool_name":"Bash","tool_input":{"command":"ls secret-dir"}'
+CAT='"tool_name":"Bash","tool_input":{"command":"cat x"}'
+
+# 質問で終わったターンは ?、報告と本文の無い Stop は ✓。次のプロンプトで ● に戻る
+begin q1
+step q1 Stop "$ASKS" "?" "Stop with a question"
+step q1 UserPromptSubmit '"prompt":"1"' "●" "answering resumes"
+step q1 Stop "$REPORTS" "✓" "Stop with a report"
+step q1 Stop '"stop_hook_active":false' "✓" "Stop without a message"
+step q1 Stop "$ASKS,$BG" "●" "a question with a child left keeps running"
+step q1 Stop "$ASKS,$MIXED_BG" "●" "a question with a child and a shell left keeps running"
+step q1 Stop "$REPORTS,$SHELL_BG" "●" "a report with a shell left keeps running"
+step q1 Stop "$ASKS,$SHELL_BG" "?" "a question with only a shell left waits"
+step q1 UserPromptSubmit '"prompt":"1"' "●" "answering resumes with a shell left"
+# ichy-mode の報告は、写した依頼が疑問文でも完了である
+step q1 Stop '"last_assistant_message":"## ichy-mode\n- 依頼: この指摘は直せますか？\n- 次: なし"' "✓" "a report that quotes a question"
+
+# 許可確認。許可は PostToolUse、失敗と理由付きの拒否は PostToolBatch で終わる
+begin q2
+step q2 PermissionRequest "$LS" "?" "permission request"
+grep -qF 'secret-dir' "$TMPDIR/pistack-hook-title-claude-q2" && fail "the state file has the command"
+step q2 PostToolUse "$LS" "●" "allowed tool finished"
+step q2 PermissionRequest "$LS" "?" "second permission request"
+step q2 PostToolBatch '' "●" "batch ends the wait"
+for tool in AskUserQuestion ExitPlanMode; do
+  step q2 PermissionRequest "\"tool_name\":\"$tool\",\"tool_input\":{\"q\":1}" "?" "$tool dialog"
+  step q2 PostToolUse "\"tool_name\":\"$tool\",\"tool_input\":{\"q\":1,\"answers\":{\"a\":\"b\"}}" "●" "$tool answered"
+done
+# 同じ入力の待ちは件数で数える
+step q2 PermissionRequest "$LS" "?" "same input, first"
+step q2 PermissionRequest "$LS" "?" "same input, second"
+step q2 PostToolUse "$LS" "?" "same input, one left"
+step q2 PostToolUse "$LS" "●" "same input, none left"
+
+# 子の中のモデルは、親の表示を変えない
+step q2 PermissionRequest "$LS,\"agent_id\":\"A\",\"model\":\"child-model\",\"effort\":{\"level\":\"max\"}" "?" "child permission keeps the parent model"
+step q2 PostToolBatch '"agent_id":"A","model":"child-model"' "●" "child batch keeps the parent model"
+
+# ほかのツールとほかのエージェントのイベントでは消えない
+begin q3
+step q3 PermissionRequest "$LS" "?" "parent wait"
+step q3 PreToolUse "$CAT" "?" "another tool starts"
+step q3 PostToolUse '"tool_name":"Read","tool_input":{"file_path":"/x"}' "?" "another tool finished"
+step q3 PostToolUse "$CAT" "?" "another command finished"
+step q3 PostToolUse "$LS,\"agent_id\":\"A\"" "?" "same command of another agent"
+step q3 PostToolBatch '"agent_id":"A"' "?" "batch of another agent"
+step q3 PostToolBatch '' "●" "own batch"
+
+# 2つの子が待つ
+step q3 PermissionRequest "$LS,\"agent_id\":\"A\"" "?" "child A waits"
+step q3 PermissionRequest "$LS,\"agent_id\":\"B\"" "?" "child B waits"
+step q3 PostToolUse "$LS,\"agent_id\":\"A\"" "?" "child A allowed"
+step q3 PostToolBatch '"agent_id":"A"' "?" "child A batch"
+step q3 PostToolBatch '"agent_id":"B"' "●" "child B batch"
+
+# 裏の子の待ちは、親のターンが進んでも残り、その子の終了で消える
+begin q4
+step q4 Stop "$REPORTS,$BG" "●" "background child left"
+step q4 PermissionRequest "$LS,\"agent_id\":\"A\"" "?" "background child waits"
+step q4 UserPromptSubmit '"prompt":"<task-notification>x</task-notification>"' "?" "parent prompt keeps the child wait"
+step q4 Stop "$REPORTS,$BG" "?" "parent Stop keeps the child wait"
+step q4 SubagentStop '"agent_id":"internal","agent_type":""' "?" "internal agent stop keeps the child wait"
+step q4 SubagentStop '"agent_id":"A","agent_type":"x"' "●" "child stop clears its wait"
+
+# 子の表示中は本体を変えず、記号だけ変える
+begin q5
+run_hook "$(claude q5 PreToolUse '"tool_name":"Agent","tool_use_id":"o1","tool_input":{"subagent_type":"ichy-execute","model":"sonnet"}')"
+reset_out
+run_hook "$(claude q5 PermissionRequest "$LS,\"agent_id\":\"A\"")"
+expect_out "$(title "? CC - proj · ichy-execute sonnet")" "overlay with a wait"
+reset_out
+run_hook "$(claude q5 PostToolBatch '"agent_id":"A"')"
+expect_out "$(title "● CC - proj · ichy-execute sonnet")" "overlay after the wait"
+# 拒否では、裏でない子の表示も消える
+run_hook "$(claude q5 PermissionRequest "$LS,\"agent_id\":\"A\"")"
+step q5 Interrupt '"source":"user","reason":"permission_denied"' "✓" "denied permission drops the overlay"
+
+# 拒否と中断
+begin q6
+silent q6 Interrupt '"source":"user","reason":"stop"' "interrupt without a wait"
+step q6 PermissionRequest "$LS" "?" "wait before a denial"
+step q6 Interrupt '"source":"user","reason":"permission_denied"' "✓" "denied permission"
+silent q6 Interrupt '"source":"user","reason":"stop"' "interrupt after a denial"
+
+# MCP の入力要求
+begin q7
+step q7 Elicitation '"mcp_server_name":"srv"' "?" "elicitation"
+step q7 ElicitationResult '"mcp_server_name":"other","action":"accept"' "?" "result of another server"
+step q7 ElicitationResult '"mcp_server_name":"srv","action":"cancel"' "●" "elicitation result"
+
+# 通知だけが来る許可確認。ほかの待ちがあるときは増やさない
+step q7 Notification '"notification_type":"permission_prompt"' "?" "permission notification"
+step q7 PostToolUse "$CAT" "●" "tool after the notification"
+step q7 PermissionRequest "$LS" "?" "wait before its notification"
+silent q7 Notification '"notification_type":"permission_prompt"' "notification of a known wait"
+step q7 PostToolUse "$LS" "●" "known wait ends"
+for kind in idle_prompt elicitation_dialog agent_needs_input; do
+  silent q7 Notification "\"notification_type\":\"$kind\"" "notification $kind"
+done
+silent q7 Notification '' "notification without a type"
+
+# 裏のタスクが無い Stop と新しいセッションは待ちをすべて消す。期限切れの待ちは無視する
+begin q8
+step q8 PermissionRequest "$LS,\"agent_id\":\"A\"" "?" "leftover wait"
+step q8 Stop "$REPORTS,\"background_tasks\":[]" "✓" "Stop clears all waits"
+[[ "$(waits_of q8)" == "0" ]] || fail "Stop left waits"
+step q8 PermissionRequest "$LS" "?" "wait to expire"
+state_q8="$TMPDIR/pistack-hook-title-claude-q8"
+node -e '
+  const fs = require("fs");
+  const st = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+  st.waits[0].expires = Date.now() - 1000;
+  fs.writeFileSync(process.argv[1], JSON.stringify(st));
+' "$state_q8"
+step q8 PreToolUse "$CAT" "●" "expired wait ignored"
+step q8 PermissionRequest "$LS" "?" "wait before a compact"
+step q8 SessionStart '"source":"compact"' "?" "compact keeps the wait"
+step q8 SessionStart '"source":"clear"' "✓" "clear drops the wait"
+
+# 新しい欄が無い旧版の状態と、型の合わない値
+state_q9="$TMPDIR/pistack-hook-title-claude-q9"
+printf '%s' '{"active":"ichy-fix","running":false,"model":"m","effort":"","overlays":[]}' >"$state_q9"
+reset_out
+run_hook "$(claude q9 PreToolUse "$CAT")"
+expect_out "$(title "● CC - proj · ichy-fix anthropic/m")" "old state file"
+printf '%s' '{"active":"ichy-fix","running":true,"asked":"yes","waits":[null,1,{"kind":"tool"},{"agent":"","kind":"bad","name":"","input":"","expires":9e15}]}' >"$state_q9"
+step q9 SubagentStop '' "●" "malformed waits ignored"
+printf '%s' '{"active":"ichy-fix","running":false,"asked":"yes","waits":"x"}' >"$state_q9"
+step q9 SubagentStop '' "✓" "malformed asked ignored"
+
+# Cursor は応答と stop の順序が決まらない。どちらが先でも同じ結果にする
+cstep() { # <event> <extra> <mark> <label>
+  reset_out
+  run_hook "$(cursor "$1" "$2")"
+  expect_out "$(title "$3 CC - proj · ichy-review cursor/gpt-5")" "$4"
+}
+CASK='"text":"どちらにしますか。"'
+CREPORT='"text":"実装しました。"'
+cstep beforeSubmitPrompt '"prompt":"/ichy-review"' "●" "cursor prompt before a question"
+cstep afterAgentResponse "$CASK" "●" "cursor question while running"
+cstep stop '"status":"completed"' "?" "cursor response then stop"
+cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor answer"
+cstep stop '"status":"completed"' "✓" "cursor stop first"
+cstep afterAgentResponse "$CASK" "?" "cursor response after stop"
+cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor second answer"
+cstep afterAgentResponse "$CREPORT" "●" "cursor report while running"
+cstep stop '"status":"completed"' "✓" "cursor report then stop"
+cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor third prompt"
+cstep stop '"status":"completed"' "✓" "cursor stop before a report"
+cstep afterAgentResponse "$CREPORT" "✓" "cursor report after stop"
+for status in aborted error; do
+  cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor prompt before $status"
+  cstep afterAgentResponse "$CASK" "●" "cursor question before $status"
+  cstep stop "\"status\":\"$status\"" "✓" "cursor $status is not a question"
+done
+
+# pi がホストのときは、追加したイベントでも何もしない
+for event in PermissionRequest PostToolBatch Notification Elicitation ElicitationResult Interrupt afterAgentResponse; do
+  reset_out
+  PI_CODING_AGENT=true run_hook "$(claude q10 "$event" "$LS,\"notification_type\":\"permission_prompt\"")"
+  expect_out "" "$event under pi"
+done
+for state_pi in "$TMPDIR"/pistack-hook-title-*-q10; do
+  [[ ! -e "$state_pi" ]] || fail "a state file was written under pi: $state_pi"
+done
+
+# スキルがまだ出ていないセッションでは書かない
+reset_out
+run_hook "$(claude q11 PermissionRequest "$LS")"
+run_hook "$(claude q11 Stop "$ASKS")"
+expect_out "" "no skill, no question mark"
+
 # リポジトリ外にコピーされた hook は何もしない
 cp "$HOOK" "$tmp/copied.mjs"
 reset_out

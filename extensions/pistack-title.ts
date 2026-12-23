@@ -9,7 +9,9 @@
  *   ● π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
  *                                     （実行中。モデルは ctx から組む）
  *   ✓ π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
- *                                     （入力待ち。完了も同じ記号。スキル名とモデルは残す）
+ *                                     （完了。スキル名とモデルは残す）
+ *   ? π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
+ *                                     （質問待ち。質問で終わったターンと、拡張のダイアログの表示中）
  *
  * 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。次のどちらかで
  * 「実行中」とみなす。
@@ -18,7 +20,7 @@
  *   - モデルがそのスキルの `SKILL.md` を読み終えたとき（`tool_result`。read が
  *     失敗した場合は出さない）
  * エージェントが落ち着いても（`agent_settled`）スキル名とモデルは戻さない。
- * 先頭の記号だけ `●` から `✓` に変える。通知もベルも出さない。別の
+ * 先頭の記号だけ `●` から `✓`（質問で終わったターンなら `?`）に変える。通知もベルも出さない。別の
  * pistack スキルが始まったときだけ名前を差し替え、それ以外は run 開始ごとに
  * 同じ名前を `●` で書き直す。モデルは `ctx.model`（provider / id）と
  * `ctx.thinkingLevel` から `<provider>/<model> <effort>` に組む。model が
@@ -28,6 +30,9 @@
  * 書き直す。
  *
  * 既知の制約:
+ *   - 質問で終わったかは、最後の応答の末尾の文からの近似である（`asksUser`）。
+ *   - ダイアログは `ctx.ui` を通るものだけ `?` になる。pi 本体の画面（起動時の信頼確認など）は
+ *     検知できない。`custom` は待ち時間の表示にも使われるが、区別できないので `?` にする。
  *   - 「実行中」はスキルの利用意図ではなく、`/skill:` 起動と `SKILL.md` の read で
  *     判定する近似。モデルが説明のために `SKILL.md` を読んだだけでも出て、そのまま
  *     残る（別の pistack スキルが始まるか、`/reload` / セッション切替で拡張が作り直されるまで）。
@@ -45,7 +50,7 @@
  *   - ichy-mode が起動する子 pi は `--mode text`（UI なし）なのでタイトルを触らない。
  *     親は、状態ファイルがある間だけ子のスキル名とモデルを `●` 付きで出し、ファイルが消えたら
  *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
- *     親がまだ run 中なら `●`、落ち着いたあとなら `✓`。子の名前は残さない。
+ *     親がまだ run 中なら `●`、落ち着いたあとなら `✓` か `?`。子の名前は残さない。
  *   - ただし子 pi が cursor / claude-code provider を使うと、その provider が起動する
  *     ローカルのエージェント実行環境で hooks が走り、`hooks/pistack-title.mjs` が
  *     `● CC - <dir> · <skill> cursor/<model>` を同じ端末へ書いてしまう（実測）。
@@ -101,11 +106,115 @@ function popTitleOnce(ctx: ExtensionContext): void {
 
 /** 実行中。タブの先頭で分かるように、制御文字ではない記号だけを使う。 */
 const STATUS_RUNNING = "●";
-/** 入力待ち。完了も同じ記号にする。 */
+/** 完了。 */
 const STATUS_WAITING = "✓";
+/** ユーザの答えや操作を待っている。 */
+const STATUS_ASKING = "?";
 
-function statusTitle(body: string, runningNow: boolean): string {
-  return `${runningNow ? STATUS_RUNNING : STATUS_WAITING} ${body}`;
+function statusTitle(body: string, mark: string): string {
+  return `${mark} ${body}`;
+}
+
+// 最後の応答がユーザの答えを求めて終わっているかの判定。hooks/pistack-title.mjs の asksUser と同じ内容に保つ。
+const LIST = /^(?:[-*+]|[(（]?\d{1,3}[.)）]|[(（]?[a-z][.)）])\s+/;
+// 記号としての「?」や URL の ? は拾わない
+const QUESTION_MARK = /[^\s「『"'(（\[][?？](?![\w=&/%#])/;
+const KA = /(?:ますか|ですか|でしょうか|ましょうか|ませんか|よいか|いいか|良いか)(?:[。．.）)」』]|$)/;
+// 依頼の形だけを拾う。「ご指定いただいた」のような済んだことの説明は拾わない
+const ANSWER = "(?:答えて|回答して|選んで|選択して|指定して|決めて|指示して|返信して|入力して|承認して|許可して|教えて|知らせて|聞かせて|書いて|お答え|ご回答|お選び|ご選択|ご指定|ご指示|ご返信|ご判断|ご承認|お知らせ|お聞かせ)";
+const PLEASE = "(?:ください|下さい|(?:いただ|頂)(?:け(?!た|まし|るように)|きた[いく]|きますよう))";
+const REQUEST = new RegExp(`${ANSWER}${PLEASE}|(?:回答|返答|返信|選択|指定|指示|判断|承認)を?お願い`);
+// 番号で答える指示と案内。「番号で選べるようにした」のような説明は拾わない
+const BY_NUMBER = new RegExp(
+  `番号(?:で|を|だけ)[^。]{0,20}(?:(?:${ANSWER}|返して)(?:${PLEASE}|[)）」。．！!\\s]*$)|お願い|答えられます|(?:回答|返信)できます)`,
+);
+// 「問題があれば教えてください」のような条件付きの定型句は、答えを待つ文としない
+const CONDITION = /あれば|場合|なら|たら|(?<!なけ)れば|ときは|時は|必要に応じて/;
+const REQUEST_EN = /\b(?:let me know|tell me|reply with|please (?:reply|respond|choose|select|pick|answer|specify|confirm|approve)|(?:choose|pick|select) (?:one|an option|a number|from|between))\b/i;
+const CONDITION_EN = /\b(?:if|when|once|should you)\b/i;
+// 報告に写した依頼の行。依頼の文が疑問文でも、答えを待ってはいない
+const QUOTED = /^依頼[^:：]{0,10}[:：]/;
+
+/**
+ * 本文の末尾が質問か。見るのは最後の段落、その直前か末尾にある一覧、一覧の直前の1行だけ。
+ * コードブロック（本文として読む text / md などを除く）、引用行、HTML コメントは除く。
+ */
+export function asksUser(text: unknown): boolean {
+  if (typeof text !== "string") return false;
+  const lines: { line: string; indented: boolean }[] = [];
+  let fence: { char: string; length: number; prose: boolean } | null = null;
+  for (const raw of stripComments(text.replace(/\r\n?/g, "\n")).split("\n")) {
+    const line = raw.trim();
+    const mark = /^(`{3,}|~{3,})\s*([\w+-]*)/.exec(line);
+    if (fence) {
+      if (mark && mark[1][0] === fence.char && mark[1].length >= fence.length && !mark[2]) { fence = null; continue; }
+      if (!fence.prose) continue;
+    } else if (mark) {
+      fence = { char: mark[1][0], length: mark[1].length, prose: /^(?:|text|txt|md|markdown)$/i.test(mark[2]) };
+      continue;
+    }
+    if (line.startsWith(">")) continue;
+    lines.push({ line: line.replace(/`[^`]*`/g, "X").replace(/\*\*|__/g, ""), indented: /^(?: {2}|\t)/.test(raw) });
+  }
+  const blocks: { list: boolean; lines: string[] }[] = [];
+  let open = false;
+  let quoted = false;
+  for (const { line, indented } of lines) {
+    if (!line || /^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) { open = false; continue; }
+    const list = LIST.test(line);
+    const last = blocks[blocks.length - 1];
+    // 空行のあとでも、字下げした行は一覧の項目の続きである
+    const inList = last?.list && (list || open || indented);
+    if (list) quoted = QUOTED.test(line.replace(LIST, ""));
+    const skip = quoted && (list || (inList && indented));
+    if (inList || (open && last && !list)) { if (!skip) last.lines.push(line); }
+    else blocks.push({ list, lines: skip ? [] : [line] });
+    open = true;
+  }
+  const tail: string[] = [];
+  let i = blocks.length - 1;
+  if (i >= 0 && !blocks[i].list) tail.push(...blocks[i--].lines);
+  if (i >= 0 && blocks[i].list) {
+    tail.push(...blocks[i].lines);
+    if (i > 0) tail.push(blocks[i - 1].lines[blocks[i - 1].lines.length - 1]);
+  }
+  return tail.some((line) => line.split(/(?<=[。！!])/).some(asks));
+}
+
+/** HTML コメントを除く。閉じないコメントは残す。正規表現では、閉じない開始記号が続くと時間が長さの2乗で伸びる。 */
+function stripComments(text: string): string {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf("<!--", from);
+    const end = start === -1 ? -1 : text.indexOf("-->", start + 4);
+    if (end === -1) return out + text.slice(from);
+    out += text.slice(from, start);
+    from = end + 3;
+  }
+}
+
+function asks(s: string): boolean {
+  if (QUESTION_MARK.test(s) || KA.test(s.trim()) || BY_NUMBER.test(s)) return true;
+  if (REQUEST.test(s) && !CONDITION.test(s)) return true;
+  return REQUEST_EN.test(s) && !CONDITION_EN.test(s);
+}
+
+/** `agent_end` の messages から、最後の応答が質問で終わったかを見る。失敗と中断は質問にしない。 */
+function endedWithQuestion(messages: unknown): boolean {
+  if (!Array.isArray(messages)) return false;
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i];
+    if (message?.role !== "assistant") continue;
+    if (message.stopReason === "error" || message.stopReason === "aborted") return false;
+    if (!Array.isArray(message.content)) return false;
+    const parts: string[] = [];
+    for (const part of message.content) {
+      if (part?.type === "text" && typeof part.text === "string") parts.push(part.text);
+    }
+    return asksUser(parts.join("\n"));
+  }
+  return false;
 }
 
 /** 拡張自身の位置からリポジトリの `skills/` を求める（`extensions/` の隣）。 */
@@ -300,6 +409,12 @@ export default function (pi: ExtensionAPI) {
   let active: string | null = null;
   // agent_start から agent_settled まで真。overlay の記号はこれとは別に常に実行中。
   let agentRunning = false;
+  // 直前の run が質問で終わったか。次の run の開始で消す。
+  let asked = false;
+  // 拡張のダイアログが答えを待っているか。
+  let prompting = false;
+  // session_shutdown のあとに届くダイアログの終了では書かない。
+  let closed = false;
   // /skill: 入力の予約。run が始まってから active に昇格する
   let pending: string | null = null;
   // 状態ファイルの監視に使う直近の ctx
@@ -340,11 +455,18 @@ export default function (pi: ExtensionAPI) {
     return effort ? `${provider}/${id} ${effort}` : `${provider}/${id}`;
   }
 
+  /** 子の表示が無いときの記号。答え待ち、実行中、質問で終わった run、完了の順に見る。 */
+  function parentMark(): string {
+    if (prompting) return STATUS_ASKING;
+    if (agentRunning) return STATUS_RUNNING;
+    return asked ? STATUS_ASKING : STATUS_WAITING;
+  }
+
   function skillTitle(ctx: ExtensionContext, skill: string): string {
     const label = parentModelLabel(ctx);
     const base = baseTitle(ctx);
     const body = label ? `${base} · ${skill} ${label}` : `${base} · ${skill}`;
-    return statusTitle(body, agentRunning);
+    return statusTitle(body, parentMark());
   }
 
   function beginOverlay(ctx: ExtensionContext, skill: string, model: string, force: boolean) {
@@ -352,7 +474,7 @@ export default function (pi: ExtensionAPI) {
       overlaying = true;
       returnActive = active;
     }
-    const title = statusTitle(`${baseTitle(ctx)} · ${skill} ${model}`, true);
+    const title = statusTitle(`${baseTitle(ctx)} · ${skill} ${model}`, prompting ? STATUS_ASKING : STATUS_RUNNING);
     if (!force && title === overlayShown) return;
     overlayShown = title;
     if (ctx.hasUI) ctx.ui.setTitle(title);
@@ -404,6 +526,7 @@ export default function (pi: ExtensionAPI) {
     if (!loaded.has(name)) return;
     if (active === name) return;
     agentRunning = true;
+    asked = false;
     active = name;
     apply(ctx);
   }
@@ -446,7 +569,10 @@ export default function (pi: ExtensionAPI) {
     } else {
       // steer / followUp は今の run に届くので即時反映する。
       // 同じスキルでも 1 回書き直す（run 中に外部が base へ戻しても復帰する）。
-      if (loaded.has(name)) agentRunning = true;
+      if (loaded.has(name)) {
+        agentRunning = true;
+        asked = false;
+      }
       const before = active;
       start(ctx, name);
       if (before === name && active === name) apply(ctx);
@@ -477,6 +603,7 @@ export default function (pi: ExtensionAPI) {
   pi.on("agent_start", async (_event, ctx) => {
     remember(ctx);
     agentRunning = true;
+    asked = false;
     const name = pending;
     pending = null;
     if (name !== null) {
@@ -505,10 +632,31 @@ export default function (pi: ExtensionAPI) {
     if (active) apply(ctx);
   });
 
-  // 実行が終わってもスキル名とモデルは戻さない。記号だけ ✓ にする。
-  // 子のモデル表示は状態ファイルが消えるまで残し、agent_settled では書き直さない。
-  pi.on("agent_settled", async (_event, ctx) => {
+  // 本文は agent_end にだけある。再試行がありうるので、記号は agent_settled で変える。
+  pi.on("agent_end", async (event) => {
+    asked = endedWithQuestion(event.messages);
+  });
+
+  // run 中でなくても（ユーザが開いたコマンドの選択画面でも）答え待ちとして扱う。
+  pi.on("ui_prompt_start", async (_event, ctx) => {
+    if (closed) return;
     remember(ctx);
+    prompting = true;
+    apply(ctx);
+  });
+
+  pi.on("ui_prompt_end", async (_event, ctx) => {
+    if (closed) return;
+    remember(ctx);
+    prompting = false;
+    apply(ctx);
+  });
+
+  // 実行が終わってもスキル名とモデルは戻さない。記号だけ ✓（質問で終わったなら ?）にする。
+  // 子のモデル表示は状態ファイルが消えるまで残し、agent_settled では書き直さない。
+  pi.on("agent_settled", async (event, ctx) => {
+    remember(ctx);
+    if (event.aborted) asked = false;
     pending = null;
     agentRunning = false;
     if (overlaying) return;
@@ -517,6 +665,9 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_shutdown", async (event, ctx) => {
     clearInterval(timer);
+    closed = true;
+    asked = false;
+    prompting = false;
     active = null;
     pending = null;
     agentRunning = false;

@@ -5,13 +5,14 @@
  * pi の `extensions/pistack-title.ts` と同じ形式のタイトルを、hook から端末へ書く。
  *
  *   ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （実行中）
- *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （入力待ち。完了も同じ）
+ *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （完了）
+ *   ? CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （質問待ち。許可確認とダイアログも同じ）
  *   ● CC - pistack · ichy-execute sonnet                           （ichy-mode の子の実行中）
  *
  * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
  *
  * 1回の hook 呼び出しは1イベントで、stdin に JSON が来る。イベントをまたぐ値
- * （直近のスキル、run 状態、親のモデル、子の一覧）はセッションごとの状態ファイルに置く。
+ * （直近のスキル、run 状態、親のモデル、子の一覧、答え待ちの一覧）はセッションごとの状態ファイルに置く。
  * タイトルは `/dev/tty` に OSC 0 で書く。`/dev/tty` を開けないとき（Claude Code の hook は制御端末を持たない）は、
  * 祖先プロセスが持つ自分の端末デバイスへ書く。stdout には何も書かない（Claude は
  * SessionStart と UserPromptSubmit の stdout を会話の文脈に入れる）。どの失敗でも exit 0。
@@ -28,9 +29,13 @@
  *     `tool_response` の `isAsync` / `status: async_launched` がそれを示すので、そのときは
  *     PostToolUse で子の表示を消さず、`SubagentStop` で `agent_id` が一致する子を消す。
  *     同期の Agent 呼び出しは従来どおり PostToolUse で消す。
- *   - 裏のタスク（シェルなど）が動いたままターンが終わったときは `●` のままにする。Claude Code は
+ *   - 裏のタスク（シェルなど）が動いたままターンが終わったときは `●` のままにする。ただし、残りが
+ *     シェルだけで質問で終わったときは `?` にする（開発サーバーは終わらず、再開が来ない）。Claude Code は
  *     Stop の入力の `background_tasks` に実行中のものを入れ、終わると再開したターンの Stop で外す。
  *     裏のタスクを手で止めて再開ターンが来ないときは、次の hook まで `●` が残る。
+ *   - 質問で終わったかは、最後の応答の末尾の文からの近似である（`asksUser`）。
+ *   - 許可した瞬間を知らせるイベントは無い。許可した長いコマンドが終わるまで `?` が残る。
+ *   - Cursor には許可確認と質問ダイアログの表示を知らせる hook が無く、その間は `●` のまま。
  *   - pi がホストのとき（`PI_CODING_AGENT=true` または `AI_AGENT=pi`）は何もしない。pi の
  *     cursor / claude-code provider はローカルのエージェント実行環境を子として起動するが、
  *     その中でもこの hooks 設定が走る（実測: `~/.claude/hooks/pistack-title.mjs` が pi の env を
@@ -39,17 +44,106 @@
  *     二重になる。子が SIGKILL されると pop が漏れるため、タイトルだけでなく状態ファイルも書かない。
  */
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const STATUS_RUNNING = "●";
+/** 完了。 */
 const STATUS_WAITING = "✓";
+/** ユーザの答えや操作を待っている。 */
+const STATUS_ASKING = "?";
 const TITLE_STACK_PUSH = "\x1b[22t";
 const TITLE_STACK_POP = "\x1b[23t";
-// 子の表示は PostToolUse が来なかったとき（中断など）に残りうる。期限で捨てる。
+// 子の表示と答え待ちは、終わりのイベントが来なかったとき（中断など）に残りうる。期限で捨てる。
 const OVERLAY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
+
+// 最後の応答がユーザの答えを求めて終わっているかの判定。pi の拡張の asksUser と同じ内容に保つ。
+const LIST = /^(?:[-*+]|[(（]?\d{1,3}[.)）]|[(（]?[a-z][.)）])\s+/;
+// 記号としての「?」や URL の ? は拾わない
+const QUESTION_MARK = /[^\s「『"'(（\[][?？](?![\w=&/%#])/;
+const KA = /(?:ますか|ですか|でしょうか|ましょうか|ませんか|よいか|いいか|良いか)(?:[。．.）)」』]|$)/;
+// 依頼の形だけを拾う。「ご指定いただいた」のような済んだことの説明は拾わない
+const ANSWER = "(?:答えて|回答して|選んで|選択して|指定して|決めて|指示して|返信して|入力して|承認して|許可して|教えて|知らせて|聞かせて|書いて|お答え|ご回答|お選び|ご選択|ご指定|ご指示|ご返信|ご判断|ご承認|お知らせ|お聞かせ)";
+const PLEASE = "(?:ください|下さい|(?:いただ|頂)(?:け(?!た|まし|るように)|きた[いく]|きますよう))";
+const REQUEST = new RegExp(`${ANSWER}${PLEASE}|(?:回答|返答|返信|選択|指定|指示|判断|承認)を?お願い`);
+// 番号で答える指示と案内。「番号で選べるようにした」のような説明は拾わない
+const BY_NUMBER = new RegExp(
+  `番号(?:で|を|だけ)[^。]{0,20}(?:(?:${ANSWER}|返して)(?:${PLEASE}|[)）」。．！!\\s]*$)|お願い|答えられます|(?:回答|返信)できます)`,
+);
+// 「問題があれば教えてください」のような条件付きの定型句は、答えを待つ文としない
+const CONDITION = /あれば|場合|なら|たら|(?<!なけ)れば|ときは|時は|必要に応じて/;
+const REQUEST_EN = /\b(?:let me know|tell me|reply with|please (?:reply|respond|choose|select|pick|answer|specify|confirm|approve)|(?:choose|pick|select) (?:one|an option|a number|from|between))\b/i;
+const CONDITION_EN = /\b(?:if|when|once|should you)\b/i;
+// 報告に写した依頼の行。依頼の文が疑問文でも、答えを待ってはいない
+const QUOTED = /^依頼[^:：]{0,10}[:：]/;
+
+/**
+ * 本文の末尾が質問か。見るのは最後の段落、その直前か末尾にある一覧、一覧の直前の1行だけ。
+ * コードブロック（本文として読む text / md などを除く）、引用行、HTML コメントは除く。
+ */
+export function asksUser(text) {
+  if (typeof text !== "string") return false;
+  const lines = [];
+  let fence = null;
+  for (const raw of stripComments(text.replace(/\r\n?/g, "\n")).split("\n")) {
+    const line = raw.trim();
+    const mark = /^(`{3,}|~{3,})\s*([\w+-]*)/.exec(line);
+    if (fence) {
+      if (mark && mark[1][0] === fence.char && mark[1].length >= fence.length && !mark[2]) { fence = null; continue; }
+      if (!fence.prose) continue;
+    } else if (mark) {
+      fence = { char: mark[1][0], length: mark[1].length, prose: /^(?:|text|txt|md|markdown)$/i.test(mark[2]) };
+      continue;
+    }
+    if (line.startsWith(">")) continue;
+    lines.push({ line: line.replace(/`[^`]*`/g, "X").replace(/\*\*|__/g, ""), indented: /^(?: {2}|\t)/.test(raw) });
+  }
+  const blocks = [];
+  let open = false;
+  let quoted = false;
+  for (const { line, indented } of lines) {
+    if (!line || /^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) { open = false; continue; }
+    const list = LIST.test(line);
+    const last = blocks[blocks.length - 1];
+    // 空行のあとでも、字下げした行は一覧の項目の続きである
+    const inList = last?.list && (list || open || indented);
+    if (list) quoted = QUOTED.test(line.replace(LIST, ""));
+    const skip = quoted && (list || (inList && indented));
+    if (inList || (open && last && !list)) { if (!skip) last.lines.push(line); }
+    else blocks.push({ list, lines: skip ? [] : [line] });
+    open = true;
+  }
+  const tail = [];
+  let i = blocks.length - 1;
+  if (i >= 0 && !blocks[i].list) tail.push(...blocks[i--].lines);
+  if (i >= 0 && blocks[i].list) {
+    tail.push(...blocks[i].lines);
+    if (i > 0) tail.push(blocks[i - 1].lines[blocks[i - 1].lines.length - 1]);
+  }
+  return tail.some((line) => line.split(/(?<=[。！!])/).some(asks));
+}
+
+/** HTML コメントを除く。閉じないコメントは残す。正規表現では、閉じない開始記号が続くと時間が長さの2乗で伸びる。 */
+function stripComments(text) {
+  let out = "";
+  let from = 0;
+  for (;;) {
+    const start = text.indexOf("<!--", from);
+    const end = start === -1 ? -1 : text.indexOf("-->", start + 4);
+    if (end === -1) return out + text.slice(from);
+    out += text.slice(from, start);
+    from = end + 3;
+  }
+}
+
+function asks(s) {
+  if (QUESTION_MARK.test(s) || KA.test(s.trim()) || BY_NUMBER.test(s)) return true;
+  if (REQUEST.test(s) && !CONDITION.test(s)) return true;
+  return REQUEST_EN.test(s) && !CONDITION_EN.test(s);
+}
 
 /** 1行から制御文字（C0 と DEL）を落とす。タイトルに端末制御を差し込ませない。 */
 function sanitize(value) {
@@ -98,7 +192,20 @@ const CURSOR_EVENTS = {
   preToolUse: "PreToolUse",
   postToolUse: "PostToolUse",
   stop: "Stop",
+  afterAgentResponse: "AgentResponse",
 };
+
+/** 答え待ちの検知だけに使うイベント。子の中からも来るので、親のモデルと effort を更新しない。 */
+const WAIT_EVENTS = new Set([
+  "PermissionRequest",
+  "PostToolBatch",
+  "Notification",
+  "Elicitation",
+  "ElicitationResult",
+  "Interrupt",
+  "AgentResponse",
+]);
+const WAIT_KINDS = new Set(["tool", "elicitation", "notice"]);
 
 function detectHost(input) {
   const raw = typeof input.hook_event_name === "string" ? input.hook_event_name : "";
@@ -135,7 +242,7 @@ function stateFile(host, input) {
 }
 
 function emptyState() {
-  return { active: null, running: false, model: "", effort: "", overlays: [] };
+  return { active: null, running: false, model: "", effort: "", overlays: [], asked: false, waits: [] };
 }
 
 function readState(file) {
@@ -164,6 +271,20 @@ function readState(file) {
           if (typeof o.expires === "number") overlay.expires = o.expires;
           return overlay;
         });
+    }
+    state.asked = parsed.asked === true;
+    if (Array.isArray(parsed.waits)) {
+      state.waits = parsed.waits
+        .filter(
+          (w) =>
+            w &&
+            WAIT_KINDS.has(w.kind) &&
+            typeof w.agent === "string" &&
+            typeof w.name === "string" &&
+            typeof w.input === "string" &&
+            typeof w.expires === "number",
+        )
+        .map((w) => ({ agent: w.agent, kind: w.kind, name: w.name, input: w.input, expires: w.expires }));
     }
     return state;
   } catch {
@@ -369,15 +490,22 @@ function parentLabel(host, state) {
   return effort ? `${provider}/${model} ${effort}` : `${provider}/${model}`;
 }
 
+/** 先頭の記号。答え待ち、子の表示、実行中、質問で終わったターン、完了の順に見る。 */
+function markFor(state) {
+  if (state.waits.length > 0) return STATUS_ASKING;
+  if (state.overlays.length > 0 || state.running) return STATUS_RUNNING;
+  return state.asked ? STATUS_ASKING : STATUS_WAITING;
+}
+
 function titleFor(host, input, state) {
   const prefix = "CC";
   const base = `${prefix} - ${sanitize(path.basename(workDir(input)))}`;
   const overlay = state.overlays[state.overlays.length - 1];
-  if (overlay) return `${STATUS_RUNNING} ${base} · ${overlay.skill} ${overlay.model}`;
+  if (overlay) return `${markFor(state)} ${base} · ${overlay.skill} ${overlay.model}`;
   if (!state.active) return null;
   const label = parentLabel(host, state);
   const body = label ? `${base} · ${state.active} ${label}` : `${base} · ${state.active}`;
-  return `${state.running ? STATUS_RUNNING : STATUS_WAITING} ${body}`;
+  return `${markFor(state)} ${body}`;
 }
 
 /** 生のシーケンスに加え、tmux / screen の中では外側の端末にも届くよう包んで書く。 */
@@ -565,6 +693,26 @@ function hasBackgroundTasks(input) {
   return Array.isArray(input.background_tasks) && input.background_tasks.length > 0;
 }
 
+/** 残っている裏のタスクがシェルだけか。子などは終わると自動で再開するので、シェルと区別する。 */
+function onlyShellsLeft(input) {
+  return hasBackgroundTasks(input) && input.background_tasks.every((t) => t?.type === "shell");
+}
+
+/** ツール入力の照合用の値。コマンドや質問文を状態ファイルに残さないよう、ハッシュだけを使う。 */
+function inputDigest(value) {
+  return createHash("sha256").update(JSON.stringify(value ?? null)).digest("hex");
+}
+
+function withoutNotice(waits) {
+  return waits.filter((w) => w.kind !== "notice");
+}
+
+/** 条件に合う待ちを1件だけ除く。同じ入力の待ちが並んでも、終わった分だけ減らす。 */
+function dropOneWait(waits, match) {
+  const index = waits.findIndex(match);
+  return index === -1 ? waits : waits.filter((_, i) => i !== index);
+}
+
 /**
  * pi がホストか。pi は自分と子プロセスに `PI_CODING_AGENT=true` と `AI_AGENT=pi` を入れる。
  * provider（pi-cursor-sdk など）が起動する子のエージェント実行環境もこの env を継承するので、
@@ -597,16 +745,27 @@ function update(input, host, event, file, skillsDir, skills) {
   const state = readState(file);
   const now = Date.now();
   state.overlays = state.overlays.filter((o) => typeof o.expires === "number" && o.expires > now);
+  state.waits = state.waits.filter((w) => w.expires > now);
+  // 待ちを数える単位。親は空文字
+  const agent = sanitize(input.agent_id);
+  const beginWait = (kind, name, digest) => {
+    state.running = true;
+    state.asked = false;
+    state.waits = withoutNotice(state.waits);
+    state.waits.push({ agent, kind, name, input: digest, expires: now + OVERLAY_MAX_AGE_MS });
+  };
   // サブエージェントの中の hook は、親の直近スキルを変えない
   const inSubagent = typeof input.agent_id === "string" && input.agent_id !== "";
   const cwd = workDir(input);
   const chunks = [];
   let writeTitle = true;
 
-  if (typeof input.model === "string" && sanitize(input.model)) state.model = sanitize(input.model);
-  if (input.effort && typeof input.effort === "object" && typeof input.effort.level === "string") {
-    const effort = sanitize(input.effort.level);
-    if (effort) state.effort = effort;
+  if (!WAIT_EVENTS.has(event)) {
+    if (typeof input.model === "string" && sanitize(input.model)) state.model = sanitize(input.model);
+    if (input.effort && typeof input.effort === "object" && typeof input.effort.level === "string") {
+      const effort = sanitize(input.effort.level);
+      if (effort) state.effort = effort;
+    }
   }
 
   switch (event) {
@@ -615,10 +774,17 @@ function update(input, host, event, file, skillsDir, skills) {
       if (source !== "clear" && source !== "compact") chunks.push(TITLE_STACK_PUSH);
       state.running = false;
       state.overlays = [];
+      if (source !== "compact") {
+        state.asked = false;
+        state.waits = [];
+      }
       break;
     }
     case "UserPromptSubmit": {
       state.running = true;
+      state.asked = false;
+      // 裏の子の許可確認は、親に次のプロンプトが来ても表示されたままである
+      state.waits = withoutNotice(state.waits).filter((w) => w.agent !== "");
       // 実行中のバックグラウンドの子は残し、起動前に取り残された表示だけ消す
       state.overlays = state.overlays.filter((o) => o.background === true);
       const name = inSubagent ? null : skillFromPrompt(input.prompt, skills);
@@ -627,6 +793,8 @@ function update(input, host, event, file, skillsDir, skills) {
     }
     case "PreToolUse": {
       state.running = true;
+      // 並行するツールの開始で消さないよう、待ちには触らない
+      state.asked = false;
       const tool = typeof input.tool_name === "string" ? input.tool_name : "";
       const toolInput = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
       if (tool === "Skill" && !inSubagent && typeof toolInput.skill === "string" && skills.has(toolInput.skill)) {
@@ -644,7 +812,15 @@ function update(input, host, event, file, skillsDir, skills) {
     }
     case "PostToolUse": {
       state.running = true;
+      state.asked = false;
       const tool = typeof input.tool_name === "string" ? input.tool_name : "";
+      // 質問とプランの確認は、回答が tool_input に足されるので入力を比べない
+      const anyInput = tool === "AskUserQuestion" || tool === "ExitPlanMode";
+      const digest = inputDigest(input.tool_input);
+      state.waits = dropOneWait(
+        withoutNotice(state.waits),
+        (w) => w.kind === "tool" && w.agent === agent && w.name === tool && (anyInput || w.input === digest),
+      );
       const toolInput = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
       if (isAgentTool(tool)) {
         const key = toolUseKey(input);
@@ -670,6 +846,7 @@ function update(input, host, event, file, skillsDir, skills) {
     case "SubagentStop": {
       const agentId = typeof input.agent_id === "string" ? sanitize(input.agent_id) : "";
       const agentType = typeof input.agent_type === "string" ? sanitize(input.agent_type) : "";
+      if (agentId) state.waits = state.waits.filter((w) => w.agent !== agentId);
       const before = state.overlays.length;
       if (agentId) state.overlays = state.overlays.filter((o) => o.agentId !== agentId);
       // PostToolUse より先に SubagentStop が来た起動待ち（agentId 未記録）は、同じ skill のものだけ落とす
@@ -687,8 +864,53 @@ function update(input, host, event, file, skillsDir, skills) {
     case "Stop": {
       // 裏のタスクが残っていれば、終わったときに自動で再開するので、まだ入力待ちではない
       state.running = hasBackgroundTasks(input);
+      state.waits = state.running ? withoutNotice(state.waits).filter((w) => w.agent !== "") : [];
+      if (host !== "cursor") {
+        state.asked = (!state.running || onlyShellsLeft(input)) && asksUser(input.last_assistant_message);
+        // シェルが動いていても、質問で終わったなら答えを待って止まっている
+        if (state.asked) state.running = false;
+      }
+      // Cursor の本文は afterAgentResponse で来る。順序は決まらないので、ここでは中断と失敗だけ消す
+      else if (input.status === "aborted" || input.status === "error") state.asked = false;
       // バックグラウンドの子は止まるまで出す。同期の子の残りだけ消す
       state.overlays = state.overlays.filter((o) => o.background === true);
+      break;
+    }
+    case "PermissionRequest": {
+      beginWait("tool", typeof input.tool_name === "string" ? input.tool_name : "", inputDigest(input.tool_input));
+      break;
+    }
+    case "Elicitation": {
+      beginWait("elicitation", sanitize(input.mcp_server_name), "");
+      break;
+    }
+    case "ElicitationResult": {
+      const name = sanitize(input.mcp_server_name);
+      state.waits = dropOneWait(state.waits, (w) => w.kind === "elicitation" && w.name === name);
+      break;
+    }
+    case "Notification": {
+      // PermissionRequest が来ない許可確認（sandbox のネットワークなど）を拾う。ほかの待ちがあれば同じ確認の通知である
+      if (input.notification_type !== "permission_prompt" || state.waits.length > 0) return;
+      beginWait("notice", "", "");
+      break;
+    }
+    case "PostToolBatch": {
+      // 失敗や拒否では PostToolUse が来ないので、ここで残りを消す
+      state.waits = withoutNotice(state.waits).filter((w) => w.agent !== agent);
+      break;
+    }
+    case "Interrupt": {
+      // 許可確認の拒否では Stop が来ない。待ちの無い中断は、次の hook に任せる
+      if (state.waits.length === 0 && input.reason !== "permission_denied") return;
+      state.waits = [];
+      state.asked = false;
+      state.running = false;
+      state.overlays = state.overlays.filter((o) => o.background === true);
+      break;
+    }
+    case "AgentResponse": {
+      state.asked = asksUser(input.text);
       break;
     }
     case "SessionEnd": {

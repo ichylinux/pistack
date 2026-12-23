@@ -24,12 +24,26 @@ const CLAUDE_EVENTS = [
   ["SessionStart", null],
   ["UserPromptSubmit", null],
   ["PreToolUse", "*"],
+  ["PermissionRequest", "*"],
   ["PostToolUse", "*"],
+  ["PostToolBatch", null],
+  ["Notification", "permission_prompt"],
+  ["Elicitation", null],
+  ["ElicitationResult", null],
   ["SubagentStop", null],
   ["Stop", null],
+  ["Interrupt", null],
   ["SessionEnd", null],
 ];
-const CURSOR_EVENTS = ["sessionStart", "beforeSubmitPrompt", "preToolUse", "postToolUse", "stop", "sessionEnd"];
+const CURSOR_EVENTS = [
+  "sessionStart",
+  "beforeSubmitPrompt",
+  "preToolUse",
+  "postToolUse",
+  "afterAgentResponse",
+  "stop",
+  "sessionEnd",
+];
 
 function usage(message) {
   process.stderr.write(`hook-config: ${message}\n`);

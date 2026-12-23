@@ -20,9 +20,26 @@ readme_section="$(awk '
 ' "$ROOT/README.md")"
 [[ "$readme_section" == *"● π - pistack"* ]] || fail "README running mark example missing"
 [[ "$readme_section" == *"✓ π - pistack"* ]] || fail "README waiting mark example missing"
+[[ "$readme_section" == *"? π - pistack"* ]] || fail "README question mark example (pi) missing"
+[[ "$readme_section" == *"? CC - pistack"* ]] || fail "README question mark example (CC) missing"
+readme_en_section="$(awk '
+  /^## Skill display in the title$/ { f = 1; next }
+  /^## / && f { exit }
+  f { print }
+' "$ROOT/README.en.md")"
+[[ "$readme_en_section" == *"? π - pistack"* ]] || fail "README.en question mark example (pi) missing"
+[[ "$readme_en_section" == *"? CC - pistack"* ]] || fail "README.en question mark example (CC) missing"
+idle_line_en="$(printf '%s\n' "$readme_en_section" | grep -F 'no skill run yet' || true)"
+[[ -n "$idle_line_en" ]] || fail "README.en idle title line missing"
+[[ "$idle_line_en" != *"●"* && "$idle_line_en" != *"✓"* && "$idle_line_en" != "?"* ]] ||
+  fail "README.en idle title must not carry a status mark"
+grep -qF 'ユーザの答えを待ってターンを終えるときは、質問をメッセージの最後に置く。' "$ROOT/skills/ichy-mode/SKILL.md" ||
+  fail "ichy-mode must end a waiting turn with the question"
+grep -qF '選択肢が無いときは、必ず `？` で終わる疑問文で終える（例: `進めてよいですか？`、`PR の URL は何ですか？`）。' "$ROOT/skills/ichy-mode/SKILL.md" ||
+  fail "ichy-mode must end a question without choices with a question mark"
 idle_line="$(printf '%s\n' "$readme_section" | grep -F 'スキル未実行' || true)"
 [[ -n "$idle_line" ]] || fail "README idle title line missing"
-[[ "$idle_line" != *"●"* && "$idle_line" != *"✓"* ]] || fail "README idle title must not carry a status mark"
+[[ "$idle_line" != *"●"* && "$idle_line" != *"✓"* && "$idle_line" != "?"* ]] || fail "README idle title must not carry a status mark"
 [[ "$readme_section" == *"起動前のタイトル"* ]] || fail "README pre-pi title restore missing"
 [[ "$readme_section" == *"CSI 22 t"* ]] || fail "README CSI 22 t missing"
 [[ "$readme_section" == *"CSI 23 t"* ]] || fail "README CSI 23 t missing"
@@ -375,6 +392,105 @@ if (process.env.PISTACK_TITLE_STACK === "1") {
   eq(titles.at(-1), runningTitle(`${BASE} · ichy-fix`), "another pistack skill replaces the last one");
   await h.agent_settled({}, ctx);
   eq(titles.at(-1), waitingTitle(`${BASE} · ichy-fix`), "the replacement also survives agent_settled");
+}
+
+// 質問で終わった run は ?、報告・失敗・中断は ✓。次の run の開始で ● に戻る
+const assistant = (text, extra = {}) => ({ role: "assistant", content: [{ type: "text", text }], ...extra });
+const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const askTitle = `? ${BASE} · ichy-review`;
+  const cases = [
+    ["question", [assistant(ASK_TEXT)], {}, askTitle],
+    ["report", [assistant(ASK_TEXT), assistant("実装しました。")], {}, waitingTitle(`${BASE} · ichy-review`)],
+    ["question before a tool result", [assistant(ASK_TEXT), { role: "toolResult", content: [] }], {}, askTitle],
+    ["aborted run", [assistant(ASK_TEXT)], { aborted: true }, waitingTitle(`${BASE} · ichy-review`)],
+    ["error message", [assistant(ASK_TEXT, { stopReason: "error" })], {}, waitingTitle(`${BASE} · ichy-review`)],
+    ["aborted message", [assistant(ASK_TEXT, { stopReason: "aborted" })], {}, waitingTitle(`${BASE} · ichy-review`)],
+    ["no messages", undefined, {}, waitingTitle(`${BASE} · ichy-review`)],
+  ];
+  for (const [label, messages, settled, expected] of cases) {
+    const before = titles.length;
+    await h.agent_end({ messages }, ctx);
+    eq(titles.length, before, `${label}: agent_end does not write`);
+    await h.agent_settled(settled, ctx);
+    eq(titles.at(-1), expected, `${label}: settled mark`);
+    await h.model_select({}, ctx);
+    eq(titles.at(-1), expected, `${label}: model_select keeps the mark`);
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(`${BASE} · ichy-review`), `${label}: the next run shows the running mark`);
+  }
+  await h.session_shutdown({}, ctx);
+}
+
+// 拡張のダイアログの間は ?、終わると元の記号に戻る
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.ui_prompt_start({}, ctx);
+  await h.ui_prompt_end({}, ctx);
+  eq(titles, [], "a dialog without a skill does not write");
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  const body = `${BASE} · ichy-review`;
+  await h.ui_prompt_start({}, ctx);
+  eq(titles.at(-1), `? ${body}`, "a dialog during a run");
+  await h.ui_prompt_end({}, ctx);
+  eq(titles.at(-1), runningTitle(body), "the run continues after the dialog");
+  await h.agent_settled({}, ctx);
+  await h.ui_prompt_start({}, ctx);
+  eq(titles.at(-1), `? ${body}`, "a dialog after a report");
+  await h.ui_prompt_end({}, ctx);
+  eq(titles.at(-1), waitingTitle(body), "back to the completed mark");
+  await h.agent_start({}, ctx);
+  await h.agent_end({ messages: [assistant(ASK_TEXT)] }, ctx);
+  await h.agent_settled({}, ctx);
+  await h.ui_prompt_start({}, ctx);
+  await h.ui_prompt_end({}, ctx);
+  eq(titles.at(-1), `? ${body}`, "back to the question mark");
+
+  await h.agent_start({}, ctx);
+  const savedState = process.env.ICHY_MODE_TITLE_STATE;
+  const state = path.join(os.tmpdir(), `pistack-title-dialog-${process.pid}`);
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  try {
+    writeFileSync(state, "ichy-execute\nsonnet\n");
+    const child = `${BASE} · ichy-execute sonnet`;
+    eq(await waitUntil(() => titles.at(-1) === runningTitle(child)), true, "overlay before the dialog");
+    await h.ui_prompt_start({}, ctx);
+    eq(titles.at(-1), `? ${child}`, "a dialog keeps the child's body");
+    const held = titles.length;
+    await sleep(150);
+    eq(titles.length, held, "ticks do not rewrite the title during the dialog");
+    await h.ui_prompt_end({}, ctx);
+    eq(titles.at(-1), runningTitle(child), "the child's running mark returns");
+  } finally {
+    try { unlinkSync(state); } catch {}
+    if (savedState === undefined) delete process.env.ICHY_MODE_TITLE_STATE;
+    else process.env.ICHY_MODE_TITLE_STATE = savedState;
+  }
+  await h.ui_prompt_start({}, ctx);
+  await h.session_shutdown({}, ctx);
+  const closedAt = titles.length;
+  await h.ui_prompt_end({}, ctx);
+  await h.ui_prompt_start({}, ctx);
+  eq(titles.length, closedAt, "dialog events after shutdown do not write");
+}
+{
+  const { ctx, titles } = makeCtx({ hasUI: false });
+  const h = makeExt();
+  await loaded(h, ctx, [REVIEW]);
+  await h.input({ text: "/skill:ichy-review", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  await h.ui_prompt_start({}, ctx);
+  await h.ui_prompt_end({}, ctx);
+  eq(titles, [], "no UI, no title");
+  await h.session_shutdown({}, ctx);
 }
 
 // 2. 起動しなかった入力では出ない（認証エラー・後続拡張の handled など）

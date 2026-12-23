@@ -119,8 +119,8 @@ count_hooks() {
   ' "$1" "$2"
 }
 
-claude_expect="PostToolUse=1 PreToolUse=1 SessionEnd=1 SessionStart=1 Stop=1 SubagentStop=1 UserPromptSubmit=1"
-cursor_expect="beforeSubmitPrompt=1 postToolUse=1 preToolUse=1 sessionEnd=1 sessionStart=1 stop=1"
+claude_expect="Elicitation=1 ElicitationResult=1 Interrupt=1 Notification=1 PermissionRequest=1 PostToolBatch=1 PostToolUse=1 PreToolUse=1 SessionEnd=1 SessionStart=1 Stop=1 SubagentStop=1 UserPromptSubmit=1"
+cursor_expect="afterAgentResponse=1 beforeSubmitPrompt=1 postToolUse=1 preToolUse=1 sessionEnd=1 sessionStart=1 stop=1"
 [[ "$(count_hooks claude "$CLAUDE_SETTINGS_FILE")" == "$claude_expect" ]] || fail "claude hooks: $(count_hooks claude "$CLAUDE_SETTINGS_FILE")"
 [[ "$(count_hooks cursor "$CURSOR_HOOKS_FILE")" == "$cursor_expect" ]] || fail "cursor hooks: $(count_hooks cursor "$CURSOR_HOOKS_FILE")"
 grep -qF "node '$CLAUDE_HOOKS_DIR/pistack-title.mjs'" "$CLAUDE_SETTINGS_FILE" || fail "claude hook command missing"
@@ -142,8 +142,15 @@ cat >"$CURSOR_HOOKS_FILE" <<'JSON'
 JSON
 "$ROOT/scripts/link.sh" >/dev/null
 "$ROOT/scripts/link.sh" >/dev/null
-[[ "$(count_hooks claude "$CLAUDE_SETTINGS_FILE")" == "Notification=0 $claude_expect" ]] || fail "claude hooks after relink: $(count_hooks claude "$CLAUDE_SETTINGS_FILE")"
+[[ "$(count_hooks claude "$CLAUDE_SETTINGS_FILE")" == "$claude_expect" ]] || fail "claude hooks after relink: $(count_hooks claude "$CLAUDE_SETTINGS_FILE")"
 [[ "$(count_hooks cursor "$CURSOR_HOOKS_FILE")" == "$cursor_expect" ]] || fail "cursor hooks after relink: $(count_hooks cursor "$CURSOR_HOOKS_FILE")"
+# 通知は許可確認だけを受ける
+notification_matcher="$(node -e '
+  const data = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  const ours = data.hooks.Notification.filter((g) => g.hooks.some((h) => h.command.includes("pistack-title.mjs")));
+  console.log(ours.map((g) => g.matcher).join(","));
+' "$CLAUDE_SETTINGS_FILE")"
+[[ "$notification_matcher" == "permission_prompt" ]] || fail "Notification matcher: $notification_matcher"
 grep -qF '"model": "opus"' "$CLAUDE_SETTINGS_FILE" || fail "claude settings lost other keys"
 grep -qF 'echo other-stop' "$CLAUDE_SETTINGS_FILE" || fail "claude settings lost other Stop hook"
 grep -qF 'echo note' "$CLAUDE_SETTINGS_FILE" || fail "claude settings lost Notification hook"
@@ -167,6 +174,7 @@ cp "$tmp/cursor-hooks.saved" "$CURSOR_HOOKS_FILE"
 grep -qF 'pistack-title.mjs' "$CLAUDE_SETTINGS_FILE" && fail "unlink left claude hook registration"
 grep -qF 'pistack-title.mjs' "$CURSOR_HOOKS_FILE" && fail "unlink left cursor hook registration"
 grep -qF 'echo other-stop' "$CLAUDE_SETTINGS_FILE" || fail "unlink removed other Stop hook"
+grep -qF 'echo note' "$CLAUDE_SETTINGS_FILE" || fail "unlink removed other Notification hook"
 grep -qF '"model": "opus"' "$CLAUDE_SETTINGS_FILE" || fail "unlink removed other keys"
 grep -qF 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' "$CLAUDE_SETTINGS_FILE" && fail "unlink left CLAUDE_CODE_DISABLE_TERMINAL_TITLE"
 grep -qF './other.sh' "$CURSOR_HOOKS_FILE" || fail "unlink removed other cursor hook"

@@ -261,6 +261,8 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致する子を消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
 
+先頭の記号は、質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は `●` である。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は README の「質問待ちの記号」にある。
+
 ### 委譲の一言
 
 子を起動する直前に PdM が出す一文（ichy-mode の SKILL.md「委譲の一言」）の値も、報告と同じ書式・同じ取り方に従う。その起動に実際に渡す値であり、一覧の値ではない。子が自分で書いたモデルは使わない。
