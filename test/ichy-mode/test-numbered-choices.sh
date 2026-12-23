@@ -119,7 +119,7 @@ for fixed in '`続き`' '`実装して`' '`仕様だけ先に`'; do
 done
 lacks_text "$choices" '`implement`' 'kind の語彙'
 lacks_text "$choices" '`spec-only`' 'kind の語彙'
-has_text "$choices" '（kind は `ask` / `resume` / `session` / `other-request` / `wait` / `retro` / `adr`）' 'kind の語彙'
+has_text "$choices" '（kind は `ask` / `resume` / `session` / `handoff` / `other-request` / `wait` / `retro` / `adr`）' 'kind の語彙'
 has_text "$choices" '`list-retros.sh` を引数なしで実行し' 'list-retros.sh の呼び出し'
 has_text "$choices" 'セッション行を選んだときの依頼は、題名の無い `続き` である。' 'resume の答え'
 has_text "$choices" '番号以外の自由記述は、`resume` では依頼である（slug やパスに一致しても行を選ばない）。' 'resume の自由記述'
@@ -133,9 +133,11 @@ has_text "$choose_row" '行ごとに1番号を振る' 'choose row'
 has_text "$choose_row" '`dirty` または `clean`' 'choose row'
 lacks_item "$choose_row" '[0-9]\. `続き`' 'choose row'
 
-# busy は子を起動しない一覧
-has_text "$busy_row" '1. `別の依頼を書く`' 'busy row'
-has_text "$busy_row" 'この回答では何も起動しない' 'busy row'
+# busy は保持中セッションの引き継ぎ行と、子を起動しない定型
+has_text "$busy_row" '引き継ぐ' 'busy row handoff'
+has_text "$busy_row" 'acquire --slug <slug> --steal' 'busy row steal'
+has_text "$busy_row" '`別の依頼を書く`' 'busy row'
+has_text "$busy_row" '何も起動しない' 'busy row wait'
 
 # no open session は定型の選択肢を出さない（未コミットの変更の有無にかかわらず）
 for fixed in '`レビューして`' '`レビューして直して`' '`実装して`' '`仕様だけ先に`' '`解決済みを掃除して`'; do
@@ -154,7 +156,7 @@ has_text "$choices" '1件以上あるときだけ、上の各一覧の末尾に 
 has_text "$choices" '0件のときは足さない。' '振り返り対象'
 has_text "$choices" '末尾に足すだけで、他の番号は変えない。' '振り返り対象'
 has_text "$resume_row" '振り返り対象が1件以上あるとき、セッション行の次の番号に `振り返り`' 'resume row'
-has_text "$busy_row" '振り返り対象が1件以上あるとき 3. `振り返り`' 'busy row'
+has_text "$busy_row" '末尾の次に `振り返り`' 'busy row'
 has_text "$choose_row" '振り返り対象が1件以上あるとき、セッション行の次の番号に `振り返り`' 'choose row'
 has_text "$choices" '末尾の `振り返り` の番号はパスではなく、その依頼である。' 'choose 振り返り'
 has_text "$choices" '自由記述が `振り返り` と完全一致するときは依頼を優先する。' 'choose 振り返り'
@@ -167,7 +169,7 @@ has_text "$choices" '末尾に足すだけで、既存の選択肢の番号と�
 has_text "$choices" '選んだとき（自由記述が `ADRにまとめる` のときも同じ）は、PdM が `ichy-adr` をパス指定なし（残っている RETRO 全件）でインライン実行する（「ADR」）。' 'ADRにまとめる インライン実行'
 has_text "$resume_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があればその次）に `ADRにまとめる`' 'resume row ADR'
 has_text "$choose_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があればその次）に `ADRにまとめる`' 'choose row ADR'
-has_text "$busy_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があれば 4.、無ければ 3.）に `ADRにまとめる`' 'busy row ADR'
+has_text "$busy_row" '末尾（`振り返り` があればその次）に `ADRにまとめる`' 'busy row ADR'
 has_text "$choices" '末尾の `ADRにまとめる` の番号もパスではなく、その依頼である。' 'choose ADRにまとめる 番号'
 has_text "$choices" '自由記述が `ADRにまとめる` と完全一致するときも依頼を優先する。' 'choose ADRにまとめる 優先'
 has_text "$choices" '自由記述が `ADRにまとめる` のときは、行の再選択にせずその依頼として受ける。' 'choose ADRにまとめる 依頼'
