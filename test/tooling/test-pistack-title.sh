@@ -156,13 +156,15 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function waitUntil(pred) {
+// 高負荷では sleep の復帰が期限を越え、拡張の tick が一度も走らないうちに時間切れになる。
+// 期限に加えて最低のポーリング回数を満たすまで打ち切らない。
+async function waitUntil(pred, timeoutMs = 1500) {
   const start = Date.now();
-  while (Date.now() - start < 1500) {
+  for (let polls = 1; ; polls += 1) {
     if (pred()) return true;
+    if (polls >= 10 && Date.now() - start >= timeoutMs) return false;
     await sleep(20);
   }
-  return false;
 }
 let factory;
 try {
@@ -370,6 +372,16 @@ if (process.env.PISTACK_TITLE_STACK === "1") {
   }
   console.log(`pistack-title: ${passed} assertions passed (title stack)`);
   process.exit(0);
+}
+
+// waitUntil はイベントループが期限を越えて止まっても条件を見直し、満たされない条件は失敗にする
+{
+  let done = false;
+  setTimeout(() => (done = true), 60);
+  const waiting = waitUntil(() => done, 40);
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+  eq(await waiting, true, "waitUntil rechecks after the event loop stalls past the deadline");
+  eq(await waitUntil(() => false, 40), false, "waitUntil gives up on a condition that never holds");
 }
 
 // 1. 明示起動: idle の input では出さず、run が始まってから出す
@@ -1612,10 +1624,14 @@ if (failures > 0) {
 console.log(`pistack-title: ${passed} assertions passed`);
 JS
 
+# 拡張の tick は状態ファイルのあるディレクトリを readdir する。ハーネスは session_shutdown しない
+# インスタンスを数十個残すので、共有の /tmp を使うとその件数だけでイベントループが詰まる。
+mkdir "$tmp/harness-tmp"
+
 run_harness() { # <node-args...>
   local status=0
   set +e
-  node "$@" "$tmp/harness.mjs" "$EXT" "$ROOT"
+  TMPDIR="$tmp/harness-tmp" node "$@" "$tmp/harness.mjs" "$EXT" "$ROOT"
   status=$?
   set -e
   if [[ "$status" -eq 0 ]]; then
