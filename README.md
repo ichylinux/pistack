@@ -176,7 +176,7 @@ Claude Code 向けの補足:
 - `Agent`（`Task`）の起動前に `subagent_type` が pistack スキルなら、その呼び出しが終わるまで `▶ <接頭辞> - <dir> · <subagent_type> <model>` を出す。model は `Agent` に渡した slug、省略したときは `inherit`。終わると親の直近スキルとモデルに戻る。同期の呼び出しは PostToolUse で消す。バックグラウンド起動（Claude Code は PostToolUse の `tool_response` が `isAsync: true` または `status: async_launched`、または `tool_input.run_in_background: true`）のときは PostToolUse で消さず、`SubagentStop` で `agent_id` が一致する子を消す。`SubagentStop` も `scripts/link.sh`（`hook-config.mjs install --host claude`）が登録する。`agent_id` を記録できていない起動待ちは、同じ `agent_type` のものを1つ消す。Stop と次のプロンプト送信では同期の子の残りだけ消し、バックグラウンドの子は `SubagentStop` まで残す。6時間を過ぎたものは無視する
 - 裏のシェルなどが動いたままターンが終わったとき（Claude Code の Stop の入力の `background_tasks` が空でないとき）は実行中の記号（自律走行中なら `▶`、それ以外は `●`）のままにする。ただし、残りがシェルだけで質問で終わったときは `?` にする。終わると Claude Code が自動で再開し、そのターンの Stop で `✓`（質問で終われば `?`）になる。裏のタスクを手で止めて再開が無いときは、次の hook までその記号が残る。開発サーバーのように動き続けるものがある間も、質問で終わらない限り同じである。Cursor の入力にはこの欄が無いので、裏のタスクが残っていても Stop で `✓` か `?` になる
 - SessionStart（`source` が `clear` / `compact` 以外）で `CSI 22 t`、SessionEnd（`reason` が `clear` 以外）で `CSI 23 t` を書く。対応する端末では起動前のタイトルに戻る。Claude Code は SessionEnd の hook を短い時間で打ち切るので、登録には `timeout`（5秒）を付ける。強制終了（SIGKILL）では戻らない
-- Claude Code の非対話の起動（`claude -p` と Agent SDK。`CLAUDE_CODE_ENTRYPOINT` が `sdk-` で始まる）ではタイトルを触らない。対話のセッションの中から起動すると、親の端末のタイトルを崩すためである
+- Claude Code の非対話の起動（`claude -p` と Agent SDK。`CLAUDE_CODE_ENTRYPOINT` が `sdk-` で始まり、`CLAUDE_CODE_SESSION_ATTENDED` が `1` でない）ではタイトルを触らない。対話のセッションの中から起動すると、親の端末のタイトルを崩すためである
 - `TMUX` があれば、生のシーケンスに加えて tmux のパススルー（`ESC P tmux; ... ESC \`）でも書く。tmux 3.3 以降では `set -g allow-passthrough on` が要る。`STY`（screen）なら DCS で包んで書く
 - hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（Claude Code の hook は制御端末を持たない）ときは、祖先プロセスが持つ端末へ書く。探すのは自分と祖先のうち端末を持つ最初のプロセスだけで、それより遠い祖先へは登らない（Linux は `/proc/<pid>/fd/0,1,2` の `/dev/pts/N`、/proc が無い環境は `ps -A -o pid=,ppid=,tty=` を1回実行して `/dev/ttysNNN`。Linux の VT `/dev/ttyN` は対象外）。書き込み先は文字デバイスで所有者が自分のものだけ。端末がどこにも無い（IDE、CI）ときは何もしない。`PISTACK_TITLE_TTY` があれば常にそれを優先する。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない
 - 不要なら `node scripts/hook-config.mjs uninstall --host claude --file ~/.claude/settings.json`（Cursor は `--host cursor --file ~/.cursor/hooks.json`）で登録と、`env` の `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`（値が `"1"` のときだけ）を外す。`./scripts/link.sh --unlink` も同じ。自分で入れた `"1"` も外れる。install は既存の値（`"0"` など）も `"1"` で上書きし、uninstall で元の値には戻らない
@@ -213,7 +213,7 @@ Claude Code 向けの補足:
 
 ## セッションの流れ
 
-この図は説明であり、手順の正本は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) である。入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は正本にある。
+入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。RETRO は cleanup のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。
 
 ```mermaid
 stateDiagram-v2

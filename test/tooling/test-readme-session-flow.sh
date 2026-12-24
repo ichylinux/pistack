@@ -76,7 +76,7 @@ got_s="$(awk '
 ' "$readme")"
 [[ "$got_s" == "$expected_s" ]] || fail "skill headings differ"
 
-expected_lead='この図は説明であり、手順の正本は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) である。入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は正本にある。'
+expected_lead='入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。RETRO は cleanup のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。'
 
 lead_of() {
   awk '

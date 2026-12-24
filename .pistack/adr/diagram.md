@@ -11,7 +11,7 @@ slug: "diagram"
 - status: accepted
 - source: readmeセッションワークフロー図 D-001 readmeセッションワークフロー図 D-002 readme図を遷移図にする D-001 図にプロンプトを入れない D-003 readmeのセッションの流れをゴールデンルートに D-001 readmeのセッションの流れをゴールデンルートに D-002
 - 背景: README は各スキルの役割を分けて書くが、1つのセッションが依頼から ASK / SPEC / REVIEW / RETRO を経て終わる流れを1枚で示していなかった。`## セッションの流れ` は `flowchart TD` で、ノードに手順の長文があり、依頼種別の例外枝まで含んでいた。読む範囲は、各サブエージェントの間の遷移で足りる。
-- 決定: その節に mermaid の図を1枚置き、図種を `stateDiagram-v2` とする。リードは3文の1段落にする。述べる順は、図が説明であり手順の正本が `skills/ichy-mode/SKILL.md` であること、入口は `ichy-mode` で図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり序盤ゲートの ASK だけは `ichy-mode` が書くこと、例外は正本にあること、である。依頼の種類が入口で一度決まるという文と、利用者は個々のワーカーを直接呼ばないという文は置かない。状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup` の8つである。
+- 決定: その節に mermaid の図を1枚置き、図種を `stateDiagram-v2` とする。リードは4文の1段落にする。述べる順は、図が説明であり手順の正本が `skills/ichy-mode/SKILL.md` であること、入口は `ichy-mode` で図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり序盤ゲートの ASK だけは `ichy-mode` が書くこと、例外は正本にあること、RETRO は cleanup のあとも残り `ADRにまとめる` の依頼で横断的な決定だけが `.pistack/adr` にまとまること、である。`ichy-adr` は毎回は通らないので、図の状態と遷移には入れない。依頼の種類が入口で一度決まるという文と、利用者は個々のワーカーを直接呼ばないという文は置かない。状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup` の8つである。
 - 理由: 手順の正本を図へ移さない。読者は図で流れを追い、詳細は正本を見る。flowchart のままノード文言だけ短くする案は、図種を `stateDiagram-v2` にする依頼に合わない。
 - 影響: `scripts/verify.sh` の相対リンク検査は、図がコードフェンス内なのでリード文のリンクだけを見る。
 
