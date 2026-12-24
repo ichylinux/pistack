@@ -821,6 +821,106 @@ step a5 PermissionRequest "$LS" "?" "wait before a denial"
 step a5 Interrupt '"source":"user","reason":"permission_denied"' "✓" "a denial ends the autonomous run"
 step a5 PreToolUse "$CAT" "●" "tools after a denial"
 
+# API エラーで終わったターンは ?。エラー文は質問の判定に使わない
+API_ERROR='"error":"server_error","last_assistant_message":"API Error: 500 Internal server error"'
+begin f1
+step f1 StopFailure "$API_ERROR" "?" "an API error while running"
+step f1 UserPromptSubmit '"prompt":"retry"' "●" "the input after an API error"
+child_start f1 "▶" "child before an API error"
+step f1 SubagentStop "$child_stop" "▶" "child done before an API error"
+step f1 StopFailure "$API_ERROR" "?" "an API error ends the autonomous run"
+step f1 UserPromptSubmit '"prompt":"retry"' "●" "the input after an autonomous API error"
+step f1 PermissionRequest "$LS" "?" "wait before an API error"
+step f1 StopFailure "$API_ERROR" "?" "an API error during a wait"
+[[ "$(waits_of f1)" == "0" ]] || fail "an API error left a wait of the parent"
+step f1 UserPromptSubmit '"prompt":"retry"' "●" "the input after a wait and an API error"
+run_hook "$(claude f1 PreToolUse '"tool_name":"Agent","tool_use_id":"S1","tool_input":{"subagent_type":"ichy-execute","model":"sonnet"}')"
+step f1 StopFailure "$API_ERROR" "?" "an API error drops a synchronous child"
+
+# サブエージェント由来の StopFailure は親のターンを終わらせない
+begin f2
+child_start f2 "▶" "child before its API error"
+silent f2 StopFailure "$API_ERROR,\"agent_id\":\"a1\",\"agent_type\":\"ichy-execute\"" "an API error inside a subagent"
+
+# 裏の子が残る間は既存の優先順
+reset_out
+run_hook "$(claude f2 StopFailure "$API_ERROR")"
+expect_out "$(title "● CC - proj · ichy-execute sonnet")" "a child left after an API error is not autonomous"
+step f2 SubagentStop "$child_stop" "?" "the child left by an API error ends"
+
+# 親のターンが終わったあとの子のツールと許可確認は、親の終わり方を消さない
+child_tool="$LS,\"agent_id\":\"A\""
+child_overlay() { # <session> <event> <extra> <mark> <label>
+  reset_out
+  run_hook "$(claude "$1" "$2" "$3")"
+  expect_out "$(title "$4 CC - proj · ichy-execute sonnet")" "$5"
+}
+begin f4
+child_start f4 "▶" "child before an API error and its tools"
+child_overlay f4 StopFailure "$API_ERROR" "●" "the parent fails while the child runs"
+child_overlay f4 PreToolUse "$child_tool" "●" "a child tool starts after an API error"
+child_overlay f4 PostToolUse "$child_tool" "●" "a child tool finishes after an API error"
+step f4 SubagentStop "$child_stop" "?" "child tools keep the API error"
+
+begin f5
+child_start f5 "▶" "child before an API error and a permission prompt"
+child_overlay f5 StopFailure "$API_ERROR" "●" "the parent fails before the child asks"
+child_overlay f5 PermissionRequest "$child_tool" "?" "the child asks after an API error"
+child_overlay f5 PostToolUse "$child_tool" "●" "the child is allowed after an API error"
+step f5 SubagentStop "$child_stop" "?" "a child permission keeps the API error"
+
+begin f6
+child_start f6 "▶" "child before an interrupt and its tools"
+child_overlay f6 Interrupt '"source":"user","reason":"stop"' "●" "the parent is interrupted while the child runs"
+child_overlay f6 PreToolUse "$child_tool" "●" "a child tool starts after an interrupt"
+child_overlay f6 PostToolUse "$child_tool" "●" "a child tool finishes after an interrupt"
+step f6 SubagentStop "$child_stop" "✓" "child tools keep the interrupt"
+
+# agent_id の無い通知と MCP の入力要求は、裏の子の分でも親の終わり方を消さない
+NOTICE='"notification_type":"permission_prompt"'
+for end in StopFailure:"?" Interrupt:"✓"; do
+  event="${end%%:*}"
+  mark="${end#*:}"
+  extra="$API_ERROR"
+  [[ "$event" == StopFailure ]] || extra='"source":"user","reason":"stop"'
+
+  begin f7
+  child_start f7 "▶" "child before $event and a notification"
+  child_overlay f7 "$event" "$extra" "●" "the parent ends by $event before the notification"
+  child_overlay f7 Notification "$NOTICE" "?" "a child notification after $event"
+  child_overlay f7 PostToolUse "$child_tool" "●" "the child is allowed after the notification"
+  step f7 SubagentStop "$child_stop" "$mark" "a notification keeps $event"
+
+  begin f8
+  child_start f8 "▶" "child before $event and an elicitation"
+  child_overlay f8 "$event" "$extra" "●" "the parent ends by $event before the elicitation"
+  child_overlay f8 Elicitation '"mcp_server_name":"srv"' "?" "an elicitation after $event"
+  child_overlay f8 ElicitationResult '"mcp_server_name":"srv","action":"accept"' "●" "the elicitation is answered"
+  step f8 SubagentStop "$child_stop" "$mark" "an elicitation keeps $event"
+done
+
+# agent_id のある入力の送信も、親の終わり方を消さない
+begin f9
+child_start f9 "▶" "child before an API error and its input"
+child_overlay f9 StopFailure "$API_ERROR" "●" "the parent fails before the child input"
+child_overlay f9 UserPromptSubmit '"agent_id":"A","prompt":"x"' "●" "a child input after an API error"
+step f9 SubagentStop "$child_stop" "?" "a child input keeps the API error"
+
+# 親の実行中の通知は ? になり、そのあと実行中の記号に戻る
+begin f10
+child_start f10 "▶" "child before a notification of the running parent"
+step f10 SubagentStop "$child_stop" "▶" "child done before the notification"
+step f10 Notification "$NOTICE" "?" "a notification during an autonomous run"
+step f10 PostToolUse "$CAT" "▶" "autonomous after the notification"
+
+begin f3
+child_start f3 "▶" "child before a permission prompt and an API error"
+run_hook "$(claude f3 PermissionRequest "$LS,\"agent_id\":\"a1\"")"
+reset_out
+run_hook "$(claude f3 StopFailure "$API_ERROR")"
+expect_out "$(title "? CC - proj · ichy-execute sonnet")" "a waiting background child stays ? after an API error"
+[[ "$(waits_of f3)" == "1" ]] || fail "an API error dropped the wait of a background child"
+
 # clear で終わる。真偽値でない値は自律走行としない
 begin a6
 child_start a6 "▶" "child before a clear"
@@ -839,7 +939,7 @@ done
 cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor input after an autonomous run"
 
 # pi がホストのときは、追加したイベントでも何もしない
-for event in PermissionRequest PostToolBatch Notification Elicitation ElicitationResult Interrupt afterAgentResponse; do
+for event in PermissionRequest PostToolBatch Notification Elicitation ElicitationResult Interrupt StopFailure afterAgentResponse; do
   reset_out
   PI_CODING_AGENT=true run_hook "$(claude q10 "$event" "$LS,\"notification_type\":\"permission_prompt\"")"
   expect_out "" "$event under pi"

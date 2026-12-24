@@ -96,7 +96,7 @@ The mark at the front of the terminal title tells you the current state and whet
 | --- | --- | --- |
 | `●` | Running. You are settling details with the PdM or having a normal conversation, and no child has started yet | Stay close. A question may follow |
 | `▶` | Running on its own. From the start of the first child until it finishes or stops with a question | You can step away. Come back when it changes to `?` or `✓` |
-| `?` | Stopped, waiting for your answer or action (a question, a permission prompt, or a dialog) | Open the screen and answer or act |
+| `?` | Stopped, waiting for your answer or action (a question, a permission prompt, a dialog, or an API error in Claude Code) | Open the screen and answer or act |
 | `✓` | Finished | Check the result and send the next request |
 
 A title without a mark means that no pistack skill has run yet. Some hosts cannot detect every kind of wait, so also see the table in "How the mark is chosen".
@@ -131,10 +131,10 @@ On all three hosts the leading mark is the first of these that applies.
 1. A permission prompt or dialog is waiting for an answer: `?`
 2. A child of ichy-mode is shown or the session is running (including a Stop with background tasks left, except when only shells are left and the turn ended with a question), and it is running on its own: `▶`
 3. A child is shown or the session is running, and it is not running on its own: `●`
-4. The last turn ended with a question: `?`
+4. The last turn ended with a question or, in Claude Code, an API error: `?`
 5. Otherwise: `✓`
 
-Running on its own starts when a pistack child starts, and ends when the turn finishes, ends with a question, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts.
+Running on its own starts when a pistack child starts, and ends when the turn finishes, ends with a question or an API error, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts.
 
 | Host | Turn that ended with a question | Permission prompt | Question dialog |
 | --- | --- | --- | --- |
@@ -145,15 +145,15 @@ Running on its own starts when a pistack child starts, and ends when the turn fi
 - Whether a turn ended with a question is an approximation from the last sentences of the final response (a question mark, "reply with a number", and similar). A question can show `✓`, and a report can show `?`. Unclear forms lean toward `?`. If the text is not available, the mark is `✓`
 - While background children remain, the running mark (`▶` when running on its own, otherwise `●`) stays even if the turn ended with a question (the session resumes by itself when they finish). If only shells such as a dev server are left, a turn that ended with a question shows `?` and one that ended with a report keeps the running mark
 - When Claude Code resumes by itself, `▶` continues. An automatic resume is recognized by the start of the input (`<task-notification>` or `<agent-message>`). If you send input yourself while no background child is running, the mark is `●` until the next child starts
-- If a background child is still running after an interrupt, its title shows `●`
+- If a background child is still running after an interrupt or an API error, its title shows `●` (`?` if that child is waiting for a permission prompt or similar). After an API error, the mark becomes `?` when the child finishes
 - Pi checks for children every 50 ms. A child that fails right after it starts can be missed, and the mark stays `●`
 - Claude Code has no hook for the moment you allow a tool. After you allow a long command, `?` stays until it finishes. When another hook allows the tool automatically, `?` also shows until the tool finishes
 - In Claude Code, pressing Esc while it is running on its own, or denying a permission prompt so that the turn ends, shows `✓`. With `●`, pressing Esc while nothing is waiting for an answer leaves `●` until the next hook
-- In Claude Code, when an API error ends the turn, `●` or `▶` stays until the next hook
+- In Claude Code, when an API error ends the turn, the `StopFailure` hook shows `?`, and your next input brings back `●`. It cannot be told apart from the `?` of a question. This follows the official hooks documentation: we have not confirmed it on a real session, or whether an API error inside a subagent sends it
 - Claude Code's sandbox network permission is only known from a notification, so `?` appears about 6 seconds late
 - Pi's `ctx.ui.custom` is also used for progress displays. They cannot be told apart, so it shows `?`. Pi's own screens, such as the trust prompt at startup, cannot be detected
-- Required versions: Claude Code 2.1.335 or later for `Interrupt` (shows `✓` after an interrupt or a denied permission), and Pi 0.84.4 or later for `ui_prompt_start` / `ui_prompt_end` (dialogs)
-- More hooks are registered than before, so run `./scripts/link.sh` again in an environment linked earlier. Until then, permission prompts and dialogs in Claude Code and questions in Cursor do not show `?`
+- Required versions: Claude Code 2.1.335 or later for `Interrupt` (shows `✓` after an interrupt or a denied permission), and Pi 0.84.4 or later for `ui_prompt_start` / `ui_prompt_end` (dialogs). The version needed for `StopFailure` is not confirmed
+- More hooks are registered than before, so run `./scripts/link.sh` again in an environment linked earlier. Until then, permission prompts, dialogs, and API errors in Claude Code and questions in Cursor do not show `?`
 
 ### Claude Code / Cursor
 
@@ -162,7 +162,7 @@ Running on its own starts when a pistack child starts, and ends when the turn fi
 ```text
 ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # running
 ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # finished (after Stop)
-? CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # waiting for you (the turn ended with a question, or a permission prompt or dialog is open)
+? CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # waiting for you (the turn ended with a question or an API error, or a permission prompt or dialog is open)
 ▶ CC - pistack · ichy-execute sonnet                         # on its own: an ichy-mode child (Agent) is running
 ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # on its own: the parent is working between children
 ● CC - pistack · ichy-review cursor/gpt-5                    # Cursor

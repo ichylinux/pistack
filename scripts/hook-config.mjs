@@ -32,6 +32,7 @@ const CLAUDE_EVENTS = [
   ["ElicitationResult", null],
   ["SubagentStop", null],
   ["Stop", null],
+  ["StopFailure", null],
   ["Interrupt", null],
   ["SessionEnd", null],
 ];

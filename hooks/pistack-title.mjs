@@ -6,11 +6,11 @@
  *
  *   ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （実行中）
  *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （完了）
- *   ? CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （質問待ち。許可確認とダイアログも同じ）
+ *   ? CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （質問待ち。許可確認、ダイアログ、API エラーも同じ）
  *   ▶ CC - pistack · ichy-execute sonnet                           （自律走行中。ichy-mode の子の実行中）
  *   ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high      （自律走行中。子と子の間に親が動いている間）
  *
- * 自律走行は、pistack の子の起動から、ターンが完了、質問、中断のどれかで終わるまでである。
+ * 自律走行は、pistack の子の起動から、ターンが完了、質問、中断、API エラーのどれかで終わるまでである。
  *
  * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
  *
@@ -38,7 +38,8 @@
  *     裏のタスクを手で止めて再開ターンが来ないときは、次の hook まで実行中の記号が残る。
  *   - 裏の子やタスクが終わると、Claude Code は自分で UserPromptSubmit を出して再開する。入力に出どころの
  *     欄は無いので、本文の先頭で見分ける（`isAutomaticPrompt`）。知らない形は `●` に落ち、次の子で `▶` に戻る。
- *   - API エラーで終わったターンは Stop が来ないので、次の hook まで実行中の記号が残る。
+ *   - Claude Code は API エラーで終わったターンで Stop の代わりに StopFailure を出すので、`?` にする。
+ *     公式ドキュメントに基づく扱いで、実機での発火、サブエージェントのエラーで来るか、必要な版は未確認である。
  *   - 質問で終わったかは、最後の応答の末尾の文からの近似である（`asksUser`）。
  *   - 許可した瞬間を知らせるイベントは無い。許可した長いコマンドが終わるまで `?` が残る。
  *   - Cursor には許可確認と質問ダイアログの表示を知らせる hook が無く、その間は `●` か `▶` のまま。
@@ -765,9 +766,16 @@ function update(input, host, event, file, skillsDir, skills) {
   state.waits = state.waits.filter((w) => w.expires > now);
   // 待ちを数える単位。親は空文字
   const agent = sanitize(input.agent_id);
-  const beginWait = (kind, name, digest) => {
+  // 親のターンの状態は親の hook だけが書く。裏の子は、親が中断や API エラーで止まったあともツールを使う。
+  // Cursor の扱いは変えない
+  const resumeParent = () => {
+    if (host !== "cursor" && agent) return;
     state.running = true;
     state.asked = false;
+  };
+  // 待ちは確認やダイアログが出ていることだけを示すので、親のターンの状態は書かない。通知と MCP の入力要求は、
+  // 裏の子の分が agent_id なしで来ると親の分と区別できない。表示の ? は待ちの一覧だけで出る
+  const beginWait = (kind, name, digest) => {
     state.waits = withoutNotice(state.waits);
     state.waits.push({ agent, kind, name, input: digest, expires: now + OVERLAY_MAX_AGE_MS });
   };
@@ -801,8 +809,7 @@ function update(input, host, event, file, skillsDir, skills) {
       break;
     }
     case "UserPromptSubmit": {
-      state.running = true;
-      state.asked = false;
+      resumeParent();
       // 裏の子の許可確認は、親に次のプロンプトが来ても表示されたままである
       state.waits = withoutNotice(state.waits).filter((w) => w.agent !== "");
       // 実行中のバックグラウンドの子は残し、起動前に取り残された表示だけ消す
@@ -817,9 +824,8 @@ function update(input, host, event, file, skillsDir, skills) {
       break;
     }
     case "PreToolUse": {
-      state.running = true;
       // 並行するツールの開始で消さないよう、待ちには触らない
-      state.asked = false;
+      resumeParent();
       const tool = typeof input.tool_name === "string" ? input.tool_name : "";
       const toolInput = input.tool_input && typeof input.tool_input === "object" ? input.tool_input : {};
       if (tool === "Skill" && !inSubagent && typeof toolInput.skill === "string" && skills.has(toolInput.skill)) {
@@ -837,8 +843,7 @@ function update(input, host, event, file, skillsDir, skills) {
       break;
     }
     case "PostToolUse": {
-      state.running = true;
-      state.asked = false;
+      resumeParent();
       const tool = typeof input.tool_name === "string" ? input.tool_name : "";
       // 質問とプランの確認は、回答が tool_input に足されるので入力を比べない
       const anyInput = tool === "AskUserQuestion" || tool === "ExitPlanMode";
@@ -902,6 +907,17 @@ function update(input, host, event, file, skillsDir, skills) {
       state.overlays = state.overlays.filter((o) => o.background === true);
       // 裏の子かタスクが残っていれば、自動の再開まで自律走行を続ける。Cursor は残りが分からないので終える
       if (host === "cursor" || (!state.running && state.overlays.length === 0)) state.autonomous = false;
+      break;
+    }
+    case "StopFailure": {
+      // サブエージェントのエラーでは親のターンは終わらない
+      if (inSubagent) return;
+      // Stop は来ない。本文はエラー文なので質問の判定に使わず、入力を待つ状態にする
+      state.running = false;
+      state.autonomous = false;
+      state.asked = true;
+      state.waits = withoutNotice(state.waits).filter((w) => w.agent !== "");
+      state.overlays = state.overlays.filter((o) => o.background === true);
       break;
     }
     case "PermissionRequest": {
