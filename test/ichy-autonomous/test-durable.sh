@@ -528,6 +528,49 @@ grep -qF "コミット前終了後続タスク2" "$uv_calls2" ||
 [[ "$(sed -n '3p' "$proj_unver/.pistack/runs/20261224-045000-450/queue" | cut -f1)" == "done" ]] ||
   fail "unverified completion restart: row 2 should be done"
 
+# --- ランナーが試行の途中で止まり（行が running）、セッションファイルが無い queue は、pi を起動せず stopped + exit 1。再起動でタスク2から完走 ---
+proj_intr="$tmpd/proj-interrupted-done"
+mkdir -p "$proj_intr"
+IFS=$'\t' read -r in_slug1 in_ask1 <<<"$(create_task_ask "$proj_intr" "中断後完了不明タスク1")"
+IFS=$'\t' read -r in_slug2 in_ask2 <<<"$(create_task_ask "$proj_intr" "中断後続タスク2")"
+(cd "$proj_intr" && ICHY_DURABLE_RUN_ID="20261224-047000-470" bash "$RQ" create --slug "$in_slug1" --slug "$in_slug2" >/dev/null)
+in_queue="$proj_intr/.pistack/runs/20261224-047000-470/queue"
+printf 'version=1\nrunning\t1\t%s\t中断後完了不明タスク1\npending\t0\t%s\t中断後続タスク2\n' "$in_slug1" "$in_slug2" >"$in_queue"
+rm -f "$in_ask1"
+
+in_calls="$tmpd/intr.calls"
+in_pi="$tmpd/intr-pi.sh"
+cat >"$in_pi" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\${5:-}" >>"$in_calls"
+rm -f "$in_ask2"
+exit 0
+EOF
+chmod +x "$in_pi"
+
+set +e
+(
+  cd "$proj_intr"
+  PATH="$FAKE_BIN:$PATH" ICHY_PI="$in_pi" "$DURABLE" --mode payg --queue "20261224-047000-470" >/dev/null 2>"$tmpd/intr1.err"
+)
+ec_in1=$?
+set -e
+[[ "$ec_in1" -eq 1 ]] || fail "interrupted completion: expected exit 1, got $ec_in1: $(cat "$tmpd/intr1.err")"
+[[ ! -e "$in_calls" ]] || fail "interrupted completion: pi must not start: $(cat "$in_calls")"
+[[ "$(sed -n '2p' "$in_queue" | cut -f1)" == "stopped" ]] || fail "interrupted completion: row 1 should be stopped"
+[[ "$(sed -n '3p' "$in_queue" | cut -f1)" == "pending" ]] || fail "interrupted completion: row 2 should remain pending"
+grep -qF "完了のコミットを確認できない" "$tmpd/intr1.err" ||
+  fail "interrupted completion: stderr missing unverified-commit message: $(cat "$tmpd/intr1.err")"
+
+(
+  cd "$proj_intr"
+  PATH="$FAKE_BIN:$PATH" ICHY_PI="$in_pi" "$DURABLE" --mode payg --queue "20261224-047000-470" >/dev/null 2>"$tmpd/intr2.err"
+) || fail "interrupted completion restart failed: $(cat "$tmpd/intr2.err")"
+[[ "$(wc -l <"$in_calls" | tr -d ' ')" == "1" ]] || fail "interrupted completion restart: expected 1 pi launch"
+grep -qF "中断後続タスク2" "$in_calls" || fail "interrupted completion restart: did not run task 2"
+[[ "$(sed -n '2p' "$in_queue" | cut -f1)" == "done" ]] || fail "interrupted completion restart: row 1 should be done"
+[[ "$(sed -n '3p' "$in_queue" | cut -f1)" == "done" ]] || fail "interrupted completion restart: row 2 should be done"
+
 # --- AC-009: 常に exit 1 の偽 pi と --max-resumes 2 で、pi の起動はちょうど3回、exit 1 ---
 proj_max="$tmpd/proj-max"
 mkdir -p "$proj_max"

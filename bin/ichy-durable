@@ -368,8 +368,9 @@ wait_until_epoch() { # <target_epoch> ; 0: 時刻に達した / 1: 先に deadli
       return 0
     fi
     chunk="$rem"
-    if (( chunk > 60 )); then
-      chunk=60
+    # The start of sleep / wait can miss a signal; it is then handled when this chunk ends, so keep it short.
+    if (( chunk > 5 )); then
+      chunk=5
     fi
     sleep "$chunk" &
     WAIT_SLEEP_PID=$!
@@ -426,8 +427,32 @@ release_runner_lock() {
   fi
 }
 
+wait_pi_exit() { # <seconds> ; 0: the current pi exited / 1: still running
+  local end=$((SECONDS + $1))
+  while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
+    (( SECONDS < end )) || return 1
+    python3 -c 'import time; time.sleep(0.2)'
+  done
+}
+
+# A TERM sent right after the fork can be lost: the child still has this shell's trap and drops the
+# signal when it resets its traps. Send it again, but not at short intervals: pi takes a second TERM
+# as a request to exit at once, which would cut off the cleanup started by the first one.
+terminate_current_pi() {
+  kill -TERM "$CURRENT_PI_PID" 2>/dev/null || true
+  if ! wait_pi_exit 5; then
+    kill -TERM "$CURRENT_PI_PID" 2>/dev/null || true
+    wait_pi_exit 10 || kill -KILL "$CURRENT_PI_PID" 2>/dev/null || true
+  fi
+  wait "$CURRENT_PI_PID" 2>/dev/null || true
+}
+
 on_signal() { # <130|143>
   local code="$1"
+  if (( PI_LAUNCHING == 1 )); then
+    PENDING_SIGNAL="$code"
+    return 0
+  fi
   trap '' INT TERM
   if [[ -n "$WAIT_SLEEP_PID" ]]; then
     kill -TERM "$WAIT_SLEEP_PID" 2>/dev/null || true
@@ -435,18 +460,21 @@ on_signal() { # <130|143>
     WAIT_SLEEP_PID=""
   fi
   if [[ -n "$CURRENT_PI_PID" ]]; then
-    kill -TERM "$CURRENT_PI_PID" 2>/dev/null || true
-    wait "$CURRENT_PI_PID" 2>/dev/null || true
+    terminate_current_pi
     CURRENT_PI_PID=""
   fi
   if [[ -n "$CURRENT_ATTEMPT_ID" ]]; then
     cleanup_attempt_processes "$CURRENT_ATTEMPT_ID" || true
     CURRENT_ATTEMPT_ID=""
   fi
-  if [[ -n "$CURRENT_TASK_IDX" ]]; then
-    set_task_row "$ACTIVE_QUEUE_FILE" "$CURRENT_TASK_IDX" "pending" "${QUEUE_RESUMES[$CURRENT_TASK_IDX]}" || true
-    CURRENT_TASK_IDX=""
+  # Keep "running" when the session files are already gone (or the state is unreadable), so that the
+  # next start does not take an interrupted attempt for a finished task.
+  if [[ -n "$CURRENT_TASK_IDX" && "${QUEUE_STATUSES[$CURRENT_TASK_IDX]}" == "running" ]]; then
+    if read_task_state "${QUEUE_SLUGS[$CURRENT_TASK_IDX]}" && [[ "$state_kind" != "done" ]]; then
+      set_task_row "$ACTIVE_QUEUE_FILE" "$CURRENT_TASK_IDX" "pending" "${QUEUE_RESUMES[$CURRENT_TASK_IDX]}" || true
+    fi
   fi
+  CURRENT_TASK_IDX=""
   log_runner_event "end" "signal=$code" || true
   print_continue_hint_if_unfinished || true
   release_runner_lock
@@ -465,7 +493,7 @@ finish_with_code() { # <code>
 }
 
 # 実行中のタスクの行を閉じ、記録とメッセージを残して終える。slug / idx / resumes は main の変数を読む。
-stop_run() { # <exit code> <pending|stopped> <log detail> <message>
+stop_run() { # <exit code> <pending|running|stopped> <log detail> <message>
   local code="$1" row_status="$2" detail="$3" message="$4"
   set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "$row_status" "$resumes"
   CURRENT_TASK_IDX=""
@@ -701,6 +729,8 @@ main() {
   RUNNER_LOG="$ACTIVE_RUN_DIR/runner.log"
   LOCK_HELD=0
   CURRENT_PI_PID=""
+  PI_LAUNCHING=0
+  PENDING_SIGNAL=""
   WAIT_SLEEP_PID=""
   CURRENT_ATTEMPT_ID=""
   CURRENT_TASK_IDX=""
@@ -736,7 +766,6 @@ main() {
     fi
   fi
 
-  reset_unfinished_tasks_for_restart "$ACTIVE_QUEUE_FILE" || finish_with_code 2
   log_runner_event "start" "queue=$run_id mode=$mode max_resumes=$max_resumes deadline=${deadline_spec:--}" || finish_with_code 2
 
   local total_tasks="${#QUEUE_SLUGS[@]}"
@@ -747,6 +776,22 @@ main() {
 
   suffix="無人実行なので質問しない。ほかのセッションには進まない。利用上限で候補が尽きたら、待たずに終える。"
   usage_limit_log="$ACTIVE_RUN_DIR/usage-limit.log"
+
+  # A row still "running" here belongs to an attempt whose exit code nobody received. If its session
+  # files are gone, the steps after cleanup (such as the final commit) cannot be verified.
+  for (( idx = 0; idx < total_tasks; idx++ )); do
+    [[ "${QUEUE_STATUSES[$idx]}" == "running" ]] || continue
+    slug="${QUEUE_SLUGS[$idx]}"
+    title="${QUEUE_TITLES[$idx]}"
+    resumes="${QUEUE_RESUMES[$idx]}"
+    read_task_state "$slug" ||
+      stop_run 1 running "reason=state-error" "failed to determine task state for slug '$slug'"
+    if [[ "$state_kind" == "done" ]]; then
+      stop_run 1 stopped "reason=unverified-completion interrupted" \
+        "task '$title' ($slug) was interrupted: セッションのファイルは消えたが、完了のコミットを確認できない。確認してからもう一度実行すると先へ進む"
+    fi
+  done
+  reset_unfinished_tasks_for_restart "$ACTIVE_QUEUE_FILE" || finish_with_code 2
 
   for (( idx = 0; idx < total_tasks; idx++ )); do
     if [[ "${QUEUE_STATUSES[$idx]}" == "done" ]]; then
@@ -807,6 +852,8 @@ main() {
       CURRENT_ATTEMPT_ID="${run_id}-${nn}-${attempt_num}"
       log_runner_event "attempt" "slug=$slug kind=$state_kind attempt=$CURRENT_ATTEMPT_ID resumes=$resumes"
 
+      # Until the pid is recorded, on_signal could not stop the new pi, so it only leaves a note.
+      PI_LAUNCHING=1
       (
         unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING \
           ICHY_MODE_PDM_BASELINE_FILE ICHY_DURABLE_RUN_ID
@@ -819,6 +866,10 @@ main() {
           </dev/null >"$out_file" 2>"$err_file"
       ) &
       CURRENT_PI_PID=$!
+      PI_LAUNCHING=0
+      if [[ -n "$PENDING_SIGNAL" ]]; then
+        on_signal "$PENDING_SIGNAL"
+      fi
       set +e
       wait "$CURRENT_PI_PID"
       pi_ec=$?

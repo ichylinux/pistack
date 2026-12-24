@@ -100,6 +100,91 @@ fi
 [[ "$(queue_first_status "$proj1/.pistack/runs/$qid1/queue")" == "pending" ]] ||
   fail "queue row did not return to pending after SIGTERM: $(cat "$proj1/.pistack/runs/$qid1/queue")"
 
+# --- 1b. 最初の TERM が効かなくても、送り直しで 10 秒未満に終わる ---
+start_term_run() { # <dir> <title> <偽 pi> <偽 pi が pid を書くファイル> [<env の追加>...] ; run_pid / run_queue に入れる
+  local dir="$1" title="$2" pi="$3" ready="$4" qid _ask j=0
+  shift 4
+  IFS=$'\t' read -r qid _ask <<<"$(make_ready_project "$dir" "$title")"
+  run_queue="$dir/.pistack/runs/$qid/queue"
+  (
+    cd "$dir"
+    exec env ICHY_PI="$pi" "$@" "$DURABLE" --mode payg --queue "$qid" >"$dir/run.out" 2>"$dir/run.err"
+  ) &
+  run_pid=$!
+  BG_PIDS+=("$run_pid")
+  while [[ ! -s "$ready" ]]; do
+    j=$((j + 1))
+    (( j < 1000 )) || fail "$title: fake pi did not start: $(cat "$dir/run.err")"
+    /bin/sleep 0.01
+  done
+  BG_PIDS+=("$(cat "$ready")")
+}
+
+finish_term_run() { # <label> <偽 pi の pid> <dir> <上限の秒数> ; TERM のあとの終わり方を確かめる
+  local label="$1" pi_pid="$2" dir="$3" limit="$4" ec t0="$SECONDS"
+  set +e
+  wait "$run_pid"
+  ec=$?
+  set -e
+  [[ "$ec" -eq 143 ]] || fail "$label: expected exit 143, got $ec (err: $(cat "$dir/run.err"))"
+  (( SECONDS - t0 < limit )) || fail "$label: SIGTERM took $((SECONDS - t0))s"
+  if kill -0 "$pi_pid" 2>/dev/null; then
+    fail "$label: fake pi pid $pi_pid is still alive"
+  fi
+  [[ ! -e "$dir/.pistack/runs/.acquire-runner.lock" ]] || fail "$label: runner lock remained"
+  [[ "$(queue_first_status "$run_queue")" == "pending" ]] || fail "$label: row is not pending: $(cat "$run_queue")"
+}
+
+# TERM を数える偽 pi。on_term の中身だけを変えて使う。放っておけば 40 秒で終わる。
+make_counting_pi() { # <path> <ready> <TERM の記録> <TERM を受けたときの処理（n は回数）>
+  cat >"$1" <<EOF
+#!/usr/bin/env bash
+n=0
+on_term() {
+  n=\$((n + 1))
+  printf 'term\n' >>"$3"
+  $4
+}
+trap on_term TERM
+printf '%s\n' "\$\$" >"$2"
+end=\$((SECONDS + 40))
+while (( SECONDS < end )); do /bin/sleep 0.1; done
+EOF
+  chmod +x "$1"
+}
+
+make_counting_pi "$tmpd/fake-pi-1b.sh" "$tmpd/pi1b.ready" "$tmpd/pi1b.terms" 'if (( n >= 2 )); then exit 143; fi'
+start_term_run "$tmpd/proj-lost-term" "TERM取りこぼしテスト" "$tmpd/fake-pi-1b.sh" "$tmpd/pi1b.ready"
+kill -TERM "$run_pid"
+finish_term_run "first TERM has no effect" "$(cat "$tmpd/pi1b.ready")" "$tmpd/proj-lost-term" 10
+
+# --- 1c. 後始末に2秒かかる pi には、その間 TERM を重ねない（pi は2回目の TERM で後始末を打ち切る） ---
+make_counting_pi "$tmpd/fake-pi-1c.sh" "$tmpd/pi1c.ready" "$tmpd/pi1c.terms" \
+  "trap 'printf \"term\\n\" >>\"$tmpd/pi1c.terms\"; exit 143' TERM; /bin/sleep 2; : >\"$tmpd/pi1c.cleaned\"; exit 143"
+start_term_run "$tmpd/proj-slow-cleanup" "後始末中シグナルテスト" "$tmpd/fake-pi-1c.sh" "$tmpd/pi1c.ready"
+kill -TERM "$run_pid"
+finish_term_run "pi cleans up for 2s" "$(cat "$tmpd/pi1c.ready")" "$tmpd/proj-slow-cleanup" 10
+[[ -e "$tmpd/pi1c.cleaned" ]] || fail "pi cleanup was cut off"
+[[ "$(wc -l <"$tmpd/pi1c.terms" | tr -d ' ')" == "1" ]] || fail "pi must get only one TERM while it cleans up"
+
+# --- 1d. TERM を無視し続ける pi は KILL で終わらせる（5秒 + 10秒） ---
+make_counting_pi "$tmpd/fake-pi-1d.sh" "$tmpd/pi1d.ready" "$tmpd/pi1d.terms" ':'
+start_term_run "$tmpd/proj-deaf-pi" "TERM無視テスト" "$tmpd/fake-pi-1d.sh" "$tmpd/pi1d.ready"
+kill -TERM "$run_pid"
+finish_term_run "pi ignores every TERM" "$(cat "$tmpd/pi1d.ready")" "$tmpd/proj-deaf-pi" 25
+
+# --- 1e. pi の起動から pid の記録までの間に届いた TERM でも、pi を残さない ---
+# 代入の直前に DEBUG trap で自分へ TERM を送り、その瞬間を確実に作る。/proc の走査には頼らせない。
+cat >"$tmpd/term-at-launch.bash" <<'EOF'
+set -T
+trap 'if [[ "$BASH_COMMAND" == "CURRENT_PI_PID=\$!" ]]; then /bin/sleep 1; kill -TERM "$$"; fi' DEBUG
+EOF
+make_counting_pi "$tmpd/fake-pi-1e.sh" "$tmpd/pi1e.ready" "$tmpd/pi1e.terms" 'exit 143'
+start_term_run "$tmpd/proj-launch-term" "起動直後シグナルテスト" "$tmpd/fake-pi-1e.sh" "$tmpd/pi1e.ready" \
+  BASH_ENV="$tmpd/term-at-launch.bash" ICHY_DURABLE_PROC="$tmpd/nonexistent-proc"
+finish_term_run "TERM before the pid is recorded" "$(cat "$tmpd/pi1e.ready")" "$tmpd/proj-launch-term" 10
+[[ -s "$tmpd/pi1e.terms" ]] || fail "pi started just before the TERM did not get it"
+
 # --- 2. 待機中の SIGTERM でも即座に終わり、ロックが消え、行が pending になり、exit 143 ---
 proj2="$tmpd/proj-wait-term"
 IFS=$'\t' read -r qid2 _ask2 <<<"$(make_ready_project "$proj2" "待機中シグナルテスト")"
@@ -138,6 +223,95 @@ t_after="$(date +%s)"
 [[ ! -e "$proj2/.pistack/runs/.acquire-runner.lock" ]] || fail "runner lock remained after wait SIGTERM"
 [[ "$(queue_first_status "$proj2/.pistack/runs/$qid2/queue")" == "pending" ]] ||
   fail "queue row did not return to pending after wait SIGTERM"
+
+# --- 2b. wait の記録の直後の TERM を繰り返しても、すべて 10 秒未満で exit 143 ---
+term_after_wait_record() { # <label> <PATH> [<TERM の前に現れるのを待つファイル>]
+  local label="$1" path="$2" ready="${3:-$rlog2}" pid ec j=0 t0 t1
+  rm -f "$rlog2"
+  (
+    cd "$proj2"
+    exec env PATH="$path" ICHY_PI="$fake_pi2" "$DURABLE" --mode payg --queue "$qid2" >"$tmpd/r2b.out" 2>"$tmpd/r2b.err"
+  ) &
+  pid=$!
+  BG_PIDS+=("$pid")
+  while ! { grep -q $'\twait\t' "$rlog2" 2>/dev/null && [[ -e "$ready" ]]; }; do
+    j=$((j + 1))
+    (( j < 1000 )) || fail "$label: runner did not enter wait state: $(cat "$tmpd/r2b.err")"
+    /bin/sleep 0.01
+  done
+  t0="$(date +%s)"
+  kill -TERM "$pid"
+  set +e
+  wait "$pid"
+  ec=$?
+  set -e
+  t1="$(date +%s)"
+  [[ "$ec" -eq 143 ]] || fail "$label: expected exit 143, got $ec"
+  (( t1 - t0 < 10 )) || fail "$label: SIGTERM took $((t1 - t0))s"
+  [[ "$(queue_first_status "$proj2/.pistack/runs/$qid2/queue")" == "pending" ]] || fail "$label: row is not pending"
+}
+
+for (( trial = 1; trial <= 20; trial++ )); do
+  term_after_wait_record "TERM right after wait record (trial $trial)" "$PATH"
+done
+
+# sleep が TERM を取りこぼした状態を、TERM を無視する sleep で確実に作る
+deaf_bin="$tmpd/deaf-bin"
+mkdir -p "$deaf_bin"
+cat >"$deaf_bin/sleep" <<EOF
+#!/usr/bin/env bash
+trap '' TERM
+: >"$tmpd/deaf.ready"
+exec /bin/sleep "\$@"
+EOF
+chmod +x "$deaf_bin/sleep"
+term_after_wait_record "TERM ignored by sleep" "$deaf_bin:$PATH" "$tmpd/deaf.ready"
+
+# --- 2c. セッションファイルを消したあと、終了前の TERM では行を running のまま残し、次の起動で stopped + exit 1 ---
+proj2c="$tmpd/proj-done-term"
+IFS=$'\t' read -r qid2c ask2c <<<"$(make_ready_project "$proj2c" "完了直前シグナルテスト")"
+pi2c_calls="$tmpd/pi2c.calls"
+fake_pi2c="$tmpd/fake-pi-2c.sh"
+cat >"$fake_pi2c" <<EOF
+#!/usr/bin/env bash
+trap 'exit 143' TERM INT
+rm -f "$ask2c"
+printf 'called\n' >>"$pi2c_calls"
+sleep 60 &
+wait "\$!"
+EOF
+chmod +x "$fake_pi2c"
+
+(
+  cd "$proj2c"
+  exec env ICHY_PI="$fake_pi2c" "$DURABLE" --mode payg --queue "$qid2c" >"$tmpd/r2c.out" 2>"$tmpd/r2c.err"
+) &
+runner2c=$!
+BG_PIDS+=("$runner2c")
+i=0
+while [[ ! -s "$pi2c_calls" ]] && (( i < 100 )); do
+  python3 -c 'import time; time.sleep(0.05)'
+  i=$((i + 1))
+done
+[[ -s "$pi2c_calls" ]] || fail "fake pi did not start in done-TERM test: $(cat "$tmpd/r2c.err" 2>/dev/null || true)"
+kill -TERM "$runner2c"
+set +e
+wait "$runner2c"
+ec2c=$?
+set -e
+queue2c="$proj2c/.pistack/runs/$qid2c/queue"
+[[ "$ec2c" -eq 143 ]] || fail "expected exit 143 on SIGTERM after session files were removed, got $ec2c"
+[[ ! -e "$proj2c/.pistack/runs/.acquire-runner.lock" ]] || fail "runner lock remained after done-state SIGTERM"
+[[ "$(queue_first_status "$queue2c")" == "running" ]] ||
+  fail "row must stay running when session files are gone: $(cat "$queue2c")"
+
+set +e
+(cd "$proj2c" && ICHY_PI="$fake_pi2c" "$DURABLE" --mode payg --queue "$qid2c" >/dev/null 2>"$tmpd/r2c2.err")
+ec2c=$?
+set -e
+[[ "$ec2c" -eq 1 ]] || fail "restart after done-state SIGTERM should exit 1, got $ec2c"
+[[ "$(queue_first_status "$queue2c")" == "stopped" ]] || fail "restart after done-state SIGTERM should mark the row stopped"
+[[ "$(wc -l <"$pi2c_calls" | tr -d ' ')" == "1" ]] || fail "restart after done-state SIGTERM must not start pi"
 
 # --- 3. 偽 pi が setsid の子を残して死んだとき、次の試行の前にその子が終わっている ---
 fake_clock="$tmpd/clock"

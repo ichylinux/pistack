@@ -37,7 +37,7 @@ export FAKE_SUSPEND_DONE="$tmpd/suspend.done"
 
 cat >"$FAKE_BIN/date" <<'EOF'
 #!/usr/bin/env bash
-now="$(cat "$FAKE_CLOCK_FILE")"
+read -r now <"$FAKE_CLOCK_FILE"
 if [[ "${1:-}" == "+%s" ]]; then
   printf '%s\n' "$now"
   exit 0
@@ -58,11 +58,7 @@ cat >"$FAKE_BIN/sleep" <<'EOF'
 #!/usr/bin/env bash
 sec="$1"
 printf '%s\n' "$sec" >>"$FAKE_SLEEP_LOG"
-if (( sec > 60 )); then
-  echo "fake-sleep: chunk $sec exceeds 60s" >&2
-  exit 99
-fi
-now="$(cat "$FAKE_CLOCK_FILE")"
+read -r now <"$FAKE_CLOCK_FILE"
 jump="${FAKE_SUSPEND_JUMP:-0}"
 if (( jump > 0 )) && [[ ! -f "$FAKE_SUSPEND_DONE" ]]; then
   : >"$FAKE_SUSPEND_DONE"
@@ -122,7 +118,7 @@ make_project_queue() { # <dir> <title1> [title2]
   printf '%s\t%s\t%s\n' "$qid" "$ask1" "${ask2:-}"
 }
 
-# --- 1. PdM stderr の 5時間上限一致 + resets_at が2時間後 → resets_at + 60 秒以降に再開、すべて60秒刻み以下 ---
+# --- 1. PdM stderr の 5時間上限一致 + resets_at が2時間後 → resets_at + 60 秒以降に再開、すべて5秒刻み以下 ---
 reset_clock "$BASE_EPOCH"
 proj1="$tmpd/p1"
 IFS=$'\t' read -r qid1 ask1 _ <<<"$(make_project_queue "$proj1" "5時間枠待機テスト")"
@@ -170,7 +166,7 @@ got_ts1="$(cat "$attempt2_ts1")"
 (( got_ts1 == reset_2h + 60 )) || fail "expected exact wake at $((reset_2h + 60)), got $got_ts1"
 [[ -s "$FAKE_SLEEP_LOG" ]] || fail "sleep was not called in case 1"
 while IFS= read -r s_arg; do
-  (( s_arg <= 60 )) || fail "sleep chunk exceeded 60s: $s_arg"
+  (( s_arg <= 5 )) || fail "sleep chunk exceeded 5s: $s_arg"
 done <"$FAKE_SLEEP_LOG"
 
 # --- 1b. resets_at が過去のときは sleep を呼ばず即再開、サスペンド復帰でも余分に待たない ---
