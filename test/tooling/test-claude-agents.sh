@@ -77,6 +77,7 @@ done
 [[ "$worker_count" -gt 0 ]] || fail "no worker agents"
 
 # リンク: claude のユーザーディレクトリ（tmp に差し替え）へ skills と agents を配る
+export PISTACK_BIN_DIR="$tmp/bin"
 export PI_SKILLS_DIR="$tmp/pi-skills"
 export PI_EXTENSIONS_DIR="$tmp/pi-extensions"
 export CURSOR_SKILLS_DIR="$tmp/cursor-skills"
@@ -92,6 +93,7 @@ export HOME="$tmp/home"
 mkdir -p "$HOME"
 
 "$ROOT/scripts/link.sh" >/dev/null
+[[ -L "$CLAUDE_SKILLS_DIR/ichy-autonomous" ]] || fail "claude skill ichy-autonomous is not linked"
 [[ -L "$CLAUDE_SKILLS_DIR/ichy-mode" ]] || fail "claude skill ichy-mode is not linked"
 [[ -L "$CLAUDE_AGENTS_DIR/ichy-execute.md" ]] || fail "claude agent ichy-execute.md is not linked"
 for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do

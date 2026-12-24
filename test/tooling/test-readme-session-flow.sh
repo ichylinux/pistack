@@ -68,6 +68,7 @@ got_h="$(grep '^## ' "$readme")"
 
 expected_s='ichy-adr
 ichy-ask
+ichy-autonomous
 ichy-cleanup
 ichy-execute
 ichy-fix

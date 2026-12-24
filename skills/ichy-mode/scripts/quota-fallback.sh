@@ -112,15 +112,19 @@ terminal_patterns() {
     'code 1308'
 }
 
-# Subscription account/plan rate limits, not transient throttles. Only used
-# when --failed-provider names a subscription provider.
+# Subscription account/plan rate limits (including 5-hour, session, and weekly
+# window limits), not transient throttles. Only used when --failed-provider
+# names a subscription provider.
 subscription_rate_patterns() {
   printf '%s\n' \
     "exceed your account's rate limit" \
     'Monthly Google AI Ultra allowance reached' \
     'is not available on the Google AI Ultra plan' \
     'reached your monthly' \
-    "reached today's"
+    "reached today's" \
+    'hit your 5-hour limit' \
+    'hit your session limit' \
+    'hit your weekly limit'
 }
 
 text_matches_patterns() { # <patterns newline-separated> <file-or-empty for stdin>

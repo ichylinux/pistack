@@ -219,18 +219,19 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 ## リンク先と配布
 
-`scripts/link.sh` が次へリンクする。ユーザースキルディレクトリへリンクするスキルは `ichy-mode` と `ichy-setup` の2つだけで、3ホストとも同じ規則である。内部スキル7つ（`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストとも配布しない（ユーザースキルディレクトリへリンクせず、スラッシュ候補に出ない）。`--dry-run` は何も作らず削除もしない（削除対象があれば `would unlink <path>`、リンク対象なら `would link <path> -> <src>` を出す）。`--unlink` は symlink だけを外す。
+`scripts/link.sh` が次へリンクする。ユーザースキルディレクトリへリンクするスキルは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、3ホストとも同じ規則である。内部スキル7つ（`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストとも配布しない（ユーザースキルディレクトリへリンクせず、スラッシュ候補に出ない）。`--dry-run` は何も作らず削除もしない（削除対象があれば `would unlink <path>`、リンク対象なら `would link <path> -> <src>` を出す）。`--unlink` は symlink だけを外す。
 
 | 種類 | pi | Cursor | Claude Code |
 | --- | --- | --- | --- |
-| skills | `~/.agents/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.cursor/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.claude/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） |
+| bin | `~/.local/bin/<name>`（`PISTACK_BIN_DIR`） | — | — |
+| skills | `~/.agents/skills/<name>`（`ichy-autonomous` / `ichy-mode` / `ichy-setup` のみ） | `~/.cursor/skills/<name>`（`ichy-autonomous` / `ichy-mode` / `ichy-setup` のみ） | `~/.claude/skills/<name>`（`ichy-autonomous` / `ichy-mode` / `ichy-setup` のみ） |
 | agents | — | `~/.cursor/agents/<stem>.md` | `~/.claude/agents/<stem>.md` |
 | extensions | `~/.pi/agent/extensions/<file>` | — | — |
 | hooks | — | `~/.cursor/hooks/pistack-title.mjs`（`~/.cursor/hooks.json` に登録） | `~/.claude/hooks/pistack-title.mjs`（`~/.claude/settings.json` の `hooks` に登録） |
 
 - 旧版の `link.sh` が作った古い内部スキルのリンクは、通常のリンク実行と `--unlink` が3つのユーザースキルディレクトリから掃除する。対象は、内部スキル名の位置にある symlink で、リンク先をリンクの置かれたディレクトリ基準で絶対パスにし `.` / `..` を字句的に畳んだときにリポジトリの `skills/<name>` と一致するものだけである（リンク先の実在は問わない）。
 - 内部スキル名の位置に、symlink でない実体や別の場所を指す symlink があるときは削除・上書きしない。通常実行は `skip:` を stderr に出して exit 1、`--unlink` はそれを残して exit 0 にする。`--dry-run` は衝突があれば `skip:` を出して exit 1 になり、何も変更しない。
-- `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（9スキルすべて）。配布リンクされる `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
+- `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（10スキルすべて）。配布リンクされる `ichy-autonomous` / `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
 - 子は3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む（「子の起動方法」の絶対パス指定）。
 
 ## サブエージェントのモデル表示
@@ -320,7 +321,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 `dispatch.sh` は、`[pi]` の `pool`（一覧）が設定されていて、子の終了が 0 でも 124 でもなく、子の stderr が終端パターンに一致するときだけ exit 5 を返し、stderr に `dispatch: usage limit` を出す。未設定、または値が読めないときは終了コードを変えない。dispatch 自身の 2 / 3 / 4 の意味は変えない。子の終了コードは 0 と 124 以外なら 5 にし得る。`0` と `124` はパターンがあっても変えない。利用上限は exit 5 かつ stderr に `dispatch: usage limit` があるときだけである。行が無い exit 5 は子の失敗であり、再起動しない。
 
-終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's`）も終端とする。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
+終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's` / `hit your 5-hour limit` / `hit your session limit` / `hit your weekly limit`）も終端とする。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
 
 代替の候補は同じ一覧（`[pi]` の `pool`）で、末尾に暗黙の `inherit` がある。並びが探索順。ロール別の代替列は無い。`--role` は強さの幅を選ぶだけで、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`。一覧が未設定なら再起動は起きない。失敗したモデルは除く。代替でも、サブスクを先に採る（「難易度で一覧から選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
@@ -361,3 +362,9 @@ output 単価は `~/.pi/agent/models-store.json` の provider → models[].cost.
 ### Cursor / Claude Code
 
 v1 では検出しない。終了コードも子の再起動も変えない。slug に provider が無く、価格と一覧の照合ができない。
+
+## 夜間実行
+
+- 対話で queue（`.pistack/runs/<id>/queue`）を作る `ichy-autonomous` は3ホストすべてに配布され、どのホストからでも queue を作れる。
+- 無人ループのランナー `bin/ichy-durable`（`~/.local/bin/ichy-durable`）は、queue が無い対話の起動（`pi "/skill:ichy-autonomous"`）も、queue の各タスクの実行（`pi -p --no-skills --skill <repo>/skills/ichy-mode "<プロンプト>"`）も、常に `pi` を起動する。Cursor や Claude Code の CLI は起動しない。
+- `dispatch.sh` は、`ICHY_USAGE_LIMIT_LOG` が空でなく、`dispatch: usage limit` を出すときだけ、そのファイルに `<epoch>` TAB `<role>` TAB `<provider。空なら ->` TAB `<terminal|subscription_rate>` を追記する。書き込めないときは stderr に警告だけ出して終了コード 5 を保つ。`ICHY_USAGE_LIMIT_LOG` が未設定または空のときの出力と終了コードは変えず、起動する子プロセスには引き継がない。

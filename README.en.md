@@ -22,10 +22,12 @@ pistack/
 │   ├── ichy-fix.md
 │   ├── ichy-retrospective.md
 │   └── ichy-cleanup.md
+├── bin/
+│   └── ichy-durable            # unattended runner (interactive queue intake + unattended Pi loop)
 ├── shared/
 │   └── hosts.md                # source of truth for host differences (Pi / Cursor / Claude Code)
 ├── scripts/
-│   ├── link.sh                 # links skills to all three hosts, agents and hooks to Cursor and Claude Code, extensions to Pi
+│   ├── link.sh                 # links skills to all three hosts, agents and hooks to Cursor and Claude Code, extensions and bin
 │   ├── hook-config.mjs         # registers / unregisters the title hook in Claude Code / Cursor hook settings
 │   └── verify.sh               # machine checks: README lists, ignore rules, links, test/*/test-*.sh
 ├── extensions/
@@ -38,6 +40,7 @@ pistack/
 ├── .pistack/                   # namespace root
 │   ├── sessions/               # REVIEW / SPEC / ASK
 │   ├── claims/                 # owners of running sessions (not committed to the repository)
+│   ├── runs/                   # queues and logs for unattended runs (not committed to the repository)
 │   └── retrospecives/          # RETRO (ichy-retrospective)
 └── skills/
     └── <skill-name>/
@@ -46,7 +49,7 @@ pistack/
         └── scripts/            # optional (tests go under test/)
 ```
 
-Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/` under the same root. Do not share the namespace root with other pistack directories.
+Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, and queues and logs for unattended runs go in `runs/` under the same root. Do not share the namespace root with other pistack directories.
 
 ## Setup
 
@@ -56,11 +59,12 @@ Session files are kept in `sessions/`, and RETRO files go in its sibling `retros
 ./scripts/link.sh --unlink    # unlink
 ```
 
-- Skills: `~/.agents/skills/<name>` (changeable with `PI_SKILLS_DIR`) → registered as `/skill:<name>` (`enableSkillCommands` defaults to true). Only `ichy-mode` and `ichy-setup` are distributed as links. The seven internal skills (`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`) are not linked on any of the three hosts and do not appear as slash candidates. Old internal skill links created by earlier versions are removed by `./scripts/link.sh` (or `./scripts/link.sh --unlink`). Children read `skills/<name>/SKILL.md` in the repository by absolute path
+- Commands: links `bin/ichy-durable` into `~/.local/bin/<name>` (changeable with `PISTACK_BIN_DIR`)
+- Skills: `~/.agents/skills/<name>` (changeable with `PI_SKILLS_DIR`) → registered as `/skill:<name>` (`enableSkillCommands` defaults to true). Only `ichy-autonomous`, `ichy-mode`, and `ichy-setup` are distributed as links. The seven internal skills (`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`) are not linked on any of the three hosts and do not appear as slash candidates. Old internal skill links created by earlier versions are removed by `./scripts/link.sh` (or `./scripts/link.sh --unlink`). Children read `skills/<name>/SKILL.md` in the repository by absolute path
 - Extensions: `~/.pi/agent/extensions/<file>.ts` (changeable with `PI_EXTENSIONS_DIR`). `link.sh` links each `extensions/*.ts` / `*.js` as one extension per file
-- Cursor skills: `~/.cursor/skills/<name>` (changeable with `CURSOR_SKILLS_DIR`). Only `ichy-mode` and `ichy-setup` are linked; internal skills are not distributed
+- Cursor skills: `~/.cursor/skills/<name>` (changeable with `CURSOR_SKILLS_DIR`). Only `ichy-autonomous`, `ichy-mode`, and `ichy-setup` are linked; internal skills are not distributed
 - Cursor agents: `~/.cursor/agents/<stem>.md` (changeable with `CURSOR_AGENTS_DIR`). `link.sh` links the five worker `.md` files
-- Claude Code skills: `~/.claude/skills/<name>` (changeable with `CLAUDE_SKILLS_DIR`) → resolved as `/skill-<name>`. Only `ichy-mode` and `ichy-setup` are linked; internal skills are not distributed
+- Claude Code skills: `~/.claude/skills/<name>` (changeable with `CLAUDE_SKILLS_DIR`) → resolved as `/skill-<name>`. Only `ichy-autonomous`, `ichy-mode`, and `ichy-setup` are linked; internal skills are not distributed
 - Claude Code agents: `~/.claude/agents/<stem>.md` (changeable with `CLAUDE_AGENTS_DIR`). `link.sh` links the five worker `.md` files
 - Title hook (Claude Code): linked to `~/.claude/hooks/pistack-title.mjs` (changeable with `CLAUDE_HOOKS_DIR`) and registered under `hooks` in `~/.claude/settings.json` (changeable with `CLAUDE_SETTINGS_FILE`)
 - Title hook (Cursor): linked to `~/.cursor/hooks/pistack-title.mjs` (changeable with `CURSOR_HOOKS_DIR`) and registered in `~/.cursor/hooks.json` (changeable with `CURSOR_HOOKS_FILE`)
@@ -176,7 +180,7 @@ Running on its own starts when a pistack child starts, and ends when the turn fi
 
 ## Skills
 
-Procedures are written in each `skills/<name>/SKILL.md`. This list only states what each skill does. The direct entry points are `ichy-mode` and `ichy-setup`. `ichy-mode` starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, and runs `ichy-adr` and `ichy-ask` inline. Only `ichy-mode` and `ichy-setup` are distributed as links to the user skill directories; the seven internal skills are not linked on any of the three hosts and do not appear as slash candidates. Old links are removed by `./scripts/link.sh` (or `--unlink`).
+Procedures are written in each `skills/<name>/SKILL.md`. This list only states what each skill does. The direct entry points are `ichy-autonomous`, `ichy-mode`, and `ichy-setup`. `ichy-mode` starts `ichy-execute`, `ichy-review`, `ichy-fix`, `ichy-retrospective`, and `ichy-cleanup` as subagents, and runs `ichy-adr` and `ichy-ask` inline. Only `ichy-autonomous`, `ichy-mode`, and `ichy-setup` are distributed as links to the user skill directories; the seven internal skills are not linked on any of the three hosts and do not appear as slash candidates. Old links are removed by `./scripts/link.sh` (or `--unlink`).
 
 ### ichy-adr
 
@@ -189,6 +193,12 @@ Distills RETRO decisions into per-genre ADRs and updates the canonical `.pistack
 Records questions and answers in an ASK file. It does not implement, review, or fix anything. Internal skill that the PdM runs inline at the early gate of `ichy-mode` and through task memos. Standalone question requests are not accepted.
 
 [skills/ichy-ask/SKILL.md](skills/ichy-ask/SKILL.md)
+
+### ichy-autonomous
+
+Completes the early gate interactively across multiple requests and unfinished items, writes `.pistack/runs/<id>/queue`, and exits. It starts neither workers nor implementation and releases every acquired claim before returning. `ichy-durable` then executes the queued tasks unattended, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits (running `ichy-durable` in a terminal with no queue opens this interactive session first). In Pi use `/skill:ichy-autonomous`, in Cursor `/ichy-autonomous`, and in Claude Code `/skill-ichy-autonomous`.
+
+[skills/ichy-autonomous/SKILL.md](skills/ichy-autonomous/SKILL.md)
 
 ### ichy-cleanup
 

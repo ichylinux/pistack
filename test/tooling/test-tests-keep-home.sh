@@ -15,11 +15,11 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 # link.sh の出力先を決める env。どれも外し、既定値（$HOME 配下）に落ちる状態で動かす
-LINK_ENV=(
-  PI_SKILLS_DIR PI_EXTENSIONS_DIR
-  CURSOR_SKILLS_DIR CURSOR_AGENTS_DIR CURSOR_HOOKS_DIR CURSOR_HOOKS_FILE
-  CLAUDE_SKILLS_DIR CLAUDE_AGENTS_DIR CLAUDE_HOOKS_DIR CLAUDE_SETTINGS_FILE
-)
+LINK_ENV=()
+while IFS= read -r name; do
+  LINK_ENV+=("$name")
+done < <(grep -oE '\$\{[A-Z_]+:-\$HOME' "$ROOT/scripts/link.sh" | sed -e 's/^..//' -e 's/:-.*//' | sort -u)
+[[ "${#LINK_ENV[@]}" -gt 0 ]] || fail "no link target variables found in link.sh"
 
 # run_with_empty_home <script> <home> : 空の HOME で動かす。HOME に作られたものを stdout に並べる
 run_with_empty_home() {

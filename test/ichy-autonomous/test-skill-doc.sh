@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# ichy-autonomous の SKILL.md と HOSTS.md symlink の契約テスト（肯定・否定セット）。
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SKILL="$ROOT/skills/ichy-autonomous/SKILL.md"
+LINK="$ROOT/skills/ichy-autonomous/HOSTS.md"
+DOC="$ROOT/shared/hosts.md"
+MODE="$ROOT/skills/ichy-mode/SKILL.md"
+
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+
+fail() {
+  echo "test-skill-doc: FAIL: $*" >&2
+  exit 1
+}
+
+[[ -f "$SKILL" ]] || fail "missing $SKILL"
+[[ -L "$LINK" ]] || fail "HOSTS.md is not a symlink"
+[[ "$(readlink "$LINK")" == "../../shared/hosts.md" ]] || fail "unexpected HOSTS.md target: $(readlink "$LINK")"
+[[ -e "$LINK" ]] || fail "HOSTS.md is dangling"
+resolved="$(cd "$(dirname "$LINK")/$(dirname "$(readlink "$LINK")")" && pwd -P)/$(basename "$(readlink "$LINK")")"
+[[ "$resolved" == "$DOC" ]] || fail "HOSTS.md resolves to $resolved, expected $DOC"
+
+FORBIDDEN='(\bpi\b|\bcursor\b|\bclaude\b|\bCursor\b|\bClaude\b|\bTask\b|dispatch\.sh|cursor_model|claude_model|/skill:|(^|[[:space:]`])/ichy-[a-z]|run_in_background|subagent_type|ICHY_MODE_CURSOR_MODEL|ICHY_MODE_CLAUDE_MODEL|--cursor-model|--claude-model|--host|\[cursor\]|\[claude\]|ICHY_SETUP_HOST|PI_CODING_AGENT|PI_SESSION_ID|PI_MODEL|CLAUDECODE|TERM_PROGRAM|CURSOR_TRACE_ID|CURSOR_AGENT|CURSOR_SESSION_ID)'
+
+check_autonomous_skill() { # <skill_md> <mode_md>
+  local skill_file="$1" mode_file="$2"
+  [[ -f "$skill_file" && -f "$mode_file" ]] || return 1
+
+  grep -qF 'HOSTS.md' "$skill_file" || return 1
+  grep -qF '子を起動しない' "$skill_file" || return 1
+  grep -qF 'バックグラウンドプロセスを起動しない' "$skill_file" || return 1
+  grep -qF 'claim を解放する' "$skill_file" || return 1
+  grep -qF 'run-queue.sh create' "$skill_file" || return 1
+  grep -qF 'request-menu.sh resolve' "$skill_file" || return 1
+
+  # ホスト固有語を含まない（HOSTS.md 参照行は除外して検査）
+  local stripped
+  stripped="$(awk '!/`HOSTS\.md`/' "$skill_file")"
+  if grep -En "$FORBIDDEN" <<<"$stripped" >/dev/null; then
+    return 1
+  fi
+
+  # セッションローカル ID を含まない
+  if grep -E '(^|[^A-Za-z])[QR]-[0-9]{3}' "$skill_file" >/dev/null; then
+    return 1
+  fi
+
+  # 参照している `## <節名>` がすべて ichy-mode/SKILL.md に実在すること
+  local refs ref count=0
+  refs="$(awk '
+    {
+      line = $0
+      while (match(line, /`## [^`]+`/)) {
+        tok = substr(line, RSTART + 1, RLENGTH - 2)
+        print tok
+        line = substr(line, RSTART + RLENGTH)
+      }
+    }
+  ' "$skill_file")"
+  [[ -n "$refs" ]] || return 1
+  while IFS= read -r ref; do
+    [[ -n "$ref" ]] || continue
+    count=$((count + 1))
+    grep -qxF -- "$ref" "$mode_file" || return 1
+  done <<<"$refs"
+  (( count >= 5 )) || return 1
+  return 0
+}
+
+# 肯定検査: 本番の SKILL.md が通る
+check_autonomous_skill "$SKILL" "$MODE" || fail "production SKILL.md failed contract check"
+
+# 否定検査1: 参照する ichy-mode の節名が実在しないコピーは落ちる
+sed 's/`## 序盤ゲート`/`## 存在しない序盤ゲート`/' "$SKILL" >"$tmpd/bad-heading.md"
+if check_autonomous_skill "$tmpd/bad-heading.md" "$MODE"; then
+  fail "checker accepted a nonexistent ichy-mode section heading"
+fi
+
+# 否定検査2: 参照見出しをすべて消したコピーは落ちる
+sed 's/`## /`### /g' "$SKILL" >"$tmpd/no-headings.md"
+if check_autonomous_skill "$tmpd/no-headings.md" "$MODE"; then
+  fail "checker accepted SKILL.md with no referenced ichy-mode headings"
+fi
+
+# 否定検査3: 「子を起動しない」を消したコピーは落ちる
+sed 's/子を起動しない/ワーカーを呼ばない/g' "$SKILL" >"$tmpd/no-child-ban.md"
+if check_autonomous_skill "$tmpd/no-child-ban.md" "$MODE"; then
+  fail "checker accepted SKILL.md missing 子を起動しない"
+fi
+
+# 否定検査4: 「バックグラウンドプロセスを起動しない」を消したコピーは落ちる
+sed 's/バックグラウンドプロセスを起動しない/裏のジョブを動かさない/g' "$SKILL" >"$tmpd/no-bg-ban.md"
+if check_autonomous_skill "$tmpd/no-bg-ban.md" "$MODE"; then
+  fail "checker accepted SKILL.md missing バックグラウンドプロセスを起動しない"
+fi
+
+# 否定検査5: 「claim を解放する」を消したコピーは落ちる
+sed 's/claim を解放する/所有権を戻す/g' "$SKILL" >"$tmpd/no-claim-release.md"
+if check_autonomous_skill "$tmpd/no-claim-release.md" "$MODE"; then
+  fail "checker accepted SKILL.md missing claim を解放する"
+fi
+
+# 否定検査6: ホスト固有の語を混ぜたコピーは落ちる
+cp "$SKILL" "$tmpd/with-host-token.md"
+printf '\n起動には dispatch.sh を使う。\n' >>"$tmpd/with-host-token.md"
+if check_autonomous_skill "$tmpd/with-host-token.md" "$MODE"; then
+  fail "checker accepted SKILL.md containing host-specific token"
+fi
+
+echo "test-skill-doc: OK"

@@ -1,13 +1,13 @@
 ---
 name: ichy-mode
-description: Act as the product manager for ichy-* work and the only entry point for ichy-* requests other than ichy-setup (ichy-setup stays a direct entry point). Take a user request, decompose it, run ichy-execute / ichy-review / ichy-fix / ichy-retrospective / ichy-cleanup as isolated subagents (one child process each), and report only the aggregated result. Use for every ichy-* request — implement a feature (実装して, 新機能を作って, 機能を作って, 仕様を起こして), spec only first (仕様だけ先に), review (レビューして, コードレビュー, 設計レビュー, ドキュメントレビュー), review and fix (レビューして直して, レビュー対応, 指摘に対応して, 指摘に対応, 指摘を直して), session completion (セッション完了まで進めて), clean up resolved sessions (解決済みを掃除して, 解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて), retrospective (振り返り, レトロスペクティブ, 学びを残して, 決定を残して), ADR (ADRにまとめる, ADRにして, ADRにまとめて, 決定をドキュメントに), task memos, phases, and resuming unfinished sessions (タスクメモ, フェーズ, 未完了セッションの再開), or when these steps should run without polluting the current context (PdMとして回して).
+description: Act as the product manager for ichy-* work and the only entry point for ichy-* requests other than ichy-setup and ichy-autonomous (ichy-setup and ichy-autonomous stay direct entry points). Take a user request, decompose it, run ichy-execute / ichy-review / ichy-fix / ichy-retrospective / ichy-cleanup as isolated subagents (one child process each), and report only the aggregated result. Use for every ichy-* request — implement a feature (実装して, 新機能を作って, 機能を作って, 仕様を起こして), spec only first (仕様だけ先に), review (レビューして, コードレビュー, 設計レビュー, ドキュメントレビュー), review and fix (レビューして直して, レビュー対応, 指摘に対応して, 指摘に対応, 指摘を直して), session completion (セッション完了まで進めて), clean up resolved sessions (解決済みを掃除して, 解決済みのレビュー結果を削除, レビュー結果を掃除, 古いレビューレポートを片付けて), retrospective (振り返り, レトロスペクティブ, 学びを残して, 決定を残して), ADR (ADRにまとめる, ADRにして, ADRにまとめて, 決定をドキュメントに), task memos, phases, and resuming unfinished sessions (タスクメモ, フェーズ, 未完了セッションの再開), or when these steps should run without polluting the current context (PdMとして回して).
 ---
 
 # ichy-mode
 
 PdM はユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` を**サブエージェント**として起動し、結果を集約して返す。起動直前のそのステップを、自分でやった方が効率的なら、ユーザに確認せず自分でやってよい。序盤ゲートの ASK ファイルは PdM が書く。
 
-`ichy-mode` は `ichy-setup` を除く ichy-* スキルの唯一の入口である。`ichy-adr` / `ichy-ask` を含む他のスキルは、このスキル（PdM）が実行する。
+`ichy-mode` は `ichy-setup` と `ichy-autonomous` を除く ichy-* スキルの唯一の入口である。`ichy-adr` / `ichy-ask` を含む他のスキルは、このスキル（PdM）が実行する。
 
 ホスト差分（ホスト判定順、呼び出し記法、子の起動方法、Task のパラメータ、モデル解決の優先順、ネスト禁止の担保、子の質問可否、リンク先、既定の逐次実行）は同じディレクトリの `HOSTS.md` を先に読む。
 

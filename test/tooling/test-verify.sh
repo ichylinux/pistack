@@ -803,4 +803,47 @@ case_en_relative_link_missing
 case_en_relative_link_ok
 case_en_links_only
 
+# .pistack/runs/x は無視され、.pistack 自体は無視されない
+case_runs_gitignore() {
+  git -C "$ROOT" check-ignore -q -- .pistack/runs/x || fail ".pistack/runs/x should be ignored"
+  if git -C "$ROOT" check-ignore -q -- .pistack; then
+    fail ".pistack itself must not be ignored"
+  fi
+}
+
+# bin/* のスクリプトの構文エラーと bash 4+ 展開を verify.sh が検出する
+case_bin_syntax_error() {
+  local d="$tmpd/case-bin-syntax"
+  skeleton_repo "$d"
+  mkdir -p "$d/bin"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<'EOF'
+#!/usr/bin/env bash
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  cat >"$d/bin/bad-cmd" <<'EOF'
+#!/usr/bin/env bash
+if then fi
+EOF
+  chmod +x "$d/bin/bad-cmd"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "syntax error in bin/ should fail verify"
+  assert_contains "$out" "bash -n" "bin syntax error bash -n message"
+  assert_contains "$out" "bin/bad-cmd" "bin syntax error path"
+
+  printf '#!/usr/bin/env bash\nx="ABC"\necho "\044{x%s}"\n' ',,' >"$d/bin/bad-cmd"
+  set +e
+  out="$(run_verify "$d" 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -ne 0 ]] || fail "bash 4+ expansion in bin/ should fail verify"
+  assert_contains "$out" "bash 4+ parameter expansion" "bin bash 4+ message"
+}
+
+case_runs_gitignore
+case_bin_syntax_error
+
 echo "test-verify: all passed"

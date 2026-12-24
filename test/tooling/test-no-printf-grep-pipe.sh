@@ -88,7 +88,7 @@ n="$(printf '%s\n' "$a" | grep -c x)"; tool -q
 FIX
 [[ -z "$(scan "$tmp/good.sh")" ]] || fail "scanner rejected a safe form: $(scan "$tmp/good.sh")"
 
-hits="$(scan "$ROOT"/test/*/*.sh "$ROOT"/scripts/*.sh "$ROOT"/skills/*/scripts/*.sh)"
+hits="$(scan "$ROOT"/bin/* "$ROOT"/test/*/*.sh "$ROOT"/scripts/*.sh "$ROOT"/skills/*/scripts/*.sh)"
 [[ -z "$hits" ]] || fail "use grep -q ... <<<\"\$text\" instead of a pipe:
 $hits"
 

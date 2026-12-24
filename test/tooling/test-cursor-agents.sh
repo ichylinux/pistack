@@ -54,8 +54,8 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
 done
 [[ "$skill_count" -gt 0 ]] || fail "no skills"
 
-# ichy-mode / ichy-setup は親専用でワーカーを持たない
-for name in ichy-mode ichy-setup; do
+# ichy-autonomous / ichy-mode / ichy-setup は親専用でワーカーを持たない
+for name in ichy-autonomous ichy-mode ichy-setup; do
   if [[ -e "$ROOT/agents/$name.md" || -L "$ROOT/agents/$name.md" ]]; then
     fail "unexpected agent file: agents/$name.md"
   fi

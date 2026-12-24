@@ -138,11 +138,12 @@ check_shell_script() {
   fi
 }
 shopt -s nullglob
-for shell_script in "$ROOT"/scripts/*.sh "$ROOT"/skills/*/scripts/*.sh; do
+for shell_script in "$ROOT"/bin/* "$ROOT"/scripts/*.sh "$ROOT"/skills/*/scripts/*.sh; do
+  [[ -f "$shell_script" ]] || continue
   check_shell_script "$shell_script"
 done
 shopt -u nullglob
-ok "bash -n scripts and skills/*/scripts"
+ok "bash -n bin, scripts and skills/*/scripts"
 
 if [[ "$run_links" -eq 1 ]]; then
   run_link_checks

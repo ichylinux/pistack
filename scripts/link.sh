@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Link skills and extensions into pi's user directories, and skills, agents and the title hook into Cursor's and Claude Code's.
+# Link skills, extensions and commands into user directories for pi, Cursor and Claude Code.
 #
 #   ./scripts/link.sh            # link
 #   ./scripts/link.sh --dry-run
 #   ./scripts/link.sh --unlink
 #
 # Targets:
+#   bin:                  ${PISTACK_BIN_DIR:-$HOME/.local/bin}
 #   skills (pi):          ${PI_SKILLS_DIR:-$HOME/.agents/skills}
 #   extensions (pi):      ${PI_EXTENSIONS_DIR:-$HOME/.pi/agent/extensions}
 #   skills (cursor):      ${CURSOR_SKILLS_DIR:-$HOME/.cursor/skills}
@@ -18,6 +19,7 @@ set -euo pipefail
 
 # リポジトリの実パス。旧内部スキル symlink のリンク先と字句的に比較する。
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+bin_dir="${PISTACK_BIN_DIR:-$HOME/.local/bin}"
 skills_dir="${PI_SKILLS_DIR:-$HOME/.agents/skills}"
 extensions_dir="${PI_EXTENSIONS_DIR:-$HOME/.pi/agent/extensions}"
 cursor_skills_dir="${CURSOR_SKILLS_DIR:-$HOME/.cursor/skills}"
@@ -35,7 +37,7 @@ for arg in "$@"; do
     --dry-run) mode="dry-run" ;;
     --unlink) mode="unlink" ;;
     -h | --help)
-      sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *)
@@ -46,6 +48,14 @@ for arg in "$@"; do
 done
 
 status=0
+
+# ユーザが直接呼ぶ入口のスキル。これ以外は内部スキルで、リンクしない。
+is_distributed_skill() { # <skill-name>
+  case "$1" in
+    ichy-autonomous | ichy-mode | ichy-setup) return 0 ;;
+    *) return 1 ;;
+  esac
+}
 
 link_one() { # <source> <link-path>
   local src="$1" link="$2"
@@ -74,6 +84,7 @@ link_one() { # <source> <link-path>
 
 # link のときだけ出力先を作る。dry-run と unlink はディレクトリを作らない。
 if [[ "$mode" == "link" ]]; then
+  [[ -d "$bin_dir" ]] || mkdir -p "$bin_dir"
   [[ -d "$skills_dir" ]] || mkdir -p "$skills_dir"
   [[ -d "$extensions_dir" ]] || mkdir -p "$extensions_dir"
   [[ -d "$cursor_skills_dir" ]] || mkdir -p "$cursor_skills_dir"
@@ -155,30 +166,29 @@ cleanup_internal_skill() { # <link-path> <skill-name>
 for skill_md in "$repo_root"/skills/*/SKILL.md; do
   [[ -e "$skill_md" ]] || continue
   skill_name="$(basename "$(dirname "$skill_md")")"
-  case "$skill_name" in
-    ichy-mode | ichy-setup) continue ;;
-  esac
+  is_distributed_skill "$skill_name" && continue
   cleanup_internal_skill "$skills_dir/$skill_name" "$skill_name" || status=1
   cleanup_internal_skill "$cursor_skills_dir/$skill_name" "$skill_name" || status=1
   cleanup_internal_skill "$claude_skills_dir/$skill_name" "$skill_name" || status=1
 done
 
-# 配布リンクは ichy-mode と ichy-setup の2つだけ。
+# 配布リンクは is_distributed_skill のスキルだけ。
 for skill_md in "$repo_root"/skills/*/SKILL.md; do
   [[ -e "$skill_md" ]] || continue
   skill_dir="$(dirname "$skill_md")"
   skill_name="$(basename "$skill_dir")"
-  case "$skill_name" in
-    ichy-mode | ichy-setup) ;;
-    *) continue ;;
-  esac
+  is_distributed_skill "$skill_name" || continue
   link_one "$skill_dir" "$skills_dir/$skill_name" || status=1
   link_one "$skill_dir" "$cursor_skills_dir/$skill_name" || status=1
   link_one "$skill_dir" "$claude_skills_dir/$skill_name" || status=1
 done
 
-# extensions/*.ts|*.js は 1 ファイル 1 拡張としてリンクする（pi は extensions/*.ts を読む）
+# bin/* と extensions/*.ts|*.js、agents/*.md をリンクする
 shopt -s nullglob
+for cmd in "$repo_root"/bin/*; do
+  [[ -f "$cmd" || -L "$cmd" ]] || continue
+  link_one "$cmd" "$bin_dir/$(basename "$cmd")" || status=1
+done
 for ext in "$repo_root"/extensions/*.ts "$repo_root"/extensions/*.js; do
   link_one "$ext" "$extensions_dir/$(basename "$ext")" || status=1
 done

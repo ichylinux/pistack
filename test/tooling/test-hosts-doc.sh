@@ -42,11 +42,13 @@ need 'dispatch.sh' 'the pi child spawn'
 need 'Agent' 'the claude child tool'
 need '子のツール集合' 'the child tool set row'
 need '--tools' 'the pi child tool policy'
-need 'ichy-mode` と `ichy-setup` の2つだけ' 'the limited skill distribution'
+need 'ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけ' 'the limited skill distribution'
 need '内部スキル7つ' 'the internal skills that are not distributed'
 need 'スラッシュ候補に出ない' 'the slash candidate exclusion'
 need 'would unlink <path>' 'the dry-run prediction for old links'
 need 'リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む' 'children reading repository SKILL.md by absolute path'
+need '## 夜間実行' 'the unattended execution section'
+need 'ICHY_USAGE_LIMIT_LOG' 'the usage-limit log env contract'
 # ネスト禁止の経緯は理由と出典を持ち、セッションのローカル ID（Q-### / R-###）を持たない
 history="$(grep -F -- '- 経緯:' "$DOC" | grep -F 'disallowedTools: Agent' || true)"
 [[ -n "$history" ]] || fail "shared/hosts.md is missing the nesting-guard history"
@@ -186,10 +188,11 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
   [[ "$resolved" == "$DOC" ]] || fail "$name/HOSTS.md resolves to $resolved, expected $DOC"
   count=$((count + 1))
 done
-[[ "$count" -eq 9 ]] || fail "expected 9 skills with HOSTS.md, found $count"
+[[ "$count" -eq 10 ]] || fail "expected 10 skills with HOSTS.md, found $count"
 
-# 配布後の経路: 2スキルだけがユーザースキルディレクトリへリンクされ、
+# 配布後の経路: 3スキルだけがユーザースキルディレクトリへリンクされ、
 # リンク経由（HOSTS.md symlink の内側）で読めること。内部スキルはリンクされない。
+export PISTACK_BIN_DIR="$tmp/bin"
 export PI_SKILLS_DIR="$tmp/pi-skills"
 export PI_EXTENSIONS_DIR="$tmp/pi-extensions"
 export CURSOR_SKILLS_DIR="$tmp/cursor-skills"
@@ -205,7 +208,7 @@ export HOME="$tmp/home"
 mkdir -p "$HOME"
 
 "$ROOT/scripts/link.sh" >/dev/null
-distributed_skills=(ichy-mode ichy-setup)
+distributed_skills=(ichy-autonomous ichy-mode ichy-setup)
 internal_skills=(ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
 for dir in "$PI_SKILLS_DIR" "$CURSOR_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
   for name in "${distributed_skills[@]}"; do

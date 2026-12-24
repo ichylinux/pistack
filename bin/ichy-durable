@@ -1,0 +1,926 @@
+#!/usr/bin/env bash
+# Durable runner for pistack autonomous queues.
+#
+# Usage:
+#   ichy-durable [--queue <id>] [--mode wait|payg] [--deadline HH:MM] [--max-resumes <n>]
+#   ichy-durable -h | --help
+#
+# Exit codes:
+#   0    all queued tasks finished (or interactive session ended without creating a queue)
+#   1    a task stopped (PdM paused/stopped, stuck/ask-open state, or max-resumes exceeded)
+#   2    invalid arguments, invalid/ambiguous queue, non-TTY interactive start, or empty wait pool
+#   3    missing prerequisite (pi or python3)
+#   4    nested invocation (ICHY_MODE_SUBAGENT=1)
+#   5    7-day usage limit reached (resets_at printed to stderr)
+#   6    deadline reached (or next wake time is at/after deadline)
+#   7    another ichy-durable runner holds the lock
+#   130  interrupted (SIGINT)
+#   143  terminated (SIGTERM)
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ichy-durable [--queue <id>] [--mode wait|payg] [--deadline HH:MM] [--max-resumes <n>]
+  ichy-durable -h | --help
+
+Options:
+  --queue <id>        Resume a specific queue under .pistack/runs/<id>/queue
+  --mode wait|payg    Subscription-only wait mode (default: wait) or standard payg fallback mode
+  --deadline HH:MM    Stop before starting or waiting past the next occurrence of local HH:MM
+  --max-resumes <n>   Maximum resumes per task within one runner invocation (default: 5)
+  -h, --help          Show this help and exit 0
+EOF
+}
+
+resolve_script_path() {
+  local src="${BASH_SOURCE[0]}" dir target
+  while [[ -L "$src" ]]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd -P)"
+    target="$(readlink "$src")"
+    case "$target" in
+      /*) src="$target" ;;
+      *) src="$dir/$target" ;;
+    esac
+  done
+  dir="$(cd -P "$(dirname "$src")" && pwd -P)"
+  printf '%s/%s\n' "$dir" "$(basename "$src")"
+}
+
+is_interactive_tty() {
+  [[ -t 0 && -t 1 ]]
+}
+
+valid_run_id() {
+  [[ -n "${1:-}" && "$1" =~ ^[0-9]{8}-[0-9]{6}-[0-9]+$ ]]
+}
+
+valid_deadline_hhmm() {
+  [[ -n "${1:-}" && "$1" =~ ^([01][0-9]|2[0-3]):([0-5][0-9])$ ]]
+}
+
+compute_deadline_epoch() { # <now_epoch> <HH:MM>
+  python3 - "$1" "$2" <<'PY'
+import datetime
+import sys
+import time
+
+now_ts = int(sys.argv[1])
+hh, mm = [int(x) for x in sys.argv[2].split(":")]
+lt = time.localtime(now_ts)
+d = datetime.date(lt.tm_year, lt.tm_mon, lt.tm_mday)
+cand = int(time.mktime((d.year, d.month, d.day, hh, mm, 0, -1, -1, -1)))
+if cand <= now_ts:
+    d2 = d + datetime.timedelta(days=1)
+    cand = int(time.mktime((d2.year, d2.month, d2.day, hh, mm, 0, -1, -1, -1)))
+print(cand)
+PY
+}
+
+format_iso_epoch() { # <epoch>
+  python3 - "$1" <<'PY'
+import sys
+import time
+
+ts = int(sys.argv[1])
+print(time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(ts)))
+PY
+}
+
+require_plain_file() { # <path> ; 無いか、symlink でない通常ファイルなら 0
+  local f="$1"
+  if [[ -L "$f" ]]; then
+    echo "ichy-durable: refusing symlink file: $f" >&2
+    return 1
+  fi
+  if [[ -e "$f" && ! -f "$f" ]]; then
+    echo "ichy-durable: refusing non-regular file: $f" >&2
+    return 1
+  fi
+}
+
+prepare_private_empty_file() { # <path>
+  local f="$1"
+  require_plain_file "$f" || return 1
+  (
+    umask 077
+    : >"$f"
+  )
+  chmod 600 "$f"
+}
+
+validate_and_load_queue() { # <queue_file>
+  local qf="$1" line lineno=0 st cnt sl ti
+  QUEUE_STATUSES=()
+  QUEUE_RESUMES=()
+  QUEUE_SLUGS=()
+  QUEUE_TITLES=()
+  if [[ -L "$qf" || ! -f "$qf" ]]; then
+    return 1
+  fi
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    if (( lineno == 1 )); then
+      [[ "$line" == "version=1" ]] || return 1
+      continue
+    fi
+    [[ -n "$line" ]] || return 1
+    IFS=$'\t' read -r st cnt sl ti <<<"$line"
+    case "$st" in
+      pending | running | done | stopped) ;;
+      *) return 1 ;;
+    esac
+    [[ "$cnt" =~ ^[0-9]+$ ]] || return 1
+    [[ -n "$sl" && -n "$ti" ]] || return 1
+    QUEUE_STATUSES+=("$st")
+    QUEUE_RESUMES+=("$cnt")
+    QUEUE_SLUGS+=("$sl")
+    QUEUE_TITLES+=("$ti")
+  done <"$qf"
+  (( lineno >= 1 )) || return 1
+  return 0
+}
+
+queue_has_unfinished() {
+  local i
+  for (( i = 0; i < ${#QUEUE_STATUSES[@]}; i++ )); do
+    if [[ "${QUEUE_STATUSES[$i]}" != "done" ]]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+write_queue_atomic() { # <queue_file>
+  local qf="$1" dir tmp i
+  if [[ -L "$qf" ]]; then
+    echo "ichy-durable: refusing symlink queue file: $qf" >&2
+    return 1
+  fi
+  dir="$(dirname "$qf")"
+  tmp="$dir/.queue.tmp.$$"
+  if [[ -L "$tmp" ]]; then
+    echo "ichy-durable: refusing symlink temp file: $tmp" >&2
+    return 1
+  fi
+  (
+    umask 077
+    {
+      printf 'version=1\n'
+      for (( i = 0; i < ${#QUEUE_STATUSES[@]}; i++ )); do
+        printf '%s\t%s\t%s\t%s\n' \
+          "${QUEUE_STATUSES[$i]}" \
+          "${QUEUE_RESUMES[$i]}" \
+          "${QUEUE_SLUGS[$i]}" \
+          "${QUEUE_TITLES[$i]}"
+      done
+    } >"$tmp"
+  )
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$qf"
+}
+
+reset_unfinished_tasks_for_restart() { # <queue_file>
+  local i
+  for (( i = 0; i < ${#QUEUE_STATUSES[@]}; i++ )); do
+    if [[ "${QUEUE_STATUSES[$i]}" != "done" ]]; then
+      QUEUE_STATUSES[$i]="pending"
+      QUEUE_RESUMES[$i]="0"
+    fi
+  done
+  write_queue_atomic "$1"
+}
+
+set_task_row() { # <queue_file> <index_0based> <status> <resumes>
+  local qf="$1" idx="$2" st="$3" cnt="$4"
+  QUEUE_STATUSES[$idx]="$st"
+  QUEUE_RESUMES[$idx]="$cnt"
+  write_queue_atomic "$qf"
+}
+
+log_runner_event() { # <event> <detail>
+  local ev="$1" detail="$2" iso
+  require_plain_file "$RUNNER_LOG" || return 1
+  iso="$(date +%Y-%m-%dT%H:%M:%S%z)"
+  (
+    umask 077
+    printf '%s\t%s\t%s\n' "$iso" "$ev" "$detail" >>"$RUNNER_LOG"
+  )
+  chmod 600 "$RUNNER_LOG" 2>/dev/null || true
+}
+
+print_continue_hint_if_unfinished() {
+  if [[ -f "$ACTIVE_QUEUE_FILE" && ! -L "$ACTIVE_QUEUE_FILE" ]]; then
+    if validate_and_load_queue "$ACTIVE_QUEUE_FILE" 2>/dev/null && queue_has_unfinished; then
+      printf 'ichy-durable: resume with: ichy-durable --queue %s (log: %s)\n' \
+        "$ACTIVE_RUN_ID" "$RUNNER_LOG" >&2
+    fi
+  fi
+}
+
+scan_attempt_pids() { # <proc_root> <attempt_id>
+  python3 - "$1" "$2" "$$" <<'PY'
+import os
+import sys
+
+proc_root = sys.argv[1]
+target = ("ICHY_DURABLE_ATTEMPT=" + sys.argv[2]).encode("utf-8")
+exclude = {int(sys.argv[3]), os.getpid()}
+my_uid = os.getuid()
+
+try:
+    names = os.listdir(proc_root)
+except OSError:
+    sys.exit(0)
+
+for name in names:
+    if not name.isdigit():
+        continue
+    pid = int(name)
+    if pid <= 1 or pid in exclude:
+        continue
+    pdir = os.path.join(proc_root, name)
+    try:
+        st = os.stat(pdir)
+    except OSError:
+        continue
+    if st.st_uid != my_uid:
+        continue
+    try:
+        with open(os.path.join(pdir, "stat"), "rb") as sf:
+            sdata = sf.read()
+        rparen = sdata.rfind(b")")
+        if rparen != -1:
+            fields = sdata[rparen + 2:].split()
+            if fields and fields[0] == b"Z":
+                continue
+    except OSError:
+        pass
+    try:
+        with open(os.path.join(pdir, "environ"), "rb") as ef:
+            raw = ef.read()
+    except OSError:
+        continue
+    if target in raw.split(b"\x00"):
+        print(pid)
+PY
+}
+
+cleanup_attempt_processes() { # <attempt_id>
+  local attempt_id="$1" proc_root="${ICHY_DURABLE_PROC:-/proc}"
+  local pids_out pid grace_end
+  [[ -n "$attempt_id" ]] || return 0
+  if [[ ! -d "$proc_root" ]]; then
+    if (( PROC_MISSING_WARNED == 0 )); then
+      echo "ichy-durable: warning: $proc_root is not available; skipping leftover process scan" >&2
+      PROC_MISSING_WARNED=1
+    fi
+    return 0
+  fi
+
+  pids_out="$(scan_attempt_pids "$proc_root" "$attempt_id" || true)"
+  [[ -n "$pids_out" ]] || return 0
+
+  while IFS= read -r pid; do
+    [[ -n "$pid" ]] || continue
+    kill -TERM "$pid" 2>/dev/null || true
+  done <<<"$pids_out"
+
+  grace_end=$((SECONDS + 10))
+  while (( SECONDS < grace_end )); do
+    pids_out="$(scan_attempt_pids "$proc_root" "$attempt_id" || true)"
+    [[ -n "$pids_out" ]] || return 0
+    python3 -c 'import time; time.sleep(0.2)'
+  done
+
+  pids_out="$(scan_attempt_pids "$proc_root" "$attempt_id" || true)"
+  if [[ -n "$pids_out" ]]; then
+    while IFS= read -r pid; do
+      [[ -n "$pid" ]] || continue
+      kill -KILL "$pid" 2>/dev/null || true
+    done <<<"$pids_out"
+  fi
+}
+
+ge_100() { # <value>
+  local val="${1:-}"
+  [[ -n "$val" ]] || return 1
+  awk -v v="$val" 'BEGIN {
+    if (v !~ /^[0-9]+(\.[0-9]+)?$/) exit 1
+    exit ((v + 0 >= 100) ? 0 : 1)
+  }'
+}
+
+fetch_claude_usage_once() {
+  if (( USAGE_FETCHED == 1 )); then
+    return 0
+  fi
+  USAGE_FETCHED=1
+  USAGE_OK=0
+  FIVE_HOUR_UTIL=""
+  FIVE_HOUR_RESETS=""
+  SEVEN_DAY_UTIL=""
+  SEVEN_DAY_RESETS=""
+
+  local out line key val
+  set +e
+  out="$(bash "$CLAUDE_USAGE_SH" 2>/dev/null)"
+  local ec=$?
+  set -e
+  if (( ec != 0 )); then
+    return 0
+  fi
+  USAGE_OK=1
+  while IFS= read -r line; do
+    key="${line%%=*}"
+    val="${line#*=}"
+    case "$key" in
+      five_hour_utilization) FIVE_HOUR_UTIL="$val" ;;
+      five_hour_resets_at) FIVE_HOUR_RESETS="$val" ;;
+      seven_day_utilization) SEVEN_DAY_UTIL="$val" ;;
+      seven_day_resets_at) SEVEN_DAY_RESETS="$val" ;;
+    esac
+  done <<<"$out"
+}
+
+usage_limit_log_has_claude_code() { # <log_file>
+  local lf="$1"
+  [[ -s "$lf" && ! -L "$lf" ]] || return 1
+  awk -F'\t' '$3 == "claude-code" { found = 1; exit } END { exit (found ? 0 : 1) }' "$lf"
+}
+
+pdm_stderr_matches_claude_limit() { # <err_file>
+  local ef="$1"
+  [[ -s "$ef" && ! -L "$ef" ]] || return 1
+  grep -qF 'Claude Code' "$ef" || return 1
+  bash "$QUOTA_FALLBACK_SH" match --file "$ef" --failed-provider claude-code >/dev/null 2>&1
+}
+
+wait_until_epoch() { # <target_epoch> ; 0: 時刻に達した / 1: 先に deadline に達した
+  local target="$1" now rem chunk
+  while true; do
+    now="$(date +%s)"
+    if [[ -n "$DEADLINE_EPOCH" ]] && (( now >= DEADLINE_EPOCH )); then
+      return 1
+    fi
+    rem=$(( target - now ))
+    if (( rem <= 0 )); then
+      return 0
+    fi
+    chunk="$rem"
+    if (( chunk > 60 )); then
+      chunk=60
+    fi
+    sleep "$chunk" &
+    WAIT_SLEEP_PID=$!
+    set +e
+    wait "$WAIT_SLEEP_PID" 2>/dev/null
+    set -e
+    WAIT_SLEEP_PID=""
+  done
+}
+
+build_wait_models_conf() { # <dest_models_conf>
+  local dest="$1" raw_pool entry prov billing joined=""
+  WAIT_POOL_HAS_CLAUDE_CODE=0
+  require_plain_file "$dest" || return 1
+
+  raw_pool="$(bash "$MODELS_SH" get pool 2>/dev/null || true)"
+  if [[ -n "$raw_pool" ]]; then
+    local rest="$raw_pool,"
+    while [[ -n "$rest" ]]; do
+      entry="${rest%%,*}"
+      rest="${rest#*,}"
+      entry="${entry#"${entry%%[![:space:]]*}"}"
+      entry="${entry%"${entry##*[![:space:]]}"}"
+      [[ -n "$entry" && "$entry" == */* ]] || continue
+      prov="${entry%%/*}"
+      billing="$(bash "$BILLING_SH" "$prov" 2>/dev/null || true)"
+      if [[ "$billing" == "subscription" ]]; then
+        joined="${joined:+$joined,}$entry"
+        if [[ "$prov" == "claude-code" ]]; then
+          WAIT_POOL_HAS_CLAUDE_CODE=1
+        fi
+      fi
+    done
+  fi
+
+  if [[ -z "$joined" ]]; then
+    echo "ichy-durable: no subscription models in [pi] pool; configure subscription models via ichy-setup or run with --mode payg" >&2
+    return 1
+  fi
+
+  rm -f "$dest"
+  (
+    umask 077
+    ICHY_SETUP_CONFIG="$dest" bash "$MODELS_SH" set --pool "$joined" >/dev/null
+  )
+  chmod 600 "$dest"
+  return 0
+}
+
+release_runner_lock() {
+  if (( LOCK_HELD == 1 )); then
+    claim_mutex_release || true
+    LOCK_HELD=0
+  fi
+}
+
+on_signal() { # <130|143>
+  local code="$1"
+  trap '' INT TERM
+  if [[ -n "$WAIT_SLEEP_PID" ]]; then
+    kill -TERM "$WAIT_SLEEP_PID" 2>/dev/null || true
+    wait "$WAIT_SLEEP_PID" 2>/dev/null || true
+    WAIT_SLEEP_PID=""
+  fi
+  if [[ -n "$CURRENT_PI_PID" ]]; then
+    kill -TERM "$CURRENT_PI_PID" 2>/dev/null || true
+    wait "$CURRENT_PI_PID" 2>/dev/null || true
+    CURRENT_PI_PID=""
+  fi
+  if [[ -n "$CURRENT_ATTEMPT_ID" ]]; then
+    cleanup_attempt_processes "$CURRENT_ATTEMPT_ID" || true
+    CURRENT_ATTEMPT_ID=""
+  fi
+  if [[ -n "$CURRENT_TASK_IDX" ]]; then
+    set_task_row "$ACTIVE_QUEUE_FILE" "$CURRENT_TASK_IDX" "pending" "${QUEUE_RESUMES[$CURRENT_TASK_IDX]}" || true
+    CURRENT_TASK_IDX=""
+  fi
+  log_runner_event "end" "signal=$code" || true
+  print_continue_hint_if_unfinished || true
+  release_runner_lock
+  trap - EXIT
+  exit "$code"
+}
+
+finish_with_code() { # <code>
+  local code="$1"
+  if (( code != 0 )); then
+    print_continue_hint_if_unfinished || true
+  fi
+  release_runner_lock
+  trap - EXIT
+  exit "$code"
+}
+
+# 実行中のタスクの行を閉じ、記録とメッセージを残して終える。slug / idx / resumes は main の変数を読む。
+stop_run() { # <exit code> <pending|stopped> <log detail> <message>
+  local code="$1" row_status="$2" detail="$3" message="$4"
+  set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "$row_status" "$resumes"
+  CURRENT_TASK_IDX=""
+  if [[ "$row_status" == "stopped" ]]; then
+    log_runner_event "stopped" "slug=$slug $detail"
+    log_runner_event "end" "status=$code"
+  else
+    log_runner_event "end" "status=$code $detail"
+  fi
+  echo "ichy-durable: $message" >&2
+  finish_with_code "$code"
+}
+
+read_task_state() { # <slug> ; main の state_kind / state_path に入れる
+  local out
+  out="$(bash "$RUN_QUEUE_SH" state --slug "$1")" || return 1
+  state_kind="${out%%$'\t'*}"
+  state_path=""
+  if [[ "$out" == *$'\t'* ]]; then
+    state_path="${out#*$'\t'}"
+  fi
+}
+
+main() {
+  local script_path repo_root
+  script_path="$(resolve_script_path)"
+  repo_root="$(cd -P "$(dirname "$script_path")/.." && pwd -P)"
+
+  RUN_QUEUE_SH="$repo_root/skills/ichy-autonomous/scripts/run-queue.sh"
+  CLAUDE_USAGE_SH="${ICHY_CLAUDE_USAGE:-$repo_root/skills/ichy-autonomous/scripts/claude-usage.sh}"
+  QUOTA_FALLBACK_SH="$repo_root/skills/ichy-mode/scripts/quota-fallback.sh"
+  MODELS_SH="$repo_root/skills/ichy-setup/scripts/ichy-models.sh"
+  BILLING_SH="$repo_root/skills/ichy-mode/scripts/model-billing.sh"
+  CLAIM_SH="$repo_root/skills/ichy-cleanup/scripts/claim.sh"
+
+  local queue_arg="" mode="wait" deadline_spec="" max_resumes="5"
+  local queue_given=0
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      --queue)
+        [[ $# -ge 2 ]] || { echo "ichy-durable: --queue requires an argument" >&2; exit 2; }
+        queue_arg="$2"
+        queue_given=1
+        shift 2
+        ;;
+      --queue=*)
+        queue_arg="${1#--queue=}"
+        queue_given=1
+        shift
+        ;;
+      --mode)
+        [[ $# -ge 2 ]] || { echo "ichy-durable: --mode requires wait or payg" >&2; exit 2; }
+        mode="$2"
+        shift 2
+        ;;
+      --mode=*)
+        mode="${1#--mode=}"
+        shift
+        ;;
+      --deadline)
+        [[ $# -ge 2 ]] || { echo "ichy-durable: --deadline requires HH:MM" >&2; exit 2; }
+        deadline_spec="$2"
+        shift 2
+        ;;
+      --deadline=*)
+        deadline_spec="${1#--deadline=}"
+        shift
+        ;;
+      --max-resumes)
+        [[ $# -ge 2 ]] || { echo "ichy-durable: --max-resumes requires a non-negative integer" >&2; exit 2; }
+        max_resumes="$2"
+        shift 2
+        ;;
+      --max-resumes=*)
+        max_resumes="${1#--max-resumes=}"
+        shift
+        ;;
+      *)
+        echo "ichy-durable: unknown argument: $1" >&2
+        exit 2
+        ;;
+    esac
+  done
+
+  case "$mode" in
+    wait | payg) ;;
+    *)
+      echo "ichy-durable: invalid --mode '$mode' (expected wait or payg)" >&2
+      exit 2
+      ;;
+  esac
+
+  if [[ -n "$deadline_spec" ]] && ! valid_deadline_hhmm "$deadline_spec"; then
+    echo "ichy-durable: invalid --deadline '$deadline_spec' (expected HH:MM)" >&2
+    exit 2
+  fi
+
+  if [[ ! "$max_resumes" =~ ^[0-9]+$ ]]; then
+    echo "ichy-durable: invalid --max-resumes '$max_resumes' (expected non-negative integer)" >&2
+    exit 2
+  fi
+
+  if (( queue_given == 1 )) && ! valid_run_id "$queue_arg"; then
+    echo "ichy-durable: invalid --queue id '$queue_arg'" >&2
+    exit 2
+  fi
+
+  if [[ "${ICHY_MODE_SUBAGENT:-}" == "1" ]]; then
+    echo "ichy-durable: refusing nested launch inside an ichy-mode subagent" >&2
+    exit 4
+  fi
+
+  local pi_bin="${ICHY_PI:-pi}"
+  if ! command -v "$pi_bin" >/dev/null 2>&1; then
+    echo "ichy-durable: pi command not found: $pi_bin" >&2
+    exit 3
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "ichy-durable: python3 not found" >&2
+    exit 3
+  fi
+
+  local cwd pistack_dir runs_dir
+  cwd="$(pwd -P)"
+  pistack_dir="$cwd/.pistack"
+  runs_dir="$pistack_dir/runs"
+
+  if [[ -L "$pistack_dir" ]] || [[ -e "$pistack_dir" && ! -d "$pistack_dir" ]]; then
+    echo "ichy-durable: invalid .pistack directory: $pistack_dir" >&2
+    exit 2
+  fi
+  if [[ -L "$runs_dir" ]] || [[ -e "$runs_dir" && ! -d "$runs_dir" ]]; then
+    echo "ichy-durable: invalid .pistack/runs directory: $runs_dir" >&2
+    exit 2
+  fi
+
+  DEADLINE_EPOCH=""
+  if [[ -n "$deadline_spec" ]]; then
+    DEADLINE_EPOCH="$(compute_deadline_epoch "$(date +%s)" "$deadline_spec")"
+  fi
+
+  local run_id=""
+  if (( queue_given == 1 )); then
+    local target_dir="$runs_dir/$queue_arg"
+    local target_queue="$target_dir/queue"
+    if [[ -L "$target_dir" || ! -d "$target_dir" || -L "$target_queue" || ! -f "$target_queue" ]]; then
+      echo "ichy-durable: queue not found: $queue_arg" >&2
+      exit 2
+    fi
+    if ! validate_and_load_queue "$target_queue"; then
+      echo "ichy-durable: malformed queue file: $target_queue" >&2
+      exit 2
+    fi
+    if ! queue_has_unfinished; then
+      exit 0
+    fi
+    run_id="$queue_arg"
+  else
+    local unfinished_ids=()
+    if [[ -d "$runs_dir" ]]; then
+      local cand_dir cand_id cand_queue
+      for cand_dir in "$runs_dir"/*; do
+        [[ -e "$cand_dir" || -L "$cand_dir" ]] || continue
+        cand_id="$(basename "$cand_dir")"
+        case "$cand_id" in
+          .*) continue ;;
+        esac
+        if [[ -L "$cand_dir" ]]; then
+          echo "ichy-durable: refusing symlink in runs directory: $cand_dir" >&2
+          exit 2
+        fi
+        [[ -d "$cand_dir" ]] || continue
+        valid_run_id "$cand_id" || continue
+        cand_queue="$cand_dir/queue"
+        [[ -e "$cand_queue" || -L "$cand_queue" ]] || continue
+        if ! validate_and_load_queue "$cand_queue"; then
+          echo "ichy-durable: malformed queue file: $cand_queue" >&2
+          exit 2
+        fi
+        if queue_has_unfinished; then
+          unfinished_ids+=("$cand_id")
+        fi
+      done
+    fi
+
+    if (( ${#unfinished_ids[@]} >= 2 )); then
+      echo "ichy-durable: multiple unfinished queues found; specify one with --queue <id>:" >&2
+      printf '  %s\n' "${unfinished_ids[@]}" >&2
+      exit 2
+    elif (( ${#unfinished_ids[@]} == 1 )); then
+      run_id="${unfinished_ids[0]}"
+    else
+      if ! is_interactive_tty; then
+        echo "ichy-durable: no unfinished queue and stdin/stdout is not a terminal; pass --queue <id> or run in a terminal" >&2
+        exit 2
+      fi
+      run_id="$(date +%Y%m%d-%H%M%S)-$$"
+      set +e
+      ICHY_DURABLE_RUN_ID="$run_id" "$pi_bin" "/skill:ichy-autonomous"
+      set -e
+      local created_dir="$runs_dir/$run_id"
+      local created_queue="$created_dir/queue"
+      if [[ -L "$created_dir" || -L "$created_queue" ]]; then
+        echo "ichy-durable: refusing symlink queue after interactive run" >&2
+        exit 2
+      fi
+      if [[ ! -f "$created_queue" ]]; then
+        echo "ichy-durable: queue が作られなかった" >&2
+        exit 0
+      fi
+      if ! validate_and_load_queue "$created_queue"; then
+        echo "ichy-durable: malformed queue file: $created_queue" >&2
+        exit 2
+      fi
+      if ! queue_has_unfinished; then
+        exit 0
+      fi
+    fi
+  fi
+
+  # shellcheck source=/dev/null
+  source "$CLAIM_SH"
+  claim_ensure_dir "$runs_dir" "ichy-durable" || exit 2
+
+  ACTIVE_RUN_ID="$run_id"
+  ACTIVE_RUN_DIR="$runs_dir/$run_id"
+  ACTIVE_QUEUE_FILE="$ACTIVE_RUN_DIR/queue"
+  RUNNER_LOG="$ACTIVE_RUN_DIR/runner.log"
+  LOCK_HELD=0
+  CURRENT_PI_PID=""
+  WAIT_SLEEP_PID=""
+  CURRENT_ATTEMPT_ID=""
+  CURRENT_TASK_IDX=""
+  PROC_MISSING_WARNED=0
+  WAIT_POOL_HAS_CLAUDE_CODE=0
+
+  if ! claim_mutex_acquire "$runs_dir/.acquire-runner.lock" 1 "ichy-durable: another runner is already active"; then
+    print_continue_hint_if_unfinished || true
+    exit 7
+  fi
+  LOCK_HELD=1
+  trap 'release_runner_lock' EXIT
+  trap 'on_signal 130' INT
+  trap 'on_signal 143' TERM
+
+  claim_ensure_dir "$ACTIVE_RUN_DIR/logs" "ichy-durable" || finish_with_code 2
+  require_plain_file "$RUNNER_LOG" || finish_with_code 2
+  if [[ ! -e "$RUNNER_LOG" ]]; then
+    prepare_private_empty_file "$RUNNER_LOG" || finish_with_code 2
+  else
+    chmod 600 "$RUNNER_LOG"
+  fi
+
+  if ! validate_and_load_queue "$ACTIVE_QUEUE_FILE"; then
+    echo "ichy-durable: malformed queue file: $ACTIVE_QUEUE_FILE" >&2
+    finish_with_code 2
+  fi
+
+  local run_models_conf="$ACTIVE_RUN_DIR/models.conf"
+  if [[ "$mode" == "wait" ]]; then
+    if ! build_wait_models_conf "$run_models_conf"; then
+      finish_with_code 2
+    fi
+  fi
+
+  reset_unfinished_tasks_for_restart "$ACTIVE_QUEUE_FILE" || finish_with_code 2
+  log_runner_event "start" "queue=$run_id mode=$mode max_resumes=$max_resumes deadline=${deadline_spec:--}" || finish_with_code 2
+
+  local total_tasks="${#QUEUE_SLUGS[@]}"
+  local idx nn slug title resumes attempt_num
+  local state_kind state_path
+  local prompt suffix out_file err_file usage_limit_log pi_ec
+  local evidence now_ts wake_at wait_reason reset_iso
+
+  suffix="無人実行なので質問しない。ほかのセッションには進まない。利用上限で候補が尽きたら、待たずに終える。"
+  usage_limit_log="$ACTIVE_RUN_DIR/usage-limit.log"
+
+  for (( idx = 0; idx < total_tasks; idx++ )); do
+    if [[ "${QUEUE_STATUSES[$idx]}" == "done" ]]; then
+      continue
+    fi
+    nn="$(printf '%02d' $((idx + 1)))"
+    slug="${QUEUE_SLUGS[$idx]}"
+    title="${QUEUE_TITLES[$idx]}"
+    resumes="${QUEUE_RESUMES[$idx]}"
+    attempt_num=0
+
+    while true; do
+      read_task_state "$slug" ||
+        stop_run 1 stopped "reason=state-error" "failed to determine task state for slug '$slug'"
+
+      case "$state_kind" in
+        done)
+          set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "done" "$resumes"
+          CURRENT_TASK_IDX=""
+          log_runner_event "done" "slug=$slug"
+          break
+          ;;
+        stuck | ask-open)
+          stop_run 1 stopped "reason=$state_kind path=$state_path" \
+            "task '$title' ($slug) cannot proceed unattended ($state_kind: $state_path)"
+          ;;
+        start)
+          prompt="/skill:ichy-mode 実装して。タイトルは「${title}」、判断の ASK は ${state_path}。${suffix}"
+          ;;
+        resume)
+          prompt="/skill:ichy-mode 続き。対象は「${title}」のセッションで、再開ファイルは ${state_path}。完了（retro、cleanup --apply、セッション完了のコミット）まで進める。${suffix}"
+          ;;
+        *)
+          stop_run 1 stopped "reason=unknown-state:$state_kind" "unexpected state '$state_kind' for slug '$slug'"
+          ;;
+      esac
+
+      if [[ -n "$DEADLINE_EPOCH" ]] && (( $(date +%s) >= DEADLINE_EPOCH )); then
+        stop_run 6 pending "reason=deadline" "deadline ($deadline_spec) reached before starting '$title'"
+      fi
+
+      while true; do
+        attempt_num=$((attempt_num + 1))
+        out_file="$ACTIVE_RUN_DIR/logs/${nn}-${attempt_num}.out"
+        err_file="$ACTIVE_RUN_DIR/logs/${nn}-${attempt_num}.err"
+        if [[ ! -e "$out_file" && ! -L "$out_file" && ! -e "$err_file" && ! -L "$err_file" ]]; then
+          break
+        fi
+      done
+
+      prepare_private_empty_file "$out_file" || finish_with_code 2
+      prepare_private_empty_file "$err_file" || finish_with_code 2
+      prepare_private_empty_file "$usage_limit_log" || finish_with_code 2
+
+      CURRENT_TASK_IDX="$idx"
+      set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "running" "$resumes"
+
+      CURRENT_ATTEMPT_ID="${run_id}-${nn}-${attempt_num}"
+      log_runner_event "attempt" "slug=$slug kind=$state_kind attempt=$CURRENT_ATTEMPT_ID resumes=$resumes"
+
+      (
+        unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING \
+          ICHY_MODE_PDM_BASELINE_FILE ICHY_DURABLE_RUN_ID
+        export ICHY_USAGE_LIMIT_LOG="$usage_limit_log"
+        export ICHY_DURABLE_ATTEMPT="$CURRENT_ATTEMPT_ID"
+        if [[ "$mode" == "wait" ]]; then
+          export ICHY_SETUP_CONFIG="$run_models_conf"
+        fi
+        exec "$pi_bin" -p --no-skills --skill "$repo_root/skills/ichy-mode" "$prompt" \
+          </dev/null >"$out_file" 2>"$err_file"
+      ) &
+      CURRENT_PI_PID=$!
+      set +e
+      wait "$CURRENT_PI_PID"
+      pi_ec=$?
+      set -e
+      CURRENT_PI_PID=""
+
+      cleanup_attempt_processes "$CURRENT_ATTEMPT_ID"
+      log_runner_event "exit" "slug=$slug attempt=$CURRENT_ATTEMPT_ID code=$pi_ec"
+      CURRENT_ATTEMPT_ID=""
+
+      read_task_state "$slug" ||
+        stop_run 1 stopped "reason=post-state-error" "failed to inspect state after attempt for '$slug'"
+
+      # 1. Session files removed during the attempt -> mark done only when pi exited 0;
+      #    if pi exited non-zero, post-cleanup steps (such as final commit) cannot be verified.
+      if [[ "$state_kind" == "done" ]]; then
+        if (( pi_ec != 0 )); then
+          stop_run 1 stopped "reason=unverified-completion exit=$pi_ec" \
+            "task '$title' ($slug) exited $pi_ec: セッションのファイルは消えたが、完了のコミットを確認できない (out: $out_file, err: $err_file)"
+        fi
+        set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "done" "$resumes"
+        CURRENT_TASK_IDX=""
+        log_runner_event "done" "slug=$slug"
+        break
+      fi
+
+      # 2. Check usage-limit evidence.
+      USAGE_FETCHED=0
+      evidence=""
+
+      if pdm_stderr_matches_claude_limit "$err_file"; then
+        evidence="pdm_stderr"
+      elif [[ "$mode" == "wait" ]]; then
+        if usage_limit_log_has_claude_code "$usage_limit_log"; then
+          evidence="usage_limit_log"
+        elif (( WAIT_POOL_HAS_CLAUDE_CODE == 1 )); then
+          fetch_claude_usage_once
+          if (( USAGE_OK == 1 )) && { ge_100 "$FIVE_HOUR_UTIL" || ge_100 "$SEVEN_DAY_UTIL"; }; then
+            evidence="usage_api"
+          fi
+        fi
+      fi
+
+      if [[ -n "$evidence" ]]; then
+        log_runner_event "limit" "slug=$slug source=$evidence"
+        fetch_claude_usage_once
+
+        if (( USAGE_OK == 1 )) && ge_100 "$SEVEN_DAY_UTIL"; then
+          reset_iso="unknown"
+          if [[ "$SEVEN_DAY_RESETS" =~ ^[0-9]+$ ]]; then
+            reset_iso="$(format_iso_epoch "$SEVEN_DAY_RESETS") (${SEVEN_DAY_RESETS})"
+          fi
+          stop_run 5 pending "reason=seven-day-limit resets_at=${SEVEN_DAY_RESETS:-unknown}" \
+            "Claude 7-day usage limit reached; resets_at=${reset_iso}"
+        fi
+
+        wait_reason="limit"
+        now_ts="$(date +%s)"
+        if (( USAGE_OK == 1 )) && [[ "$FIVE_HOUR_RESETS" =~ ^[0-9]+$ ]]; then
+          if (( FIVE_HOUR_RESETS > now_ts )); then
+            wake_at=$(( FIVE_HOUR_RESETS + 60 ))
+          else
+            wake_at="$now_ts"
+          fi
+        else
+          wake_at=$(( now_ts + 1800 ))
+        fi
+      elif (( pi_ec != 0 )); then
+        # 3. No usage-limit evidence and pi exited non-zero -> process crash.
+        wait_reason="crash exit=$pi_ec"
+        now_ts="$(date +%s)"
+        wake_at=$(( now_ts + 30 ))
+      else
+        # 4. pi exited 0 without completing the session -> PdM stopped intentionally.
+        stop_run 1 stopped "reason=pdm-stopped state=$state_kind" \
+          "task '$title' ($slug) stopped without completion (out: $out_file, err: $err_file)"
+      fi
+
+      # 2 and 3 share the resume budget, the deadline checks and the wait.
+      if (( resumes >= max_resumes )); then
+        stop_run 1 stopped "reason=max-resumes count=$resumes cause=$wait_reason" \
+          "max resumes ($max_resumes) exceeded for '$title' ($wait_reason) (err: $err_file)"
+      fi
+      if [[ -n "$DEADLINE_EPOCH" ]] && (( wake_at >= DEADLINE_EPOCH )); then
+        stop_run 6 pending "reason=deadline-before-wake wake_at=$wake_at" \
+          "waiting until $wake_at would reach/pass deadline ($deadline_spec)"
+      fi
+
+      resumes=$((resumes + 1))
+      set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "running" "$resumes"
+      if (( wake_at > now_ts )); then
+        log_runner_event "wait" "slug=$slug reason=$wait_reason until=$wake_at"
+        wait_until_epoch "$wake_at" ||
+          stop_run 6 pending "reason=deadline-during-wait" "deadline ($deadline_spec) reached while waiting"
+      fi
+    done
+  done
+
+  log_runner_event "end" "status=0"
+  finish_with_code 0
+}
+
+if [[ "${ICHY_DURABLE_SOURCE_ONLY:-}" != "1" ]]; then
+  main "$@"
+fi

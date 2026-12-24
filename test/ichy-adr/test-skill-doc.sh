@@ -170,9 +170,6 @@ if grep -qF 'SPEC / REVIEW / ASK / RETRO の削除' "$SKILL"; then
   fail "SKILL.md still lists RETRO with session-file deletion"
 fi
 
-grep -q 'expected 9 SKILL.md files' "$ROOT/test/tooling/test-skill-host-drift.sh" || fail "drift count"
-grep -q 'expected 9 skills with HOSTS.md' "$ROOT/test/tooling/test-hosts-doc.sh" || fail "hosts count"
-
 # 申し送りのうち未対応の作業は、RETRO を消す前にタスクメモへ移す
 need '未対応の作業は、RETRO を消す前にタスクメモへ移す。' "$SKILL"
 need 'parse-handoff.sh' "$SKILL"

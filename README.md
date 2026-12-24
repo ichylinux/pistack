@@ -22,10 +22,12 @@ pistack/
 │   ├── ichy-fix.md
 │   ├── ichy-retrospective.md
 │   └── ichy-cleanup.md
+├── bin/
+│   └── ichy-durable            # 夜間実行のランナー（対話の queue 作成と pi の無人ループ）
 ├── shared/
 │   └── hosts.md                # ホスト差分の正本（pi / Cursor / Claude Code）
 ├── scripts/
-│   ├── link.sh                 # skills を3ホストへ、agents と hooks を Cursor と Claude Code へ、extensions を pi へリンク
+│   ├── link.sh                 # skills を3ホストへ、agents と hooks を Cursor と Claude Code へ、extensions と bin をリンク
 │   ├── hook-config.mjs         # タイトルの hook を Claude Code / Cursor の hooks 設定に登録・解除する
 │   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
 ├── extensions/
@@ -38,6 +40,7 @@ pistack/
 ├── .pistack/                   # 名前空間の根
 │   ├── sessions/               # REVIEW / SPEC / ASK
 │   ├── claims/                 # 実行中セッションの所有者（リポジトリに入れない）
+│   ├── runs/                   # 夜間実行の queue とログ（リポジトリに入れない）
 │   └── retrospecives/          # RETRO（ichy-retrospective）
 └── skills/
     └── <skill-name>/
@@ -46,7 +49,7 @@ pistack/
         └── scripts/            # 任意（テストは test/ へ）
 ```
 
-セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
+セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に、夜間実行の queue とログは `runs/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
 
 ## セットアップ
 
@@ -56,11 +59,12 @@ pistack/
 ./scripts/link.sh --unlink    # 解除
 ```
 
-- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）。配布リンクされるのは `ichy-mode` と `ichy-setup` の2つだけである。内部スキル7つ（`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストともリンクされず、スラッシュ候補に出ない。旧版が作った古い内部スキルのリンクは `./scripts/link.sh`（または `./scripts/link.sh --unlink`）で外れる。子はリポジトリの `skills/<name>/SKILL.md` を絶対パスで読む
+- コマンド: `~/.local/bin/<name>`（`PISTACK_BIN_DIR` で変更可）へ `bin/ichy-durable` をリンクする
+- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）。配布リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけである。内部スキル7つ（`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストともリンクされず、スラッシュ候補に出ない。旧版が作った古い内部スキルのリンクは `./scripts/link.sh`（または `./scripts/link.sh --unlink`）で外れる。子はリポジトリの `skills/<name>/SKILL.md` を絶対パスで読む
 - 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
-- Cursor スキル: `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR` で変更可）。リンクされるのは `ichy-mode` と `ichy-setup` の2つだけで、内部スキルは配布されない
+- Cursor スキル: `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR` で変更可）。リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、内部スキルは配布されない
 - Cursor エージェント: `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
-- Claude Code スキル: `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR` で変更可）→ `/skill-<name>` として解決される。リンクされるのは `ichy-mode` と `ichy-setup` の2つだけで、内部スキルは配布されない
+- Claude Code スキル: `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR` で変更可）→ `/skill-<name>` として解決される。リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、内部スキルは配布されない
 - Claude Code エージェント: `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
 - タイトルの hook（Claude Code）: `~/.claude/hooks/pistack-title.mjs`（`CLAUDE_HOOKS_DIR` で変更可）へリンクし、`~/.claude/settings.json`（`CLAUDE_SETTINGS_FILE` で変更可）の `hooks` に登録する
 - タイトルの hook（Cursor）: `~/.cursor/hooks/pistack-title.mjs`（`CURSOR_HOOKS_DIR` で変更可）へリンクし、`~/.cursor/hooks.json`（`CURSOR_HOOKS_FILE` で変更可）に登録する
@@ -176,7 +180,7 @@ Claude Code 向けの補足:
 
 ## スキル一覧
 
-手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、何をするかだけを書く。直接の入口は `ichy-mode` と `ichy-setup` である。`ichy-mode` が `ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動し、`ichy-adr` と `ichy-ask` をインラインで実行する。ユーザースキルディレクトリへ配布リンクされるのは `ichy-mode` と `ichy-setup` の2つだけで、内部スキル7つは3ホストともリンクされずスラッシュ候補に出ない。古いリンクは `./scripts/link.sh`（または `--unlink`）で外れる。
+手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、何をするかだけを書く。直接の入口は `ichy-autonomous`、`ichy-mode`、`ichy-setup` である。`ichy-mode` が `ichy-execute`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup` をサブエージェントとして起動し、`ichy-adr` と `ichy-ask` をインラインで実行する。ユーザースキルディレクトリへ配布リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、内部スキル7つは3ホストともリンクされずスラッシュ候補に出ない。古いリンクは `./scripts/link.sh`（または `--unlink`）で外れる。
 
 ### ichy-adr
 
@@ -189,6 +193,12 @@ RETRO の決定をジャンルごとの ADR にまとめ、`.pistack/adr` の AD
 質問と回答を ASK ファイルに残す。実装、レビュー、修正はしない。`ichy-mode` の序盤ゲートとタスクメモ経由で PdM がインライン実行する内部スキルである。単独の質問依頼は受け付けない。
 
 [skills/ichy-ask/SKILL.md](skills/ichy-ask/SKILL.md)
+
+### ichy-autonomous
+
+複数の依頼や未完了タスクの序盤ゲートを対話で先に済ませ、`.pistack/runs/<id>/queue` を作って終わる。子も実装も起動せず、取得した claim をすべて解放する。作った queue は `ichy-durable` がタスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら無人で進める（`ichy-durable` を queue なしで端末から起動すると、先にこの対話が開く）。Pi は `/skill:ichy-autonomous`、Cursor は `/ichy-autonomous`、Claude Code は `/skill-ichy-autonomous`。
+
+[skills/ichy-autonomous/SKILL.md](skills/ichy-autonomous/SKILL.md)
 
 ### ichy-cleanup
 

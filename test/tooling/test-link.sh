@@ -11,6 +11,7 @@ fail() {
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+export PISTACK_BIN_DIR="$tmp/bin"
 export PI_SKILLS_DIR="$tmp/skills"
 export PI_EXTENSIONS_DIR="$tmp/extensions"
 export CURSOR_SKILLS_DIR="$tmp/cursor-skills"
@@ -28,10 +29,14 @@ mkdir -p "$HOME"
 
 ext_src="$ROOT/extensions/pistack-title.ts"
 ext_link="$PI_EXTENSIONS_DIR/pistack-title.ts"
+bin_src="$ROOT/bin/ichy-durable"
+bin_link="$PISTACK_BIN_DIR/ichy-durable"
 [[ -f "$ext_src" ]] || fail "missing $ext_src"
+[[ -f "$bin_src" ]] || fail "missing $bin_src"
 
 # dry-run は何も作らない
 "$ROOT/scripts/link.sh" --dry-run >/dev/null
+[[ -e "$PISTACK_BIN_DIR" ]] && fail "dry-run created $PISTACK_BIN_DIR"
 [[ -e "$PI_EXTENSIONS_DIR" ]] && fail "dry-run created $PI_EXTENSIONS_DIR"
 [[ -e "$CURSOR_SKILLS_DIR" ]] && fail "dry-run created $CURSOR_SKILLS_DIR"
 [[ -e "$CURSOR_AGENTS_DIR" ]] && fail "dry-run created $CURSOR_AGENTS_DIR"
@@ -46,12 +51,16 @@ ext_link="$PI_EXTENSIONS_DIR/pistack-title.ts"
 "$ROOT/scripts/link.sh" >/dev/null
 [[ -L "$ext_link" ]] || fail "$ext_link is not a symlink"
 [[ "$(readlink "$ext_link")" == "$ext_src" ]] || fail "unexpected target: $(readlink "$ext_link")"
+[[ -L "$bin_link" ]] || fail "$bin_link is not a symlink"
+[[ "$(readlink "$bin_link")" == "$bin_src" ]] || fail "unexpected bin target: $(readlink "$bin_link")"
+"$bin_link" --help >/dev/null || fail "linked ichy-durable --help failed"
 
+distributed_skills=(ichy-autonomous ichy-mode ichy-setup)
 internal_skills=(ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
 assert_only_distributed_skills() { # <base-dir> [allowed-extra-ichy-entries]
   local base="$1" extra="${2:-0}" dir skill
   for dir in pi-skills cursor-skills claude-skills; do
-    for skill in ichy-mode ichy-setup; do
+    for skill in "${distributed_skills[@]}"; do
       [[ -L "$base/$dir/$skill" ]] || fail "$base/$dir/$skill is not a symlink"
       [[ "$(readlink "$base/$dir/$skill")" == "$ROOT/skills/$skill" ]] ||
         fail "unexpected target for $base/$dir/$skill: $(readlink "$base/$dir/$skill")"
@@ -62,12 +71,12 @@ assert_only_distributed_skills() { # <base-dir> [allowed-extra-ichy-entries]
     done
     local count
     count="$(find "$base/$dir" -mindepth 1 -maxdepth 1 -name 'ichy-*' | wc -l | tr -d ' ')"
-    [[ "$count" -eq $((2 + extra)) ]] || fail "expected only ichy-mode and ichy-setup in $base/$dir, found $count entries"
+    [[ "$count" -eq $((${#distributed_skills[@]} + extra)) ]] || fail "expected only ${distributed_skills[*]} in $base/$dir, found $count entries"
   done
 }
 
 for dir in "$PI_SKILLS_DIR" "$CURSOR_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
-  for skill in ichy-mode ichy-setup; do
+  for skill in "${distributed_skills[@]}"; do
     [[ -L "$dir/$skill" ]] || fail "$dir/$skill is not linked"
     [[ "$(readlink "$dir/$skill")" == "$ROOT/skills/$skill" ]] || fail "unexpected skill target: $(readlink "$dir/$skill")"
   done
@@ -83,7 +92,7 @@ for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; d
 done
 
 # claude: skills と agents を ~/.claude の代わりのディレクトリへリンクする
-for skill in ichy-mode ichy-setup; do
+for skill in "${distributed_skills[@]}"; do
   [[ -L "$CLAUDE_SKILLS_DIR/$skill" ]] || fail "claude skill link missing: $skill"
   [[ "$(readlink "$CLAUDE_SKILLS_DIR/$skill")" == "$ROOT/skills/$skill" ]] || fail "unexpected claude skill target: $(readlink "$CLAUDE_SKILLS_DIR/$skill")"
 done
@@ -179,7 +188,8 @@ grep -qF '"model": "opus"' "$CLAUDE_SETTINGS_FILE" || fail "unlink removed other
 grep -qF 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' "$CLAUDE_SETTINGS_FILE" && fail "unlink left CLAUDE_CODE_DISABLE_TERMINAL_TITLE"
 grep -qF './other.sh' "$CURSOR_HOOKS_FILE" || fail "unlink removed other cursor hook"
 [[ -e "$ext_link" || -L "$ext_link" ]] && fail "unlink left $ext_link"
-for skill in ichy-mode ichy-setup; do
+[[ -e "$bin_link" || -L "$bin_link" ]] && fail "unlink left $bin_link"
+for skill in "${distributed_skills[@]}"; do
   [[ -e "$PI_SKILLS_DIR/$skill" || -L "$PI_SKILLS_DIR/$skill" ]] && fail "unlink left $PI_SKILLS_DIR/$skill"
   [[ -e "$CURSOR_SKILLS_DIR/$skill" || -L "$CURSOR_SKILLS_DIR/$skill" ]] && fail "unlink left $CURSOR_SKILLS_DIR/$skill"
   [[ -e "$CLAUDE_SKILLS_DIR/$skill" || -L "$CLAUDE_SKILLS_DIR/$skill" ]] && fail "unlink left $CLAUDE_SKILLS_DIR/$skill"
@@ -190,11 +200,20 @@ for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; d
   agent_link="$CLAUDE_AGENTS_DIR/$stem.md"
   [[ -e "$agent_link" || -L "$agent_link" ]] && fail "unlink left $agent_link"
 done
-for skill in ichy-mode ichy-setup; do
+for skill in "${distributed_skills[@]}"; do
   [[ -e "$CLAUDE_SKILLS_DIR/$skill" || -L "$CLAUDE_SKILLS_DIR/$skill" ]] && fail "unlink left claude skill $skill"
 done
 
 # リンク先が実ファイルならスキップして exit 1
+rm -f "$bin_link"
+printf 'not a symlink\n' >"$bin_link"
+if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
+  fail "link.sh should exit 1 when $bin_link exists and is not a symlink"
+fi
+grep -qF "skip: $bin_link" <<<"$out" || fail "missing bin skip message: $out"
+rm -f "$bin_link"
+
+rm -f "$ext_link"
 printf 'not a symlink\n' >"$ext_link"
 if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
   fail "link.sh should exit 1 when $ext_link exists and is not a symlink"
@@ -253,14 +272,16 @@ grep -qF "skip: node not found; cursor hooks not registered in $nonode_cursor" <
 run_link_base() { # <mode or ""> <base>
   local mode="$1" base="$2"
   if [[ -n "$mode" ]]; then
-    env PI_SKILLS_DIR="$base/pi-skills" PI_EXTENSIONS_DIR="$base/extensions" \
+    env PISTACK_BIN_DIR="$base/bin" \
+      PI_SKILLS_DIR="$base/pi-skills" PI_EXTENSIONS_DIR="$base/extensions" \
       CURSOR_SKILLS_DIR="$base/cursor-skills" CURSOR_AGENTS_DIR="$base/cursor-agents" \
       CLAUDE_SKILLS_DIR="$base/claude-skills" CLAUDE_AGENTS_DIR="$base/claude-agents" \
       CLAUDE_HOOKS_DIR="$base/claude-hooks" CLAUDE_SETTINGS_FILE="$base/claude-settings.json" \
       CURSOR_HOOKS_DIR="$base/cursor-hooks" CURSOR_HOOKS_FILE="$base/cursor-hooks.json" \
       HOME="$base/home" "$ROOT/scripts/link.sh" "$mode"
   else
-    env PI_SKILLS_DIR="$base/pi-skills" PI_EXTENSIONS_DIR="$base/extensions" \
+    env PISTACK_BIN_DIR="$base/bin" \
+      PI_SKILLS_DIR="$base/pi-skills" PI_EXTENSIONS_DIR="$base/extensions" \
       CURSOR_SKILLS_DIR="$base/cursor-skills" CURSOR_AGENTS_DIR="$base/cursor-agents" \
       CLAUDE_SKILLS_DIR="$base/claude-skills" CLAUDE_AGENTS_DIR="$base/claude-agents" \
       CLAUDE_HOOKS_DIR="$base/claude-hooks" CLAUDE_SETTINGS_FILE="$base/claude-settings.json" \
@@ -332,7 +353,7 @@ grep -qF "skip: $base/claude-skills/ichy-review" "$base/err" || fail "AC-004: mi
 rmdir "$base/claude-skills/ichy-review"
 run_link_base "--unlink" "$base" >/dev/null || fail "AC-004: --unlink should exit 0"
 for dir in pi-skills cursor-skills claude-skills; do
-  for skill in ichy-mode ichy-setup "${internal_skills[@]}"; do
+  for skill in "${distributed_skills[@]}" "${internal_skills[@]}"; do
     if [[ "$dir" == "cursor-skills" && "$skill" == "ichy-adr" ]]; then
       continue
     fi
@@ -431,6 +452,7 @@ for host in pi cursor claude; do
     [[ ! -e "$base/$dir" && ! -L "$base/$dir" ]] ||
       fail "other-target dry-run $host: created $dir"
   done
+  [[ ! -e "$base/bin" ]] || fail "other-target dry-run $host: created bin dir"
   [[ ! -e "$base/extensions" ]] || fail "other-target dry-run $host: created extensions dir"
   [[ ! -e "$base/cursor-agents" ]] || fail "other-target dry-run $host: created cursor-agents dir"
   [[ ! -e "$base/claude-agents" ]] || fail "other-target dry-run $host: created claude-agents dir"
@@ -440,7 +462,9 @@ for host in pi cursor claude; do
   [[ ! -e "$base/cursor-hooks.json" ]] || fail "other-target dry-run $host: created cursor hooks file"
 done
 
-# README に拡張の置き場所とターゲットが書かれている
+# README に拡張とコマンドの置き場所とターゲットが書かれている
+grep -qF 'PISTACK_BIN_DIR' "$ROOT/README.md" || fail "README should mention PISTACK_BIN_DIR"
+grep -qF 'PISTACK_BIN_DIR' "$ROOT/README.en.md" || fail "README.en should mention PISTACK_BIN_DIR"
 grep -qF 'extensions/' "$ROOT/README.md" || fail "README should mention extensions/"
 grep -qF 'PI_EXTENSIONS_DIR' "$ROOT/README.md" || fail "README should mention PI_EXTENSIONS_DIR"
 grep -qF 'CURSOR_SKILLS_DIR' "$ROOT/README.md" || fail "README should mention CURSOR_SKILLS_DIR"

@@ -1269,4 +1269,89 @@ grep -qx 'provider=' "$tmpd/pool-out.txt" || fail "the list head is not a defaul
 grep -qx 'model=' "$tmpd/pool-out.txt" || fail "the list head is not a default model"
 grep -qx 'thinking=' "$tmpd/pool-out.txt" || fail "the list gives no thinking"
 
+# --- ICHY_USAGE_LIMIT_LOG records only real usage-limit exits --------------
+ul_log="$tmpd/usage-limit.log"
+set +e
+ICHY_USAGE_LIMIT_LOG="$ul_log" \
+  ICHY_MODE_PROVIDER=claude-code ICHY_MODE_MODEL=claude-opus-4-6 \
+  FAKE_PI_EXIT=1 FAKE_PI_STDERR="Claude Code API error: You've hit your 5-hour limit" \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/ul1.out" 2>"$tmpd/ul1.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "subscription rate limit exits 5 with ICHY_USAGE_LIMIT_LOG"
+[[ -f "$ul_log" ]] || fail "ICHY_USAGE_LIMIT_LOG was not created"
+ul_line="$(cat "$ul_log")"
+[[ "$ul_line" =~ ^[0-9]+$'\t'review$'\t'claude-code$'\t'subscription_rate$ ]] ||
+  fail "unexpected ICHY_USAGE_LIMIT_LOG line (got '$ul_line')"
+
+# Empty provider logs '-'
+(
+  unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL PI_PROVIDER PI_MODEL
+  set +e
+  ICHY_USAGE_LIMIT_LOG="$ul_log" \
+    FAKE_PI_EXIT=1 FAKE_PI_STDERR='GoUsageLimitError' \
+    ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+    bash "$D" execute --task "x" >"$tmpd/ul2.out" 2>"$tmpd/ul2.err"
+  ec=$?
+  set -e
+  assert_status 5 "$ec" "terminal limit without provider exits 5"
+)
+[[ "$(wc -l <"$ul_log" | tr -d ' ')" == "2" ]] || fail "expected 2 lines in ICHY_USAGE_LIMIT_LOG"
+ul_line2="$(tail -n 1 "$ul_log")"
+[[ "$ul_line2" =~ ^[0-9]+$'\t'execute$'\t'-$'\t'terminal$ ]] ||
+  fail "unexpected second ICHY_USAGE_LIMIT_LOG line (got '$ul_line2')"
+
+# Non-usage-limit failure (even exit 5 without pattern, or exit 1) does not write
+set +e
+ICHY_USAGE_LIMIT_LOG="$ul_log" \
+  FAKE_PI_EXIT=5 FAKE_PI_STDERR='plain failure' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/ul3.out" 2>"$tmpd/ul3.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "plain exit 5 stays 5"
+[[ "$(wc -l <"$ul_log" | tr -d ' ')" == "2" ]] || fail "non-usage-limit exit must not append"
+
+# Success does not write
+ICHY_USAGE_LIMIT_LOG="$ul_log" \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/ul4.out" 2>"$tmpd/ul4.err"
+[[ "$(wc -l <"$ul_log" | tr -d ' ')" == "2" ]] || fail "successful run must not append"
+
+# Unset ICHY_USAGE_LIMIT_LOG keeps exact output and exit status
+set +e
+env -u ICHY_USAGE_LIMIT_LOG \
+  FAKE_PI_EXIT=1 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/ul5.out" 2>"$tmpd/ul5.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "unset ICHY_USAGE_LIMIT_LOG still exits 5"
+assert_contains "$(cat "$tmpd/ul5.err")" "dispatch: usage limit" "unset ICHY_USAGE_LIMIT_LOG keeps stderr"
+[[ "$(wc -l <"$ul_log" | tr -d ' ')" == "2" ]] || fail "unset ICHY_USAGE_LIMIT_LOG touched previous log"
+
+# Unwritable path warns on stderr and keeps exit 5
+set +e
+ICHY_USAGE_LIMIT_LOG="$tmpd/no-such-dir/usage-limit.log" \
+  FAKE_PI_EXIT=1 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/ul6.out" 2>"$tmpd/ul6.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "unwritable ICHY_USAGE_LIMIT_LOG keeps exit 5"
+assert_contains "$(cat "$tmpd/ul6.err")" "dispatch: usage limit" "unwritable log still prints usage limit"
+assert_contains "$(cat "$tmpd/ul6.err")" "warning" "unwritable log prints warning"
+
+ln -s "$tmpd/ul-sym-target" "$tmpd/ul-sym.log"
+set +e
+ICHY_USAGE_LIMIT_LOG="$tmpd/ul-sym.log" \
+  FAKE_PI_EXIT=1 FAKE_PI_STDERR='GoUsageLimitError' \
+  ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
+  bash "$D" review --title t --task "x" >"$tmpd/ul7.out" 2>"$tmpd/ul7.err"
+ec=$?
+set -e
+assert_status 5 "$ec" "symlink ICHY_USAGE_LIMIT_LOG keeps exit 5"
+[[ ! -e "$tmpd/ul-sym-target" ]] || fail "symlink ICHY_USAGE_LIMIT_LOG should not be written"
+
 echo "test-dispatch: OK"

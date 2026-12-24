@@ -56,6 +56,9 @@
 # status. 0 and 124 stay even when the pattern matches. Any other child
 # status, including 2, 3, 4, and 5, can become 5. Exit 5 without that line
 # is the child's own failure.
+# When ICHY_USAGE_LIMIT_LOG is non-empty and dispatch prints `dispatch: usage limit`,
+# it appends `<epoch>\t<role>\t<provider or ->\t<terminal|subscription_rate>` to
+# that file (warning on stderr if unwritable while keeping exit status 5).
 set -euo pipefail
 
 # Bash reads this file while it runs. A child that rewrites the same path
@@ -87,7 +90,7 @@ fi
 trap remove_dispatch_snapshot EXIT
 
 usage() {
-  sed -n '2,55p' "${BASH_SOURCE[0]}" | sed -e 's/^# \{0,1\}//' >&2
+  awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}" >&2
 }
 
 # Dispatch is flat: a subagent may not start another one.
@@ -575,7 +578,7 @@ terminate_child() { # <TERM|KILL>
 (
   cd "$cwd" || exit 1
   export ICHY_MODE_SUBAGENT=1
-  unset ICHY_DISPATCH_SNAPSHOT ICHY_DISPATCH_SCRIPT_DIR ICHY_DISPATCH_SNAPSHOT_PATH
+  unset ICHY_DISPATCH_SNAPSHOT ICHY_DISPATCH_SCRIPT_DIR ICHY_DISPATCH_SNAPSHOT_PATH ICHY_USAGE_LIMIT_LOG
   if [[ "$use_setsid" -eq 1 ]]; then
     exec setsid "$pi_bin" ${args[@]+"${args[@]}"} </dev/null
   fi
@@ -676,6 +679,13 @@ if [[ ! -s "$stdout_file" && "$status" -eq 0 ]]; then
 fi
 if [[ "$usage_limit" -eq 1 ]]; then
   echo "dispatch: usage limit" >&2
+  if [[ -n "${ICHY_USAGE_LIMIT_LOG:-}" ]]; then
+    log_provider="${provider:--}"
+    if [[ -L "$ICHY_USAGE_LIMIT_LOG" || ( -e "$ICHY_USAGE_LIMIT_LOG" && ! -f "$ICHY_USAGE_LIMIT_LOG" ) ]] ||
+      ! ( umask 077; printf '%s\t%s\t%s\t%s\n' "$(date +%s)" "$role" "$log_provider" "$match_kind" >>"$ICHY_USAGE_LIMIT_LOG" ) 2>/dev/null; then
+      printf 'dispatch: warning: cannot write usage limit log %s\n' "$ICHY_USAGE_LIMIT_LOG" >&2
+    fi
+  fi
 fi
 if [[ "$subscription_rate_limit" -eq 1 ]]; then
   echo "dispatch: subscription-rate-limit" >&2

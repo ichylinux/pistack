@@ -88,6 +88,40 @@ ec=$?
 set -e
 assert_status 1 "$ec" "subscription rate stderr does not match payg failed provider"
 
+# --- Claude Code window rate-limit patterns (subscription_rate only) -------
+for sub_pat in \
+  "Claude Code API error: You've hit your 5-hour limit · resets 1:50am (Asia/Tokyo)" \
+  "Claude Code API error: You've hit your session limit · resets 3pm" \
+  "Claude Code API error: You've hit your weekly limit · resets Dec 29"
+do
+  printf '%s\n' "$sub_pat" >"$tmpd/cc-sub.txt"
+  set +e
+  kind="$(bash "$Q" match --file "$tmpd/cc-sub.txt" --failed-provider claude-code --emit-kind)"
+  ec=$?
+  set -e
+  assert_status 0 "$ec" "window limit matches claude-code: $sub_pat"
+  assert_eq "subscription_rate" "$kind" "window limit emits subscription_rate: $sub_pat"
+
+  set +e
+  bash "$Q" match --file "$tmpd/cc-sub.txt" --failed-provider prov-a --emit-kind >/dev/null
+  ec=$?
+  set -e
+  assert_status 1 "$ec" "window limit rejected for payg provider: $sub_pat"
+
+  set +e
+  bash "$Q" match --file "$tmpd/cc-sub.txt" --emit-kind >/dev/null
+  ec=$?
+  set -e
+  assert_status 1 "$ec" "window limit rejected without --failed-provider: $sub_pat"
+done
+
+printf '%s\n' "Claude Code API error: You've hit your fast limit" >"$tmpd/cc-fast.txt"
+set +e
+bash "$Q" match --file "$tmpd/cc-fast.txt" --failed-provider claude-code --emit-kind >/dev/null
+ec=$?
+set -e
+assert_status 1 "$ec" "fast limit is not a terminal/subscription rate pattern"
+
 # --- fixtures: ids and prices are test doubles, not a catalog -------------
 cat >"$tmpd/store.json" <<'JSON'
 {
