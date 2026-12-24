@@ -16,9 +16,87 @@ fail() {
   exit 1
 }
 
-# テスト全体の壁時計。待ちが間欠的に伸びる回帰を失敗にする。
-SECONDS=0
-MAX_SECONDS=15
+# 待ちが延びる回帰は、実時間ではなく、ロックが sleep に渡した秒数で見つける。実時間は
+# マシンの負荷でも延びる。PATH の先頭の sleep が、呼んだプロセス、秒数、そのときの
+# ロックの持ち主を1行ずつ記録する。held は生きている他のプロセス、self は呼んだ
+# プロセス自身、free は持ち主がいないか死んでいることを表す。
+REAL_SLEEP="$(command -v sleep)"
+WAIT_BIN="$tmpd/bin"
+mkdir -p "$WAIT_BIN"
+cat >"$WAIT_BIN/sleep" <<'EOF'
+#!/bin/sh
+pid=""
+if [ -f "$WAIT_LOCK/meta" ]; then
+  while IFS= read -r line; do
+    case "$line" in pid=*) pid="${line#pid=}" ;; esac
+  done <"$WAIT_LOCK/meta"
+fi 2>/dev/null
+if [ -z "$pid" ]; then
+  state=free
+elif [ "$pid" = "$PPID" ]; then
+  state=self
+elif kill -0 "$pid" 2>/dev/null; then
+  state=held
+else
+  state=free
+fi
+"$REAL_SLEEP" "$@" || exit
+printf '%s %s %s\n' "$PPID" "$1" "$state" >>"$WAIT_LOG"
+# WAIT_RELEASE_AT 回目の待ちの終わりに、持ち主の代わりにロックを解放する。
+if [ -n "${WAIT_RELEASE_AT:-}" ] && [ $(wc -l <"$WAIT_LOG") -eq "$WAIT_RELEASE_AT" ]; then
+  rm -f "$WAIT_LOCK/meta"
+  rmdir "$WAIT_LOCK"
+fi
+EOF
+chmod 700 "$WAIT_BIN/sleep"
+
+# 1回の待ちの上限。sleep 0.05 を受け付けないホストでは claim.sh は1秒ずつ待つ。
+# 1秒の待ちは、期限の1秒が過ぎていれば始めないので、時間切れのケースは0回でも正しい。
+POLL_MS=50
+TIMEOUT_MIN_MS=1
+if ! sleep 0.05 2>/dev/null; then
+  POLL_MS=1000
+  TIMEOUT_MIN_MS=0
+fi
+# 並列のとき、持ち主のいないロックを1プロセスが待ってよい合計。正しいロックでも、待ちの
+# 始まりが解放の直後に何度か当たるので、待ち20回分とする。50ms の待ちでは1秒になり、
+# meta の無いロックの残り（2秒）と、奪取の作業用ディレクトリの残り（10秒）を見つける。
+# 1秒の待ちでは20秒になり、この2つは見つけられない。
+MAX_FREE_MS=$((POLL_MS * 20))
+# 並列のケースの時間切れ。負荷で採番が遅れても切れない長さにする。延びの検出には使わない。
+PARALLEL_TIMEOUT=120
+
+# 記録用の sleep を使ってコマンドを実行する。
+with_waits() { # <log> <lock dir> <command...>
+  local log="$1" lock="$2"
+  shift 2
+  env PATH="$WAIT_BIN:$PATH" REAL_SLEEP="$REAL_SLEEP" WAIT_LOG="$log" WAIT_LOCK="$lock" "$@"
+}
+
+# 記録した待ちを確かめる。どのケースでも、1回の待ちは POLL_MS 以下で、ロックを持った
+# プロセスは待たない。min と max は1プロセスの待ちの合計（ミリ秒）で、state が free
+# なら持ち主のいないロックを待った分だけを数える。
+check_waits() { # <label> <log> <all|free> <min ms> <max ms>
+  local label="$1" log="$2" msg
+  [[ -f "$log" ]] || : >"$log"
+  msg="$(awk -v poll="$POLL_MS" -v state="$3" -v min="$4" -v max="$5" '
+    {
+      ms = int($2 * 1000 + 0.5)
+      if (ms > poll) { print "one wait took " ms "ms (limit " poll "ms)"; bad = 1; exit }
+      if ($3 == "self") { print "a process waited while it held the lock"; bad = 1; exit }
+      if (state == "all" || $3 == state) {
+        sum[$1] += ms
+        if (sum[$1] > top) top = sum[$1]
+      }
+    }
+    END {
+      if (bad) exit
+      if (top + 0 < min) print "waited " top + 0 "ms (at least " min "ms)"
+      if (top + 0 > max) print "waited " top + 0 "ms (limit " max "ms)"
+    }
+  ' "$log")"
+  [[ -z "$msg" ]] || fail "$label: $msg"
+}
 
 HOST="$(bash -c "source '$CLAIM'; claim_self_host")"
 [[ -n "$HOST" ]] || fail "hostname is empty"
@@ -58,7 +136,8 @@ while ((i < 8)); do
   (
     set +e
     cd "$d"
-    bash "$NS" Par >"$tmpd/o.$i" 2>"$tmpd/e.$i"
+    with_waits "$tmpd/par.waits" "$d/.pistack/claims/num-par.lock" \
+      env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Par >"$tmpd/o.$i" 2>"$tmpd/e.$i"
     echo $? >"$tmpd/c.$i"
   ) &
   pids="$pids $!"
@@ -74,6 +153,7 @@ while ((i < 8)); do
 done
 got="$(nums_of "$d/.pistack/sessions" par)"
 [[ "$got" == "001 002 003 004 005 006 007 008 " ]] || fail "parallel numbers (got $got)"
+check_waits "parallel spec" "$tmpd/par.waits" free 0 "$MAX_FREE_MS"
 
 # --- SPEC / REVIEW / ASK を同時に 1 つずつ ---
 d="$tmpd/mix"
@@ -82,21 +162,24 @@ chmod 700 "$d/.pistack" "$d/.pistack/sessions"
 (
   set +e
   cd "$d"
-  bash "$NS" Mix >"$tmpd/mix-s.out" 2>"$tmpd/mix-s.err"
+  with_waits "$tmpd/mix.waits" "$d/.pistack/claims/num-mix.lock" \
+    env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Mix >"$tmpd/mix-s.out" 2>"$tmpd/mix-s.err"
   echo $? >"$tmpd/mix-s.code"
 ) &
 sp=$!
 (
   set +e
   cd "$d"
-  bash "$NR" Mix >"$tmpd/mix-r.out" 2>"$tmpd/mix-r.err"
+  with_waits "$tmpd/mix.waits" "$d/.pistack/claims/num-mix.lock" \
+    env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NR" Mix >"$tmpd/mix-r.out" 2>"$tmpd/mix-r.err"
   echo $? >"$tmpd/mix-r.code"
 ) &
 rp=$!
 (
   set +e
   cd "$d"
-  bash "$NA" Mix >"$tmpd/mix-a.out" 2>"$tmpd/mix-a.err"
+  with_waits "$tmpd/mix.waits" "$d/.pistack/claims/num-mix.lock" \
+    env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NA" Mix >"$tmpd/mix-a.out" 2>"$tmpd/mix-a.err"
   echo $? >"$tmpd/mix-a.code"
 ) &
 ap=$!
@@ -108,6 +191,7 @@ wait "$ap" || true
 [[ "$(cat "$tmpd/mix-a.code")" == "0" ]] || fail "mix ask: $(cat "$tmpd/mix-a.err")"
 got="$(nums_of "$d/.pistack/sessions" mix)"
 [[ "$got" == "001 002 003 " ]] || fail "mixed numbers (got $got)"
+check_waits "mixed" "$tmpd/mix.waits" free 0 "$MAX_FREE_MS"
 
 # --- 生きているロックはタイムアウト。ファイルは作らない ---
 d="$tmpd/held"
@@ -117,13 +201,25 @@ printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/num-held.lock/meta"
 set +e
 (
   cd "$d"
-  env ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" Held >"$tmpd/held.out" 2>"$tmpd/held.err"
+  with_waits "$tmpd/held.waits" "$d/.pistack/claims/num-held.lock" \
+    env ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" Held >"$tmpd/held.out" 2>"$tmpd/held.err"
   echo $? >"$tmpd/held.code"
 )
 set -e
 [[ "$(cat "$tmpd/held.code")" != "0" ]] || fail "a live lock should time out"
 grep -q 'lock timed out' "$tmpd/held.err" || fail "timeout stderr (got $(cat "$tmpd/held.err"))"
 [[ -z "$(find "$d/.pistack/sessions" -name '*.md' -print)" ]] || fail "timeout created a session file"
+check_waits "live lock with timeout 1" "$tmpd/held.waits" all "$TIMEOUT_MIN_MS" 1000
+
+# --- 解放されたロックは、次の1回を待たずに取る ---
+d="$tmpd/freed"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/num-freed.lock"
+chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
+printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/num-freed.lock/meta"
+out="$(cd "$d" && with_waits "$tmpd/freed.waits" "$d/.pistack/claims/num-freed.lock" \
+  env WAIT_RELEASE_AT=3 ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Freed)"
+[[ -f "$out" ]] || fail "a released lock should create a spec"
+check_waits "released lock" "$tmpd/freed.waits" all $((POLL_MS * 3)) $((POLL_MS * 3))
 
 # --- 同じホストで死んだロックは奪う ---
 d="$tmpd/stale"
@@ -131,9 +227,10 @@ mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/num-stale.lock"
 chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
 dead="$(dead_pid)"
 printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/.pistack/claims/num-stale.lock/meta"
-out="$(cd "$d" && bash "$NS" Stale)"
+out="$(cd "$d" && with_waits "$tmpd/stale.waits" "$d/.pistack/claims/num-stale.lock" bash "$NS" Stale)"
 [[ -f "$out" ]] || fail "stale lock should still create a spec"
 [[ ! -d "$d/.pistack/claims/num-stale.lock" ]] || fail "numbering should release its lock"
+check_waits "stale lock" "$tmpd/stale.waits" all 0 0
 
 # --- 別ホストの死んだロックは奪わない ---
 d="$tmpd/other"
@@ -144,7 +241,8 @@ printf 'pid=%s\nhost=%s\n' "$dead" "other-host" >"$d/.pistack/claims/num-other.l
 set +e
 (
   cd "$d"
-  env ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" Other >"$tmpd/other.out" 2>"$tmpd/other.err"
+  with_waits "$tmpd/other.waits" "$d/.pistack/claims/num-other.lock" \
+    env ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" Other >"$tmpd/other.out" 2>"$tmpd/other.err"
   echo $? >"$tmpd/other.code"
 )
 set -e
@@ -152,6 +250,7 @@ set -e
 grep -q 'lock timed out' "$tmpd/other.err" || fail "foreign lock stderr (got $(cat "$tmpd/other.err"))"
 [[ -z "$(find "$d/.pistack/sessions" -name '*.md' -print)" ]] || fail "foreign lock created a session file"
 [[ -d "$d/.pistack/claims/num-other.lock" ]] || fail "foreign lock should remain"
+check_waits "foreign lock with timeout 1" "$tmpd/other.waits" all "$TIMEOUT_MIN_MS" 1000
 
 # 不正な待ち時間は既定の 10 秒に落ち、ファイルは作られる。
 for bad in 0 abc; do
@@ -161,13 +260,15 @@ for bad in 0 abc; do
   set +e
   (
     cd "$d"
-    env ICHY_NUMBER_LOCK_TIMEOUT="$bad" bash "$NS" "Bad $bad" >"$d/out" 2>"$d/err"
+    with_waits "$d/waits" "$d/.pistack/claims/num-bad-$bad.lock" \
+      env ICHY_NUMBER_LOCK_TIMEOUT="$bad" bash "$NS" "Bad $bad" >"$d/out" 2>"$d/err"
     echo $? >"$d/code"
   )
   set -e
   [[ "$(cat "$d/code")" == "0" ]] || fail "timeout $bad should still create a file ($(cat "$d/err"))"
   [[ -f "$(cat "$d/out")" ]] || fail "timeout $bad did not print a spec path"
   grep -q 'using 10' "$d/err" || fail "timeout $bad should warn ($(cat "$d/err"))"
+  check_waits "uncontended lock with timeout $bad" "$d/waits" all 0 0
 done
 
 # 死んだ採番ロックを 8 プロセスが同時に奪っても NNN は一意。3 回反復し、
@@ -185,7 +286,8 @@ while ((round < 3)); do
     (
       set +e
       cd "$d"
-      env ICHY_NUMBER_LOCK_TIMEOUT=30 bash "$NS" Race >"$tmpd/race.$round.$i" 2>"$tmpd/racee.$round.$i"
+      with_waits "$tmpd/race.$round.waits" "$d/.pistack/claims/num-race.lock" \
+        env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Race >"$tmpd/race.$round.$i" 2>"$tmpd/racee.$round.$i"
       echo $? >"$tmpd/racec.$round.$i"
     ) &
     pids="$pids $!"
@@ -203,6 +305,7 @@ while ((round < 3)); do
   [[ "$got" == "001 002 003 004 005 006 007 008 " ]] || fail "stale parallel round $round numbers (got $got)"
   [[ ! -e "$d/.pistack/claims/num-race.lock" ]] || fail "stale parallel round $round left the numbering lock"
   [[ ! -e "$d/.pistack/claims/num-race.lock.steal" ]] || fail "stale parallel round $round left the steal guard"
+  check_waits "stale parallel round $round" "$tmpd/race.$round.waits" free 0 "$MAX_FREE_MS"
   round=$((round + 1))
 done
 [[ "$round" -eq 3 ]] || fail "stale parallel should run 3 rounds (got $round)"
@@ -268,7 +371,5 @@ bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-fm.lock'"
 mkdir -p "$d/claims/num-empty.lock"
 bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-empty.lock'"
 [[ ! -e "$d/claims/num-empty.lock" ]] || fail "clear_empty left an empty lock"
-
-(( SECONDS < MAX_SECONDS )) || fail "test took ${SECONDS}s (limit ${MAX_SECONDS}s)"
 
 echo "test-number-lock: OK"
