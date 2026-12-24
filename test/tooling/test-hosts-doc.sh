@@ -49,6 +49,15 @@ need 'would unlink <path>' 'the dry-run prediction for old links'
 need 'リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む' 'children reading repository SKILL.md by absolute path'
 need '## 夜間実行' 'the unattended execution section'
 need 'ICHY_USAGE_LIMIT_LOG' 'the usage-limit log env contract'
+night="$(awk '/^## 夜間実行/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
+for needle in 'ichy-durable-parked:' 'Keychain' '--payg-after' 'summary.txt'; do
+  grep -qF -- "$needle" <<<"$night" || fail "the unattended execution section is missing: $needle"
+done
+for readme in README.md README.en.md; do
+  for needle in '--on-question' '--payg-after' 'summary.txt' 'exit 8'; do
+    grep -qF -- "$needle" "$ROOT/$readme" || fail "$readme is missing: $needle"
+  done
+done
 # ネスト禁止の経緯は理由と出典を持ち、セッションのローカル ID（Q-### / R-###）を持たない
 history="$(grep -F -- '- 経緯:' "$DOC" | grep -F 'disallowedTools: Agent' || true)"
 [[ -n "$history" ]] || fail "shared/hosts.md is missing the nesting-guard history"

@@ -101,6 +101,29 @@ for bad_case in \
 done
 [[ ! -e "$NO_CALL_LOG" ]] || fail "AC-001: pi should never be launched on argument errors"
 
+for bad_case in \
+  "--on-question x" \
+  "--on-question=" \
+  "--on-question" \
+  "--payg-after 25:00" \
+  "--payg-after=" \
+  "--payg-after" \
+  "--mode payg --payg-after 04:00"; do
+  set +e
+  # shellcheck disable=SC2086
+  (cd "$proj_arg" && ICHY_PI="$NEVER_PI" "$DURABLE" $bad_case >/dev/null 2>"$tmpd/bad.err")
+  ec=$?
+  set -e
+  [[ "$ec" -eq 2 ]] || fail "expected exit 2 for '$bad_case', got $ec"
+  grep -qE -- '--(on-question|payg-after)' "$tmpd/bad.err" || fail "'$bad_case': $(cat "$tmpd/bad.err")"
+done
+[[ ! -e "$NO_CALL_LOG" ]] || fail "pi should never be launched on argument errors"
+
+# ヘルプとヘッダー
+help_out="$("$DURABLE" --help)"
+[[ "$help_out" == *"--on-question stop|park"* && "$help_out" == *"--payg-after HH:MM"* ]] || fail "--help lacks an option"
+grep -qE '^#   8 +all other tasks finished' "$DURABLE" || fail "the header lacks exit 8"
+
 # --- AC-004: ICHY_MODE_SUBAGENT=1 は exit 4、pi 不在は exit 3 ---
 set +e
 (cd "$proj_arg" && ICHY_MODE_SUBAGENT=1 ICHY_PI="$NEVER_PI" "$DURABLE" >/dev/null 2>&1)
@@ -432,6 +455,58 @@ set -e
 [[ "$(sed -n '3p' "$proj_stop/.pistack/runs/20261224-040000-400/queue" | cut -f1)" == "pending" ]] || fail "AC-008: row 2 not pending"
 grep -qF "ichy-durable --queue 20261224-040000-400" "$tmpd/stop.err" || fail "AC-008: stderr missing resume command"
 grep -qF "runner.log" "$tmpd/stop.err" || fail "AC-008: stderr missing log path"
+
+# --on-question を付けなければ、git のリポジトリでも変更を退避せず、作業ツリーに残して止まる
+proj_keep="$tmpd/proj-keep"
+mkdir -p "$proj_keep"
+IFS=$'\t' read -r k_slug1 _ <<<"$(create_task_ask "$proj_keep" "変更を残すタスク1")"
+IFS=$'\t' read -r k_slug2 _ <<<"$(create_task_ask "$proj_keep" "変更を残すタスク2")"
+(
+  cd "$proj_keep"
+  git init -q
+  git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+  ICHY_DURABLE_RUN_ID="20261224-041000-410" bash "$RQ" create --slug "$k_slug1" --slug "$k_slug2" >/dev/null
+)
+keep_pi="$tmpd/keep-pi.sh"
+printf '#!/usr/bin/env bash\nprintf "changed\\n" >changed-file\n' >"$keep_pi"
+chmod +x "$keep_pi"
+set +e
+(cd "$proj_keep" && ICHY_PI="$keep_pi" "$DURABLE" --mode payg --queue "20261224-041000-410" >/dev/null 2>"$tmpd/keep.err")
+ec_keep=$?
+set -e
+[[ "$ec_keep" -eq 1 ]] || fail "default --on-question: expected exit 1, got $ec_keep"
+[[ "$(sed 1d "$proj_keep/.pistack/runs/20261224-041000-410/queue" | cut -f1 | tr '\n' ' ')" == "stopped pending " ]] ||
+  fail "default --on-question: $(cat "$proj_keep/.pistack/runs/20261224-041000-410/queue")"
+[[ -z "$(git -C "$proj_keep" stash list)" && -e "$proj_keep/changed-file" ]] ||
+  fail "default --on-question: the change must stay in the work tree"
+if grep -q 'park=' "$proj_keep/.pistack/runs/20261224-041000-410/runner.log"; then
+  fail "default --on-question: the stopped line must not mention park"
+fi
+
+# 行の状態は5つ。parked だけが残る queue も未完了として見つかり、pending・0 に戻ってから処理される
+keep_queue="$proj_keep/.pistack/runs/20261224-041000-410/queue"
+printf 'version=1\ndone\t0\tx\tx\nparked\t3\t%s\t変更を残すタスク1\ndone\t0\ty\ty\n' "$k_slug1" >"$keep_queue"
+cat >"$keep_pi" <<EOF
+#!/usr/bin/env bash
+sed -n 3p "$keep_queue" | cut -f1,2 >"$tmpd/parked-row"
+rm -f .pistack/sessions/*
+EOF
+(cd "$proj_keep" && ICHY_PI="$keep_pi" "$DURABLE" --mode payg </dev/null >/dev/null 2>"$tmpd/keep.err") ||
+  fail "a queue with only a parked row must be found: $(cat "$tmpd/keep.err")"
+[[ "$(cat "$tmpd/parked-row")" == $'running\t0' ]] || fail "parked row was not reset: $(cat "$tmpd/parked-row")"
+[[ "$(cut -f1 "$keep_queue" | tr '\n' ' ')" == "version=1 done done done " ]] || fail "parked row was not finished"
+
+for st in pending running stopped parked; do
+  printf 'version=1\n%s\t0\tx\tx\n' "$st" >"$keep_queue"
+  (ICHY_DURABLE_SOURCE_ONLY=1 source "$DURABLE" && validate_and_load_queue "$keep_queue" && queue_has_unfinished) ||
+    fail "status $st must be readable and unfinished"
+done
+printf 'version=1\nheld\t0\tx\tx\n' >"$keep_queue"
+set +e
+(cd "$proj_keep" && ICHY_PI="$NEVER_PI" "$DURABLE" --mode payg --queue "20261224-041000-410" >/dev/null 2>&1)
+ec_keep=$?
+set -e
+[[ "$ec_keep" -eq 2 && ! -e "$NO_CALL_LOG" ]] || fail "an unknown status must exit 2 without pi, got $ec_keep"
 
 # 再起動時は stopped が pending・回数 0 に戻って同じ1つ目のタスクから再開できる（故意に回数 4 を書いておいても 0 に戻る）
 printf 'version=1\nstopped\t4\t%s\t自発停止タスク1\npending\t2\t%s\t後続タスク2\n' "$s_slug1" "$s_slug2" \

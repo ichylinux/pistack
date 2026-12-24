@@ -2,7 +2,7 @@
 # Detect a terminal usage-limit failure and choose the next model from the list.
 #
 #   quota-fallback.sh match [--file <path>] [--failed-provider <p>]
-#       [--auth <path>] [--emit-kind]
+#       [--auth <path>] [--emit-kind | --emit-window]
 #   quota-fallback.sh select --role <implementer|reviewer|techlead|staff>
 #       [--failed-provider <p>] [--failed-model <m>] [--subscription-rate-limit]
 #       [--resolved-provider <p>] [--resolved-model <m>]
@@ -30,7 +30,9 @@
 # pattern, else 1. Patterns are case-sensitive substrings and live only in
 # this file. Temporary throttling (429 / rate limit / too many requests alone)
 # is not a pattern. --emit-kind prints one line to stdout on exit 0: terminal
-# or subscription_rate. --auth is passed to model-billing.sh.
+# or subscription_rate. --emit-window prints one line to stdout on exit 0:
+# seven_day when the text names the weekly limit, else unknown. The two
+# --emit options together exit 2. --auth is passed to model-billing.sh.
 #
 # select reads the [pi] model list (`ichy-models.sh get pool`,
 # ICHY_SETUP_CONFIG) and treats it as the candidates, with an implicit
@@ -127,6 +129,11 @@ subscription_rate_patterns() {
     'hit your weekly limit'
 }
 
+# The subscription pattern above that names the 7-day window.
+seven_day_patterns() {
+  printf '%s\n' 'hit your weekly limit'
+}
+
 text_matches_patterns() { # <patterns newline-separated> <file-or-empty for stdin>
   local pats="$1" file="${2:-}"
   if [[ -n "$file" ]]; then
@@ -153,7 +160,7 @@ text_matches_patterns() { # <patterns newline-separated> <file-or-empty for stdi
 }
 
 cmd_match() {
-  local file="" failed_provider="" auth_path="" emit_kind=0
+  local file="" failed_provider="" auth_path="" emit_kind=0 emit_window=0
   local script_dir kind=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -189,6 +196,10 @@ cmd_match() {
         emit_kind=1
         shift
         ;;
+      --emit-window)
+        emit_window=1
+        shift
+        ;;
       -h | --help)
         usage
         exit 0
@@ -198,11 +209,18 @@ cmd_match() {
         ;;
     esac
   done
+  [[ "$emit_kind" -eq 0 || "$emit_window" -eq 0 ]] || die "--emit-kind and --emit-window are exclusive"
   if [[ -n "$failed_provider" ]] && ! check_token "$failed_provider"; then
     die "invalid failed provider"
   fi
   if [[ -n "$file" ]]; then
     [[ -r "$file" ]] || die "cannot read --file: $file"
+  elif [[ "$emit_window" -eq 1 ]]; then
+    # The window needs another look at the text, and stdin can be read only once.
+    MATCH_STDIN_COPY="$(mktemp)"
+    trap 'rm -f "$MATCH_STDIN_COPY"' EXIT
+    cat >"$MATCH_STDIN_COPY"
+    file="$MATCH_STDIN_COPY"
   fi
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   is_subscription_provider() {
@@ -227,6 +245,12 @@ cmd_match() {
   set -e
   if [[ "$emit_kind" -eq 1 ]]; then
     printf '%s\n' "$kind"
+  elif [[ "$emit_window" -eq 1 ]]; then
+    if text_matches_patterns "$(seven_day_patterns)" "$file"; then
+      printf 'seven_day\n'
+    else
+      printf 'unknown\n'
+    fi
   fi
   exit 0
 }

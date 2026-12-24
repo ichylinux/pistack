@@ -2,33 +2,44 @@
 # Durable runner for pistack autonomous queues.
 #
 # Usage:
-#   ichy-durable [--queue <id>] [--mode wait|payg] [--deadline HH:MM] [--max-resumes <n>]
+#   ichy-durable [--queue <id>] [--mode wait|payg] [--payg-after HH:MM] [--deadline HH:MM]
+#                [--max-resumes <n>] [--on-question stop|park]
 #   ichy-durable -h | --help
 #
 # Exit codes:
 #   0    all queued tasks finished (or interactive session ended without creating a queue)
-#   1    a task stopped (PdM paused/stopped, stuck/ask-open state, or max-resumes exceeded)
+#   1    a task stopped (PdM paused/stopped, stuck/ask-open state, max-resumes exceeded,
+#        --on-question park could not move its changes away or put them back, or the work tree
+#        still has the changes of another task that was interrupted)
 #   2    invalid arguments, invalid/ambiguous queue, non-TTY interactive start, or empty wait pool
 #   3    missing prerequisite (pi or python3)
 #   4    nested invocation (ICHY_MODE_SUBAGENT=1)
 #   5    7-day usage limit reached (resets_at printed to stderr)
 #   6    deadline reached (or next wake time is at/after deadline)
 #   7    another ichy-durable runner holds the lock
+#   8    all other tasks finished, but one or more are parked or waiting for a parked phase
 #   130  interrupted (SIGINT)
 #   143  terminated (SIGTERM)
+#
+# The result of the latest run is written to .pistack/runs/<id>/summary.txt.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
 Usage:
-  ichy-durable [--queue <id>] [--mode wait|payg] [--deadline HH:MM] [--max-resumes <n>]
+  ichy-durable [--queue <id>] [--mode wait|payg] [--payg-after HH:MM] [--deadline HH:MM]
+               [--max-resumes <n>] [--on-question stop|park]
   ichy-durable -h | --help
 
 Options:
   --queue <id>        Resume a specific queue under .pistack/runs/<id>/queue
   --mode wait|payg    Subscription-only wait mode (default: wait) or standard payg fallback mode
+  --payg-after HH:MM  Switch from wait to payg at the next occurrence of local HH:MM
   --deadline HH:MM    Stop before starting or waiting past the next occurrence of local HH:MM
   --max-resumes <n>   Maximum resumes per task within one runner invocation (default: 5)
+  --on-question stop|park
+                      When a task stops for a person: stop the run (default), or stash its
+                      changes and go on with the next task (exit 8 at the end)
   -h, --help          Show this help and exit 0
 EOF
 }
@@ -127,7 +138,7 @@ validate_and_load_queue() { # <queue_file>
     [[ -n "$line" ]] || return 1
     IFS=$'\t' read -r st cnt sl ti <<<"$line"
     case "$st" in
-      pending | running | done | stopped) ;;
+      pending | running | done | stopped | parked) ;;
       *) return 1 ;;
     esac
     [[ "$cnt" =~ ^[0-9]+$ ]] || return 1
@@ -356,6 +367,10 @@ pdm_stderr_matches_claude_limit() { # <err_file>
   bash "$QUOTA_FALLBACK_SH" match --file "$ef" --failed-provider claude-code >/dev/null 2>&1
 }
 
+pdm_stderr_names_seven_day() { # <err_file>
+  [[ "$(bash "$QUOTA_FALLBACK_SH" match --file "$1" --failed-provider claude-code --emit-window 2>/dev/null)" == "seven_day" ]]
+}
+
 wait_until_epoch() { # <target_epoch> ; 0: 時刻に達した / 1: 先に deadline に達した
   local target="$1" now rem chunk
   while true; do
@@ -447,9 +462,17 @@ terminate_current_pi() {
   wait "$CURRENT_PI_PID" 2>/dev/null || true
 }
 
+# While HOLD_SIGNALS is 1, on_signal only leaves a note; this handles the note.
+release_signals() {
+  HOLD_SIGNALS=0
+  if [[ -n "$PENDING_SIGNAL" ]]; then
+    on_signal "$PENDING_SIGNAL"
+  fi
+}
+
 on_signal() { # <130|143>
   local code="$1"
-  if (( PI_LAUNCHING == 1 )); then
+  if (( HOLD_SIGNALS == 1 )); then
     PENDING_SIGNAL="$code"
     return 0
   fi
@@ -459,6 +482,7 @@ on_signal() { # <130|143>
     wait "$WAIT_SLEEP_PID" 2>/dev/null || true
     WAIT_SLEEP_PID=""
   fi
+  record_wait_end
   if [[ -n "$CURRENT_PI_PID" ]]; then
     terminate_current_pi
     CURRENT_PI_PID=""
@@ -477,6 +501,7 @@ on_signal() { # <130|143>
   CURRENT_TASK_IDX=""
   log_runner_event "end" "signal=$code" || true
   print_continue_hint_if_unfinished || true
+  write_final_summary "$code"
   release_runner_lock
   trap - EXIT
   exit "$code"
@@ -487,6 +512,7 @@ finish_with_code() { # <code>
   if (( code != 0 )); then
     print_continue_hint_if_unfinished || true
   fi
+  write_final_summary "$code"
   release_runner_lock
   trap - EXIT
   exit "$code"
@@ -495,6 +521,7 @@ finish_with_code() { # <code>
 # 実行中のタスクの行を閉じ、記録とメッセージを残して終える。slug / idx / resumes は main の変数を読む。
 stop_run() { # <exit code> <pending|running|stopped> <log detail> <message>
   local code="$1" row_status="$2" detail="$3" message="$4"
+  record_reason "$detail"
   set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "$row_status" "$resumes"
   CURRENT_TASK_IDX=""
   if [[ "$row_status" == "stopped" ]]; then
@@ -517,6 +544,360 @@ read_task_state() { # <slug> ; main の state_kind / state_path に入れる
   fi
 }
 
+# Record why the current task is not done, for the summary. idx / state_path are the variables of main.
+record_reason() { # <log detail>
+  TASK_REASONS[$idx]="${1#reason=}"
+  TASK_FILES[$idx]="${state_path:-}"
+}
+
+record_wait_end() {
+  local waited
+  [[ -n "$WAIT_STARTED" ]] || return 0
+  waited=$(( $(date +%s) - WAIT_STARTED ))
+  WAIT_STARTED=""
+  WAITING_UNTIL=""
+  (( waited > 0 )) || return 0
+  TASK_WAITED[$idx]=$(( ${TASK_WAITED[$idx]} + waited ))
+  TOTAL_WAITED=$(( TOTAL_WAITED + waited ))
+}
+
+result_text() { # <running か終了コード>
+  case "$1" in
+    running) printf 'running' ;;
+    0) printf '0 all tasks finished' ;;
+    1) printf '1 stopped' ;;
+    2) printf '2 setup error' ;;
+    5) printf '5 7-day usage limit' ;;
+    6) printf '6 deadline' ;;
+    8) printf '8 parked tasks remain' ;;
+    130) printf '130 interrupted' ;;
+    143) printf '143 terminated' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+print_last_output() { # <file> ; the last 20 lines, at most 4000 characters, without control characters
+  python3 - "$1" <<'PY'
+import os
+import sys
+import unicodedata
+
+with open(sys.argv[1], "rb") as fh:
+    size = os.fstat(fh.fileno()).st_size
+    fh.seek(max(0, size - 1024 * 1024))
+    text = fh.read().decode("utf-8", "replace")
+text = "".join(c for c in text if c in "\n\t" or unicodedata.category(c) != "Cc")
+text = "\n".join(text.rstrip("\n").split("\n")[-20:])[-4000:]
+if text.strip():
+    out = "  last output:\n" + "".join("    | %s\n" % line for line in text.split("\n"))
+    sys.stdout.buffer.write(out.encode("utf-8"))
+PY
+}
+
+# Print what a person does next about the stash entry of a parked or stopped task. Say that the runner
+# puts the changes back only when it can.
+stash_next_step() { # <reason> <n of stash@{n}> <key>
+  local entry="'stash@{$2}'" put_back
+  # Not pop: git does not put a file back where one is left, and pop can drop the entry all the same.
+  put_back="消さずに git stash apply $entry で退避を戻す。already exists と出たファイルは、作業ツリーにあるものがそのまま残る。git stash show --include-untracked $entry に出るファイルが退避したときの内容でそろっていることを確かめ（退避した内容は git show 'stash@{$2}:<パス>'、未追跡だったファイルは git show 'stash@{$2}^3:<パス>' で読める）、git stash drop $entry を実行してから、対話の ichy-mode で「続き」を選ぶ"
+  case "$1" in
+    *park=blocked:unclean-after-stash*)
+      printf '%s' "退避しても作業ツリーに変更が残った。残った変更を確かめ、$put_back" ;;
+    restore-dirty* | *park=blocked:dirty-before-task* | *park=blocked:stash-failed*)
+      printf '%s' "作業ツリーに変更があるので退避を戻せない。残っている変更を片付けて（コミットするか、別に退避する）から起動し直す。このタスクの退避で残った変更なら、$put_back" ;;
+    restore-conflict*)
+      printf '%s' "退避した変更が、いまの HEAD、無視されたファイル、サブモジュールの中身のどれかと競合するか、安全に戻せると確かめられなかった。同じパスの無視されたファイルかサブモジュールの中身があれば別の場所へ移し、作業ツリーが綺麗な状態で git stash pop $entry を実行して、競合を手で解く。戻らない未追跡ファイルは git show 'stash@{$2}^3:<パス>' で読める。解いたあと git stash list に ichy-durable-parked:$3 が残っていれば、それだけを git stash drop で消し、対話の ichy-mode で「続き」を選ぶ" ;;
+    other-task-changes*)
+      printf '%s' "このタスクの退避は $entry に残っている。作業ツリーが綺麗になれば、次の起動でランナーが戻す" ;;
+    restore-multiple*)
+      printf '%s' "同じタスクの退避が複数ある。git stash show -p $entry で中身を確かめ、要るものを1件だけ残してから起動し直す" ;;
+    restore-undo-failed*)
+      printf '%s' "退避の復元が途中で失敗し、作業ツリーに変更が残っている。ほかの作業の変更が混ざりうるので消さずに確かめ、復元の途中で残ったものだけを片付けてから起動し直す。退避は $entry に残っている" ;;
+    restore-drop-failed*)
+      printf '%s' "変更は作業ツリーに戻ったが、退避を消せなかった。変更がそろっていることを確かめ、git stash drop $entry を実行してから起動し直す" ;;
+    restore-*)
+      printf '%s' "退避を戻せなかった。作業ツリーと git stash list を確かめてから起動し直す。退避は $entry に残っている" ;;
+    *)
+      printf '%s' "質問に答えて自分で続ける: 作業ツリーが綺麗な状態で git stash pop $entry を実行し、対話の ichy-mode で「続き」を選ぶ。戻さずに ichy-durable で続けると、ランナーが変更を戻してから再開する" ;;
+  esac
+}
+
+render_summary() { # <running か終了コード>
+  local result="$1" i st nn sha num entries next_lines="" unfinished=0 since="" have_git=1 first=""
+  local n_done=0 n_parked=0 n_stopped=0 n_pending=0 n_running=0 total="${#QUEUE_STATUSES[@]}"
+  for (( i = 0; i < total; i++ )); do
+    case "${QUEUE_STATUSES[$i]}" in
+      done) n_done=$((n_done + 1)) ;;
+      parked) n_parked=$((n_parked + 1)) ;;
+      stopped) n_stopped=$((n_stopped + 1)) ;;
+      pending) n_pending=$((n_pending + 1)) ;;
+      running) n_running=$((n_running + 1)) ;;
+    esac
+  done
+  (( n_done == total )) || unfinished=1
+
+  printf 'ichy-durable summary\n'
+  printf 'queue: %s\n' "$ACTIVE_RUN_ID"
+  printf 'result: %s\n' "$(result_text "$result")"
+  printf 'started: %s\n' "$(format_iso_epoch "$RUN_STARTED")"
+  if [[ "$result" == "running" ]]; then
+    printf 'ended: -\n'
+  else
+    printf 'ended: %s\n' "$(format_iso_epoch "$(date +%s)")"
+  fi
+  if [[ -n "$MODE_SWITCHED_AT" ]]; then
+    printf 'mode: wait -> payg (%s)\n' "$(format_iso_epoch "$MODE_SWITCHED_AT")"
+  else
+    printf 'mode: %s\n' "$CUR_MODE"
+  fi
+  printf 'options: on_question=%s payg_after=%s deadline=%s max_resumes=%s\n' \
+    "$on_question" "${payg_after_spec:--}" "${deadline_spec:--}" "$max_resumes"
+  printf 'tasks: total=%s done=%s parked=%s stopped=%s pending=%s' \
+    "$total" "$n_done" "$n_parked" "$n_stopped" "$n_pending"
+  if (( n_running > 0 )); then
+    printf ' running=%s' "$n_running"
+  fi
+  printf '\nwaited: %ss\n' "$TOTAL_WAITED"
+  if [[ "$result" == "5" ]]; then
+    if [[ "$LIMIT_RESETS_AT" =~ ^[0-9]+$ ]]; then
+      since="$(format_iso_epoch "$LIMIT_RESETS_AT")"
+    fi
+    printf 'resets_at: %s\n' "${since:-unknown}"
+  fi
+  if [[ -n "$WAITING_UNTIL" ]]; then
+    printf 'waiting_until: %s\n' "$(format_iso_epoch "$WAITING_UNTIL")"
+  fi
+  printf 'log: %s\n\n' "$RUNNER_LOG"
+
+  for (( i = 0; i < total; i++ )); do
+    nn="$(printf '%02d' $((i + 1)))"
+    st="${QUEUE_STATUSES[$i]}"
+    if (( ${TASK_DONE_EARLIER[$i]} == 1 )); then
+      printf '[%s] done (earlier run)  %s (%s)\n' "$nn" "${QUEUE_TITLES[$i]}" "${QUEUE_SLUGS[$i]}"
+    else
+      printf '[%s] %s  %s (%s)\n' "$nn" "$st" "${QUEUE_TITLES[$i]}" "${QUEUE_SLUGS[$i]}"
+    fi
+    if (( ${TASK_ATTEMPTS[$i]} > 0 )); then
+      printf '  attempts: %s  resumes: %s  waited: %ss\n' \
+        "${TASK_ATTEMPTS[$i]}" "${QUEUE_RESUMES[$i]}" "${TASK_WAITED[$i]}"
+    fi
+    if [[ "$st" != "done" ]]; then
+      [[ -z "${TASK_REASONS[$i]}" ]] || printf '  reason: %s\n' "${TASK_REASONS[$i]}"
+      [[ -z "${TASK_FILES[$i]}" ]] || printf '  file: %s\n' "${TASK_FILES[$i]}"
+      [[ -z "${TASK_OUTS[$i]}" ]] || printf '  out: %s\n  err: %s\n' "${TASK_OUTS[$i]}" "${TASK_ERRS[$i]}"
+    fi
+
+    entries=""
+    if (( have_git == 1 )); then
+      entries="$(bash "$PARK_SH" find --key "$ACTIVE_RUN_ID/$nn" 2>/dev/null)" || { entries=""; have_git=0; }
+    fi
+    num=""
+    if [[ -n "$entries" ]]; then
+      while IFS=$'\t' read -r sha num; do
+        printf '  stash: %s stash@{%s}\n' "$sha" "$num"
+        if [[ "$st" == "done" ]]; then
+          next_lines+="  - [$nn] 完了したタスクの退避が残っている。要らなければ git stash drop 'stash@{$num}'"$'\n'
+        elif [[ "$st" == "parked" || "$st" == "stopped" ]]; then
+          next_lines+="  - [$nn] $(stash_next_step "${TASK_REASONS[$i]}" "$num" "$ACTIVE_RUN_ID/$nn")"$'\n'
+        fi
+      done <<<"$entries"
+    elif [[ "$st" == "parked" ]]; then
+      next_lines+="  - [$nn] 質問に答えて自分で続ける: 対話の ichy-mode で「続き」を選ぶ"$'\n'
+    fi
+    if [[ "$st" == "stopped" ]]; then
+      # The next run would stop at the same place.
+      case "${TASK_REASONS[$i]}" in
+        other-task-changes* | restore-* | *park=blocked:unclean-after-stash*) first="$nn" ;;
+      esac
+    fi
+    if [[ "$st" != "done" && "${TASK_REASONS[$i]}" == other-task-changes* ]]; then
+      next_lines+="  - [$nn] 作業ツリーに残っている変更を確かめる。中断した ${TASK_REASONS[$i]##*owner=} の変更なら、先に対話の ichy-mode で「続き」を選んで完了させる。このタスクの変更（自分で戻した退避など）なら、対話の ichy-mode でこのタスクを続ける"$'\n'
+    fi
+    if [[ "$st" != "done" && "${TASK_REASONS[$i]}" == unverified-completion* ]]; then
+      next_lines+="  - [$nn] 直前のコミットと作業ツリーを確かめてから続ける。次の起動では確認済みとして先へ進む"$'\n'
+    fi
+    if [[ "$st" == "parked" || "$st" == "stopped" ]] &&
+      [[ -n "${TASK_OUTS[$i]}" && -f "${TASK_OUTS[$i]}" && ! -L "${TASK_OUTS[$i]}" ]]; then
+      print_last_output "${TASK_OUTS[$i]}" || true
+    fi
+  done
+  if (( unfinished == 1 )); then
+    next_lines="  - 続ける: ichy-durable --queue $ACTIVE_RUN_ID${since:+（$since 以降）}${first:+（下の [$first] の手順のあと）}"$'\n'"$next_lines"
+  fi
+  if [[ -n "$next_lines" ]]; then
+    printf '\nnext:\n%s' "$next_lines"
+  fi
+}
+
+# Rewrite summary.txt. A failure never changes the run: warn once and go on.
+write_summary() { # <running か終了コード>
+  local file="$ACTIVE_RUN_DIR/summary.txt" tmp="$ACTIVE_RUN_DIR/.summary.tmp.$$"
+  (( SUMMARY_READY == 1 )) || return 1
+  if [[ ! -L "$file" ]] && [[ ! -e "$file" || -f "$file" ]] && rm -f "$tmp" 2>/dev/null &&
+    ( umask 077; set -C; render_summary "$1" >"$tmp" ) 2>/dev/null &&
+    chmod 600 "$tmp" 2>/dev/null && mv -f "$tmp" "$file" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$tmp" 2>/dev/null || true
+  if (( SUMMARY_WARNED == 0 )); then
+    SUMMARY_WARNED=1
+    echo "ichy-durable: warning: cannot write $file" >&2
+  fi
+  return 1
+}
+
+write_final_summary() { # <exit code>
+  WAITING_UNTIL=""
+  if write_summary "$1"; then
+    echo "ichy-durable: summary: $ACTIVE_RUN_DIR/summary.txt" >&2
+  fi
+}
+
+# Run park-worktree.sh out of reach of INT and TERM. Ignoring them is not enough: git installs its
+# own handlers. A Ctrl-C goes to the whole foreground process group, so leave that group as well.
+run_park() { # <park-worktree.sh の引数...>
+  (
+    trap '' INT TERM
+    exec python3 -c '
+import os, signal, sys
+os.setpgid(0, 0)
+signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+os.execvp(sys.argv[1], sys.argv[1:])
+' bash "$PARK_SH" "$@" </dev/null
+  )
+}
+
+park_value() { # <park-worktree.sh の出力> <key>
+  sed -n "s/^$2=//p" <<<"$1"
+}
+
+# Close the row as parked. The caller holds the signals until this returns.
+park_row() { # <log detail>
+  record_reason "$1"
+  set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "parked" "$resumes"
+  CURRENT_TASK_IDX=""
+}
+
+# A task cannot go on without a person. With --on-question park, move its changes away and return, so
+# that the caller goes on with the next task. In every other case end the run: the next task must
+# not start in a work tree that is not known to be clean. slug / idx / nn / resumes / task_base_* are
+# the variables of main.
+park_or_stop() { # <log detail> <message>
+  local detail="$1" message="$2" out="" ec=0 why="" sha=""
+  if [[ "$on_question" != "park" ]]; then
+    stop_run 1 stopped "$detail" "$message"
+  fi
+  if [[ -z "$task_base_head" ]]; then
+    why="not-git"
+  elif [[ "$task_base_clean" != "1" ]]; then
+    why="dirty-before-task"
+  elif (( ${TASK_ATTEMPTS[$idx]} > 0 )) && [[ ! -d "${ICHY_DURABLE_PROC:-/proc}" ]]; then
+    # A child that left pi may still write to the work tree, and it cannot be found here.
+    why="no-process-scan"
+  else
+    HOLD_SIGNALS=1
+    out="$(run_park save --key "$run_id/$nn" --slug "$slug" --base-head "$task_base_head" --base-ref "$task_base_ref")" || ec=$?
+    sha="$(park_value "$out" stash)"
+    if (( ec == 0 )) && [[ -n "$sha" ]]; then
+      park_row "$detail"
+      log_runner_event "park" "slug=$slug $detail stash=$sha"
+      release_signals
+      write_summary running || true
+      return 0
+    fi
+    why="$(park_value "$out" blocked)"
+    why="${why:-stash-failed}${sha:+ stash=$sha}"
+  fi
+  stop_run 1 stopped "$detail park=blocked:$why" "$message; park=blocked:$why"
+}
+
+# Put back what an earlier run parked for this task. Sets parked_again (a variable of main) to 1 when
+# they conflict and the row is parked again. Not a return value: a call inside "if" would turn off set -e.
+restore_parked_changes() {
+  local out="" ec=0 why="" sha=""
+  parked_again=0
+  HOLD_SIGNALS=1
+  # Without this line, nothing would tell whose changes they are if the runner died during the restore.
+  if [[ -n "$(bash "$PARK_SH" find --key "$run_id/$nn" 2>/dev/null)" ]]; then
+    log_runner_event "restore" "slug=$slug begin"
+  fi
+  out="$(run_park restore --key "$run_id/$nn")" || ec=$?
+  sha="$(park_value "$out" restored)"
+  if (( ec == 3 )) || { (( ec == 0 )) && [[ "$sha" == "none" ]]; }; then
+    release_signals
+    return 0
+  fi
+  if (( ec == 0 )) && [[ -n "$sha" ]]; then
+    log_runner_event "restore" "slug=$slug stash=$sha"
+    release_signals
+    return 0
+  fi
+  why="$(park_value "$out" blocked)"
+  why="restore-${why:-failed}"
+  log_runner_event "restore" "slug=$slug blocked=$why"
+  if (( ec == 5 )) && [[ "$on_question" == "park" ]]; then
+    park_row "reason=$why"
+    release_signals
+    write_summary running || true
+    parked_again=1
+    return 0
+  fi
+  stop_run 1 stopped "reason=$why" \
+    "task '$title' ($slug): 退避した変更を作業ツリーに戻せない ($why)。退避は git stash に残っている"
+}
+
+# Print the slug of the task that any change in the work tree belongs to, as far as earlier runs tell:
+# the last one that was started or got its changes back, unless it was parked (the work tree was clean
+# then) or finished. A restore counts from its beginning, and does not count when its result says that
+# it left the work tree as it was. Any other result, such as undo-failed, may have left changes.
+# The rows cannot tell, because every start sets them back to pending.
+last_task_in_work_tree() {
+  awk -F'\t' '
+    { split($3, word, " "); slug = word[1]; sub(/^slug=/, "", slug) }
+    $2 == "attempt" { owner = slug }
+    $2 == "restore" { owner = (word[2] ~ /^blocked=restore-(dirty|multiple|conflict)$/) ? before : slug }
+    $2 == "park" || ($2 == "done" && slug == owner) { owner = "" }
+    word[2] != "begin" { before = owner }
+    END { print owner }
+  ' "$RUNNER_LOG"
+}
+
+# A parked task comes before the one that was interrupted after it, so a new run starts with the
+# parked one. End the run instead of starting it on top of the other task's changes.
+stop_on_changes_of_other_task() {
+  local owner i base=""
+  owner="$(last_task_in_work_tree)"
+  [[ -n "$owner" && "$owner" != "$slug" ]] || return 0
+  for (( i = 0; i < ${#QUEUE_SLUGS[@]}; i++ )); do
+    [[ "${QUEUE_SLUGS[$i]}" == "$owner" && "${QUEUE_STATUSES[$i]}" != "done" ]] || continue
+    base="$(bash "$PARK_SH" baseline)" || base=""
+    [[ "$(park_value "$base" clean)" != "1" ]] || return 0
+    stop_run 1 stopped "reason=other-task-changes owner=$owner" \
+      "task '$title' ($slug): 中断したタスク '${QUEUE_TITLES[$i]}' ($owner) の変更が作業ツリーに残っているかもしれないので始めない。先に $owner を対話の ichy-mode で完了させるか、作業ツリーを綺麗にしてから続ける"
+  done
+}
+
+# Print the parked or held phase that this task has to wait for ("?" when it cannot be told).
+blocking_phase() {
+  local phases line i
+  phases="$(bash "$RUN_QUEUE_SH" phases --slug "$slug")" || phases="?"
+  while IFS= read -r line; do
+    [[ -n "$line" ]] || continue
+    if [[ "$line" == "?" ]]; then
+      printf '?\n'
+      return 0
+    fi
+    for (( i = 0; i < idx; i++ )); do
+      if [[ "${QUEUE_SLUGS[$i]}" == "$line" ]] &&
+        { [[ "${QUEUE_STATUSES[$i]}" == "parked" ]] || (( ${TASK_HELD[$i]} == 1 )); }; then
+        printf '%s\n' "$line"
+        return 0
+      fi
+    done
+  done <<<"$phases"
+}
+
 main() {
   local script_path repo_root
   script_path="$(resolve_script_path)"
@@ -527,10 +908,12 @@ main() {
   QUOTA_FALLBACK_SH="$repo_root/skills/ichy-mode/scripts/quota-fallback.sh"
   MODELS_SH="$repo_root/skills/ichy-setup/scripts/ichy-models.sh"
   BILLING_SH="$repo_root/skills/ichy-mode/scripts/model-billing.sh"
+  PARK_SH="$repo_root/skills/ichy-autonomous/scripts/park-worktree.sh"
   CLAIM_SH="$repo_root/skills/ichy-cleanup/scripts/claim.sh"
 
   local queue_arg="" mode="wait" deadline_spec="" max_resumes="5"
   local queue_given=0
+  local on_question="stop" payg_after_spec="" payg_after_given=0
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -567,6 +950,26 @@ main() {
         deadline_spec="${1#--deadline=}"
         shift
         ;;
+      --payg-after)
+        [[ $# -ge 2 ]] || { echo "ichy-durable: --payg-after requires HH:MM" >&2; exit 2; }
+        payg_after_spec="$2"
+        payg_after_given=1
+        shift 2
+        ;;
+      --payg-after=*)
+        payg_after_spec="${1#--payg-after=}"
+        payg_after_given=1
+        shift
+        ;;
+      --on-question)
+        [[ $# -ge 2 ]] || { echo "ichy-durable: --on-question requires stop or park" >&2; exit 2; }
+        on_question="$2"
+        shift 2
+        ;;
+      --on-question=*)
+        on_question="${1#--on-question=}"
+        shift
+        ;;
       --max-resumes)
         [[ $# -ge 2 ]] || { echo "ichy-durable: --max-resumes requires a non-negative integer" >&2; exit 2; }
         max_resumes="$2"
@@ -595,6 +998,25 @@ main() {
     echo "ichy-durable: invalid --deadline '$deadline_spec' (expected HH:MM)" >&2
     exit 2
   fi
+
+  if (( payg_after_given == 1 )); then
+    if ! valid_deadline_hhmm "$payg_after_spec"; then
+      echo "ichy-durable: invalid --payg-after '$payg_after_spec' (expected HH:MM)" >&2
+      exit 2
+    fi
+    if [[ "$mode" == "payg" ]]; then
+      echo "ichy-durable: --payg-after switches from --mode wait; it cannot be used with --mode payg" >&2
+      exit 2
+    fi
+  fi
+
+  case "$on_question" in
+    stop | park) ;;
+    *)
+      echo "ichy-durable: invalid --on-question '$on_question' (expected stop or park)" >&2
+      exit 2
+      ;;
+  esac
 
   if [[ ! "$max_resumes" =~ ^[0-9]+$ ]]; then
     echo "ichy-durable: invalid --max-resumes '$max_resumes' (expected non-negative integer)" >&2
@@ -635,9 +1057,19 @@ main() {
     exit 2
   fi
 
+  local args_ts
+  args_ts="$(date +%s)"
   DEADLINE_EPOCH=""
   if [[ -n "$deadline_spec" ]]; then
-    DEADLINE_EPOCH="$(compute_deadline_epoch "$(date +%s)" "$deadline_spec")"
+    DEADLINE_EPOCH="$(compute_deadline_epoch "$args_ts" "$deadline_spec")"
+  fi
+  PAYG_AFTER_EPOCH=""
+  if [[ -n "$payg_after_spec" ]]; then
+    PAYG_AFTER_EPOCH="$(compute_deadline_epoch "$args_ts" "$payg_after_spec")"
+    if [[ -n "$DEADLINE_EPOCH" ]] && (( PAYG_AFTER_EPOCH >= DEADLINE_EPOCH )); then
+      echo "ichy-durable: --payg-after ($(format_iso_epoch "$PAYG_AFTER_EPOCH")) is not before --deadline ($(format_iso_epoch "$DEADLINE_EPOCH")); すぐに従量課金を使うなら --mode payg" >&2
+      exit 2
+    fi
   fi
 
   local run_id=""
@@ -729,13 +1161,22 @@ main() {
   RUNNER_LOG="$ACTIVE_RUN_DIR/runner.log"
   LOCK_HELD=0
   CURRENT_PI_PID=""
-  PI_LAUNCHING=0
+  HOLD_SIGNALS=0
   PENDING_SIGNAL=""
   WAIT_SLEEP_PID=""
   CURRENT_ATTEMPT_ID=""
   CURRENT_TASK_IDX=""
   PROC_MISSING_WARNED=0
   WAIT_POOL_HAS_CLAUDE_CODE=0
+  CUR_MODE="$mode"
+  MODE_SWITCHED_AT=""
+  WAIT_STARTED=""
+  WAITING_UNTIL=""
+  TOTAL_WAITED=0
+  LIMIT_RESETS_AT=""
+  SUMMARY_READY=0
+  SUMMARY_WARNED=0
+  RUN_STARTED="$(date +%s)"
 
   if ! claim_mutex_acquire "$runs_dir/.acquire-runner.lock" 1 "ichy-durable: another runner is already active"; then
     print_continue_hint_if_unfinished || true
@@ -759,6 +1200,31 @@ main() {
     finish_with_code 2
   fi
 
+  local total_tasks="${#QUEUE_SLUGS[@]}"
+  local idx nn slug title resumes attempt_num
+  local state_kind="" state_path=""
+  # What this run did with each task, for the summary.
+  TASK_DONE_EARLIER=()
+  TASK_HELD=()
+  TASK_ATTEMPTS=()
+  TASK_WAITED=()
+  TASK_REASONS=()
+  TASK_FILES=()
+  TASK_OUTS=()
+  TASK_ERRS=()
+  for (( idx = 0; idx < total_tasks; idx++ )); do
+    TASK_DONE_EARLIER[$idx]=0
+    [[ "${QUEUE_STATUSES[$idx]}" != "done" ]] || TASK_DONE_EARLIER[$idx]=1
+    TASK_HELD[$idx]=0
+    TASK_ATTEMPTS[$idx]=0
+    TASK_WAITED[$idx]=0
+    TASK_REASONS[$idx]=""
+    TASK_FILES[$idx]=""
+    TASK_OUTS[$idx]=""
+    TASK_ERRS[$idx]=""
+  done
+  SUMMARY_READY=1
+
   local run_models_conf="$ACTIVE_RUN_DIR/models.conf"
   if [[ "$mode" == "wait" ]]; then
     if ! build_wait_models_conf "$run_models_conf"; then
@@ -766,13 +1232,12 @@ main() {
     fi
   fi
 
-  log_runner_event "start" "queue=$run_id mode=$mode max_resumes=$max_resumes deadline=${deadline_spec:--}" || finish_with_code 2
+  log_runner_event "start" "queue=$run_id mode=$mode max_resumes=$max_resumes deadline=${deadline_spec:--} on_question=$on_question payg_after=${payg_after_spec:--}" || finish_with_code 2
 
-  local total_tasks="${#QUEUE_SLUGS[@]}"
-  local idx nn slug title resumes attempt_num
-  local state_kind state_path
   local prompt suffix out_file err_file usage_limit_log pi_ec
   local evidence now_ts wake_at wait_reason reset_iso
+  local attempt_mode payg_pending seven_day seven_day_resets count_resume
+  local parked_count=0 held_count=0 parked_again=0 phase base_out task_base_head task_base_ref task_base_clean
 
   suffix="無人実行なので質問しない。ほかのセッションには進まない。利用上限で候補が尽きたら、待たずに終える。"
   usage_limit_log="$ACTIVE_RUN_DIR/usage-limit.log"
@@ -792,6 +1257,7 @@ main() {
     fi
   done
   reset_unfinished_tasks_for_restart "$ACTIVE_QUEUE_FILE" || finish_with_code 2
+  write_summary running || true
 
   for (( idx = 0; idx < total_tasks; idx++ )); do
     if [[ "${QUEUE_STATUSES[$idx]}" == "done" ]]; then
@@ -802,6 +1268,29 @@ main() {
     title="${QUEUE_TITLES[$idx]}"
     resumes="${QUEUE_RESUMES[$idx]}"
     attempt_num=0
+    state_path=""
+
+    if (( parked_count + held_count > 0 )); then
+      phase="$(blocking_phase)"
+      if [[ -n "$phase" ]]; then
+        held_count=$((held_count + 1))
+        TASK_HELD[$idx]=1
+        record_reason "waiting-for-phase phase=$phase"
+        log_runner_event "hold" "slug=$slug reason=waiting-for-phase phase=$phase"
+        write_summary running || true
+        continue
+      fi
+    fi
+
+    # Only a work tree that is clean now lets a later park tell which changes belong to this task.
+    task_base_head=""
+    task_base_ref=""
+    task_base_clean=0
+    if [[ "$on_question" == "park" ]] && base_out="$(bash "$PARK_SH" baseline)"; then
+      task_base_head="$(park_value "$base_out" head)"
+      task_base_ref="$(park_value "$base_out" ref)"
+      task_base_clean="$(park_value "$base_out" clean)"
+    fi
 
     while true; do
       read_task_state "$slug" ||
@@ -812,11 +1301,14 @@ main() {
           set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "done" "$resumes"
           CURRENT_TASK_IDX=""
           log_runner_event "done" "slug=$slug"
+          write_summary running || true
           break
           ;;
         stuck | ask-open)
-          stop_run 1 stopped "reason=$state_kind path=$state_path" \
+          park_or_stop "reason=$state_kind path=$state_path" \
             "task '$title' ($slug) cannot proceed unattended ($state_kind: $state_path)"
+          parked_count=$((parked_count + 1))
+          break
           ;;
         start)
           prompt="/skill:ichy-mode 実装して。タイトルは「${title}」、判断の ASK は ${state_path}。${suffix}"
@@ -832,6 +1324,26 @@ main() {
       if [[ -n "$DEADLINE_EPOCH" ]] && (( $(date +%s) >= DEADLINE_EPOCH )); then
         stop_run 6 pending "reason=deadline" "deadline ($deadline_spec) reached before starting '$title'"
       fi
+
+      # After the deadline check, so that a run that is about to end leaves the changes in the stash.
+      if (( ${TASK_ATTEMPTS[$idx]} == 0 )); then
+        stop_on_changes_of_other_task
+        restore_parked_changes
+        if (( parked_again == 1 )); then
+          parked_count=$((parked_count + 1))
+          break
+        fi
+      fi
+
+      now_ts="$(date +%s)"
+      if [[ -n "$PAYG_AFTER_EPOCH" && "$CUR_MODE" == "wait" ]] && (( now_ts >= PAYG_AFTER_EPOCH )); then
+        CUR_MODE="payg"
+        MODE_SWITCHED_AT="$now_ts"
+        resumes=0
+        log_runner_event "mode" "from=wait to=payg reason=payg-after at=$now_ts"
+        echo "ichy-durable: --payg-after ($payg_after_spec) を過ぎたので従量課金のモデルも使う" >&2
+      fi
+      attempt_mode="$CUR_MODE"
 
       while true; do
         attempt_num=$((attempt_num + 1))
@@ -849,27 +1361,27 @@ main() {
       CURRENT_TASK_IDX="$idx"
       set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "running" "$resumes"
 
+      TASK_ATTEMPTS[$idx]=$(( ${TASK_ATTEMPTS[$idx]} + 1 ))
+      TASK_OUTS[$idx]="$out_file"
+      TASK_ERRS[$idx]="$err_file"
       CURRENT_ATTEMPT_ID="${run_id}-${nn}-${attempt_num}"
       log_runner_event "attempt" "slug=$slug kind=$state_kind attempt=$CURRENT_ATTEMPT_ID resumes=$resumes"
 
       # Until the pid is recorded, on_signal could not stop the new pi, so it only leaves a note.
-      PI_LAUNCHING=1
+      HOLD_SIGNALS=1
       (
         unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING \
           ICHY_MODE_PDM_BASELINE_FILE ICHY_DURABLE_RUN_ID
         export ICHY_USAGE_LIMIT_LOG="$usage_limit_log"
         export ICHY_DURABLE_ATTEMPT="$CURRENT_ATTEMPT_ID"
-        if [[ "$mode" == "wait" ]]; then
+        if [[ "$attempt_mode" == "wait" ]]; then
           export ICHY_SETUP_CONFIG="$run_models_conf"
         fi
         exec "$pi_bin" -p --no-skills --skill "$repo_root/skills/ichy-mode" "$prompt" \
           </dev/null >"$out_file" 2>"$err_file"
       ) &
       CURRENT_PI_PID=$!
-      PI_LAUNCHING=0
-      if [[ -n "$PENDING_SIGNAL" ]]; then
-        on_signal "$PENDING_SIGNAL"
-      fi
+      release_signals
       set +e
       wait "$CURRENT_PI_PID"
       pi_ec=$?
@@ -893,16 +1405,22 @@ main() {
         set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "done" "$resumes"
         CURRENT_TASK_IDX=""
         log_runner_event "done" "slug=$slug"
+        write_summary running || true
         break
       fi
 
       # 2. Check usage-limit evidence.
       USAGE_FETCHED=0
       evidence=""
+      count_resume=1
+      payg_pending=0
+      if [[ -n "$PAYG_AFTER_EPOCH" && "$CUR_MODE" == "wait" ]]; then
+        payg_pending=1
+      fi
 
       if pdm_stderr_matches_claude_limit "$err_file"; then
         evidence="pdm_stderr"
-      elif [[ "$mode" == "wait" ]]; then
+      elif [[ "$attempt_mode" == "wait" ]]; then
         if usage_limit_log_has_claude_code "$usage_limit_log"; then
           evidence="usage_limit_log"
         elif (( WAIT_POOL_HAS_CLAUDE_CODE == 1 )); then
@@ -917,18 +1435,38 @@ main() {
         log_runner_event "limit" "slug=$slug source=$evidence"
         fetch_claude_usage_once
 
-        if (( USAGE_OK == 1 )) && ge_100 "$SEVEN_DAY_UTIL"; then
-          reset_iso="unknown"
-          if [[ "$SEVEN_DAY_RESETS" =~ ^[0-9]+$ ]]; then
-            reset_iso="$(format_iso_epoch "$SEVEN_DAY_RESETS") (${SEVEN_DAY_RESETS})"
+        # The API value decides. The text decides only when the API cannot be used: waiting 1800
+        # seconds again and again would not get past a 7-day limit.
+        seven_day=0
+        seven_day_resets=""
+        if (( USAGE_OK == 1 )); then
+          if ge_100 "$SEVEN_DAY_UTIL"; then
+            seven_day=1
+            seven_day_resets="$SEVEN_DAY_RESETS"
           fi
-          stop_run 5 pending "reason=seven-day-limit resets_at=${SEVEN_DAY_RESETS:-unknown}" \
+        elif [[ "$evidence" == "pdm_stderr" ]] && pdm_stderr_names_seven_day "$err_file"; then
+          seven_day=1
+        fi
+
+        if (( seven_day == 1 && payg_pending == 0 )); then
+          reset_iso="unknown"
+          if [[ "$seven_day_resets" =~ ^[0-9]+$ ]]; then
+            reset_iso="$(format_iso_epoch "$seven_day_resets") (${seven_day_resets})"
+          fi
+          LIMIT_RESETS_AT="$seven_day_resets"
+          stop_run 5 pending "reason=seven-day-limit resets_at=${seven_day_resets:-unknown}" \
             "Claude 7-day usage limit reached; resets_at=${reset_iso}"
         fi
 
         wait_reason="limit"
         now_ts="$(date +%s)"
-        if (( USAGE_OK == 1 )) && [[ "$FIVE_HOUR_RESETS" =~ ^[0-9]+$ ]]; then
+        if (( seven_day == 1 )); then
+          wait_reason="seven-day-limit"
+          wake_at="$PAYG_AFTER_EPOCH"
+          if [[ "$seven_day_resets" =~ ^[0-9]+$ ]] && (( seven_day_resets + 60 > now_ts )); then
+            wake_at=$(( seven_day_resets + 60 ))
+          fi
+        elif (( USAGE_OK == 1 )) && [[ "$FIVE_HOUR_RESETS" =~ ^[0-9]+$ ]]; then
           if (( FIVE_HOUR_RESETS > now_ts )); then
             wake_at=$(( FIVE_HOUR_RESETS + 60 ))
           else
@@ -937,6 +1475,18 @@ main() {
         else
           wake_at=$(( now_ts + 1800 ))
         fi
+
+        # Never sleep past the switch to payg, and do not give up while the switch is still ahead.
+        if (( payg_pending == 1 )); then
+          if (( resumes >= max_resumes )); then
+            count_resume=0
+          fi
+          if (( count_resume == 0 || wake_at >= PAYG_AFTER_EPOCH )); then
+            wait_reason="limit until=payg-after"
+            wake_at="$PAYG_AFTER_EPOCH"
+            (( wake_at >= now_ts )) || wake_at="$now_ts"
+          fi
+        fi
       elif (( pi_ec != 0 )); then
         # 3. No usage-limit evidence and pi exited non-zero -> process crash.
         wait_reason="crash exit=$pi_ec"
@@ -944,12 +1494,14 @@ main() {
         wake_at=$(( now_ts + 30 ))
       else
         # 4. pi exited 0 without completing the session -> PdM stopped intentionally.
-        stop_run 1 stopped "reason=pdm-stopped state=$state_kind" \
+        park_or_stop "reason=pdm-stopped state=$state_kind" \
           "task '$title' ($slug) stopped without completion (out: $out_file, err: $err_file)"
+        parked_count=$((parked_count + 1))
+        break
       fi
 
       # 2 and 3 share the resume budget, the deadline checks and the wait.
-      if (( resumes >= max_resumes )); then
+      if (( count_resume == 1 && resumes >= max_resumes )); then
         stop_run 1 stopped "reason=max-resumes count=$resumes cause=$wait_reason" \
           "max resumes ($max_resumes) exceeded for '$title' ($wait_reason) (err: $err_file)"
       fi
@@ -958,16 +1510,26 @@ main() {
           "waiting until $wake_at would reach/pass deadline ($deadline_spec)"
       fi
 
-      resumes=$((resumes + 1))
+      resumes=$((resumes + count_resume))
       set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "running" "$resumes"
       if (( wake_at > now_ts )); then
         log_runner_event "wait" "slug=$slug reason=$wait_reason until=$wake_at"
-        wait_until_epoch "$wake_at" ||
+        WAITING_UNTIL="$wake_at"
+        write_summary running || true
+        WAIT_STARTED="$(date +%s)"
+        wait_until_epoch "$wake_at" || {
+          record_wait_end
           stop_run 6 pending "reason=deadline-during-wait" "deadline ($deadline_spec) reached while waiting"
+        }
+        record_wait_end
       fi
     done
   done
 
+  if (( parked_count + held_count > 0 )); then
+    log_runner_event "end" "status=8 parked=$parked_count held=$held_count"
+    finish_with_code 8
+  fi
   log_runner_event "end" "status=0"
   finish_with_code 0
 }

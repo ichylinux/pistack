@@ -154,4 +154,68 @@ set -e
 assert_status 1 "$ec" "open session with in-progress ASK still exits 1"
 [[ ! -d "$wf/.pistack/runs" ]] || fail "mixed in-progress ASK failure created runs dir"
 
+# --- phases: slugs of the phases before a slug, from its ASK -----------------
+wp="$tmpd/wp"
+mkdir -p "$wp"
+phase_ask() { # <title> <status> ; the "## 前提" section comes from stdin
+  local ask
+  ask="$(cd "$wp" && bash "$NEW_ASK" "$1")"
+  python3 -c '
+import io, sys
+path, status = sys.argv[1:3]
+section = sys.stdin.buffer.read().decode("utf-8")
+text = io.open(path, encoding="utf-8").read()
+head, rest = text.split("## 前提\n", 1)
+rest = rest[rest.index("## 質問と回答"):]
+text = (head + "## 前提\n\n" + section + "\n" + rest).replace("status: in-progress", "status: " + status, 1)
+io.open(path, "w", encoding="utf-8").write(text)
+' "$ask" "$2"
+}
+check_phases() { # <slug> <expected> <label>
+  local out ec
+  set +e
+  out="$(cd "$wp" && bash "$RQ" phases --slug "$1")"
+  ec=$?
+  set -e
+  assert_status 0 "$ec" "phases: $3"
+  assert_eq "$2" "$out" "phases: $3"
+}
+
+phase_ask "フェーズ3 仕上げ" done <<'EOF'
+- フェーズ: 3/3
+- フェーズ一覧（実施順）:
+  2. フェーズ2 API / 接続
+  1. フェーズ01 土台
+  3. フェーズ3 仕上げ
+- 範囲外（フェーズ1）: 土台の作り直し
+- 前のフェーズへの依存: フェーズ2（API）
+EOF
+check_phases "フェーズ3-仕上げ" $'フェーズ01-土台\nフェーズ2-api-接続' "3/3 lists phase 1 and 2 in order"
+
+phase_ask "フェーズ1 土台だけ" ready <<'EOF'
+- フェーズ: 1/2
+  - フェーズ1 土台だけ
+  - フェーズ2 残り
+EOF
+check_phases "フェーズ1-土台だけ" "" "1/2 has no phase before it"
+
+phase_ask "フェーズ3 欠けた一覧" in-progress <<'EOF'
+- フェーズ: 3/3
+* フェーズ2 中間
+* フェーズ3 欠けた一覧
+EOF
+check_phases "フェーズ3-欠けた一覧" $'フェーズ2-中間\n?' "a phase that is not listed gives ?"
+
+phase_ask "フェーズの行が無い" ready <<'EOF'
+- 既知の事実:
+  1. フェーズ1 ほかの話
+EOF
+check_phases "フェーズの行が無い" "" "no phase line"
+check_phases "no-such-ask" "" "no ASK"
+set +e
+(cd "$wp" && bash "$RQ" phases >/dev/null 2>&1)
+ec=$?
+set -e
+assert_status 2 "$ec" "phases without --slug"
+
 echo "test-run-queue: OK"

@@ -3,6 +3,7 @@
 #
 #   run-queue.sh create --slug <slug> [--slug <slug> ...]
 #   run-queue.sh state --slug <slug>
+#   run-queue.sh phases --slug <slug>
 #
 # create validates every slug against <cwd>/.pistack/sessions (ready ASK or an
 # open session row, and no in-progress ASK), refuses duplicates and existing run
@@ -16,6 +17,13 @@
 #   4. ready or done ASK    -> start\t<ASK>
 #   5. in-progress ASK      -> ask-open\t<ASK>
 #   6. none of the above    -> done
+#
+# phases prints the slugs of the phases before <slug>, one per line in phase
+# order. They come from the "## 前提" section of the slug's ASK (in-progress,
+# ready or done): the "- フェーズ: <n>/<total>" line gives n, and each line that
+# is "フェーズ<k> ..." with k < n, after blanks and one list mark, is a title. A
+# last line "?" means that a phase from 1 to n-1 is not listed. Nothing is
+# printed when there is no ASK or no "- フェーズ:" line.
 #
 # Exit: 0 ok / 1 validation failure in create / 2 usage error.
 set -euo pipefail
@@ -250,6 +258,89 @@ cmd_state() {
   printf 'done\n'
 }
 
+phase_titles() { # <ask> ; prints <n> TAB "" first, then <k> TAB <title> for every k < n
+  awk '
+    { sub(/\r$/, "") }
+    /^## / {
+      if (in_section) exit
+      in_section = ($0 ~ /^## 前提[ \t]*$/)
+      next
+    }
+    !in_section { next }
+    !n && /^- フェーズ:[ \t]*[0-9]+\/[0-9]+/ {
+      n = $0
+      sub(/^- フェーズ:[ \t]*/, "", n)
+      n = n + 0
+      next
+    }
+    {
+      line = $0
+      sub(/^[ \t]+/, "", line)
+      sub(/^([-*]|[0-9]+\.)[ \t]+/, "", line)
+      sub(/[ \t]+$/, "", line)
+      if (line !~ /^フェーズ[0-9]+ /) next
+      k = line
+      sub(/^フェーズ/, "", k)
+      count++
+      num[count] = k + 0
+      title[count] = line
+    }
+    END {
+      if (!n) exit
+      printf "%d\t\n", n
+      for (i = 1; i <= count; i++) if (num[i] < n) printf "%d\t%s\n", num[i], title[i]
+    }
+  ' "$1"
+}
+
+cmd_phases() {
+  local slug="" has_slug=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      --slug)
+        [[ $# -ge 2 ]] || die_usage "--slug requires a value"
+        slug="$2"
+        has_slug=1
+        shift 2
+        ;;
+      --slug=*)
+        slug="${1#*=}"
+        has_slug=1
+        shift
+        ;;
+      *)
+        die_usage "unknown argument for phases: $1"
+        ;;
+    esac
+  done
+
+  [[ "$has_slug" -eq 1 ]] || die_usage "phases requires --slug <slug>"
+  claim_slug_ok "$slug" || die_usage "invalid slug: $slug"
+
+  local ask_line ask_path found n k title seen=0 last=0
+  ask_line="$(bash "$ask_scripts/find-ask.sh" --slug "$slug" --status in-progress,ready,done 2>/dev/null)" || return 0
+  IFS=$'\t' read -r _ _ ask_path <<<"$ask_line"
+  found="$(phase_titles "$ask_path")"
+  [[ -n "$found" ]] || return 0
+  n="${found%%$'\t'*}"
+
+  while IFS=$'\t' read -r k title; do
+    [[ -n "$title" ]] || continue
+    if (( k > last )); then
+      seen=$((seen + 1))
+      last="$k"
+    fi
+    bash "$cleanup_scripts/session-slug.sh" "$title"
+  done < <(printf '%s\n' "$found" | sed 1d | sort -s -n -k 1,1)
+  if (( seen < n - 1 )); then
+    printf '?\n'
+  fi
+}
+
 if [[ $# -lt 1 ]]; then
   usage
   exit 2
@@ -267,6 +358,9 @@ case "$subcmd" in
     ;;
   state)
     cmd_state "$@"
+    ;;
+  phases)
+    cmd_phases "$@"
     ;;
   *)
     die_usage "unknown subcommand: $subcmd"

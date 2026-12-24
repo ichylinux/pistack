@@ -3,8 +3,10 @@
 #
 #   claude-usage.sh [--from <file>]
 #
-# Without --from, reads ~/.claude/.credentials.json inside python3 (never on
-# argv or in environment variables) and sends GET
+# Without --from, reads the OAuth token inside python3 (never on argv or in
+# environment variables): on macOS from the Keychain item "Claude Code-credentials"
+# (security find-generic-password, at most 10 seconds), then, or on any other OS
+# only, from ~/.claude/.credentials.json. Then it sends GET
 # https://api.anthropic.com/api/oauth/usage with anthropic-beta: oauth-2025-04-20
 # and a 20-second timeout. With --from <file>, parses a saved JSON payload.
 #
@@ -58,12 +60,16 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 3
 fi
 
-exec python3 - "$from_file" <<'PY'
+os_name="$(uname -s 2>/dev/null)" || os_name=""
+
+exec python3 - "$from_file" "$os_name" <<'PY'
 import datetime
 import json
 import math
 import os
 import re
+import signal
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -71,6 +77,9 @@ import urllib.request
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 BETA_HEADER = "oauth-2025-04-20"
 TIMEOUT_SECONDS = 20
+KEYCHAIN_COMMAND = ["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"]
+KEYCHAIN_TIMEOUT_SECONDS = 10
+HEX_RE = re.compile(r"^(?:[0-9A-Fa-f]{2})+$")
 EPOCH_ZERO = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
 ISO_RE = re.compile(
     r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})$"
@@ -130,7 +139,71 @@ def load_payload_from_file(path):
         fail("invalid JSON in input file")
 
 
-def load_payload_from_http():
+def parse_token(cred_raw):
+    """Return (token, "") or (None, reason) for a credentials JSON text."""
+    try:
+        creds = json.loads(cred_raw)
+    except ValueError:
+        return None, "invalid JSON in credentials file"
+    if not isinstance(creds, dict):
+        return None, "invalid credentials structure"
+    oauth = creds.get("claudeAiOauth")
+    if not isinstance(oauth, dict):
+        return None, "missing claudeAiOauth in credentials"
+    token = oauth.get("accessToken")
+    if not isinstance(token, str) or not token.strip():
+        return None, "missing accessToken in credentials"
+    if any(ch in token for ch in ("\r", "\n", "\x00")):
+        return None, "invalid characters in accessToken"
+    return token, ""
+
+
+def read_keychain():
+    """Return the output of security, or None when it fails or does not answer in time."""
+    try:
+        proc = subprocess.Popen(
+            KEYCHAIN_COMMAND,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return None
+    try:
+        out, _ = proc.communicate(timeout=KEYCHAIN_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        # An access dialog waits for a person. Kill the whole group, so that nothing keeps running.
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            proc.kill()
+        proc.stdout.close()
+        proc.wait()
+        return None
+    if proc.returncode != 0:
+        return None
+    try:
+        return out.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        return None
+
+
+def token_from_keychain():
+    raw = read_keychain()
+    if not raw:
+        return None
+    token, _ = parse_token(raw)
+    if token is None and HEX_RE.match(raw):
+        # security prints a value with unprintable characters as hex.
+        try:
+            token, _ = parse_token(bytes.fromhex(raw).decode("utf-8"))
+        except UnicodeDecodeError:
+            return None
+    return token
+
+
+def token_from_file():
     home = os.environ.get("HOME", "")
     if not home:
         fail("HOME is not set")
@@ -140,20 +213,16 @@ def load_payload_from_http():
             cred_raw = fh.read()
     except OSError:
         fail("credentials file not found or unreadable")
-    try:
-        creds = json.loads(cred_raw)
-    except ValueError:
-        fail("invalid JSON in credentials file")
-    if not isinstance(creds, dict):
-        fail("invalid credentials structure")
-    oauth = creds.get("claudeAiOauth")
-    if not isinstance(oauth, dict):
-        fail("missing claudeAiOauth in credentials")
-    token = oauth.get("accessToken")
-    if not isinstance(token, str) or not token.strip():
-        fail("missing accessToken in credentials")
-    if any(ch in token for ch in ("\r", "\n", "\x00")):
-        fail("invalid characters in accessToken")
+    token, reason = parse_token(cred_raw)
+    if token is None:
+        fail(reason)
+    return token
+
+
+def load_payload_from_http(os_name):
+    token = token_from_keychain() if os_name == "Darwin" else None
+    if token is None:
+        token = token_from_file()
 
     req = urllib.request.Request(
         USAGE_URL,
@@ -184,7 +253,7 @@ def main():
     if from_file:
         data = load_payload_from_file(from_file)
     else:
-        data = load_payload_from_http()
+        data = load_payload_from_http(sys.argv[2])
     if not isinstance(data, dict):
         fail("usage payload is not an object")
     fh_u, fh_r = parse_window(data, "five_hour")

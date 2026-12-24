@@ -122,6 +122,34 @@ ec=$?
 set -e
 assert_status 1 "$ec" "fast limit is not a terminal/subscription rate pattern"
 
+# --- --emit-window: which window the text names -----------------------------
+check_window() { # <expected exit> <expected stdout> <text> <label>
+  local out ec
+  printf '%s\n' "$3" >"$tmpd/window.txt"
+  set +e
+  out="$(bash "$Q" match --emit-window --failed-provider claude-code --file "$tmpd/window.txt")"
+  ec=$?
+  set -e
+  assert_status "$1" "$ec" "emit-window: $4"
+  assert_eq "$2" "$out" "emit-window: $4"
+  set +e
+  out="$(bash "$Q" match --emit-window --failed-provider claude-code <"$tmpd/window.txt")"
+  ec=$?
+  set -e
+  assert_status "$1" "$ec" "emit-window from stdin: $4"
+  assert_eq "$2" "$out" "emit-window from stdin: $4"
+}
+check_window 0 seven_day "Claude Code API error: You've hit your weekly limit · resets Dec 29" "weekly limit"
+check_window 0 unknown "Claude Code API error: You've hit your 5-hour limit" "5-hour limit"
+check_window 0 unknown "GoUsageLimitError" "terminal pattern"
+check_window 1 "" "too many requests" "no match"
+set +e
+out="$(bash "$Q" match --emit-window --emit-kind --failed-provider claude-code --file "$tmpd/window.txt" 2>/dev/null)"
+ec=$?
+set -e
+assert_status 2 "$ec" "emit-window with emit-kind"
+assert_eq "" "$out" "emit-window with emit-kind prints nothing"
+
 # --- fixtures: ids and prices are test doubles, not a catalog -------------
 cat >"$tmpd/store.json" <<'JSON'
 {

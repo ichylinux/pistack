@@ -426,4 +426,90 @@ chmod +x "$fake_pi4"
 warn_count="$(grep -c 'warning:.*not available' "$tmpd/r4.err" || true)"
 [[ "$warn_count" -eq 1 ]] || fail "expected exactly 1 /proc warning across 2 attempts, got $warn_count: $(cat "$tmpd/r4.err")"
 
+# --- 5. 退避の途中のシグナルは、退避と行の更新が終わってから処理する。git には届かない ---
+# 印を作ってから2秒待つ git。git は INT / TERM の無視を自分のハンドラで上書きするので、同じようにする。
+real_git="$(command -v git)"
+slow_bin="$tmpd/slow-bin"
+mkdir -p "$slow_bin"
+cat >"$slow_bin/git" <<EOF
+#!/usr/bin/env python3
+import os, signal, sys, time
+if sys.argv[1:3] == ["stash", "push"]:
+    def note(signum, frame):
+        with open("$tmpd/git.signal", "a") as f:
+            f.write("%d\n" % signum)
+    signal.signal(signal.SIGINT, note)
+    signal.signal(signal.SIGTERM, note)
+    open("$tmpd/git.ready", "w").close()
+    end = time.time() + 2
+    while time.time() < end:
+        time.sleep(0.1)
+os.execv("$real_git", ["git"] + sys.argv[1:])
+EOF
+chmod +x "$slow_bin/git"
+
+for sig in TERM INT; do
+  proj5="$tmpd/proj-park-$sig"
+  IFS=$'\t' read -r qid5 ask5 <<<"$(make_ready_project "$proj5" "退避中シグナルテスト")"
+  (
+    cd "$proj5"
+    git init -q
+    git config user.name tester
+    git config user.email tester@example.invalid
+    printf 'base\n' >file
+    git add file
+    git commit -qm init
+  )
+  fake_pi5="$tmpd/fake-pi-5.sh"
+  cat >"$fake_pi5" <<'EOF'
+#!/usr/bin/env bash
+printf 'changed\n' >file
+printf 'new\n' >new-file
+EOF
+  chmod +x "$fake_pi5"
+  rm -f "$tmpd/git.ready" "$tmpd/git.signal"
+  # INT は端末の Ctrl-C と同じく、ランナーのプロセスグループ全体へ送る
+  set -m
+  (
+    cd "$proj5"
+    exec env PATH="$slow_bin:$PATH" ICHY_PI="$fake_pi5" \
+      "$DURABLE" --mode payg --on-question park --queue "$qid5" >"$tmpd/r5.out" 2>"$tmpd/r5.err"
+  ) &
+  runner5=$!
+  set +m
+  BG_PIDS+=("$runner5")
+  i=0
+  while [[ ! -e "$tmpd/git.ready" ]]; do
+    i=$((i + 1))
+    (( i < 1000 )) || fail "$sig during a park: git stash push did not start: $(cat "$tmpd/r5.err")"
+    /bin/sleep 0.02
+  done
+  want5=143
+  target5="$runner5"
+  if [[ "$sig" == INT ]]; then
+    want5=130
+    target5="-$runner5"
+  fi
+  kill -s "$sig" -- "$target5"
+  set +e
+  wait "$runner5"
+  ec5=$?
+  set -e
+  [[ "$ec5" -eq "$want5" ]] || fail "$sig during a park: expected exit $want5, got $ec5: $(cat "$tmpd/r5.err")"
+  [[ ! -e "$tmpd/git.signal" ]] || fail "$sig during a park: git got the signal"
+  [[ "$(queue_first_status "$proj5/.pistack/runs/$qid5/queue")" == "parked" ]] ||
+    fail "$sig during a park: row is not parked: $(cat "$proj5/.pistack/runs/$qid5/queue")"
+  [[ "$(cat "$proj5/file")" == base && ! -e "$proj5/new-file" ]] || fail "$sig during a park: changes were not moved"
+  [[ ! -e "$proj5/.pistack/runs/.acquire-runner.lock" ]] || fail "$sig during a park: runner lock remained"
+
+  cat >"$fake_pi5" <<EOF
+#!/usr/bin/env bash
+cat file new-file >"$tmpd/restored5"
+rm -f "$ask5"
+EOF
+  (cd "$proj5" && ICHY_PI="$fake_pi5" "$DURABLE" --mode payg --queue "$qid5" >/dev/null 2>"$tmpd/r5b.err") ||
+    fail "$sig during a park: restart failed: $(cat "$tmpd/r5b.err")"
+  [[ "$(cat "$tmpd/restored5")" == $'changed\nnew' ]] || fail "$sig during a park: changes did not come back"
+done
+
 echo "test-durable-signal: OK"

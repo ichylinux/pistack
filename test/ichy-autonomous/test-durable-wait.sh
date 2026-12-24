@@ -64,7 +64,15 @@ if (( jump > 0 )) && [[ ! -f "$FAKE_SUSPEND_DONE" ]]; then
   : >"$FAKE_SUSPEND_DONE"
   printf '%s\n' $(( now + jump )) >"$FAKE_CLOCK_FILE"
 else
-  printf '%s\n' $(( now + sec )) >"$FAKE_CLOCK_FILE"
+  next=$(( now + sec ))
+  # 長い待機の途中を飛ばす。$FAKE_STOPS の時刻だけは飛び越えず、5秒前から普通に刻む
+  for stop in ${FAKE_STOPS:-}; do
+    if (( stop > now )); then
+      (( stop - 5 <= next )) || next=$(( stop - 5 ))
+      break
+    fi
+  done
+  printf '%s\n' "$next" >"$FAKE_CLOCK_FILE"
 fi
 exit 0
 EOF
@@ -484,5 +492,175 @@ set -e
 [[ "$(cat "$calls5b")" == "2" ]] || fail "task 2 must not be started after deadline, calls=$(cat "$calls5b")"
 [[ "$(sed -n '2p' "$proj5b/.pistack/runs/$qid5b/queue" | cut -f1)" == "done" ]] || fail "task 1 should be done"
 [[ "$(sed -n '3p' "$proj5b/.pistack/runs/$qid5b/queue" | cut -f1)" == "pending" ]] || fail "task 2 should remain pending"
+
+# --- 6. --payg-after と 7 日枠。偽 pi は、呼ばれるたびに時刻と ICHY_SETUP_CONFIG を記録して $PI6_HOOK を読む ---
+export PI6_HOOK="$tmpd/hook6.bash" PI6_LOG="$tmpd/calls6"
+fake_pi6="$tmpd/pi6.sh"
+cat >"$fake_pi6" <<'EOF'
+#!/usr/bin/env bash
+printf '%s %s\n' "$(cat "$FAKE_CLOCK_FILE")" "${ICHY_SETUP_CONFIG##*/}" >>"$PI6_LOG"
+n="$(wc -l <"$PI6_LOG" | tr -d ' ')"
+limit() { # <window>
+  echo "Claude Code API error: You've hit your $1 limit" >&2
+  exit 1
+}
+finish() { # <題名>
+  rm -f .pistack/sessions/*-"$1"-*
+  exit 0
+}
+source "$PI6_HOOK"
+EOF
+chmod +x "$fake_pi6"
+
+at() { # <日> <時> <分> ; 2026-12 の epoch
+  python3 -c 'import sys, time; print(int(time.mktime((2026, 12) + tuple(map(int, sys.argv[1:4])) + (0, -1, -1, -1))))' "$@"
+}
+T0300="$(at 25 3 0)"
+T0100="$(at 25 1 0)"
+T0430="$(at 25 4 30)"
+# 起きうる時刻を小さい順に並べる
+export FAKE_STOPS="$((BASE_EPOCH + 30)) $((BASE_EPOCH + 1800)) $T0100 $((T0100 + 60)) $T0300 $T0430 $((T0430 + 60))"
+
+usage6() { # <5h 使用率> <5h reset> <7d 使用率> <7d reset> ; usage API のスタブを作る
+  cat >"$tmpd/usage6.sh" <<EOF
+#!/usr/bin/env bash
+printf 'five_hour_utilization=%s\nfive_hour_resets_at=%s\nseven_day_utilization=%s\nseven_day_resets_at=%s\n' "$1" "$2" "$3" "$4"
+EOF
+  chmod +x "$tmpd/usage6.sh"
+}
+
+run6() { # <label> <expected exit> <題名> <題名2 か -> <args...> ; 偽 pi の処理は stdin から
+  local second="$4" want="$2" ec=0
+  label6="$1"
+  cat >"$PI6_HOOK"
+  [[ "$second" != "-" ]] || second=""
+  reset_clock "$BASE_EPOCH"
+  : >"$PI6_LOG"
+  proj6="$(mktemp -d "$tmpd/p6.XXXXXX")"
+  IFS=$'\t' read -r qid6 _ _ <<<"$(make_project_queue "$proj6" "$3" "$second")"
+  shift 4
+  (
+    cd "$proj6"
+    PATH="$FAKE_BIN:$PATH" REAL_FAKE_PI="$fake_pi6" ICHY_PI="$LIST_MODELS_PI" \
+      ICHY_SETUP_CONFIG="$SUB_MODELS_CONF" ICHY_CLAUDE_USAGE="${USAGE6:-$tmpd/usage6.sh}" \
+      "$DURABLE" --queue "$qid6" "$@" >"$tmpd/o6" 2>"$tmpd/e6"
+  ) || ec=$?
+  [[ "$ec" -eq "$want" ]] || fail "$label6: exit $ec, expected $want: $(cat "$tmpd/e6")"
+  rlog6="$proj6/.pistack/runs/$qid6/runner.log"
+  row6="$(sed -n 2p "$proj6/.pistack/runs/$qid6/queue" | cut -f1,2 | tr '\t' ' ')"
+}
+
+expect6() { # <calls> ; 呼ばれた時刻と設定ファイル
+  [[ "$(cat "$PI6_LOG")" == "$1" ]] || fail "$label6: pi ran at: $(cat "$PI6_LOG"), expected: $1"
+}
+switches6() { # runner.log と stderr に出た切り替えの回数
+  printf '%s %s\n' "$(grep -c $'\tmode\tfrom=wait to=payg reason=payg-after at=' "$rlog6" || true)" \
+    "$(grep -c 'を過ぎたので従量課金のモデルも使う' "$tmpd/e6" || true)"
+}
+conf6="$(basename "$SUB_MODELS_CONF")"
+
+usage6 100 "$T0430" 40 "$((BASE_EPOCH + 300000))"
+run6 "switch while waiting" 0 A - --payg-after 03:00 <<'EOF'
+[[ "$n" != 1 ]] || limit 5-hour
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$T0300 $conf6"
+[[ "$(switches6)" == "1 1" ]] || fail "$label6: switched $(switches6)"
+grep -F "reason=limit until=payg-after until=$T0300" "$rlog6" >/dev/null || fail "$label6: wait line: $(cat "$rlog6")"
+
+usage6 100 "$T0100" 40 "$((BASE_EPOCH + 300000))"
+run6 "the reset comes first" 0 A - --payg-after 03:00 <<'EOF'
+[[ "$n" != 1 ]] || limit 5-hour
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0100 + 60)) models.conf"
+[[ "$(switches6)" == "0 0" ]] || fail "$label6: must not switch"
+
+usage6 100 "$T0430" 40 "$((BASE_EPOCH + 300000))"
+run6 "the time passes during an attempt" 0 A B --payg-after 03:00 <<EOF
+if [[ "\$n" == 1 ]]; then
+  printf '%s\n' "$((T0300 + 600))" >"\$FAKE_CLOCK_FILE"
+  limit 5-hour
+fi
+[[ "\$n" == 2 ]] && finish a
+finish b
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0300 + 600)) $conf6"$'\n'"$((T0300 + 600)) $conf6"
+[[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "$label6: must not sleep"
+[[ "$(switches6)" == "1 1" ]] || fail "$label6: switched $(switches6)"
+
+# wait で始めた試行の証拠は wait の規則で見る（子の記録だけでも上限とみなす）
+run6 "evidence follows the mode of the attempt" 0 A - --payg-after 03:00 <<EOF
+if [[ "\$n" == 1 ]]; then
+  printf '%s\n' "$((T0300 + 600))" >"\$FAKE_CLOCK_FILE"
+  printf '1\texecute\tclaude-code\tsubscription_rate\n' >>"\$ICHY_USAGE_LIMIT_LOG"
+  exit 0
+fi
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0300 + 600)) $conf6"
+
+USAGE6="$usage_fail" run6 "max resumes before the switch" 0 A - --max-resumes 1 --payg-after 03:00 <<'EOF'
+(( n > 2 )) || limit 5-hour
+sed -n 2p .pistack/runs/*/queue | cut -f1,2 >"$PI6_LOG.row"
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((BASE_EPOCH + 1800)) models.conf"$'\n'"$T0300 $conf6"
+[[ "$(cat "$PI6_LOG.row")" == $'running\t0' ]] || fail "$label6: resumes after the switch: $(cat "$PI6_LOG.row")"
+
+USAGE6="$usage_fail" run6 "crashes do not wait for the switch" 1 A - --max-resumes 1 --payg-after 03:00 <<'EOF'
+exit 1
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((BASE_EPOCH + 30)) models.conf"
+[[ "$row6" == "stopped 1" ]] || fail "$label6: row is $row6"
+
+usage6 100 "$T0430" 100 "$((BASE_EPOCH + 300000))"
+run6 "7-day limit after the switch" 5 A - --payg-after 03:00 <<'EOF'
+limit weekly
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$T0300 $conf6"
+[[ "$row6" == "pending 0" ]] || fail "$label6: row is $row6"
+
+run6 "7-day limit before the switch" 0 A - --payg-after 03:00 --deadline 07:00 <<'EOF'
+[[ "$n" != 1 ]] || limit weekly
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$T0300 $conf6"
+
+usage6 20 "" 100 "$T0100"
+run6 "the 7-day reset comes first" 0 A - --payg-after 03:00 <<'EOF'
+[[ "$n" != 1 ]] || limit weekly
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0100 + 60)) models.conf"
+grep -F "reason=seven-day-limit until=" "$rlog6" >/dev/null || fail "$label6: wait line"
+
+USAGE6="$usage_fail" run6 "weekly text without the API" 5 A - <<'EOF'
+limit weekly
+EOF
+expect6 "$BASE_EPOCH models.conf"
+[[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "$label6: must not sleep"
+[[ "$row6" == "pending 0" ]] || fail "$label6: row is $row6"
+grep -F 'Claude 7-day usage limit reached; resets_at=unknown' "$tmpd/e6" >/dev/null || fail "$label6: $(cat "$tmpd/e6")"
+
+# usage API が使えるときは、文言ではなく API の値で決める
+usage6 100 "$T0100" 40 "$((BASE_EPOCH + 300000))"
+run6 "weekly text with a 7-day value below 100" 0 A - <<'EOF'
+[[ "$n" != 1 ]] || limit weekly
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0100 + 60)) models.conf"
+
+# 引数の検査。23:00 の時点で、切り替えが deadline より前でなければ始めない
+iso0400="$(python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(int(sys.argv[1]))))' "$(at 25 4 0)")"
+for args6 in "--payg-after 07:00 --deadline 04:00" "--payg-after 04:00 --deadline 04:00"; do
+  # shellcheck disable=SC2086
+  run6 "$args6" 2 A - $args6 </dev/null
+  expect6 ""
+  grep -F -- '--mode payg' "$tmpd/e6" >/dev/null || fail "$label6: stderr does not name --mode payg"
+  grep -F "$iso0400" "$tmpd/e6" >/dev/null || fail "$label6: stderr has no time"
+done
+run6 "--payg-after=04:00 --deadline 07:00" 0 A - --payg-after=04:00 --deadline 07:00 <<<'finish a'
+expect6 "$BASE_EPOCH models.conf"
 
 echo "test-durable-wait: OK"
