@@ -213,7 +213,7 @@ Sets one list of models the children may use, per host. There are no per-role se
 
 ## Session flow
 
-This diagram is an explanation. The authoritative procedure is [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md). The entry point is `ichy-mode`. The workers in the diagram are subagents that `ichy-mode` starts one level down, and only the ASK written at the early gate is written by `ichy-mode` itself. Exceptions are described in the authoritative procedure. RETROs remain after cleanup, and when you request `ADRにまとめる`, only the cross-cutting decisions are consolidated into `.pistack/adr`.
+The entry point is `ichy-mode`. The workers in the diagram are subagents that `ichy-mode` starts one level down, and only the ASK written at the early gate is written by `ichy-mode` itself. Exceptions are described in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md). RETROs remain after cleanup, and when you request `ADRにまとめる`, only the cross-cutting decisions are consolidated into `.pistack/adr`.
 
 ```mermaid
 stateDiagram-v2
