@@ -498,6 +498,32 @@ EOF
   assert_contains "$out" "README.en skill list differ" "(en-skill) message"
 }
 
+# 内部スキル（description に not a direct entry point）は README に載せない。載せると FAIL
+case_internal_skill_unlisted() {
+  local d="$tmpd/case-internal" out ec readme
+  skeleton_repo "$d"
+  mkdir -p "$d/skills/ichy-inner"
+  printf '%s\n' '---' 'name: ichy-inner' \
+    'description: Inner step. Internal skill; it is not a direct entry point.' '---' \
+    >"$d/skills/ichy-inner/SKILL.md"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/test/ichy-fix/test-ok.sh"
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  out="$(run_verify "$d")" || fail "(internal) an unlisted internal skill should pass: $out"
+  assert_contains "$out" "entry skills match README skill list" "(internal) ja list is checked"
+  assert_contains "$out" "entry skills match README.en skill list" "(internal) en list is checked"
+  for readme in README.md README.en.md; do
+    cp "$d/$readme" "$tmpd/readme-backup"
+    printf '\n### ichy-inner\n' >>"$d/$readme"
+    set +e
+    out="$(run_verify "$d" 2>&1)"
+    ec=$?
+    set -e
+    [[ "$ec" -ne 0 ]] || fail "(internal) $readme must not list an internal skill"
+    assert_contains "$out" "${readme%.md} skill list differ" "(internal) message for $readme"
+    cp "$tmpd/readme-backup" "$d/$readme"
+  done
+}
+
 # 英語版の ## Skills 節は、日本語版の見出しでは代わりにならない
 case_en_skill_heading_required() {
   local d="$tmpd/case-en-heading"
@@ -798,6 +824,7 @@ case_readme_relative_link_markdown_edges
 case_skill_script_regression
 case_en_readme_missing
 case_en_skill_mismatch
+case_internal_skill_unlisted
 case_en_skill_heading_required
 case_en_relative_link_missing
 case_en_relative_link_ok
@@ -860,7 +887,7 @@ case_select_tests() {
   assert_not_contains "$out" "OK: test-ab.sh" "select one file must not match by prefix"
   assert_contains "$out" "selected tests passed (1 of 4;" "select one file reports the count"
   assert_not_contains "$out" "all checks passed" "a partial run must not claim a full pass"
-  assert_contains "$out" "skills/ matches README skill list" "select keeps the light checks"
+  assert_contains "$out" "entry skills match README skill list" "select keeps the light checks"
 
   # ディレクトリ、末尾の /、重複、絶対パス。同じテストは1回だけ動く
   out="$(cd "$d" && ./scripts/verify.sh ./test/ichy-fix/ "$(pwd)/test/ichy-fix/test-a.sh" 2>&1)" ||

@@ -100,7 +100,7 @@ run_readme_relative_link_checks() {
 }
 
 # check_readme_skills <readme-file> <section-heading-regex> <label>
-# skills/ 直下のディレクトリ名と、README の見出し節内の ### 見出しを突合する
+# 直接の入口のスキル名と、README の見出し節内の ### 見出しを突合する
 check_readme_skills() {
   local readme="$1"
   local heading_re="$2"
@@ -116,10 +116,10 @@ check_readme_skills() {
     fail "no skills under skills/"
   fi
 
-  diff <(printf '%s\n' "$skill_dirs") <(printf '%s\n' "$readme_skills") \
-    >/dev/null || fail "skills/ dirs and $label skill list differ"
+  diff <(printf '%s\n' "$entry_skills") <(printf '%s\n' "$readme_skills") \
+    >/dev/null || fail "entry skills under skills/ and $label skill list differ"
 
-  ok "skills/ matches $label skill list"
+  ok "entry skills match $label skill list"
 }
 
 if [[ "$links_only" -eq 1 ]]; then
@@ -165,8 +165,22 @@ fi
 run_readme_relative_link_checks README.md README
 run_readme_relative_link_checks README.en.md README.en
 
-# skills/*/ と各 README の見出し節（日本語版「## スキル一覧」、英語版「## Skills」）内の ### 見出しのみ突合
+# README の一覧に載せるのは直接の入口だけで、内部スキルは載せない。
+# 内部スキルは、SKILL.md の description に「not a direct entry point」と書いたスキルである。
+is_internal_skill() { # <skill-name>
+  local skill_md="$ROOT/skills/$1/SKILL.md"
+  [[ -f "$skill_md" ]] || return 1
+  grep -qE '^description: .*not a direct entry point' "$skill_md"
+}
+
+# 入口のスキルと各 README の見出し節（日本語版「## スキル一覧」、英語版「## Skills」）内の ### 見出しのみ突合
 skill_dirs="$(find skills -mindepth 1 -maxdepth 1 -type d | sed 's#.*/##' | sort)"
+entry_skills="$(
+  while IFS= read -r skill_name; do
+    [[ -n "$skill_name" ]] || continue
+    is_internal_skill "$skill_name" || printf '%s\n' "$skill_name"
+  done <<<"$skill_dirs"
+)"
 check_readme_skills README.md '^## スキル一覧$' README
 check_readme_skills README.en.md '^## Skills$' README.en
 

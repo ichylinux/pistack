@@ -199,6 +199,7 @@
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-003](skill-add.md#adr-003-ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない) | ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない | accepted | skill-add.md |
 | スキルの追加 | [ADR-004](skill-add.md#adr-004-旧-linksh-が作った内部スキルの-symlink-は、リポジトリ所有のものだけ-linksh-と---unlink-で掃除する) | 旧 link.sh が作った内部スキルの symlink は、リポジトリ所有のものだけ link.sh と --unlink で掃除する | accepted | skill-add.md |
+| スキルの追加 | [ADR-005](skill-add.md#adr-005-readme-のスキル一覧には直接の入口だけを載せ、verifysh-もそれだけを突き合わせる) | README のスキル一覧には直接の入口だけを載せ、verify.sh もそれだけを突き合わせる | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |

@@ -138,7 +138,6 @@ has skills/ichy-ask/SKILL.md '共有連番'
 has skills/ichy-ask/SKILL.md 'append-ask-answer.sh'
 has skills/ichy-ask/SKILL.md 'finalize-ask.sh'
 has skills/ichy-ask/SKILL.md '最初の質問より前に'
-grep -qxF -- '### ichy-ask' README.md || fail "README.md should mention: ### ichy-ask"
 has skills/ichy-cleanup/SKILL.md '*-ASK.md'
 
 lacks README.md 'レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`'

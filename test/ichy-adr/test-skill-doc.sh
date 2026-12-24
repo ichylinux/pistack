@@ -125,10 +125,6 @@ if grep -qF '乖離する報告は、ichy-mode の PdM が行う' "$SKILL"; then
   fail "adr handoff still reports divergence to the user"
 fi
 
-need '### ichy-adr' "$ROOT/README.md"
-need '明確な決定だけを書く。' "$ROOT/README.md"
-[[ -f "$ROOT/skills/ichy-adr/SKILL.md" ]] || fail "README target missing"
-
 need 'delete-retro.sh' "$SKILL"
 need 'list-translation-targets.sh' "$SKILL"
 need 'record-translation.sh' "$SKILL"
@@ -197,7 +193,5 @@ decline="$(grep -F 'の質問に `行わない` と答えられたときであ�
 for want in '- 申し送り元:' '`ready` や `done` にせず' '--status abandoned' '子を起動せず' 'claim を解放して'; do
   grep -qF -- "$want" <<<"$decline" || fail "declined memo rule is missing: $want"
 done
-need '申し送りに残っている未対応の作業' "$ROOT/README.md"
-need 'unfinished work left in their handoff notes' "$ROOT/README.en.md"
 
 echo "test-skill-doc: OK"

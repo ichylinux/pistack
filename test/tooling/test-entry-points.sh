@@ -121,20 +121,11 @@ check_readme() { # <readme> <heading-regex> <lang>
   fi
   local skill
   for skill in ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review; do
-    if grep -qF -- "### $skill" <<<"$section"; then
-      local body
-      body="$(awk -v target="### $skill" '
-        $0 == target { f = 1; next }
-        /^### / && f { exit }
-        f { print }
-      ' <<<"$section")"
-      if grep -qE '(^|[[:space:]`])/(skill[:-])?'"$skill"'([^a-z-]|$)' <<<"$body"; then
-        fail "$file $skill entry still has an invocation hint"
-      fi
-    else
-      fail "$file is missing the $skill entry"
+    if grep -qF -- "$skill" <<<"$section"; then
+      fail "$file skill list must not describe the internal skill $skill"
     fi
   done
+  local body want
   for skill in ichy-autonomous ichy-mode ichy-setup; do
     case "$file:$lang:$skill" in
       README.md:ja:ichy-autonomous) want='/skill:ichy-autonomous' ;;

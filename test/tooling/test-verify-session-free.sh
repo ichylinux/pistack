@@ -210,7 +210,7 @@ sed 's/^\(.*sessions\/.*\)REVIEW \/ SPEC \/ ASK/\1/' "$ROOT/README.md" >"$tmpd/r
 if readme_has_contract "$tmpd/readme-no-layout.md"; then
   fail "a README copy without the session file names must be detected"
 fi
-sed 's/^解決済みのセッション（同じタイトルの SPEC、REVIEW、ASK）を削除する。/SPEC、REVIEW、ASK が同じタイトルのセッションのうち、解決済みのものを削除する。/' \
+sed 's/解決済みのセッションは、同じタイトルの SPEC、REVIEW、ASK をまとめて削除する。/SPEC、REVIEW、ASK は、セッションが解決済みになったらまとめて削除する。/' \
   "$ROOT/README.md" >"$tmpd/readme-reworded.md"
 cmp -s "$ROOT/README.md" "$tmpd/readme-reworded.md" && fail "the README rewording fixture did not change the README"
 readme_has_contract "$tmpd/readme-reworded.md" || fail "a reworded README cleanup contract should still pass"
