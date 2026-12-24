@@ -49,6 +49,10 @@
  *     継承して呼ばれる）。そこで書くとタイトルが `● CC - ...`（Cursor の入力では
  *     `cursor/unknown`）になり、ホストの pi の `● π - ...` を上書きし、CSI 22 t / 23 t も
  *     二重になる。子が SIGKILL されると pop が漏れるため、タイトルだけでなく状態ファイルも書かない。
+ *   - Claude Code の非対話の起動（`claude -p` と Agent SDK。`CLAUDE_CODE_ENTRYPOINT` が `sdk-` で始まり、
+ *     `CLAUDE_CODE_SESSION_ATTENDED` が `1` でない）でも
+ *     何もしない。対話のセッションの中から起動されると、祖先の探索で親の端末に届く。強制終了で pop が
+ *     漏れると親のタイトルが積まれたまま残り、親の終了時の pop が起動前のタイトルに戻らない。
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -756,13 +760,24 @@ function piIsHost() {
   return process.env.PI_CODING_AGENT === "true" || process.env.AI_AGENT === "pi";
 }
 
+/**
+ * Claude Code の非対話の起動か。自分の画面を持たないので、端末のタイトルに触らない。
+ * 対話の起動は、継承した `sdk-` の値を直さない（`claude -p` の中で起動した tmux など）。Claude Code が起動のたびに
+ * 入れ直す CLAUDE_CODE_SESSION_ATTENDED が `1` なら対話とみなす。この env が無い版は起動元だけで決める。
+ */
+function isHeadlessClaude(host) {
+  if (host !== "claude" || process.env.CLAUDE_CODE_SESSION_ATTENDED === "1") return false;
+  return (process.env.CLAUDE_CODE_ENTRYPOINT ?? "").startsWith("sdk-");
+}
+
 function handle(input) {
   if (piIsHost()) return;
+  const host = detectHost(input);
+  if (isHeadlessClaude(host)) return;
   const skillsDir = repoSkillsDir();
   // リポジトリ外に置かれた（コピーされた）hook では何もしない
   if (!skillsDir) return;
   const skills = pistackSkills(skillsDir);
-  const host = detectHost(input);
   const event = eventName(input, host);
   const file = stateFile(host, input);
   // ロックが取れないときもタイトルは書く。そのときだけ、並行する hook と重なれば更新を失いうる

@@ -24,6 +24,8 @@ export PISTACK_TITLE_TTY="$OUT"
 # hook は本物のホスト（Claude Code / Cursor）から呼ばれる前提で試験する。pi の中で
 # 試験を走らせると pi の env が漏れるので、pi の目印は外す（hook は pi がホストなら何もしない）。
 unset PI_CODING_AGENT AI_AGENT || true
+# claude -p の中で試験を走らせても、対話のセッションとして試験する
+unset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ATTENDED || true
 unset TMUX STY CLAUDE_EFFORT CLAUDE_CODE_EFFORT_LEVEL ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX || true
 
 ESC=$'\033'
@@ -253,6 +255,37 @@ run_hook "$(claude s5 SessionEnd '"reason":"clear"')"
 run_hook "$(claude s5 SessionStart '"source":"clear"')"
 run_hook "$(claude s5 SessionStart '"source":"compact"')"
 expect_out "" "clear / compact do not touch the title stack"
+
+# 非対話の Claude Code（claude -p、Agent SDK）では端末にも状態ファイルにも触らない
+for entrypoint in sdk-cli sdk-ts sdk-py; do
+  reset_out
+  for payload in 'SessionStart|"source":"startup"' 'UserPromptSubmit|"prompt":"/ichy-fix"' 'Stop|' 'SessionEnd|"reason":"other"'; do
+    CLAUDE_CODE_ENTRYPOINT="$entrypoint" run_hook "$(claude headless "${payload%%|*}" "${payload#*|}")"
+    [[ ! -e "$TMPDIR/pistack-hook-title-claude-headless" ]] || fail "headless $entrypoint wrote a state file on ${payload%%|*}"
+  done
+  expect_out "" "headless $entrypoint does not touch the terminal"
+done
+# 対話の Claude Code では、これまでどおり push と pop を書く
+reset_out
+CLAUDE_CODE_ENTRYPOINT=cli run_hook "$(claude s-cli SessionStart '"source":"startup"')"
+CLAUDE_CODE_ENTRYPOINT=cli run_hook "$(claude s-cli SessionEnd '"reason":"prompt_input_exit"')"
+expect_out "${ESC}[22t${ESC}[23t" "interactive push and pop"
+# 継承した sdk- の値が残っていても、対話のセッションなら書く
+reset_out
+export CLAUDE_CODE_ENTRYPOINT=sdk-cli CLAUDE_CODE_SESSION_ATTENDED=1
+run_hook "$(claude s-inherit SessionStart '"source":"startup"')"
+run_hook "$(claude s-inherit SessionEnd '"reason":"prompt_input_exit"')"
+expect_out "${ESC}[22t${ESC}[23t" "interactive session with an inherited sdk entrypoint"
+reset_out
+export CLAUDE_CODE_SESSION_ATTENDED=0
+run_hook "$(claude s-inherit SessionStart '"source":"startup"')"
+run_hook "$(claude s-inherit SessionEnd '"reason":"other"')"
+expect_out "" "unattended session does not touch the terminal"
+unset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ATTENDED
+# Cursor は、Claude Code から継承した env では止めない
+reset_out
+CLAUDE_CODE_ENTRYPOINT=sdk-cli run_hook "$(printf '{"conversation_id":"c-inherit","cursor_version":"1","workspace_roots":["%s"],"hook_event_name":"sessionStart"}' "$DIR")"
+expect_out "${ESC}[22t" "cursor ignores the inherited entrypoint"
 
 # AC-006: tmux / screen のパススルー
 run_hook "$(claude s6 UserPromptSubmit '"prompt":"/ichy-fix"')"

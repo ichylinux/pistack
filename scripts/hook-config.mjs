@@ -36,6 +36,9 @@ const CLAUDE_EVENTS = [
   ["Interrupt", null],
   ["SessionEnd", null],
 ];
+// Claude Code は SessionEnd の hook を短い時間で打ち切る（実測で3秒の hook は途中で切れる）。高負荷でも
+// タイトルを戻し終えられるよう、登録で時間（秒）を延ばす
+const CLAUDE_TIMEOUTS = { SessionEnd: 5 };
 const CURSOR_EVENTS = [
   "sessionStart",
   "beforeSubmitPrompt",
@@ -114,7 +117,9 @@ function addClaude(data, command) {
   if (!data.hooks || typeof data.hooks !== "object" || Array.isArray(data.hooks)) data.hooks = {};
   for (const [event, matcher] of CLAUDE_EVENTS) {
     const group = matcher === null ? {} : { matcher };
-    group.hooks = [{ type: "command", command }];
+    const entry = { type: "command", command };
+    if (CLAUDE_TIMEOUTS[event]) entry.timeout = CLAUDE_TIMEOUTS[event];
+    group.hooks = [entry];
     if (!Array.isArray(data.hooks[event])) data.hooks[event] = [];
     data.hooks[event].push(group);
   }

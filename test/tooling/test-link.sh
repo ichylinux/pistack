@@ -133,6 +133,15 @@ cursor_expect="afterAgentResponse=1 beforeSubmitPrompt=1 postToolUse=1 preToolUs
 [[ "$(count_hooks claude "$CLAUDE_SETTINGS_FILE")" == "$claude_expect" ]] || fail "claude hooks: $(count_hooks claude "$CLAUDE_SETTINGS_FILE")"
 [[ "$(count_hooks cursor "$CURSOR_HOOKS_FILE")" == "$cursor_expect" ]] || fail "cursor hooks: $(count_hooks cursor "$CURSOR_HOOKS_FILE")"
 grep -qF "node '$CLAUDE_HOOKS_DIR/pistack-title.mjs'" "$CLAUDE_SETTINGS_FILE" || fail "claude hook command missing"
+# 終了時にタイトルを戻す hook だけ、打ち切りの時間を延ばして登録する
+hook_timeouts="$(node -e '
+  const data = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+  const out = [];
+  for (const [event, groups] of Object.entries(data.hooks))
+    for (const h of groups.flatMap((g) => g.hooks)) if (h.timeout !== undefined) out.push(`${event}=${h.timeout}`);
+  console.log(out.join(" "));
+' "$CLAUDE_SETTINGS_FILE")"
+[[ "$hook_timeouts" == "SessionEnd=5" ]] || fail "claude hook timeouts: $hook_timeouts"
 grep -qF '"version": 1' "$CURSOR_HOOKS_FILE" || fail "cursor hooks.json version missing"
 
 # 既存の設定キーと他の hook を残し、2回目でも登録は1件ずつ
