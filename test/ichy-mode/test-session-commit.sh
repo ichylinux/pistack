@@ -348,6 +348,251 @@ if grep -q '^commit=' "$OUT_FILE"; then
 fi
 [[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "hook failure must not commit"
 
+# 消した対象と同じ名前のディレクトリがあっても、対象の削除だけをコミットし、中の範囲外のファイルをステージしない
+printf 'in\tsrc/a.ts\nout\tsrc/a.ts/other\nout\tother.txt\n' >"$tmpd/scope-dir"
+for how in staged unstaged; do
+  w="$tmpd/dir-$how"
+  new_repo "$w"
+  rm -f "$w/src/a.ts"
+  [[ "$how" == unstaged ]] || git -C "$w" add -A -- src/a.ts
+  mkdir "$w/src/a.ts"
+  printf 'x\n' >"$w/src/a.ts/other"
+  run_sc "$w" --scope "$tmpd/scope-dir" --subject 'fix(x): 同名のディレクトリ'
+  [[ "$CODE" -eq 0 ]] || fail "dir $how exit $CODE ($(cat "$ERR_FILE"))"
+  has_line "commit=$(git -C "$w" rev-parse --short HEAD)"$'\tfix(x): 同名のディレクトリ' "dir $how"
+  [[ "$(head_status "$w")" == $'D\tsrc/a.ts' ]] || fail "dir $how commit: [$(head_status "$w")]"
+  [[ "$(git -C "$w" status --porcelain=v1 -uall)" == '?? src/a.ts/other' ]] ||
+    fail "dir $how leaves the outside file untracked: [$(git -C "$w" status --porcelain=v1 -uall)]"
+done
+
+# ディレクトリの中の範囲外のファイルがステージ済みなら、コミットに入れず index に残す。作業ツリーから消えていても同じ
+for how in present gone; do
+  w="$tmpd/dir-index-$how"
+  new_repo "$w"
+  git -C "$w" rm -q -- src/a.ts
+  mkdir "$w/src/a.ts"
+  printf 'x\n' >"$w/src/a.ts/other"
+  printf 'o2\n' >>"$w/other.txt"
+  git -C "$w" add -- src/a.ts/other other.txt
+  [[ "$how" == present ]] || rm -r "$w/src/a.ts"
+  run_sc "$w" --scope "$tmpd/scope-dir" --subject 'fix(x): ステージ済み'
+  [[ "$CODE" -eq 0 ]] || fail "dir index $how exit $CODE ($(cat "$ERR_FILE"))"
+  [[ "$(head_status "$w")" == $'D\tsrc/a.ts' ]] || fail "dir index $how commit: [$(head_status "$w")]"
+  [[ "$(git -C "$w" diff --cached --name-status)" == $'M\tother.txt\nA\tsrc/a.ts/other' ]] ||
+    fail "dir index $how keeps the outside changes staged: [$(git -C "$w" diff --cached --name-status)]"
+done
+
+# 消したディレクトリの位置に symlink があっても、対象の削除だけをコミットし、symlink をステージしない
+printf 'in\tapp/i/page.tsx\nout\tapp/i\n' >"$tmpd/scope-link"
+for how in staged unstaged; do
+  w="$tmpd/link-$how"
+  new_repo "$w"
+  rm -r "$w/app/i"
+  [[ "$how" == unstaged ]] || git -C "$w" add -A -- app/i
+  ln -s '[id]' "$w/app/i"
+  run_sc "$w" --scope "$tmpd/scope-link" --subject 'fix(x): symlink'
+  [[ "$CODE" -eq 0 ]] || fail "link $how exit $CODE ($(cat "$ERR_FILE"))"
+  [[ "$(head_status "$w")" == $'D\tapp/i/page.tsx' ]] || fail "link $how commit: [$(head_status "$w")]"
+  [[ "$(git -C "$w" status --porcelain=v1)" == '?? app/i' ]] ||
+    fail "link $how leaves the symlink untracked: [$(git -C "$w" status --porcelain=v1)]"
+done
+
+# 編集、新規、削除、glob の文字を含むパス、同名のディレクトリの中の対象が混ざっても、対象だけをコミットする
+w="$tmpd/dir-mixed"
+new_repo "$w"
+rm -f "$w/src/a.ts" "$w/src/c.ts"
+mkdir "$w/src/a.ts"
+printf 'x\n' >"$w/src/a.ts/other"
+printf 'n\n' >"$w/src/a.ts/new"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'id2\n' >>"$w/app/[id]/page.tsx"
+printf 'i2\n' >>"$w/app/i/page.tsx"
+printf 'o2\n' >>"$w/other.txt"
+git -C "$w" add -- other.txt
+printf '%s\n' $'in\tsrc/a.ts' $'in\tsrc/a.ts/new' $'in\tsrc/b.ts' $'in\tsrc/c.ts' $'in\tapp/[id]/page.tsx' \
+  $'out\tsrc/a.ts/other' $'out\tapp/i/page.tsx' $'out\tother.txt' >"$tmpd/scope-dir-mixed"
+run_sc "$w" --scope "$tmpd/scope-dir-mixed" --subject 'fix(x): 混在' --issue 65
+[[ "$CODE" -eq 0 ]] || fail "dir mixed exit $CODE ($(cat "$ERR_FILE"))"
+want="$(printf 'M\tapp/[id]/page.tsx\nD\tsrc/a.ts\nA\tsrc/a.ts/new\nM\tsrc/b.ts\nD\tsrc/c.ts')"
+[[ "$(head_status "$w")" == "$want" ]] || fail "dir mixed commit: [$(head_status "$w")]"
+[[ "$(git -C "$w" log -1 --format=%s)" == 'fix(x): 混在 (refs #65)' ]] || fail "dir mixed subject"
+want="$(printf ' M app/i/page.tsx\nM  other.txt\n?? src/a.ts/other')"
+[[ "$(git -C "$w" status --porcelain=v1 -uall)" == "$want" ]] ||
+  fail "dir mixed leaves the outside changes: [$(git -C "$w" status --porcelain=v1 -uall)]"
+
+# 同名のディレクトリがあるときもフックを通し、フックは対象だけの index を見る。フックの失敗は exit 1
+w="$tmpd/dir-hook"
+new_repo "$w"
+rm -f "$w/src/a.ts"
+mkdir "$w/src/a.ts"
+printf 'x\n' >"$w/src/a.ts/other"
+printf 'o2\n' >>"$w/other.txt"
+git -C "$w" add -- other.txt
+printf '#!/bin/sh\ngit diff --cached --name-status >"%s"\necho hook says no >&2\nexit 1\n' "$tmpd/hook-saw" \
+  >"$w/.git/hooks/pre-commit"
+chmod +x "$w/.git/hooks/pre-commit"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-dir" --subject 'fix(x): フック'
+[[ "$CODE" -eq 1 ]] || fail "dir hook failure exits 1 (got $CODE)"
+grep -q '^session-commit: .*hook says no' "$ERR_FILE" || fail "dir hook failure stderr: $(cat "$ERR_FILE")"
+[[ "$(cat "$tmpd/hook-saw")" == $'D\tsrc/a.ts' ]] || fail "the hook sees only the targets: [$(cat "$tmpd/hook-saw")]"
+if grep -q '^commit=' "$OUT_FILE"; then
+  fail "dir hook failure must not print commit="
+fi
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "dir hook failure must not commit"
+[[ -z "$(git -C "$w" ls-files -- src/a.ts/other)" ]] || fail "dir hook failure must not stage the outside file"
+
+# マージ中は、同名のディレクトリがあってもマージを完了させず、exit 1 で止まる
+w="$tmpd/dir-merge"
+new_repo "$w"
+git -C "$w" checkout -q -b side
+printf 'o2\n' >>"$w/other.txt"
+git -C "$w" commit -q -am side
+git -C "$w" checkout -q -
+printf 'b2\n' >>"$w/src/b.ts"
+git -C "$w" commit -q -am ours
+git -C "$w" merge -q --no-commit side >/dev/null 2>&1
+rm -f "$w/src/a.ts"
+mkdir "$w/src/a.ts"
+printf 'x\n' >"$w/src/a.ts/other"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-dir" --subject 'fix(x): マージ中'
+[[ "$CODE" -eq 1 ]] || fail "dir merge exits 1 (got $CODE)"
+grep -q '^session-commit: .*partial commit' "$ERR_FILE" || fail "dir merge stderr: $(cat "$ERR_FILE")"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "dir merge must not commit"
+git -C "$w" rev-parse -q --verify MERGE_HEAD >/dev/null || fail "dir merge must stay in progress"
+[[ -z "$(git -C "$w" ls-files -- src/a.ts/other)" ]] || fail "dir merge must not stage the outside file"
+
+# チェリーピック中も、同名のディレクトリがあってもチェリーピックを完了させず、exit 1 で止まる
+w="$tmpd/dir-pick"
+new_repo "$w"
+git -C "$w" checkout -q -b side
+printf 'side\n' >"$w/other.txt"
+git -C "$w" commit -q -am side
+git -C "$w" checkout -q -
+printf 'ours\n' >"$w/other.txt"
+git -C "$w" commit -q -am ours
+if git -C "$w" cherry-pick side >/dev/null 2>&1; then
+  fail "dir pick must conflict"
+fi
+printf 'both\n' >"$w/other.txt"
+git -C "$w" add -- other.txt
+rm -f "$w/src/a.ts"
+mkdir "$w/src/a.ts"
+printf 'x\n' >"$w/src/a.ts/other"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-dir" --subject 'fix(x): チェリーピック中'
+[[ "$CODE" -eq 1 ]] || fail "dir pick exits 1 (got $CODE)"
+grep -q '^session-commit: .*partial commit' "$ERR_FILE" || fail "dir pick stderr: $(cat "$ERR_FILE")"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "dir pick must not commit"
+git -C "$w" rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null || fail "dir pick must stay in progress"
+[[ -z "$(git -C "$w" ls-files -- src/a.ts/other)" ]] || fail "dir pick must not stage the outside file"
+
+# 自動 gc が走る状態でも、範囲外のステージ済みの内容（index だけが参照する古い blob）を消さない
+w="$tmpd/dir-gc"
+new_repo "$w"
+printf 'staged\n' >"$w/other.txt"
+git -C "$w" add -- other.txt
+printf 'edited\n' >"$w/other.txt"
+blob="$(git -C "$w" rev-parse :other.txt)"
+# gc は objects/17 の数で loose object の総数を見積もる。この3つの内容の blob はどれもそこに入る
+for n in 263 410 523; do
+  printf '%s\n' "$n" | git -C "$w" hash-object -w --stdin >/dev/null
+done
+git -C "$w" config gc.auto 1
+git -C "$w" config gc.autoDetach false
+git -C "$w" config maintenance.autoDetach false
+find "$w/.git/objects" -type f -exec touch -t 202001010000 {} +
+rm -f "$w/src/a.ts"
+mkdir "$w/src/a.ts"
+printf 'x\n' >"$w/src/a.ts/other"
+run_sc "$w" --scope "$tmpd/scope-dir" --subject 'fix(x): 自動 gc'
+[[ "$CODE" -eq 0 ]] || fail "dir gc exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'D\tsrc/a.ts' ]] || fail "dir gc commit: [$(head_status "$w")]"
+git -C "$w" cat-file -e "$blob" 2>/dev/null || fail "dir gc must keep the staged content of the outside file"
+git -C "$w" commit -q -m 'outside' || fail "dir gc must leave the outside change committable"
+
+# --add で渡した消えた対象の親が symlink に置き換わっても、対象の削除だけをコミットし、リンク先の範囲外のファイルに触らない
+printf 'out\tsrc/d/f\nout\tsrc/d\nout\treal/f\n' >"$tmpd/scope-add-link"
+for how in relative absolute subdir top-link; do
+  w="$tmpd/add-link-$how"
+  new_repo "$w"
+  mkdir "$w/src/d" "$w/real"
+  printf 'f\n' >"$w/src/d/f"
+  printf 'real\n' >"$w/real/f"
+  git -C "$w" add -A
+  git -C "$w" commit -q -m files
+  rm -r "$w/src/d"
+  ln -s ../real "$w/src/d"
+  printf 'real2\n' >>"$w/real/f"
+  cwd="$w"
+  case "$how" in
+    relative) add=src/d/f ;;
+    absolute) add="$w/src/d/f" ;;
+    subdir) cwd="$w/app" add=../src/d/f ;;
+    top-link)
+      ln -s "$w" "$tmpd/top-link"
+      cwd="$tmpd/top-link" add="$tmpd/top-link/src/d/f"
+      ;;
+  esac
+  run_sc "$cwd" --scope "$tmpd/scope-add-link" --subject 'fix(x): add' --add "$add"
+  [[ "$CODE" -eq 0 ]] || fail "add link $how exit $CODE ($(cat "$ERR_FILE"))"
+  [[ "$(head_status "$w")" == $'D\tsrc/d/f' ]] || fail "add link $how commit: [$(head_status "$w")]"
+  lacks_line $'out\tsrc/d/f' "add link $how"
+  has_line $'out\treal/f' "add link $how"
+  [[ "$(git -C "$w" status --porcelain=v1)" == $' M real/f\n?? src/d' ]] ||
+    fail "add link $how leaves the outside changes: [$(git -C "$w" status --porcelain=v1)]"
+done
+
+# --add で渡した対象が親ディレクトリごと消えていても、控えにあれば削除をコミットし、控えに無ければ exit 2 で止まる
+w="$tmpd/add-gone"
+new_repo "$w"
+rm -r "$w/app/i"
+printf 'o2\n' >>"$w/other.txt"
+printf 'out\tother.txt\n' >"$tmpd/scope-add-unlisted"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-add-unlisted" --subject 'fix(x): gone' --add app/i/page.tsx
+[[ "$CODE" -eq 2 ]] || fail "add gone unlisted exits 2 (got $CODE)"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "add gone unlisted must not commit"
+[[ -z "$(git -C "$w" diff --cached --name-only)" ]] || fail "add gone unlisted must not stage"
+printf 'out\tapp/i/page.tsx\nout\tother.txt\n' >"$tmpd/scope-add-gone"
+run_sc "$w" --scope "$tmpd/scope-add-gone" --subject 'fix(x): gone' --add app/i/page.tsx
+[[ "$CODE" -eq 0 ]] || fail "add gone exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'D\tapp/i/page.tsx' ]] || fail "add gone commit: [$(head_status "$w")]"
+lacks_line $'out\tapp/i/page.tsx' "add gone"
+has_line $'out\tother.txt' "add gone"
+[[ "$(git -C "$w" status --porcelain=v1)" == ' M other.txt' ]] ||
+  fail "add gone leaves the outside change: [$(git -C "$w" status --porcelain=v1)]"
+
+# リポジトリを symlink 経由で開いても、控えに無い --add のパスを対象にする
+w="$tmpd/add-top"
+new_repo "$w"
+ln -s "$w" "$tmpd/add-top-link"
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'c2\n' >>"$w/src/c.ts"
+printf 'out\tsrc/a.ts\n' >"$tmpd/scope-add-top"
+run_sc "$tmpd/add-top-link" --scope "$tmpd/scope-add-top" --subject 'fix(x): top' \
+  --add src/a.ts --add src/b.ts --add "$tmpd/add-top-link/src/c.ts"
+[[ "$CODE" -eq 0 ]] || fail "add top exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_status "$w")" == $'M\tsrc/a.ts\nM\tsrc/b.ts\nM\tsrc/c.ts' ]] || fail "add top commit: [$(head_status "$w")]"
+
+# HEAD に無い対象がディレクトリに置き換わったら、差分なしで、中のファイルもステージしない
+w="$tmpd/dir-new"
+new_repo "$w"
+printf 'new\n' >"$w/src/new.ts"
+git -C "$w" add -- src/new.ts
+rm -f "$w/src/new.ts"
+mkdir "$w/src/new.ts"
+printf 'x\n' >"$w/src/new.ts/other"
+printf 'in\tsrc/new.ts\nout\tsrc/new.ts/other\n' >"$tmpd/scope-dir-new"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-dir-new" --subject 'fix(x): 無い'
+[[ "$CODE" -eq 0 ]] || fail "dir new exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-diff' "dir new"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "dir new must not commit"
+[[ -z "$(git -C "$w" diff --cached --name-only)" ]] || fail "dir new must not stage the outside file"
+
 # 使い方の誤り
 run_sc "$w" --subject x
 [[ "$CODE" -eq 2 ]] || fail "missing --scope exits 2 (got $CODE)"
