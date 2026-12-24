@@ -90,7 +90,7 @@
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-004](ichy-mode.md#adr-004-実装しては仕様作成と初回実装を終えてから-review-に入る) | 実装しては仕様作成と初回実装を終えてから review に入る | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-005](ichy-mode.md#adr-005-席を外せる一言は意味だけをスキルに書き、文言は固定しない) | 席を外せる一言は意味だけをスキルに書き、文言は固定しない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-006](ichy-mode.md#adr-006-席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する) | 席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-006](ichy-mode.md#adr-006-席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する) | 席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-007](ichy-mode.md#adr-007-席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初の子より後に限る) | 席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初の子より後に限る | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-008](ichy-mode.md#adr-008-席を外せる一言の条件の正は専用の節だけにし、ほかの箇所は節を指す) | 席を外せる一言の条件の正は専用の節だけにし、ほかの箇所は節を指す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-009](ichy-mode.md#adr-009-席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する) | 席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する | accepted | ichy-mode.md |
@@ -128,6 +128,7 @@
 | セッション進行と retro / cleanup | [ADR-042](ichy-mode.md#adr-042-残0件のセッション完了のコミットは-pdm-自身が1回だけ行う) | 残0件のセッション完了のコミットは PdM 自身が1回だけ行う | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-043](ichy-mode.md#adr-043-完了コミットの対象は、セッションが引用する-in-と-retro-と-adr-に限り、実装が無いときはコミットしない) | 完了コミットの対象は、セッションが引用する `in` と RETRO と ADR に限り、実装が無いときはコミットしない | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-044](ichy-mode.md#adr-044-完了コミットの対象に、別セッションへ引き継ぐ-ask（タスクメモと残りのフェーズ）を加える) | 完了コミットの対象に、別セッションへ引き継ぐ ASK（タスクメモと残りのフェーズ）を加える | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-045](ichy-mode.md#adr-045-席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする) | 席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -224,9 +225,12 @@
 | pistack タイトル拡張 | [ADR-032](title.md#adr-032-シェルだけが裏に残る質問は-、ほかの裏のタスクが残る-stop-は-●-にする) | シェルだけが裏に残る質問は `?`、ほかの裏のタスクが残る Stop は `●` にする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-033](title.md#adr-033-cursor-の許可確認と質問ダイアログは検知しない) | Cursor の許可確認と質問ダイアログは検知しない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-034](title.md#adr-034-質問の判定は-hook-と-pi-拡張に1つずつ置き、共通のケースで一致を保つ) | 質問の判定は hook と pi 拡張に1つずつ置き、共通のケースで一致を保つ | accepted | title.md |
-| pistack タイトル拡張 | [ADR-035](title.md#adr-035-自律走行中の実行の記号を-▶-にし、●-は子を起動していない実行中に絞る) | 自律走行中の実行の記号を `▶` にし、`●` は子を起動していない実行中に絞る | accepted | title.md |
+| pistack タイトル拡張 | [ADR-035](title.md#adr-035-自律走行中の実行の記号を-▶-にし、●-は子を起動していない実行中に絞る) | 自律走行中の実行の記号を `▶` にし、`●` は子を起動していない実行中に絞る | superseded | title.md |
 | pistack タイトル拡張 | [ADR-036](title.md#adr-036-claude-code-の自動の再開は、userpromptsubmit-の本文の先頭で見分けて自律走行を続ける) | Claude Code の自動の再開は、UserPromptSubmit の本文の先頭で見分けて自律走行を続ける | accepted | title.md |
-| pistack タイトル拡張 | [ADR-037](title.md#adr-037-pi-の自律走行は、既存の-tick-が子の状態ファイルを見つけたときに始める) | pi の自律走行は、既存の tick が子の状態ファイルを見つけたときに始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-037](title.md#adr-037-pi-の自律走行は、既存の-tick-が子の状態ファイルを見つけたときに始める) | pi の自律走行は、既存の tick が子の状態ファイルを見つけたときに始める | superseded | title.md |
+| pistack タイトル拡張 | [ADR-038](title.md#adr-038-自律走行-▶-は、最初の子の起動か、pdm-が自分でやるステップの開始の合図から始める) | 自律走行 `▶` は、最初の子の起動か、PdM が自分でやるステップの開始の合図から始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-039](title.md#adr-039-pi-の自律走行は、tick-が子の状態ファイルを見つけたときか、合図のコマンドの実行で始める) | pi の自律走行は、tick が子の状態ファイルを見つけたときか、合図のコマンドの実行で始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-040](title.md#adr-040-開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める) | 開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |

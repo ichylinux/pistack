@@ -8,9 +8,9 @@
  *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （完了）
  *   ? CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （質問待ち。許可確認、ダイアログ、API エラーも同じ）
  *   ▶ CC - pistack · ichy-execute sonnet                           （自律走行中。ichy-mode の子の実行中）
- *   ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high      （自律走行中。子と子の間に親が動いている間）
+ *   ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high      （自律走行中。子と子の間と、自分でやるステップで親が動いている間）
  *
- * 自律走行は、pistack の子の起動から、ターンが完了、質問、中断、API エラーのどれかで終わるまでである。
+ * 自律走行は、pistack の子の起動か、自分でやるステップの開始の合図（`self-step-start.sh` の実行）から、ターンが完了、質問、中断、API エラーのどれかで終わるまでである。
  *
  * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
  *
@@ -490,6 +490,21 @@ function skillFromReadPath(toolInput, cwd, skillsDir, skills) {
   return null;
 }
 
+/** PdM が自分でやるステップの開始の合図。extensions/pistack-title.ts と同じ内容に保つ。 */
+const SELF_STEP_COMMAND =
+  /^\s*(?:(?:(?:\/usr)?\/bin\/)?bash[ \t]+)?(?:"([^"$`\\]+)"|'([^']+)'|([^\s"'$`\\;&|<>()]+))\s*$/;
+
+/**
+ * シェルのコマンドが、合図のスクリプトの実行そのものか。
+ * パスを含むだけのコマンド、引数付き、ほかのコマンドとの連結は合図としない。
+ */
+function isSelfStepStart(command, cwd, skillsDir) {
+  const match = typeof command === "string" ? SELF_STEP_COMMAND.exec(command) : null;
+  const target = match && (match[1] ?? match[2] ?? match[3]);
+  if (!target || path.basename(target) !== "self-step-start.sh") return false;
+  return realpathOrNull(path.resolve(cwd, target)) === path.join(skillsDir, "ichy-mode", "scripts", "self-step-start.sh");
+}
+
 function isTruthyEnv(name) {
   const value = process.env[name];
   return typeof value === "string" && value !== "" && value !== "0" && value.toLowerCase() !== "false";
@@ -838,6 +853,10 @@ function update(input, host, event, file, skillsDir, skills) {
         const overlay = { key, skill: toolInput.subagent_type, model, expires: now + OVERLAY_MAX_AGE_MS };
         if (toolInput.run_in_background === true) overlay.background = true;
         state.overlays.push(overlay);
+        state.autonomous = true;
+      }
+      // シェルのツール名は Claude Code が Bash、Cursor が Shell
+      if ((tool === "Bash" || tool === "Shell") && !inSubagent && isSelfStepStart(toolInput.command, cwd, skillsDir)) {
         state.autonomous = true;
       }
       break;

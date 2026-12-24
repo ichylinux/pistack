@@ -938,6 +938,63 @@ for status in completed aborted error; do
 done
 cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor input after an autonomous run"
 
+# --- 自分でやるステップの開始の合図 -----------------------------------------
+# 合図のスクリプトの実行そのものだけで始まる。終わり方は子の起動で始まったときと同じ
+SELF="$ROOT/skills/ichy-mode/scripts/self-step-start.sh"
+shell_cmd() { # <tool> <command> : tool_name と tool_input の欄を JSON で組む
+  node -e 'const [t,c]=process.argv.slice(1);process.stdout.write(JSON.stringify({tool_name:t,tool_input:{command:c}}).slice(1,-1))' "$1" "$2"
+}
+SIGNAL="$(shell_cmd Bash "bash $SELF")"
+begin b1
+step b1 PreToolUse "$CAT" "●" "a command before the signal"
+step b1 PreToolUse "$SIGNAL" "▶" "the signal starts the autonomous run"
+step b1 PostToolUse "$SIGNAL" "▶" "autonomous after the signal"
+step b1 PreToolUse "$SIGNAL" "▶" "the signal is idempotent"
+step b1 PreToolUse "$CAT" "▶" "autonomous during the step"
+step b1 PermissionRequest "$LS" "?" "a permission prompt during the step"
+step b1 PostToolUse "$LS" "▶" "autonomous after the permission during the step"
+step b1 Stop "$REPORTS" "✓" "the step finishes"
+step b1 UserPromptSubmit '"prompt":"next"' "●" "the input after the step"
+step b1 PreToolUse "$SIGNAL" "▶" "the signal before a question"
+step b1 Stop "$ASKS" "?" "the step ends with a question"
+step b1 UserPromptSubmit '"prompt":"1"' "●" "the answer after the step"
+step b1 PreToolUse "$SIGNAL" "▶" "the signal before an interrupt"
+step b1 Interrupt '"source":"user","reason":"stop"' "✓" "an interrupt ends the step"
+step b1 UserPromptSubmit '"prompt":"next"' "●" "the input after the interrupted step"
+step b1 PreToolUse "$SIGNAL" "▶" "the signal before an API error"
+step b1 StopFailure "$API_ERROR" "?" "an API error ends the step"
+
+# 実行の書き方の違いと、リンク経由のパス
+ln -s "$ROOT/skills/ichy-mode" "$tmp/linked skill"
+for command in "$SELF" "  bash  $SELF"$'\n' "bash \"$SELF\"" "bash '$SELF'" "/bin/bash $SELF" "/usr/bin/bash $SELF" \
+  "bash \"$tmp/linked skill/scripts/self-step-start.sh\""; do
+  begin b2
+  step b2 PreToolUse "$(shell_cmd Bash "$command")" "▶" "signal form: $command"
+done
+
+# 実行ではないコマンド、連結、引数付き、同名の別のファイルでは始まらない
+mkdir -p "$tmp/other/ichy-mode/scripts"
+cp "$SELF" "$tmp/other/ichy-mode/scripts/self-step-start.sh"
+begin b3
+for command in "cat $SELF" "grep -n x $SELF" "sed -i s/a/b/ $SELF" "echo bash $SELF" "echo 'bash $SELF'" "bash -n $SELF" \
+  "bash $SELF --help" "bash $SELF && ls" "ls; bash $SELF" "bash $SELF | cat" "bash $SELF > x" "bash $SELF &" \
+  "ls"$'\n'"bash $SELF" "bash"$'\n'"$SELF" "# bash $SELF" "bash \"\$($SELF)\"" "$(dirname "$SELF")" \
+  "bash $tmp/other/ichy-mode/scripts/self-step-start.sh" "bash ${SELF%/*}/dispatch.sh" "bash self-step-start.sh" ""; do
+  step b3 PreToolUse "$(shell_cmd Bash "$command")" "●" "not a signal: $command"
+done
+step b3 PreToolUse '"tool_name":"Bash","tool_input":{"command":["bash"]}' "●" "a command that is not a string"
+step b3 PreToolUse "$(shell_cmd Write "bash $SELF")" "●" "another tool with the same text"
+step b3 PostToolUse "$SIGNAL" "●" "PostToolUse alone does not start it"
+step b3 PreToolUse "$SIGNAL,\"agent_id\":\"A\"" "●" "the signal inside a subagent"
+
+# Cursor のシェルのツール名は Shell
+for status in completed aborted error; do
+  cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor prompt before the signal ($status)"
+  cstep preToolUse "$(shell_cmd Shell "cat $SELF")" "●" "cursor reads the script ($status)"
+  cstep preToolUse "$(shell_cmd Shell "bash $SELF")" "▶" "cursor signal ($status)"
+  cstep stop "\"status\":\"$status\"" "✓" "cursor $status ends the step"
+done
+
 # pi がホストのときは、追加したイベントでも何もしない
 for event in PermissionRequest PostToolBatch Notification Elicitation ElicitationResult Interrupt StopFailure afterAgentResponse; do
   reset_out

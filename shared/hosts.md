@@ -252,7 +252,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 セッション id は両者で同じ値を使う。`dispatch.sh` は bash ツールが子に注入する `PI_SESSION_ID` を読む。pi は `PI_SESSION_ID` を bash / powershell ツールの子プロセスにだけ注入し、拡張の `process.env` には入れない。したがって拡張は環境変数ではなく、`ExtensionContext` の `ctx.sessionManager.getSessionId()` を key にする（環境変数は ctx から取れないときの上書きにだけ使う）。この一致は bash ツールが `PI_SESSION_ID` を子に注入する構成（pi の既定）が前提である。`exposeSessionEnvironment: false` で bash ツールを作り直す構成ではタイトルは出ない（stderr のモデル行と PdM の報告は影響を受けない）。
 
-`extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。ファイルがある間、タイトルは子の skill と label になり、先頭の記号は `▶` になる。ダイアログの表示中は `?`、中断の前から残っているファイルの子は、次の run でも `●` である（新しい子が起動すれば `▶`）。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
+`extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。コマンドは、自分でやるステップの開始の合図（下の「自分でやるステップの開始の合図」）の実行だけを見る。ファイルがある間、タイトルは子の skill と label になり、先頭の記号は `▶` になる。ダイアログの表示中は `?`、中断の前から残っているファイルの子は、次の run でも `●` である（新しい子が起動すれば `▶`）。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
 
 `--verbose` の argv はこの行とは別である。子の stderr を tail するのは `--verbose` か子の失敗のときだけである。
 
@@ -262,7 +262,7 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致する子を消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
 
-先頭の記号は、実行中が `●`、最初の子の起動からターンが完了、質問、中断、API エラーのどれかで終わるまで（自律走行）が `▶`、完了が `✓` である。質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。Claude Code で API エラーにより終わったターンも、`StopFailure` で `?` になる（裏の子が残る間は、その表示の記号が先である。実機では未確認）。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は実行中の記号（自律走行中なら `▶`）である。裏の子が終わったあとの自動の再開では `▶` を続け、`UserPromptSubmit` の `prompt` の先頭（`<task-notification>` か `<agent-message>`）でユーザの入力と見分ける。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。API エラーには `StopFailure` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は README の「記号の決まり方」にある。
+先頭の記号は、実行中が `●`、最初の子の起動か、PdM が自分でやるステップの開始の合図からターンが完了、質問、中断、API エラーのどれかで終わるまで（自律走行）が `▶`、完了が `✓` である。質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。Claude Code で API エラーにより終わったターンも、`StopFailure` で `?` になる（裏の子が残る間は、その表示の記号が先である。実機では未確認）。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は実行中の記号（自律走行中なら `▶`）である。裏の子が終わったあとの自動の再開では `▶` を続け、`UserPromptSubmit` の `prompt` の先頭（`<task-notification>` か `<agent-message>`）でユーザの入力と見分ける。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。API エラーには `StopFailure` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は README の「記号の決まり方」にある。
 
 ### 委譲の一言
 
@@ -270,6 +270,15 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 - pi: 子を起動する前に、起動と同じ引数（`--title` / `--task` など）と、同じ前置の環境変数（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）で `dispatch.sh --dry-run` を1回実行し、出力の `provider=` / `model=` / `thinking=` を読む。`--dry-run` は子を起動せず、stderr の行も状態ファイルも作らない。値は報告の pi の書式で組む（model が空なら `inherit`、provider が空で model があれば `inherit/<model>`、thinking が空なら付けない）。その後、同じ前置で実際に起動する。
 - Cursor / Claude Code: Task / `Agent` に渡す model slug（エフォートを替えたあとの値）をそのまま使う。省略したときは `inherit`。effort は付けない。
+
+### 自分でやるステップの開始の合図
+
+PdM が自分でやるステップの前に `bash <skill-dir>/scripts/self-step-start.sh`（`<skill-dir>` は `skills/ichy-mode` の絶対パス）を単独で実行すると、タイトルの記号が `▶` になる。いつ実行するかは ichy-mode の SKILL.md の手順の3が正である。ここは検知だけを書く。
+
+- Claude Code / Cursor: hook が `PreToolUse`（`preToolUse`）の `Bash` / `Shell` の `command` を見る。`agent_id` のある呼び出し（サブエージェントの中）は見ない。
+- pi: 拡張が `tool_execution_start` の `bash` の `command` を、run 中だけ見る。
+- 一致は、コマンド全体がこのスクリプトの実行（`bash <パス>` か `<パス>`）で、実パスがこのリポジトリのスクリプトのときだけである。引数、連結、リダイレクトがあれば一致しない。
+- スクリプトは何も変えず、何も出力しない。hook が無い環境でも exit 0 である。`ICHY_MODE_SUBAGENT=1` では exit 3 で拒否する。
 
 ## 子起動時のエフォート
 
@@ -368,3 +377,9 @@ v1 では検出しない。終了コードも子の再起動も変えない。sl
 - 対話で queue（`.pistack/runs/<id>/queue`）を作る `ichy-autonomous` は3ホストすべてに配布され、どのホストからでも queue を作れる。
 - 無人ループのランナー `bin/ichy-durable`（`~/.local/bin/ichy-durable`）は、queue が無い対話の起動（`pi "/skill:ichy-autonomous"`）も、queue の各タスクの実行（`pi -p --no-skills --skill <repo>/skills/ichy-mode "<プロンプト>"`）も、常に `pi` を起動する。Cursor や Claude Code の CLI は起動しない。
 - `dispatch.sh` は、`ICHY_USAGE_LIMIT_LOG` が空でなく、`dispatch: usage limit` を出すときだけ、そのファイルに `<epoch>` TAB `<role>` TAB `<provider。空なら ->` TAB `<terminal|subscription_rate>` を追記する。書き込めないときは stderr に警告だけ出して終了コード 5 を保つ。`ICHY_USAGE_LIMIT_LOG` が未設定または空のときの出力と終了コードは変えず、起動する子プロセスには引き継がない。
+- `ichy-durable --on-question park` は、質問などで止まったタスクの変更を `skills/ichy-autonomous/scripts/park-worktree.sh` で1つの stash entry に退避し、作業ツリーが綺麗なことを確かめてから次のタスクへ進む。entry のメッセージは `ichy-durable-parked:<run_id>/<nn> <slug>`（`<nn>` は queue の行番号）で、これが唯一の記録である。`.pistack/sessions`、`.pistack/claims`、`.pistack/runs` と、無視されたファイルは退避しない。次の起動では、そのタスクの最初の試行の前に戻し、成功した entry だけを消す。
+- 次のときは park せず、`stopped`・exit 1 で全体を止める: git の作業ツリーでない、タスクを始める時点で変更があった、HEAD が origin の既定ブランチの外へ動いた、ブランチが変わった、rebase・merge・cherry-pick の途中、上の3つのディレクトリにステージ済みの変更がある、退避に失敗したか退避しても変更が残る、残プロセスを走査できない（`/proc` の無い macOS で、`pi` を起動したあと）。完了のコミットを確認できない停止と再開回数の超過も park しない。
+- park したタスクより後のフェーズは、ASK の `- フェーズ:` の行と題名の一覧から判断して始めず、`pending` のまま残す。park か保留が残れば exit 8 で終わる。
+- `--payg-after HH:MM` は、その時刻を過ぎて始める試行から `wait` を `payg` に切り替える。利用上限の待機はこの時刻で打ち切り、7 日枠に達していても止めずに待つ。
+- 結果は `.pistack/runs/<id>/summary.txt` に書く。起動ごとに上書きし、過去の経過は `runner.log` に残る。
+- usage API のトークンは、macOS では Keychain（`security find-generic-password -s "Claude Code-credentials" -w`、10秒まで）、`~/.claude/.credentials.json` の順に読む。ほかの OS ではファイルだけを読む。どちらも読めなければ、リセット時刻が分からないものとして1800秒待つ。

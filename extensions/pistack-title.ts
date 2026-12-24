@@ -13,9 +13,9 @@
  *   ? π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
  *                                     （質問待ち。質問で終わったターンと、拡張のダイアログの表示中）
  *   ▶ π - pistack · ichy-execute cursor/grok-4.7@500k high
- *                                     （自律走行中。ichy-mode の子の実行中と、子と子の間に親が動いている間）
+ *                                     （自律走行中。ichy-mode の子の実行中と、子と子の間や自分でやるステップで親が動いている間）
  *
- * 自律走行は、子の状態ファイルを run 中に見つけてから、run が落ち着くまでである。
+ * 自律走行は、子の状態ファイルか、自分でやるステップの開始の合図（`self-step-start.sh` の実行）を run 中に見つけてから、run が落ち着くまでである。
  *
  * 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。次のどちらかで
  * 「実行中」とみなす。
@@ -250,6 +250,21 @@ function isUnderSkillsDir(skillsDir: string, file: string): boolean {
   return rel !== "" && !rel.startsWith("..") && !path.isAbsolute(rel);
 }
 
+/** PdM が自分でやるステップの開始の合図。hooks/pistack-title.mjs と同じ内容に保つ。 */
+const SELF_STEP_COMMAND =
+  /^\s*(?:(?:(?:\/usr)?\/bin\/)?bash[ \t]+)?(?:"([^"$`\\]+)"|'([^']+)'|([^\s"'$`\\;&|<>()]+))\s*$/;
+
+/**
+ * シェルのコマンドが、合図のスクリプトの実行そのものか。
+ * パスを含むだけのコマンド、引数付き、ほかのコマンドとの連結は合図としない。
+ */
+function isSelfStepStart(command: unknown, cwd: string, skillsDir: string): boolean {
+  const match = typeof command === "string" ? SELF_STEP_COMMAND.exec(command) : null;
+  const target = match && (match[1] ?? match[2] ?? match[3]);
+  if (!target || path.basename(target) !== "self-step-start.sh") return false;
+  return realpathOrNull(path.resolve(cwd, target)) === path.join(skillsDir, "ichy-mode", "scripts", "self-step-start.sh");
+}
+
 function repoRoot(): string | null {
   try {
     const file = fs.realpathSync(fileURLToPath(import.meta.url));
@@ -417,7 +432,7 @@ export default function (pi: ExtensionAPI) {
   let active: string | null = null;
   // agent_start から agent_settled まで真。
   let agentRunning = false;
-  // run 中に子を見つけてから agent_settled まで真。agent_start は再試行でも来るので、そこでは消さない。
+  // run 中に子か、自分でやるステップの開始の合図を見つけてから agent_settled まで真。agent_start は再試行でも来るので、そこでは消さない。
   let autonomous = false;
   // 最後に中断した時刻（epoch ミリ秒）。中断では dispatch.sh が SIGKILL され、状態ファイルが残る。
   // これ以前に書かれたファイルは、次の run の子とは扱わない。
@@ -622,6 +637,16 @@ export default function (pi: ExtensionAPI) {
         return;
       }
     }
+  });
+
+  // 自分でやるステップは子の状態ファイルを作らないので、合図のコマンドの実行だけを見る。
+  pi.on("tool_execution_start", async (event, ctx) => {
+    remember(ctx);
+    if (!agentRunning || autonomous || event.toolName !== "bash") return;
+    const args = event.args as { command?: unknown } | undefined;
+    if (!isSelfStepStart(args?.command, ctx.cwd, skillsDir)) return;
+    autonomous = true;
+    apply(ctx);
   });
 
   // 予約した /skill: を、run が始まった時点で反映する。

@@ -94,8 +94,8 @@ The mark at the front of the terminal title tells you the current state and whet
 
 | Mark | State | What to do |
 | --- | --- | --- |
-| `●` | Running. You are settling details with the PdM or having a normal conversation, and no child has started yet | Stay close. A question may follow |
-| `▶` | Running on its own. From the start of the first child until it finishes or stops with a question | You can step away. Come back when it changes to `?` or `✓` |
+| `●` | Running. You are settling details with the PdM or having a normal conversation, and it is not running on its own yet | Stay close. A question may follow |
+| `▶` | Running on its own. From the start of the first child, or of a step the PdM does itself, until it finishes or stops with a question | You can step away. Come back when it changes to `?` or `✓` |
 | `?` | Stopped, waiting for your answer or action (a question, a permission prompt, a dialog, or an API error in Claude Code) | Open the screen and answer or act |
 | `✓` | Finished | Check the result and send the next request |
 
@@ -111,7 +111,7 @@ A title without a mark means that no pistack skill has run yet. Some hosts canno
 ✓ π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # finished (skill name and model are kept)
 ? π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # waiting for you (the run ended with a question, or an extension dialog is open)
 ▶ π - pistack · ichy-execute cursor/grok-4.7@500k high  # on its own: a child of ichy-mode is running (the overlay takes priority)
-▶ π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # on its own: the parent is working between children
+▶ π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # on its own: the parent is working between children or on a step it does itself
 ```
 
 - Only skills loaded from `skills/` in this repository are covered. Sessions where the skill is not linked show nothing
@@ -134,7 +134,9 @@ On all three hosts the leading mark is the first of these that applies.
 4. The last turn ended with a question or, in Claude Code, an API error: `?`
 5. Otherwise: `✓`
 
-Running on its own starts when a pistack child starts, and ends when the turn finishes, ends with a question or an API error, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts.
+Running on its own starts when a pistack child starts or when the PdM signals the start of a step it does itself, and ends when the turn finishes, ends with a question or an API error, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts or the signal is run.
+
+The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` runs before a step it does itself. The hook and the extension detect only a command that runs this script alone (`bash <absolute path>`). A command that merely contains the path, one chained with other commands, or one run inside a subagent does not switch the mark to `▶`. The script itself changes nothing.
 
 | Host | Turn that ended with a question | Permission prompt | Question dialog |
 | --- | --- | --- | --- |
@@ -144,7 +146,7 @@ Running on its own starts when a pistack child starts, and ends when the turn fi
 
 - Whether a turn ended with a question is an approximation from the last sentences of the final response (a question mark, "reply with a number", and similar). A question can show `✓`, and a report can show `?`. Unclear forms lean toward `?`. If the text is not available, the mark is `✓`
 - While background children remain, the running mark (`▶` when running on its own, otherwise `●`) stays even if the turn ended with a question (the session resumes by itself when they finish). If only shells such as a dev server are left, a turn that ended with a question shows `?` and one that ended with a report keeps the running mark
-- When Claude Code resumes by itself, `▶` continues. An automatic resume is recognized by the start of the input (`<task-notification>` or `<agent-message>`). If you send input yourself while no background child is running, the mark is `●` until the next child starts
+- When Claude Code resumes by itself, `▶` continues. An automatic resume is recognized by the start of the input (`<task-notification>` or `<agent-message>`). If you send input yourself while no background child is running, the mark is `●` until the next child starts or the signal is run
 - If a background child is still running after an interrupt or an API error, its title shows `●` (`?` if that child is waiting for a permission prompt or similar). After an API error, the mark becomes `?` when the child finishes
 - Pi checks for children every 50 ms. A child that fails right after it starts can be missed, and the mark stays `●`
 - Claude Code has no hook for the moment you allow a tool. After you allow a long command, `?` stays until it finishes. When another hook allows the tool automatically, `?` also shows until the tool finishes
@@ -164,7 +166,7 @@ Running on its own starts when a pistack child starts, and ends when the turn fi
 ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # finished (after Stop)
 ? CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # waiting for you (the turn ended with a question or an API error, or a permission prompt or dialog is open)
 ▶ CC - pistack · ichy-execute sonnet                         # on its own: an ichy-mode child (Agent) is running
-▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # on its own: the parent is working between children
+▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # on its own: the parent is working between children or on a step it does itself
 ● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
 ```
 
@@ -197,6 +199,13 @@ Records questions and answers in an ASK file. It does not implement, review, or 
 ### ichy-autonomous
 
 Completes the early gate interactively across multiple requests and unfinished items, writes `.pistack/runs/<id>/queue`, and exits. It starts neither workers nor implementation and releases every acquired claim before returning. `ichy-durable` then executes the queued tasks unattended, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits (running `ichy-durable` in a terminal with no queue opens this interactive session first). In Pi use `/skill:ichy-autonomous`, in Cursor `/ichy-autonomous`, and in Claude Code `/skill-ichy-autonomous`.
+
+Operating options of `ichy-durable` (see `ichy-durable --help` for all of them):
+
+- `--on-question stop|park`: what to do when a task stops for a question or a similar reason. The default, `stop`, ends the whole run (exit 1). `park` moves the uncommitted changes of that task into `git stash` and goes on with the next task; if a parked task, or a later phase that waits for one, remains at the end, the run ends with exit 8. The next run of the same queue puts the changes back before that task starts.
+- Even with `park`, the whole run ends with exit 1 when the changes cannot be attributed to the task or the work tree cannot be made clean (for example, there were changes before the task started, the task made a commit, or the branch changed). macOS has no `/proc`, so leftover processes cannot be checked; there, `park` is not possible once `pi` has run for the task, and the run ends with exit 1.
+- `--payg-after HH:MM`: wait on the subscription limits only until that time, then use pay-as-you-go models as well. The time must be before `--deadline`. It cannot be combined with `--mode payg`.
+- The result is written to `.pistack/runs/<id>/summary.txt`: the state of each task, why it stopped, its last output (the question), where its changes are stashed, and how to continue.
 
 [skills/ichy-autonomous/SKILL.md](skills/ichy-autonomous/SKILL.md)
 

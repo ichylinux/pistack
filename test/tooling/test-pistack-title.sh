@@ -1384,6 +1384,47 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   }
 }
 
+// 自分でやるステップの開始の合図: run 中の bash の実行だけで ▶ になり、run が落ち着くと終わる
+{
+  const { ctx, titles } = makeCtx();
+  const h = makeExt();
+  const parent = `${BASE} · ichy-mode`;
+  const script = path.join(repo, "skills/ichy-mode/scripts/self-step-start.sh");
+  const run = (command, toolName = "bash") =>
+    h.tool_execution_start({ type: "tool_execution_start", toolCallId: "t", toolName, args: { command } }, ctx);
+  await loaded(h, ctx, [MODE]);
+  await run(`bash ${script}`);
+  await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+  await h.agent_start({}, ctx);
+  eq(titles.at(-1), runningTitle(parent), "the signal outside a run is ignored");
+  for (const command of [
+    `cat ${script}`, `grep -n x ${script}`, `echo bash ${script}`, `bash -n ${script}`, `bash ${script} x`,
+    `bash ${script} && ls`, `ls; bash ${script}`, `bash ${script} > x`, `ls\nbash ${script}`, "bash self-step-start.sh", "", undefined,
+  ]) {
+    await run(command);
+    eq(titles.at(-1), runningTitle(parent), `not a signal: ${command}`);
+  }
+  await run(`bash ${script}`, "write");
+  eq(titles.at(-1), runningTitle(parent), "another tool is not a signal");
+  await h.tool_execution_start({ type: "tool_execution_start", toolCallId: "t", toolName: "bash" }, ctx);
+  eq(titles.at(-1), runningTitle(parent), "a call without args is not a signal");
+  for (const command of [`bash ${script}`, script, `bash "${script}"`, `bash '${script}'`]) {
+    await run(command);
+    eq(titles.at(-1), autonomousTitle(parent), `the signal starts the autonomous run: ${command}`);
+    const count = titles.length;
+    await run(command);
+    eq(titles.length, count, "a repeated signal changes nothing");
+    await h.ui_prompt_start({}, ctx);
+    eq(titles.at(-1), `? ${parent}`, "a dialog during the step wins");
+    await h.ui_prompt_end({}, ctx);
+    eq(titles.at(-1), autonomousTitle(parent), "the mark returns after the dialog");
+    await h.agent_settled({}, ctx);
+    eq(titles.at(-1), waitingTitle(parent), "the step finishes");
+    await h.agent_start({}, ctx);
+    eq(titles.at(-1), runningTitle(parent), "the run after the step starts with the running mark");
+  }
+}
+
 // 33. active が無いまま overlay が出て消えると、記号なしの base に戻る
 {
   const { ctx, titles } = makeCtx();
