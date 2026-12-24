@@ -54,7 +54,7 @@
 | セッション削除 | [ADR-005](cleanup.md#adr-005-retro-の新しさは見ない) | RETRO の新しさは見ない | accepted | cleanup.md |
 | セッション削除 | [ADR-006](cleanup.md#adr-006-session_date-は-spec--review-の最古日付。ask-だけのセッションは最古の-ask-日付) | session_date は SPEC / REVIEW の最古日付。ASK だけのセッションは最古の ASK 日付 | accepted | cleanup.md |
 | セッション削除 | [ADR-007](cleanup.md#adr-007-retro-ゲートは削除理由が決まる最後の分岐に置き、既存の-keep-理由を優先する) | RETRO ゲートは削除理由が決まる最後の分岐に置き、既存の KEEP 理由を優先する | accepted | cleanup.md |
-| セッション削除 | [ADR-009](cleanup.md#adr-009-削除判定に-git-追跡を使わない) | 削除判定に git 追跡を使わない | accepted | cleanup.md |
+| セッション削除 | [ADR-009](cleanup.md#adr-009-削除判定に-git-追跡を使わない) | 削除判定に git 追跡を使わない | superseded | cleanup.md |
 | セッション削除 | [ADR-010](cleanup.md#adr-010---allow-tracked-はオプションごと削除し、6-skill-の保存先の一文を揃える) | --allow-tracked はオプションごと削除し、6 SKILL の保存先の一文を揃える | accepted | cleanup.md |
 | セッション削除 | [ADR-011](cleanup.md#adr-011-cleanup-は---apply-で消した追跡ファイルの削除だけを自分で1コミットにする) | cleanup は --apply で消した追跡ファイルの削除だけを自分で1コミットにする | accepted | cleanup.md |
 | セッション削除 | [ADR-012](cleanup.md#adr-012-削除コミットは-pathspec-限定の-git-commit----path-で行い、add--a--commit--a--git-rm-を使わない) | 削除コミットは pathspec 限定の git commit -- <path> で行い、add -A / commit -a / git rm を使わない | accepted | cleanup.md |
@@ -62,9 +62,12 @@
 | セッション削除 | [ADR-014](cleanup.md#adr-014-コミット失敗時は削除を戻さず、stderr-1行と-exit-1-で知らせる。フックと署名は上書きしない) | コミット失敗時は削除を戻さず、stderr 1行と exit 1 で知らせる。フックと署名は上書きしない | accepted | cleanup.md |
 | セッション削除 | [ADR-015](cleanup.md#adr-015-spec--review-があるセッションでも、同じ-slug-の-ask-が1件でも-done-でなければ-cleanup-はセッション全体を残す) | SPEC / REVIEW があるセッションでも、同じ slug の ASK が1件でも `done` でなければ cleanup はセッション全体を残す | accepted | cleanup.md |
 | セッション削除 | [ADR-016](cleanup.md#adr-016-cleanup-に、ディレクトリ実行の対象を-slug-で絞る---slug-slug（繰り返し可）を足す) | cleanup に、ディレクトリ実行の対象を slug で絞る `--slug <slug>`（繰り返し可）を足す | accepted | cleanup.md |
-| セッション削除 | [ADR-017](cleanup.md#adr-017-abandoned-の-ask-を持つセッションも消さず、解除手段を-cleanup-の-skillmd-に書く) | `abandoned` の ASK を持つセッションも消さず、解除手段を cleanup の SKILL.md に書く | accepted | cleanup.md |
+| セッション削除 | [ADR-017](cleanup.md#adr-017-abandoned-の-ask-を持つセッションも消さず、解除手段を-cleanup-の-skillmd-に書く) | `abandoned` の ASK を持つセッションも消さず、解除手段を cleanup の SKILL.md に書く | superseded | cleanup.md |
 | セッション削除 | [ADR-018](cleanup.md#adr-018-引用として読むのはラベルつき項目の「変更ファイル」「触ったファイル」とラベルの無い行に限り、ラベルは空白と注記を許す) | 引用として読むのはラベルつき項目の「変更ファイル」「触ったファイル」とラベルの無い行に限り、ラベルは空白と注記を許す | accepted | cleanup.md |
 | セッション削除 | [ADR-019](cleanup.md#adr-019-retro-の開始日がずれているときは-no-retro-と分けて残し、cleanup-は-retro-を書き換えない) | RETRO の開始日がずれているときは `no RETRO` と分けて残し、cleanup は RETRO を書き換えない | accepted | cleanup.md |
+| セッション削除 | [ADR-020](cleanup.md#adr-020-done-でない-ask-を持つ-slug-は残し、spec-も-review-も無い取りやめた-ask-だけは-retro-なしで消す) | `done` でない ASK を持つ slug は残し、SPEC も REVIEW も無い取りやめた ASK だけは RETRO なしで消す | accepted | cleanup.md |
+| セッション削除 | [ADR-021](cleanup.md#adr-021-削除判定に-git-追跡を使わない。ただし取りやめた-ask-は-head-と一致するときだけ消す) | 削除判定に git 追跡を使わない。ただし取りやめた ASK は HEAD と一致するときだけ消す | accepted | cleanup.md |
+| セッション削除 | [ADR-022](cleanup.md#adr-022-依頼なしの一覧の-解決済みを掃除して-は、cleanup-のドライランの出力で出すかどうかを決める) | 依頼なしの一覧の `解決済みを掃除して` は、cleanup のドライランの出力で出すかどうかを決める | accepted | cleanup.md |
 | README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-statediagram-v2-のサブエージェント遷移を1枚にする) | セッションの流れは stateDiagram-v2 のサブエージェント遷移を1枚にする | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |

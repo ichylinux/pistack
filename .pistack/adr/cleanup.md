@@ -78,7 +78,8 @@ slug: "cleanup"
 ## ADR-009 削除判定に git 追跡を使わない
 
 - id: ADR-009
-- status: accepted
+- status: superseded
+- superseded-by: ADR-021
 - source: cleanupはgit管理下を気にしない D-001
 - 背景: 自宅とオフィスの移動で WIP をコミットすることがあり、コミット済みの解決済みセッションが `tracked by git` で残っていた。
 - 決定: git 管理下の SPEC / REVIEW / ASK も、他の削除条件を満たせばフラグなしの `--apply` で削除する。追跡の有無を理由に KEEP しない。削除は `rm` のみ。判定に git を呼ばない。
@@ -162,7 +163,8 @@ slug: "cleanup"
 ## ADR-017 `abandoned` の ASK を持つセッションも消さず、解除手段を cleanup の SKILL.md に書く
 
 - id: ADR-017
-- status: accepted
+- status: superseded
+- superseded-by: ADR-020
 - source: 振り返りの自動クリーンアップ D-006
 - 背景: 序盤ゲートを打ち切ると ASK は `abandoned` になり、同じタイトルで依頼し直すと新しい ASK でそのまま SPEC / REVIEW まで進む。そのセッションは D-003 でどの cleanup でも消えず、タスクメモにも未完了セッションにも出なかった。`finalize-ask.sh --status done` は未回答があると拒否する。
 - 決定: 削除しない振る舞いは変えない。`abandoned` / `in-progress` / status なしはどれも done ではないこと、解除は `finalize-ask.sh <ask> --status in-progress` で開き直して回答を終えるか、人が ASK を整理することを書く。
@@ -187,4 +189,34 @@ slug: "cleanup"
 - 決定: RETRO の記録日 d が S < d ≤ E（S は SPEC / REVIEW の最古の日付、E は最大の日付）のときだけ、`RETRO date mismatch` で残し、直すコマンドを `fix:` の行で示す。d < S と d > E は `no RETRO` のままにする。この理由の slug は振り返りの対象にしない。
 - 理由: cleanup は他のスキルの成果物を書き換えず、不可逆な削除の前に人へ返すとユーザが決めた。照合を緩めると、未蒸留の後続セッションを消しうる。
 - 影響: ADR-003 の KEEP 理由のうち、この範囲だけが変わる。既存の KEEP 理由の優先順位は変わらない。ずれた RETRO は、振り返りのやり直しではなく修正の手順で扱う。
+
+## ADR-020 `done` でない ASK を持つ slug は残し、SPEC も REVIEW も無い取りやめた ASK だけは RETRO なしで消す
+
+- id: ADR-020
+- status: accepted
+- source: 取りやめた-ask-を掃除の対象にする D-001
+- 背景: `abandoned` の ASK は cleanup のどの実行でも消えず、タスクメモにも出なかった。別の作業と一緒に直したために取りやめた ASK が残り、ユーザが状況を確認して手で消すことになった。
+- 決定: SPEC も REVIEW も無く、ASK がすべて `done` か `abandoned` で、`abandoned` が1件以上ある slug は、RETRO なしで削除する。行うのは `--slug` も明示パスも無いディレクトリ実行だけである。SPEC か REVIEW がある slug、フェーズの ASK がある slug、`in-progress` か `ready` が混ざる slug はこれまでどおり残し、KEEP の行に理由を出す。他の実行が claim を保持する slug は SKIP する。
+- 理由: 気づかれないまま残り続けるファイルを、人が見つけて確認する手間を無くすため（ユーザの要望と承認）。
+- 影響: 自動の cleanup（明示パスまたは `--slug`）は取りやめた ASK を消さない。RETRO の無いセッションを消さない規範（ADR-003）と、ASK が `done` でなければ残す規範（ADR-015）は、この種類の slug 以外では変わらない。`--porcelain` の列と、`DELETE` の理由が空である契約は変わらない。
+
+## ADR-021 削除判定に git 追跡を使わない。ただし取りやめた ASK は HEAD と一致するときだけ消す
+
+- id: ADR-021
+- status: accepted
+- source: 取りやめた-ask-を掃除の対象にする D-002
+- 背景: 取りやめた ASK は RETRO を作らずに消すので、内容が RETRO に残らない。ほかのセッションでは、追跡の有無が削除を止めると依頼どおり掃除できないので、判定に git を使っていなかった。
+- 決定: 取りやめた ASK だけの slug は、HEAD に無い、または未コミットの変更がある ASK が1件でもあれば、理由を出して残す。リポジトリ外と無視ファイルも同じ。判定は `git status` に加えて HEAD の blob との比較でも行い、`rm` の直前に slug 単位で見直す。ほかの種類のセッションは、これまでどおり追跡の有無を理由に残さず、判定に git を使わない。
+- 理由: コミットされていない内容は、消すと git から戻せない。`git status` だけでは、assume-unchanged で隠れた変更を見落とす。
+- 影響: コミットされていない取りやめた ASK は残り続け、依頼なしの一覧には出ない。見直しから `rm` までのごく短い間の書き換えは防げない。`--apply` では、先に出た `DELETE` の行の後に、同じ slug の `KEEP` / `SKIP` の行が出ることがある。
+
+## ADR-022 依頼なしの一覧の `解決済みを掃除して` は、cleanup のドライランの出力で出すかどうかを決める
+
+- id: ADR-022
+- status: accepted
+- source: 取りやめた-ask-を掃除の対象にする D-004
+- 背景: 消せる取りやめた ASK があることを、ユーザが一覧から知る手段が無かった。
+- 決定: `request-menu.sh` は cleanup のドライランを読み、取りやめた ASK の `DELETE` の行があるときだけ、一覧の最後に1行足す。`resolve` は `kind=cleanup` を返す。専用のフラグや一覧スクリプトは足さない。
+- 理由: 既存の出力で足り、削除の条件を二重に持たずに済む。
+- 影響: ドライランの行の書式（`DELETE [ASK][abandoned ]`）を変えるときは、`request-menu.sh` も合わせて直す。
 

@@ -119,7 +119,7 @@ for fixed in '`続き`' '`実装して`' '`仕様だけ先に`'; do
 done
 lacks_text "$choices" '`implement`' 'kind の語彙'
 lacks_text "$choices" '`spec-only`' 'kind の語彙'
-has_text "$choices" '（kind は `ask` / `resume` / `session` / `handoff` / `other-request` / `wait` / `retro` / `adr`）' 'kind の語彙'
+has_text "$choices" '（kind は `ask` / `resume` / `session` / `handoff` / `other-request` / `wait` / `retro` / `adr` / `cleanup`）' 'kind の語彙'
 has_text "$choices" '`list-retros.sh` を引数なしで実行し' 'list-retros.sh の呼び出し'
 has_text "$choices" 'セッション行を選んだときの依頼は、題名の無い `続き` である。' 'resume の答え'
 has_text "$choices" '番号以外の自由記述は、`resume` では依頼である（slug やパスに一致しても行を選ばない）。' 'resume の自由記述'
@@ -147,7 +147,7 @@ lacks_item "$noopen_row" '[0-9]\. `' 'no-open-session row'
 has_text "$noopen_row" 'タスクメモ（ASK の行）が1件以上あるとき、その行を先頭に番号付きで出す。' 'no-open-session row'
 has_text "$noopen_row" '振り返り対象が1件以上あるとき、ASK の行の次の番号に `振り返り` を足す。' 'no-open-session row'
 has_text "$noopen_row" '残っている RETRO が1件以上あるとき、末尾（`振り返り` があればその次）に `ADRにまとめる` を足す。' 'no-open-session row'
-has_text "$noopen_row" 'タスクメモも振り返り対象も残っている RETRO も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' 'no-open-session row'
+has_text "$noopen_row" 'タスクメモも振り返り対象も残っている RETRO も消せる取りやめた ASK も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' 'no-open-session row'
 has_text "$choices" '一覧の出し分けには使わない。' '未コミット判定'
 
 # 振り返りは対象が1件以上のときだけ、各一覧の末尾の次の番号
@@ -245,7 +245,7 @@ has_text "$steps" '`振り返り` は、一覧にあるときはその番号で�
 has_text "$steps" '`ADRにまとめる` は、一覧にあるときはその番号で受け、自由記述が `ADRにまとめる` のときもその依頼として受ける。' '手順1 ADRにまとめる'
 has_text "$steps" '`レビューして` 単独と `cleanup` と `振り返り` では序盤ゲートを走らせず、タスクに `判断:` の行を書かない。' '手順1'
 has_text "$steps" '`ADRにまとめる` も序盤ゲートを走らせない（子を起動しない）。' '手順1 ADRにまとめる ゲート'
-has_text "$steps" '`no open session` で、タスクメモも振り返り対象も残っている RETRO も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' '手順1 0件'
+has_text "$steps" '`no open session` で、タスクメモも振り返り対象も残っている RETRO も消せる取りやめた ASK も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' '手順1 0件'
 
 # AC-004 [unit]: 一覧の ADRにまとめる と、choose / busy / ADR 節のインライン実行契約が揃っていること
 adr_sec="$(section "$skill" '## ADR')"
@@ -339,5 +339,15 @@ choose_both_expected="$(printf '%s\n%s' '3. `振り返り`' '4. `ADRにまとめ
 [[ "$(nofence 10)" == "$choose_both_expected" ]] || fail "振り返り＋ADRにまとめる の末尾例が違う: $(nofence 10)"
 adr_only_expected="$(printf '%s\n%s' '依頼が指定されていません。番号で答えてください（自由記述も可）。' '1. `ADRにまとめる`')"
 [[ "$(nofence 11)" == "$adr_only_expected" ]] || fail "no open session の例（ADRにまとめる のみ）が違う: $(nofence 11)"
+
+# --- 消せる取りやめた ASK があるときだけ、全状態の最後に 解決済みを掃除して を足す ---
+[[ "$(nofence 12)" == '2. `解決済みを掃除して`' ]] || fail "解決済みを掃除して の末尾例が違う: $(nofence 12)"
+has_text "$choices" '1件以上あるときだけ、全状態の一覧の最後（`ADRにまとめる` があればその次の番号）に `解決済みを掃除して` を足す。' '解決済みを掃除して 追加条件'
+has_text "$choices" '確認の前に `cleanup --apply` を起動しない。' '解決済みを掃除して 確認'
+cleanup_pointer='`解決済みを掃除して` も同じである。'
+require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 解決済みを掃除して' '`解決済みを掃除して` を選んだときは、どの状態でも、序盤ゲートを始めず、claim も取得せず、PdM がドライランし、ユーザの確認のあとに `cleanup --apply` の子を起動する。'
+require_same_line "$pick_sec" 'choose` は止まる' '未完了セッション choose 解決済みを掃除して' "$cleanup_pointer"
+require_same_line "$pick_sec" '子を起動しない。序盤ゲートを始めない。未コミットの変更には進まない。' '未完了セッション busy 解決済みを掃除して' "$cleanup_pointer"
+has_text "$pick_sec" '`解決済みを掃除して` でも取得しない。' '未完了セッション claim 解決済みを掃除して'
 
 echo "test-numbered-choices: OK"

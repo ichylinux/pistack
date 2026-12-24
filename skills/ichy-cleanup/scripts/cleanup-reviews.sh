@@ -25,8 +25,19 @@
 # --slug <slug>（繰り返し可）は、ディレクトリ実行の対象をその slug だけに絞る。
 # 指定外の slug のファイルは出力にも出さない。明示パスとは併用できない。
 # SPEC / REVIEW が1件も無い slug（ASK だけ）も、すべての ASK が done ならセッションとして
-# 扱う。開始日は最古の ASK ファイル名日付になる。done でない ASK が1件でもあれば残す。
+# 扱う。開始日は最古の ASK ファイル名日付になる。done でない ASK が1件でもあれば残す
+# （次の「取りやめた ASK」だけが例外）。
 # ready（ヒアリングを終え、実装を待つ ASK）も done ではない。ready の ASK だけの slug は残す。
+# 取りやめた ASK（status: abandoned）: ASK だけの slug で、すべての ASK が done か abandoned、
+# abandoned が1件以上あるときは、RETRO が無くても削除する（決定を実装していないため）。
+# --slug も明示パスも無いディレクトリ実行だけで行う。セッション完了や振り返りの自動の cleanup は
+# --slug か明示パスを使うので、取りやめた ASK を消さない。次のどれかなら slug ごと残す。
+#   - フェーズの ASK（## 前提 に「- フェーズ:」の行）が1件でもある。ichy-mode が
+#     前のフェーズの完了をファイルの有無で判断し、abandoned の ASK を開き直して使うため。
+#   - git の HEAD に無い、または HEAD から未コミットの変更がある ASK が1件でもある
+#     （消すと内容を戻せない）。リポジトリ外と無視ファイルも同じ。
+#   --apply では、rm の直前に slug 単位で同じ条件と claim をもう一度確かめる。判定の後に
+#   変わった slug は丸ごと残し、先に出した DELETE の行の後に KEEP（または SKIP）の行を出す。
 # セッション = 同じ slug の SPEC / REVIEW / ASK の集合。SPEC / REVIEW が無いときは、
 # すべての ASK が done なら ASK だけで 1 セッションになる。
 # 削除条件は「REVIEW が1件以上あり、その REVIEW がすべて解決済み」。
@@ -44,11 +55,11 @@
 # （NNN は 3 桁ゼロ詰めだが 1000 以上は 4 桁。日付は共有連番より優先しない）。
 # セッションに未解決の REVIEW が1件でも残れば、そのセッションの 001 以降はすべて残す。
 # superseded はセッションが解決済みなら既定で削除（--keep-superseded で SPEC / REVIEW とも残す）。
-# git 管理下かどうかは削除条件にしない（SPEC / ASK も同じ）。削除は rm。
+# git 管理下かどうかは削除条件にしない（SPEC / ASK も同じ。取りやめた ASK だけは上の条件で見る）。削除は rm。
 # --apply で削除に成功した追跡ファイルだけを、その後 1 コミットにまとめる。
 # メッセージは 1 行の chore(cleanup): 完了した ichy セッションを削除。
 # パスは git commit -- <pathspec> だけ。一括 add と commit -a は使わない。
-# ドライランでは git を呼ばない。toplevel が取れないときはコミットせず、エラーにもしない。
+# ドライランの git は、取りやめた ASK の判定の読み取りだけで、HEAD も index も動かさない。toplevel が取れないときはコミットせず、エラーにもしない。
 # コミット失敗時は削除を戻さず、stderr に cleanup-reviews: commit failed: を出して exit 1。
 # 明示パスに ASK を渡すと従来どおり `not a report name` で exit 1。
 # 上記を満たして削除してよいセッションでも、隣の retrospecives/ に
@@ -114,6 +125,10 @@ ARENA files (YYYY-MM-DD-<slug>-<NNN>-ARENA.md) follow the same rule when the slu
 --keep-latest / --keep-superseded do not keep ASK files.
 A session is kept whole while any ASK of its slug is not status: done
 (status: ready, an interview waiting for implementation, is not done).
+Exception: a slug with no SPEC and no REVIEW whose ASKs are all done or
+abandoned, at least one abandoned, is deleted without a RETRO, but only by a
+directory run without --slug. It is kept when any of its ASKs is a phase ASK,
+is not in git HEAD, or has uncommitted changes.
 A session is deleted only when ../retrospecives has a *-RETRO.md whose
 frontmatter slug matches and whose session_date, or the date of one of its
 `sessions` ids (<slug>/<date>/<NNN>), matches the session date. The session
@@ -473,6 +488,119 @@ session_retro_matches() { # <slug>
 
 retro_keep_reason="no RETRO for this session; run ichy-retrospective first"
 
+# SPEC / REVIEW のある slug を残す理由。list-retro-targets.sh が
+# `ASK not done (status=...)` の形を読むので、前後の形は変えない。
+ask_not_done_reason() { # <status>
+  if [[ "$1" == "abandoned" ]]; then
+    printf 'ASK not done (status=abandoned; the slug has a SPEC or REVIEW)'
+  else
+    printf 'ASK not done (status=%s)' "$1"
+  fi
+}
+
+# フェーズに分けた ASK か（## 前提 に「- フェーズ:」の行がある）。
+is_phase_ask() { # <file>
+  awk '
+    { sub(/\r$/, "") }
+    /^## / { in_sec = ($0 ~ /^## 前提[ \t]*$/); next }
+    in_sec && /^[ \t]*-[ \t]*フェーズ[ \t]*(:|：)/ { found = 1; exit }
+    END { exit(found ? 0 : 1) }
+  ' "$1"
+}
+
+# HEAD の内容から戻せない理由を出す。戻せるなら空。読み取りだけで、index も更新しない。
+not_restorable_reason() { # <file>
+  local phys root rel changes head_blob work_blob
+  phys="$(physical_path "$1")"
+  if ! root="$(git -C "${phys%/*}" rev-parse --show-toplevel 2>/dev/null)" ||
+    [[ "$phys" != "$root"/* ]]; then
+    printf 'not in a git repository'
+    return 0
+  fi
+  rel="${phys#"$root"/}"
+  if ! head_blob="$(git -C "$root" rev-parse --verify --quiet "HEAD:$rel" 2>/dev/null)"; then
+    printf 'not in git HEAD'
+    return 0
+  fi
+  # status は index だけの変更も見る。内容の比較は、status が隠す変更（assume-unchanged など）も見る。
+  if ! changes="$(GIT_OPTIONAL_LOCKS=0 git --literal-pathspecs -C "$root" status --porcelain -- "$rel" 2>/dev/null)" ||
+    [[ -n "$changes" ]] ||
+    ! work_blob="$(git -C "$root" hash-object -- "$rel" 2>/dev/null)" ||
+    [[ "$work_blob" != "$head_blob" ]]; then
+    printf 'uncommitted changes'
+  fi
+  return 0
+}
+
+# 取りやめた ASK の slug を残す理由を ABANDONED_REASON に入れる。消してよければ空。
+abandoned_gate() { # <slug>
+  local target="$1" j why
+  ABANDONED_REASON=""
+  j=0
+  while ((j < ${#ask_only_files[@]})); do
+    if [[ "${ask_only_file_slugs[j]}" == "$target" ]] && is_phase_ask "${ask_only_files[j]}"; then
+      ABANDONED_REASON="abandoned, but a phase ASK is kept (see ${ask_only_files[j]##*/})"
+      return 0
+    fi
+    j=$((j + 1))
+  done
+  j=0
+  while ((j < ${#ask_only_files[@]})); do
+    if [[ "${ask_only_file_slugs[j]}" == "$target" ]]; then
+      why="$(not_restorable_reason "${ask_only_files[j]}")"
+      if [[ -n "$why" ]]; then
+        ABANDONED_REASON="abandoned, but cannot be restored from git: $why (see ${ask_only_files[j]##*/})"
+        return 0
+      fi
+    fi
+    j=$((j + 1))
+  done
+}
+
+# rm の直前の再確認。判定の後に変わって消せなくなった理由を ABANDONED_REASON に入れる。
+# 消してよければ空。ファイルの集合は、判定時の一覧ではなく今のディレクトリから見る。
+abandoned_recheck() { # <slug>
+  local target="$1" j f base st now=0 known=0 has_abandoned=0
+  ABANDONED_REASON=""
+  for f in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md "$dir"/*-ASK.md; do
+    [[ -e "$f" || -L "$f" ]] || continue
+    base="${f##*/}"
+    [[ "$base" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]+-(SPEC|REVIEW|ASK)\.md$ ]] || continue
+    [[ "${BASH_REMATCH[1]}" == "$target" ]] || continue
+    if [[ "${BASH_REMATCH[2]}" != "ASK" ]]; then
+      ABANDONED_REASON="changed during cleanup: the slug has a SPEC or REVIEW (see $base)"
+      return 0
+    fi
+    now=$((now + 1))
+    st="$(report_status "$f" 2>/dev/null)" || st=""
+    if [[ "$st" == "abandoned" ]]; then
+      has_abandoned=1
+    elif [[ "$st" != "done" ]]; then
+      ABANDONED_REASON="changed during cleanup: ASK not done (status=${st:-unknown})"
+      return 0
+    fi
+  done
+  j=0
+  while ((j < ${#ask_only_files[@]})); do
+    if [[ "${ask_only_file_slugs[j]}" == "$target" ]]; then
+      known=$((known + 1))
+      if [[ ! -f "${ask_only_files[j]}" ]]; then
+        ABANDONED_REASON="changed during cleanup: ASK is gone (see ${ask_only_files[j]##*/})"
+        return 0
+      fi
+    fi
+    j=$((j + 1))
+  done
+  if ((now != known)); then
+    ABANDONED_REASON="changed during cleanup: ASK files were added"
+  elif ((has_abandoned == 0)); then
+    ABANDONED_REASON="changed during cleanup: no ASK is abandoned"
+  else
+    abandoned_gate "$target"
+    [[ -z "$ABANDONED_REASON" ]] || ABANDONED_REASON="changed during cleanup: $ABANDONED_REASON"
+  fi
+}
+
 # その slug の最大日付 E（SPEC / REVIEW。無ければ ASK）と、開始ファイル（開始日の最小 NNN）。
 # sets SLUG_END_DATE / SLUG_START_FILE
 slug_span() { # <slug> <start date>
@@ -603,6 +731,9 @@ session_block() { # <slug>
 }
 
 deletable=()
+# 取りやめた ASK の slug（1行1件）とファイル数。rm の直前に見直すので deletable とは分ける。
+abandoned_slugs=""
+abandoned_total=0
 printf '# dir: %s (%s)\n' "$dir" "$([[ $apply -eq 1 ]] && echo apply || echo dry-run)"
 
 i=0
@@ -647,7 +778,7 @@ while ((i < count)); do
     fi
   elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
     # 対話が未完了の ASK があるセッションは、履歴のフラグに関係なく丸ごと残す
-    reason="ASK not done (status=$SESSION_ASK_NOT_DONE)"
+    reason="$(ask_not_done_reason "$SESSION_ASK_NOT_DONE")"
   elif [[ "$st" == "superseded" ]] && ((keep_superseded)); then
     reason="superseded; kept by --keep-superseded"
   elif ((keep_latest)) && ((newest[i] == i)); then
@@ -696,7 +827,7 @@ while ((i < ${#asks[@]})); do
   elif [[ -n "$SESSION_PENDING" ]]; then
     reason="session has newer SPEC pending review (see ${SESSION_PENDING##*/})"
   elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
-    reason="ASK not done (status=$SESSION_ASK_NOT_DONE)"
+    reason="$(ask_not_done_reason "$SESSION_ASK_NOT_DONE")"
   else
     retro_gate "${ask_slugs[i]}"
     reason="$RETRO_REASON"
@@ -715,15 +846,19 @@ done
 
 # SPEC / REVIEW が1件も無い slug は、すべての ASK が done のときだけセッションとして扱う。
 # 開始日は最古の ASK ファイル名日付。RETRO の有無は通常セッションと同じゲートで見る。
+# 取りやめた ASK を含む slug は、--slug の無いディレクトリ実行に限り abandoned_gate で見る。
 if [[ -n "$ask_only_slugs" ]]; then
   while IFS= read -r ask_only_slug; do
     [[ -n "$ask_only_slug" ]] || continue
     reason=""
+    has_abandoned=0
     i=0
     while ((i < ${#ask_only_files[@]})); do
       if [[ "${ask_only_file_slugs[i]}" == "$ask_only_slug" ]]; then
         st="$(report_status "${ask_only_files[i]}")"
-        if [[ "$st" != "done" ]]; then
+        if [[ "$st" == "abandoned" ]] && ((dir_mode == 1 && slug_filter_set == 0)); then
+          has_abandoned=1
+        elif [[ "$st" != "done" ]]; then
           reason="ASK not done (status=${st:-unknown})"
           break
         fi
@@ -733,7 +868,10 @@ if [[ -n "$ask_only_slugs" ]]; then
     saved_mismatch_slugs="$mismatch_slugs"
     saved_mismatch_info="$mismatch_info"
     emitted=0
-    if [[ -z "$reason" ]]; then
+    if [[ -z "$reason" ]] && ((has_abandoned == 1)); then
+      abandoned_gate "$ask_only_slug"
+      reason="$ABANDONED_REASON"
+    elif [[ -z "$reason" ]]; then
       retro_gate "$ask_only_slug"
       reason="$RETRO_REASON"
     fi
@@ -750,11 +888,18 @@ if [[ -n "$ask_only_slugs" ]]; then
       fi
       emitted=1
       st="$(report_status "$a")"
+      if [[ -z "$reason" ]]; then
+        if ((has_abandoned == 1)); then
+          abandoned_total=$((abandoned_total + 1))
+          grep -qxF -- "$ask_only_slug" <<<"$abandoned_slugs" ||
+            abandoned_slugs="$abandoned_slugs$ask_only_slug"$'\n'
+        else
+          deletable+=("$a")
+        fi
+      fi
       if ((porcelain)); then
-        [[ -n "$reason" ]] || deletable+=("$a")
         porcelain_row "$([[ -z "$reason" ]] && echo DELETE || echo KEEP)" "$ask_only_slug" "$(kind_tag "$a")" "$a" "$reason"
       elif [[ -z "$reason" ]]; then
-        deletable+=("$a")
         printf 'DELETE [%s][%-10s] %s\n' "$(kind_tag "$a")" "$st" "$a"
       else
         printf 'KEEP   [%s][%-10s] %s  <- %s\n' "$(kind_tag "$a")" "${st:-unknown}" "$a" "$reason"
@@ -782,13 +927,14 @@ while IFS=$'\t' read -r m_slug m_retro m_start m_file; do
   echo "fix: $m_slug: RETRO start date $m_retro -> $m_start: bash $fix_script $m_abs"
 done <<<"$mismatch_info"
 
-if ((${#deletable[@]} == 0)); then
+delete_total=$((${#deletable[@]} + abandoned_total))
+if ((delete_total == 0)); then
   echo "nothing to delete ($file_total file(s) checked)"
   exit 0
 fi
 
 if ((apply == 0)); then
-  echo "dry run: ${#deletable[@]} file(s) would be deleted; re-run with --apply"
+  echo "dry run: $delete_total file(s) would be deleted; re-run with --apply"
   exit 0
 fi
 
@@ -800,28 +946,85 @@ else
   repo_root=""
 fi
 rels=()
-for f in "${deletable[@]}"; do
-  rel=""
-  if [[ -n "$repo_root" ]]; then
-    phys="$(physical_path "$f")"
-    case "$phys" in
-      "$repo_root"/*)
-        # index にだけあるファイルは削除をコミットできないので、HEAD にあるものだけを追跡済みとみなす。
-        if git -C "$repo_root" cat-file -e "HEAD:${phys#"$repo_root"/}" 2>/dev/null; then
-          rel="${phys#"$repo_root"/}"
-        fi
-        ;;
-    esac
-  fi
-  if rm -f -- "$f"; then
+
+# HEAD にある削除対象の、リポジトリ相対パスを REL に入れる（コミットの対象）。無ければ空。
+set_rel() { # <file>
+  local phys
+  REL=""
+  [[ -n "$repo_root" ]] || return 0
+  phys="$(physical_path "$1")"
+  case "$phys" in
+    "$repo_root"/*)
+      # index にだけあるファイルは削除をコミットできないので、HEAD にあるものだけを追跡済みとみなす。
+      if git -C "$repo_root" cat-file -e "HEAD:${phys#"$repo_root"/}" 2>/dev/null; then
+        REL="${phys#"$repo_root"/}"
+      fi
+      ;;
+  esac
+}
+
+delete_file() { # <file> <rel>
+  if rm -f -- "$1"; then
     deleted=$((deleted + 1))
-    if [[ -n "$rel" ]]; then
-      rels+=("$rel")
+    if [[ -n "$2" ]]; then
+      rels+=("$2")
     fi
   else
-    echo "failed to delete: $f" >&2
+    echo "failed to delete: $1" >&2
   fi
+}
+
+i=0
+while ((i < ${#deletable[@]})); do
+  set_rel "${deletable[i]}"
+  delete_file "${deletable[i]}" "$REL"
+  i=$((i + 1))
 done
+
+# 残すことになった行を出す。porcelain の行は、要約と違って元の stdout（fd 3）に出す。
+emit_late_row() { # <slug> <file> <reason>
+  if skip_if_held "$1" "$2"; then
+    return 0
+  fi
+  if ((porcelain)); then
+    porcelain_row KEEP "$1" ASK "$2" "$3"
+  else
+    printf 'KEEP   [ASK][%-10s] %s  <- %s\n' "$(report_status "$2" 2>/dev/null || true)" "$2" "$3"
+  fi
+}
+
+while IFS= read -r ab_slug; do
+  [[ -n "$ab_slug" ]] || continue
+  ab_files=()
+  ab_rels=()
+  i=0
+  while ((i < ${#ask_only_files[@]})); do
+    if [[ "${ask_only_file_slugs[i]}" == "$ab_slug" ]]; then
+      # 見直しと rm の間を空けないよう、コミット用のパスは先に求める。
+      set_rel "${ask_only_files[i]}"
+      ab_files+=("${ask_only_files[i]}")
+      ab_rels+=("$REL")
+    fi
+    i=$((i + 1))
+  done
+  abandoned_recheck "$ab_slug"
+  # claim は最後に見る。見直しの途中で始まった作業も拾うため。
+  claim_classify "$(claim_file_for_sessions "$dir" "$ab_slug")"
+  if [[ "$CLAIM_STATE" == "held" && -z "$ABANDONED_REASON" ]]; then
+    ABANDONED_REASON="changed during cleanup: claimed by $CLAIM_HOST:$CLAIM_OWNER"
+  fi
+  i=0
+  while ((i < ${#ab_files[@]})); do
+    if [[ -z "$ABANDONED_REASON" ]]; then
+      delete_file "${ab_files[i]}" "${ab_rels[i]}"
+    elif ((porcelain)); then
+      emit_late_row "$ab_slug" "${ab_files[i]}" "$ABANDONED_REASON" >&3
+    else
+      emit_late_row "$ab_slug" "${ab_files[i]}" "$ABANDONED_REASON"
+    fi
+    i=$((i + 1))
+  done
+done <<<"$abandoned_slugs"
 echo "deleted $deleted file(s); $((file_total - deleted)) left in $dir"
 if ((${#rels[@]} > 0)); then
   commit_msg='chore(cleanup): 完了した ichy セッションを削除'

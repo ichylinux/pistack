@@ -1718,13 +1718,189 @@ for args in "--apply" "--slug ab --apply"; do
   # shellcheck disable=SC2086
   out="$(cd "$d" && "$CR" $args)"
   assert_not_contains "$out" 'DELETE [' "an abandoned ASK keeps its session ($args)"
-  [[ "$(printf '%s\n' "$out" | grep -c 'ASK not done (status=abandoned)')" -eq 4 ]] ||
+  [[ "$(printf '%s\n' "$out" | grep -c 'ASK not done (status=abandoned; the slug has a SPEC or REVIEW)')" -eq 4 ]] ||
     fail "every file of the session names the abandoned ASK ($args)"
   assert_contains "$out" 'nothing to delete' "an abandoned ASK deletes nothing ($args)"
 done
 for f in 2025-01-01-ab-001-ASK.md 2025-01-01-ab-002-ASK.md 2025-01-01-ab-003-SPEC.md 2025-01-01-ab-004-REVIEW.md; do
   [[ -f "$d/.pistack/sessions/$f" ]] || fail "$f must survive while an ASK is abandoned"
 done
+
+# --- 取りやめた ASK だけの slug ---
+d="$tmpd/abandoned-only"
+s="$d/.pistack/sessions"
+mkdir -p "$s" "$d/.pistack/claims"
+git init -q "$d"
+gd() { git -C "$d" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+git -C "$d" config user.email t@t
+git -C "$d" config user.name t
+ab_ask() { # <slug> <NNN> <status> [前提の行]
+  printf '%s\n' '---' "title: \"$1\"" "status: $3" '---' '' '## 前提' '' "${4:-- 既知の事実: なし}" '' '## 質問と回答' >"$s/2025-01-01-$1-$2-ASK.md"
+}
+ab_ask gone 001 abandoned
+ab_ask mixed 001 done
+ab_ask mixed 002 abandoned
+ab_ask 'glob[a]*' 001 abandoned
+ab_ask phase 001 abandoned '- フェーズ: 2/3'
+ab_ask phase 002 done
+ab_ask phasedone 001 done '- フェーズ: 1/3'
+ab_ask phasedone 002 abandoned
+ab_ask open 001 abandoned
+ab_ask open 002 in-progress
+ab_ask waits 001 ready
+ab_ask waits 002 abandoned
+ab_ask onlydone 001 done
+ab_ask busy 001 abandoned
+ab_ask edited 001 abandoned
+ab_ask staged 001 abandoned
+ab_ask hidden 001 abandoned
+ab_ask ignored 001 abandoned
+ab_ask partnew 001 abandoned
+ab_ask specd 001 abandoned
+mk_spec "$d" specd 002 implemented
+printf '%s\n' '*-ignored-*' >"$d/.gitignore"
+gd add -A
+gd commit -qm init
+ab_ask untracked 001 abandoned
+ab_ask partnew 002 done
+ab_ask addonly 001 abandoned
+gd add -- "$s/2025-01-01-addonly-001-ASK.md"
+echo more >>"$s/2025-01-01-edited-001-ASK.md"
+cp "$s/2025-01-01-staged-001-ASK.md" "$tmpd/staged.orig"
+echo more >>"$s/2025-01-01-staged-001-ASK.md"
+gd add -- "$s/2025-01-01-staged-001-ASK.md"
+cp "$tmpd/staged.orig" "$s/2025-01-01-staged-001-ASK.md"
+gd update-index --assume-unchanged .pistack/sessions/2025-01-01-hidden-001-ASK.md
+echo more >>"$s/2025-01-01-hidden-001-ASK.md"
+printf 'host=other\nowner=o\npid=1\nstarted_at=1\nheartbeat_at=%s\nchild_running=1\n' "$(date +%s)" >"$d/.pistack/claims/busy.claim"
+
+keep_row() { # <output> <slug> <NNN> <reason>
+  grep -qxF "KEEP"$'\t'"$2"$'\t'"ASK"$'\t'"$s/2025-01-01-$2-$3-ASK.md"$'\t'"$4" <<<"$1" || fail "KEEP row for $2-$3: $4 ($1)"
+}
+git_state() { gd rev-parse HEAD; cksum <"$d/.git/index"; }
+state0="$(git_state)"
+out="$(cd "$d" && "$CR" --porcelain 2>/dev/null)"
+[[ "$(git_state)" == "$state0" ]] || fail "a dry run must not move HEAD or the index"
+got="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "DELETE" { n = split($4, p, "/"); print p[n] }' | sort)"
+want="$(printf '%s\n' '2025-01-01-glob[a]*-001-ASK.md' 2025-01-01-gone-001-ASK.md 2025-01-01-mixed-001-ASK.md 2025-01-01-mixed-002-ASK.md | sort)"
+[[ "$got" == "$want" ]] || fail "deletable abandoned ASKs: [$got]"
+keep_row "$out" phase 002 'abandoned, but a phase ASK is kept (see 2025-01-01-phase-001-ASK.md)'
+keep_row "$out" phasedone 002 'abandoned, but a phase ASK is kept (see 2025-01-01-phasedone-001-ASK.md)'
+keep_row "$out" open 001 'ASK not done (status=in-progress)'
+keep_row "$out" waits 002 'ASK not done (status=ready)'
+keep_row "$out" onlydone 001 'no RETRO for this session; run ichy-retrospective first'
+for x in untracked ignored addonly; do
+  keep_row "$out" "$x" 001 "abandoned, but cannot be restored from git: not in git HEAD (see 2025-01-01-$x-001-ASK.md)"
+done
+keep_row "$out" partnew 001 'abandoned, but cannot be restored from git: not in git HEAD (see 2025-01-01-partnew-002-ASK.md)'
+for x in edited staged hidden; do
+  keep_row "$out" "$x" 001 "abandoned, but cannot be restored from git: uncommitted changes (see 2025-01-01-$x-001-ASK.md)"
+done
+grep -q "^SKIP"$'\t'"busy"$'\t' <<<"$out" || fail "a held slug is skipped"
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" "DELETE [ASK][abandoned ] $s/2025-01-01-gone-001-ASK.md" "the text row request-menu.sh reads"
+assert_contains "$out" 'phase-001-ASK.md  <- abandoned, but a phase ASK is kept' "the text KEEP row has the reason"
+# 振り返りの対象には出ない
+out="$(cd "$d" && "$ROOT/skills/ichy-retrospective/scripts/list-retro-targets.sh")"
+assert_not_contains "$out" 'gone' "an abandoned ASK is not a retro target"
+
+# --slug と明示パス（自動の cleanup）は、取りやめた ASK を消さない
+out="$(cd "$d" && "$CR" --apply --slug gone --slug mixed)"
+[[ "$(grep -c 'KEEP .*ASK not done (status=abandoned)$' <<<"$out")" -eq 3 ]] || fail "--slug keeps abandoned ASKs ($out)"
+(cd "$d" && "$CR" --apply "$s/2025-01-01-specd-002-SPEC.md" >/dev/null)
+[[ -f "$s/2025-01-01-gone-001-ASK.md" && -f "$s/2025-01-01-mixed-002-ASK.md" ]] || fail "automatic runs must keep abandoned ASKs"
+
+left0="$(ls "$s" | wc -l)"
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'deleted 4 file(s)' "apply deletes the abandoned ASKs"
+assert_contains "$out" 'committed 4 deletion(s)' "the deletions are committed"
+[[ "$(ls "$s" | wc -l)" -eq $((left0 - 4)) ]] || fail "only the 4 files are deleted"
+[[ ! -e "$s/2025-01-01-gone-001-ASK.md" ]] || fail "the abandoned ASK is deleted"
+gd cat-file -e 'HEAD~1:.pistack/sessions/2025-01-01-gone-001-ASK.md' || fail "the content stays in history"
+
+# 判定の後、rm の前に変わった slug は丸ごと残す。
+# 最後の slug（zz）の判定で呼ばれる git を合図に、判定済みの slug を書き換える（時間に頼らない）。
+real_git="$(command -v git)"
+for mode in text porcelain; do
+  d="$tmpd/abandoned-race-$mode"
+  s="$d/.pistack/sessions"
+  mkdir -p "$s" "$d/.pistack/claims" "$d/bin"
+  git init -q "$d"
+  git -C "$d" config user.email t@t
+  git -C "$d" config user.name t
+  for x in aa-reopened ab-recommitted ac-claimed ad-newask ae-newspec af-pair ag-gone ah-same zz; do
+    ab_ask "$x" 001 abandoned
+  done
+  ab_ask af-pair 002 abandoned
+  gd add .pistack/sessions
+  gd commit -qm init
+  cat >"$d/bin/git" <<EOF
+#!/usr/bin/env bash
+if [[ "\$*" == *2025-01-01-zz-001-ASK.md* && ! -e "$d/raced" ]]; then
+  : >"$d/raced"
+  bash "$d/race.sh" >/dev/null
+fi
+exec "$real_git" "\$@"
+EOF
+  chmod +x "$d/bin/git"
+  cat >"$d/race.sh" <<EOF
+set -e
+cd "$s"
+reopen() { sed 's/^status: .*/status: in-progress/' "\$1" >"$d/tmp"; cat "$d/tmp" >"\$1"; }
+reopen 2025-01-01-aa-reopened-001-ASK.md
+echo 'new answer' >>2025-01-01-aa-reopened-001-ASK.md
+reopen 2025-01-01-ab-recommitted-001-ASK.md
+"$real_git" commit -qm reopen -- 2025-01-01-ab-recommitted-001-ASK.md
+printf 'host=other\nowner=o\npid=1\nstarted_at=1\nheartbeat_at=%s\nchild_running=1\n' "\$(date +%s)" >"$d/.pistack/claims/ac-claimed.claim"
+cp 2025-01-01-ad-newask-001-ASK.md 2025-01-02-ad-newask-002-ASK.md
+cp 2025-01-01-ae-newspec-001-ASK.md 2025-01-02-ae-newspec-002-SPEC.md
+echo 'new answer' >>2025-01-01-af-pair-002-ASK.md
+rm 2025-01-01-ag-gone-001-ASK.md
+EOF
+  if [[ "$mode" == porcelain ]]; then
+    out="$(cd "$d" && PATH="$d/bin:$PATH" "$CR" --apply --porcelain 2>"$d/err")"
+    summary="$(cat "$d/err")"
+  else
+    out="$(cd "$d" && PATH="$d/bin:$PATH" "$CR" --apply)"
+    summary="$out"
+  fi
+  late() { # <slug> <NNN> <reason>
+    if [[ "$mode" == porcelain ]]; then
+      keep_row "$out" "$1" "$2" "changed during cleanup: $3"
+    else
+      grep '^KEEP ' <<<"$out" | grep -qF "$s/2025-01-01-$1-$2-ASK.md  <- changed during cleanup: $3" ||
+        fail "late KEEP for $1-$2: $3 ($out)"
+    fi
+  }
+  [[ -e "$d/raced" ]] || fail "the race hook must run ($mode)"
+  late aa-reopened 001 'ASK not done (status=in-progress)'
+  late ab-recommitted 001 'ASK not done (status=in-progress)'
+  late ad-newask 001 'ASK files were added'
+  late ae-newspec 001 'the slug has a SPEC or REVIEW (see 2025-01-02-ae-newspec-002-SPEC.md)'
+  late af-pair 001 'abandoned, but cannot be restored from git: uncommitted changes (see 2025-01-01-af-pair-002-ASK.md)'
+  late af-pair 002 'abandoned, but cannot be restored from git: uncommitted changes (see 2025-01-01-af-pair-002-ASK.md)'
+  late ag-gone 001 'ASK is gone (see 2025-01-01-ag-gone-001-ASK.md)'
+  grep -q '^SKIP.*ac-claimed-001-ASK\.md' <<<"$out" || fail "a slug claimed after the check is skipped ($mode)"
+  grep -qxF 'new answer' "$s/2025-01-01-aa-reopened-001-ASK.md" || fail "the late answer is kept ($mode)"
+  for x in ab-recommitted-001 ac-claimed-001 ad-newask-001 ae-newspec-001 af-pair-001 af-pair-002; do
+    [[ -f "$s/2025-01-01-$x-ASK.md" ]] || fail "a slug changed after the check is kept whole: $x ($mode)"
+  done
+  [[ ! -e "$s/2025-01-01-ah-same-001-ASK.md" && ! -e "$s/2025-01-01-zz-001-ASK.md" ]] || fail "unchanged slugs are deleted ($mode)"
+  assert_contains "$summary" 'deleted 2 file(s)' "only real deletions are counted ($mode)"
+  assert_contains "$summary" 'committed 2 deletion(s)' "only real deletions are committed ($mode)"
+  got="$(gd show --name-only --format= HEAD | sort)"
+  want="$(printf '%s\n' .pistack/sessions/2025-01-01-ah-same-001-ASK.md .pistack/sessions/2025-01-01-zz-001-ASK.md)"
+  [[ "$got" == "$want" ]] || fail "the commit holds only the deleted files ($mode): [$got]"
+done
+
+# リポジトリの外では残す
+d="$tmpd/abandoned-norepo"
+s="$d/.pistack/sessions"
+mkdir -p "$s"
+ab_ask gone 001 abandoned
+out="$(cd "$d" && GIT_CEILING_DIRECTORIES="$tmpd" "$CR" --apply)"
+assert_contains "$out" 'cannot be restored from git: not in a git repository (see 2025-01-01-gone-001-ASK.md)' "outside a repository"
+[[ -f "$s/2025-01-01-gone-001-ASK.md" ]] || fail "an ASK outside a repository is kept"
 
 # ready の ASK（ヒアリングを終え、実装を待つ記録）も done ではない。ASK だけの slug は、
 # 一致する RETRO があっても、--slug 付きの --apply でも、何も消さない

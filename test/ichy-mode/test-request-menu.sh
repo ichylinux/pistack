@@ -33,17 +33,21 @@ printf '%s/2026-11-01-done-RETRO.md\n' "$R" >"$tmpd/retros-1"
 printf '%s/2026-11-01-done-RETRO.md\n%s/2026-11-02-two-RETRO.md\n' "$R" "$R" >"$tmpd/retros-2"
 printf '   \n\t\n' >"$tmpd/retros-blank"
 
+# 消せる取りやめた ASK の有無（cleanup-reviews.sh のドライランの stdout）
+printf '# dir: %s (dry-run)\nDELETE [ASK][done      ] %s/2026-11-01-done-002-ASK.md\nKEEP   [ASK][abandoned ] %s/2026-11-03-k-001-ASK.md  <- abandoned, but a phase ASK is kept (see 2026-11-03-k-001-ASK.md)\n' "$S" "$S" "$S" >"$tmpd/cleanup-0"
+{ cat "$tmpd/cleanup-0"; printf 'DELETE [ASK][abandoned ] %s/2026-11-04-gone-001-ASK.md\n' "$S"; } >"$tmpd/cleanup-1"
+
 menu() { # <cmd> <state> <k> <r> [args...] (env A=0|1|2|blank controls --retros-out, default 0)
   local cmd="$1" st="$2" k="$3" r="$4" a="${A:-0}"
   shift 4
   if [[ "$cmd" == "resolve" ]]; then
     bash "$RM" build --pick-out "$tmpd/pick-$st" --asks-out "$tmpd/asks-$k" --retro-out "$tmpd/retro-$r" \
-      --retros-out "$tmpd/retros-$a" --open-out "$tmpd/open" --save "$tmpd/saved" >/dev/null
+      --retros-out "$tmpd/retros-$a" --cleanup-out "$tmpd/cleanup-${C:-0}" --open-out "$tmpd/open" --save "$tmpd/saved" >/dev/null
     bash "$RM" resolve "$@" --from "$tmpd/saved"
     return
   fi
   bash "$RM" "$cmd" --pick-out "$tmpd/pick-$st" --asks-out "$tmpd/asks-$k" --retro-out "$tmpd/retro-$r" \
-    --retros-out "$tmpd/retros-$a" --open-out "$tmpd/open" "$@"
+    --retros-out "$tmpd/retros-$a" --cleanup-out "$tmpd/cleanup-${C:-0}" --open-out "$tmpd/open" "$@"
 }
 kinds() { menu build "$@" | sed '1d' | cut -f1,2 | tr '\t\n' ':,'; }
 
@@ -116,6 +120,31 @@ tail_two="$(A=1 menu build choose 0 1 | tail -2)"
 [[ "$tail_two" == $'3\tretro\t振り返り\t\t\n4\tadr\tADRにまとめる\t\t' ]] ||
   fail "adr row follows retro row ($tail_two)"
 
+# 消せる取りやめた ASK があるときだけ、全状態の最後に1行だけ足し、既存の行は変えない
+for st in resume choose busy none; do
+  for k in 0 1 2; do
+    for r in 0 1; do
+      for a in 0 1; do
+        out0="$(A="$a" menu build "$st" "$k" "$r")"
+        out1="$(C=1 A="$a" menu build "$st" "$k" "$r")"
+        if [[ "$out0" == *$'\nprompt=free-text' ]]; then
+          want=$'state=no open session\n1\tcleanup\t解決済みを掃除して\t\t'
+          n=1
+        else
+          n="$(printf '%s\n' "$out0" | wc -l)"
+          n="${n//[[:space:]]/}"
+          want="$out0"$'\n'"$n"$'\tcleanup\t解決済みを掃除して\t\t'
+        fi
+        [[ "$out1" == "$want" ]] || fail "cleanup row $st k=$k r=$r a=$a ($out1)"
+        out="$(C=1 A="$a" menu resolve "$st" "$k" "$r" --answer "$n")"
+        [[ "$out" == $'kind=cleanup\tslug=\tpath=' ]] || fail "resolve the cleanup number $st ($out)"
+      done
+    done
+  done
+  out="$(menu resolve "$st" 0 0 --answer ' 解決済みを掃除して ')"
+  [[ "$out" == $'kind=cleanup\tslug=\tpath=' ]] || fail "解決済みを掃除して by text in $st ($out)"
+done
+
 # resume・k=1・振り返りありで 2 は再開する1件、3 と 4 は他のセッション（一覧の順）、5 が振り返り
 out="$(menu resolve resume 1 1 --answer 3)"
 [[ "$out" == $'kind=session\tslug=bar\tpath='"$S/2026-12-02-bar-001-SPEC.md" ]] || fail "3 is the bar session ($out)"
@@ -171,7 +200,7 @@ out="$(menu resolve busy 0 0 --answer ADRにまとめる)"
 [[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "ADRにまとめる by text in busy ($out)"
 printf 'choose\nreview-open\tADRにまとめる\t%s/2026-12-01-ADRにまとめる-001-REVIEW.md\tdirty\n' "$S" >"$tmpd/pick-choose-adrslug"
 bash "$RM" build --pick-out "$tmpd/pick-choose-adrslug" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" \
-  --retros-out "$tmpd/retros-0" --save "$tmpd/saved-adrslug" >/dev/null
+  --retros-out "$tmpd/retros-0" --cleanup-out "$tmpd/cleanup-${C:-0}" --save "$tmpd/saved-adrslug" >/dev/null
 out="$(bash "$RM" resolve --answer ADRにまとめる --from "$tmpd/saved-adrslug")"
 [[ "$out" == $'kind=adr\tslug=\tpath=' ]] || fail "ADRにまとめる text beats session slug in choose ($out)"
 set +e
@@ -193,7 +222,7 @@ out="$(menu resolve busy 0 1 --answer 3)"
 [[ "$out" == $'kind=wait\tslug=\tpath=' ]] || fail "busy 3 is wait ($out)"
 
 # build --save は stdout と同じ一覧を保存する
-out="$(bash "$RM" build --pick-out "$tmpd/pick-resume" --asks-out "$tmpd/asks-1" --retro-out "$tmpd/retro-1" --retros-out "$tmpd/retros-1" --open-out "$tmpd/open" --save "$tmpd/shown")"
+out="$(bash "$RM" build --pick-out "$tmpd/pick-resume" --asks-out "$tmpd/asks-1" --retro-out "$tmpd/retro-1" --retros-out "$tmpd/retros-1" --cleanup-out "$tmpd/cleanup-${C:-0}" --open-out "$tmpd/open" --save "$tmpd/shown")"
 [[ "$out" == "$(cat "$tmpd/shown")" ]] || fail "build --save writes the shown list"
 # 提示したあとで ASK や RETRO が消えても、resolve は提示した一覧で解決する
 : >"$tmpd/asks-1"
@@ -207,7 +236,7 @@ out="$(bash "$RM" resolve --answer 1 --from "$tmpd/shown")"
 printf '2026-12-09\t依頼なし一覧\t%s/2026-12-09-依頼なし一覧-001-ASK.md\n' "$S" >"$tmpd/asks-1"
 printf '%s/2026-11-01-done-RETRO.md\n' "$R" >"$tmpd/retros-1"
 # 行の無い一覧を保存したときは、番号は出し直し、ADRにまとめる は adr、その他の自由記述は依頼
-bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/retros-0" --save "$tmpd/empty" >/dev/null
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/retros-0" --cleanup-out "$tmpd/cleanup-${C:-0}" --save "$tmpd/empty" >/dev/null
 set +e
 out="$(bash "$RM" resolve --answer 1 --from "$tmpd/empty")"
 ec=$?
@@ -231,9 +260,9 @@ bash "$RM" resolve --answer 1 --from "$tmpd/shown" --open-out "$tmpd/open" >/dev
 ec5=$?
 bash "$RM" resolve --answer 1 --from "$tmpd/shown" --retros-out "$tmpd/retros-0" >/dev/null 2>&1
 ec6=$?
-bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/no-such-retros" >/dev/null 2>&1
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/no-such-retros" --cleanup-out "$tmpd/cleanup-${C:-0}" >/dev/null 2>&1
 ec7=$?
-bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "" >/dev/null 2>&1
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "" --cleanup-out "$tmpd/cleanup-${C:-0}" >/dev/null 2>&1
 ec8=$?
 printf 'not a list\n' >"$tmpd/bad"
 bash "$RM" resolve --answer 1 --from "$tmpd/bad" >/dev/null 2>&1
@@ -423,7 +452,21 @@ out_p1="$(cd "$w5" && bash "$RM" build --save "$tmpd/real5-shown" 2>"$tmpd/real5
 grep -qF 'refusing symlink' "$tmpd/real5-ask.err" ||
   fail "integration symlink .pistack with ask must keep stderr ($(cat "$tmpd/real5-ask.err"))"
 
+# 実スクリプトでの統合: 判定は cleanup-reviews.sh のドライランに従う
+w6="$tmpd/real6"
+mkdir -p "$w6/.pistack/sessions"
+g6() { git -C "$w6" -c user.email=t@t -c user.name=t -c commit.gpgsign=false "$@"; }
+git init -q "$w6"
+printf -- '---\ntitle: "gone"\nstatus: abandoned\n---\n' >"$w6/.pistack/sessions/2026-12-12-gone-001-ASK.md"
+out="$(cd "$w6" && bash "$RM" build)"
+[[ "$out" == $'state=no open session\nprompt=free-text' ]] || fail "an untracked abandoned ASK adds no row ($out)"
+g6 add -A && g6 commit -qm init
+out="$(cd "$w6" && bash "$RM" build)"
+[[ "$out" == $'state=no open session\n1\tcleanup\t解決済みを掃除して\t\t' ]] || fail "a committed abandoned ASK adds the row ($out)"
+
 set +e
+bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-0" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/retros-0" --cleanup-out "$tmpd/none" >/dev/null 2>&1
+[[ $? -eq 3 ]] || fail "an unreadable --cleanup-out exits 3"
 bash "$RM" nope >/dev/null 2>&1
 ec1=$?
 bash "$RM" resolve >/dev/null 2>&1
