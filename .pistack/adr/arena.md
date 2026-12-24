@@ -19,11 +19,11 @@ slug: "arena"
 
 - id: ADR-002
 - status: accepted
-- source: arenaと非同期dispatch D-003
+- source: arenaと非同期dispatch D-003 ichy-setup-をモデル一覧だけにする D-004
 - 背景: judge は候補を採点する。親と同じ provider で採点するのは、ユーザが確定した前提（親と別 provider）に反する。
 - 決定: judge は reviewer のプールのうち親と provider（Cursor は vendor）が違う最初のエントリ。該当が無ければ exit 3 で arena を起動せず、回帰で人に返す。Claude Code は全モデルが Anthropic で別ベンダーの judge を満たせないため、arena を起動しない。Cursor は1ホストで複数ベンダーの slug を選べるので、`[cursor]` のプールで成立する。
 - 理由: 別ベンダーの judge という確定事項を、ホストの制約に合わせて機械的に守るため。
-- 影響: `arena.sh` の candidates / pick-judge / prepare は Claude Code で exit 3。frame / fanout / judge / graft は pi 専用で、Cursor は Task 経由の別手順になる（D-006）。
+- 影響: `arena.sh` の candidates / pick-judge / prepare は Claude Code で exit 3。frame / fanout / judge / graft は pi 専用で、Cursor は Task 経由の別手順になる（D-006）。 モデル設定が一覧1本になったあとは、judge を、一覧を reviewer の強さの幅で絞った中から選ぶ。`prepare` が選んだ judge を run dir に残し、`judge` はそれを使う（effort のジャンルの arena 候補の ADR を参照）。
 
 ## ADR-003 Frame（ルーブリック作成）を候補の実装より前に置く
 
@@ -59,11 +59,11 @@ slug: "arena"
 
 - id: ADR-006
 - status: accepted
-- source: arenaと非同期dispatch D-007
+- source: arenaと非同期dispatch D-007 決定的判断のツール化レビュー D-004
 - 背景: Task には cwd を渡す引数が無く、候補が worktree ではなく主作業ツリーを書き換えうる。arena は回帰の周で動くので、主作業ツリーはすでに未コミットの変更を持つ。
 - 決定: 候補の起動前後に `git status --porcelain` と `git diff HEAD | sha256sum` を控えて比べる。Task の「失敗の戻り」は、Task がエラーで終わったとき、または戻りに最終要約が無いときとする。
 - 理由: `git status --short` の比較だけでは、すでに変更済みのファイルへの書き込みが同じ出力になり検出できない。Task の戻りには終了コードが無いので、失敗の定義を書かないと判定できない。
-- 影響: 未追跡ファイルへの書き込みは、まだ検出できない（申し送り参照）。実機の Task 挙動はスタブ以外で確認しない。
+- 影響: 未追跡ファイルへの書き込みは、まだ検出できない（申し送り参照）。実機の Task 挙動はスタブ以外で確認しない。 比較は候補パッチと同じく `.pistack` を除いた範囲で行い、未追跡ファイルの中身も見る。PdM の heartbeat が書く claim を候補の改変と誤認しないためである。
 
 ## ADR-007 arena の Cursor judge は pdm 設定ではなく開始時スナップショットの baseline を親にする
 

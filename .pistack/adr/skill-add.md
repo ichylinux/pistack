@@ -39,7 +39,8 @@ slug: "skill-add"
 ## ADR-003 ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない
 
 - id: ADR-003
-- status: accepted
+- status: superseded
+- superseded-by: ADR-008
 - source: 内部スキルをスラッシュ候補に出さない D-001
 - 背景: `scripts/link.sh` が内部スキル7つも pi / Cursor / Claude Code のユーザースキルディレクトリへリンクしており、`/ichy-` のスラッシュ候補に直接の入口でない内部スキルが並んでいた。入口は `ichy-mode` と `ichy-setup` に一本化済みだった。
 - 決定: スキルリンクの対象を `ichy-mode` と `ichy-setup` だけにし、内部スキルへは新しい symlink を作らない。3ホストで規則を同じにする。
@@ -65,4 +66,34 @@ slug: "skill-add"
 - 決定: README.md と README.en.md のスキル一覧には、直接の入口（ichy-autonomous / ichy-mode / ichy-setup）だけを載せ、内部スキルの節も名前も書かない。verify.sh は、SKILL.md の description に `not a direct entry point` と書いたスキルを内部スキルとみなし、入口の載せ忘れと内部スキルの記載のどちらも FAIL にする。
 - 理由: 利用者が呼べないスキルの説明を README に置くと、入口が一本化されたことと食い違う（ユーザの指摘）。入口の名前を verify.sh に直書きする案は、link.sh の一覧と二重になるので採らなかった。印の無いスキルを入口として扱えば、新しいスキルの載せ忘れは検出され続ける。
 - 影響: 内部スキルを足すときは README に書かず、description に印を付ける。入口のスキルを足すときは両 README に節を足す。内部スキルが担う依頼の種類と、掃除で消えるファイルは ichy-mode の節に短く書く。README の内部スキルの節を期待していた doc テストは期待を直した。 ADR-001 の手順4と ADR-002 の「スキル一覧への追記」は入口のスキルだけに適用する。verify のジャンルの ADR-014 にある「skills/ 直下との一致」も、入口のスキルとの一致に読み替える。README.en.md を必須とし両版を検査することは変えない。
+
+## ADR-006 応答の言語は配布スキルに書かず、このリポジトリの AGENTS.md にだけ書く
+
+- id: ADR-006
+- status: accepted
+- source: クラウド環境で日本語で応答する D-001
+- 背景: クラウド環境にはユーザ単位の設定が無く、AGENTS.md にも言語の指定が無かったので、エージェントが英語で応答していた。
+- 決定: AGENTS.md に、ユーザへのチャット応答を日本語で行う規則を書く。`skills/`、`agents/`、`hooks/` は変えない。
+- 理由: 配布する `ichy-*` スキルは他の言語の利用者も使うので、言語の固定はこのリポジトリの規約に留めるとユーザが決めた。
+- 影響: 配布スキルの振る舞いは変わらない。実際に日本語で応答するかはモデルの挙動であり、自動テストでは保証できない。
+
+## ADR-007 利用者向け README のセットアップ節に開発者向けの手順を置かない
+
+- id: ADR-007
+- status: accepted
+- source: readmeセットアップの開発情報削除 D-001
+- 背景: セットアップ節に、`verify.sh` の実行と bash 3.2 対応の手順が、利用者向けの手順と混ざっていた。
+- 決定: README.md と README.en.md のセットアップ節から、`verify.sh` の行と bash 3.2 の説明を外す。レイアウト節の `verify.sh` の説明は残す。
+- 理由: 利用者がリンクの手順だけで完了できるように、利用者向けの手順と開発の情報を分ける。
+- 影響: bash 3.2 の検証が組み込まれていることは、README ではなく CI のワークフローの検査で保証する。
+
+## ADR-008 直接の入口は ichy-mode、ichy-setup、ichy-autonomous の3つにし、入口だけをリンクする
+
+- id: ADR-008
+- status: accepted
+- source: ichy-modeを唯一の入口にする D-001 ichy-modeを唯一の入口にする D-002 ichy-modeを唯一の入口にする D-003 フェーズ1-ichy-durable最小構成 D-006
+- 背景: 内部スキルの description と README に直接起動のトリガーが残り、`ichy-mode` 以外の入口を選べた。ADR-003 はリンクする入口を2つとしていたが、夜間実行の queue を作る `ichy-autonomous` が加わった。
+- 決定: 依頼の入口は `ichy-mode`、設定の入口は `ichy-setup`、夜間実行の準備の入口は `ichy-autonomous` とし、この3つだけを3ホストのスキルディレクトリへリンクする。ほかは内部スキルとし、description に起動のトリガーを書かず、直接の入口ではないと書く。外したトリガー語は `ichy-mode` の description に集約する。入口の方針は各 SKILL.md と README に書き、`shared/hosts.md` には書かない。
+- 理由: トリガーが残ると別の入口が選ばれる。語がどの description にも無いと、従来の言い方の依頼でスキルが選ばれない。`shared/hosts.md` はホスト差分の正本であり、入口の方針はホストに依存しない。`ichy-autonomous` の配布先を3ホストとすることはユーザが選んだ。
+- 影響: `ichy-ask` は単独の質問を受け付けない。`ichy-ask` の4語と「指摘を全部片付けて」は、廃止した語なので `ichy-mode` に戻さない。`test/tooling/test-entry-points.sh` が語と入口を検査する。内部スキルは、親が渡す SKILL.md の絶対パスで読む。
 

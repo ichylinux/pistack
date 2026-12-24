@@ -28,7 +28,8 @@ slug: "dispatch"
 ## ADR-003 inherit の解決値は、明示指定なしの再起動で dispatch が実際に解決する値
 
 - id: ADR-003
-- status: accepted
+- status: superseded
+- superseded-by: ADR-013
 - source: 利用上限時の代替モデル D-003
 - 背景: `--resolved-*` を親の `PI_PROVIDER` / `PI_MODEL` と定義したが、dispatch の解決順は「明示 env > ロール設定 > 親」である。ロール設定があると `inherit` の再起動はロール設定のモデルに戻る。
 - 決定: `--resolved-*` は、明示の provider/model を付けずに再起動したときに dispatch が実際に解決する provider/model とする。ロールの model が具体値ならそれを使い、provider も具体値のときだけ使う（未設定または `inherit` なら空）。ロールの model が未設定または `inherit` なら親を使う。
@@ -89,7 +90,7 @@ slug: "dispatch"
 
 - id: ADR-011
 - status: accepted
-- source: サブスクレート制限時のプロバイダ切替
+- source: サブスクレート制限時のプロバイダ切替 D-001
 - 背景: claude-code 等のサブスクは HTTP 429 でもアカウントのレート上限文言を返す。汎用 `429` / `rate limit` を終端に含めると payg の一時スロットルまでフォールバックしてしまう。
 - 決定: サブスク向けの部分文字列は `quota-fallback.sh` に置き、`match` は `--failed-provider` が subscription のときだけそれらで終端とする。dispatch は失敗 provider を渡し、該当時は `dispatch: subscription-rate-limit` を stderr に足す。`select --subscription-rate-limit` は列順でも同一 provider を飛ばす。
 - 理由: 一時スロットルとアカウント上限を分け、同一サブスク provider への即再試行を避ける。
@@ -113,4 +114,24 @@ slug: "dispatch"
 - 決定: 5つの `agents/*.md` の description を「`ichy-mode` が起動する内部ワーカーで直接の入口ではない」に統一する。手順1（親が渡した SKILL.md の絶対パスを最初に読む）は維持し、手順2を「絶対パスが無ければ作業を始めず最終メッセージで返す。ホームのスキルディレクトリは探さない」に置き換える。symlink 解決コマンドでリポジトリへ誘導する案はホスト差と道具名の持ち込みがあるため採らない。
 - 理由: ASK で description も直すことが確定した。親から必ず絶対パスを渡す契約を維持すれば、ホスト固有の道具に依存せずに読み込み経路を1本にできる。
 - 影響: `README.md` / `README.en.md` / `shared/hosts.md` と関連テスト（link / hosts-doc / entry-points / claude-agents / cursor-agents）を新しい契約に合わせる必要がある。
+
+## ADR-013 利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する
+
+- id: ADR-013
+- status: accepted
+- source: ichy-setup-をモデル一覧だけにする D-003 ichy-setup-をモデル一覧だけにする D-002
+- 背景: ロールごとの `fallback` が無くなり、代替の候補元と `inherit` の解決先が変わった。
+- 決定: `quota-fallback.sh select` は、`[pi] pool` と末尾の暗黙の `inherit` から、強さの幅とサブスク優先で次を選ぶ。`inherit` の解決値は常に親とする。一覧が無ければ exit 1、親も失敗済みなら exit 4。dispatch が利用上限を検出して exit 5 を返すのは、一覧が読めるときだけにする。
+- 理由: 利用者が「同じ一覧から選び直す」を選んだ。全体で1本の代替列を別に持つ案と、機能を廃止する案は選ばれなかった。
+- 影響: ADR-001 の「fallback 設定時だけ」は「一覧が読めるときだけ」と読み替える。`inherit` は具体的な候補をすべて試したあとにだけ現れ、強さのラベルで先に選ばれない。
+
+## ADR-014 利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す
+
+- id: ADR-014
+- status: accepted
+- source: 決定的判断のツール化レビュー D-005
+- 背景: `select --state` は成功した代替も除外に足す。状態ファイルが周をまたいで残り、1周目に成功した代替が2周目で除外されて、使える代替があるのに打ち切られた。
+- 決定: 起動列を「1つのステップの子を最初に起動してから、成功して戻るか止まるまで」とし、周が変われば別の起動列とする。最初の起動の前と終了後（成功、停止、失敗のどれでも）に `quota-fallback.sh clear --state <file>` を実行する。`clear` は何度実行してもよい。
+- 理由: 除外の累積は、同じ起動列の中での無限ループを防ぐためのものである。周をまたいで持ち越すと、正常な代替まで捨てる。
+- 影響: `shared/hosts.md` の再起動の手順に `clear` が入る。PdM が手順どおり実行することに依存する。
 

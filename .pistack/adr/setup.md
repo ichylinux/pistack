@@ -8,7 +8,8 @@ slug: "setup"
 ## ADR-001 他ホストの slug フラグは exit 2 で拒否する
 
 - id: ADR-001
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: ichy-setup-cross-host-write D-001
 - 背景: `set <role> --cursor-model S` は、検出ホストに関係なく `[cursor]` へ書き、note を stderr に出すだけで exit 0 だった。SKILL.md と HOSTS.md に明記された意図的な仕様だったが、利用者は誤動作と見ていた。
 - 決定: note を出して書き込む挙動をやめ、exit 2 で拒否する。stderr は `--host <そのホスト>` を付けるか、そのホスト上で設定するよう促す。`--cursor-model` / `--claude-model` の両方が対象。書き込み・読み込みより前に判定し、設定ファイルは作られも変更もされない。
@@ -18,7 +19,8 @@ slug: "setup"
 ## ADR-002 既存の他ホストの slug 設定は残す
 
 - id: ADR-002
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: ichy-setup-cross-host-write D-002
 - 背景: 拒否規則に変えても、既に書かれた他ホストの値は残る。Cursor 上では有効な設定である。
 - 決定: 既存値を消さない。移行処理は書かない。`init` / `unset` の挙動も変えない。
@@ -28,7 +30,8 @@ slug: "setup"
 ## ADR-004 受理条件は slug フラグのセクションと選択したホストの一致
 
 - id: ADR-004
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: ichy-setup-cross-host-write D-004
 - 背景: HOSTS.md は `--host <書き込み先>` を明示すれば書けると書いていたが、実装はフラグのセクションと `--host` が一致するときだけ通す。`--host pi` と `--cursor-model` は exit 2。
 - 決定: 文言を、slug のセクションと同じホストを `--host` で明示したときだけ書ける（例: `--host cursor` と `--cursor-model`）。`--host` が別ホストなら exit 2、に直す。判定の言い方も検出ホストではなく、選択したホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）にする。
@@ -58,7 +61,8 @@ slug: "setup"
 ## ADR-007 ロールを足すときはモデル値も同時に決め、実投入は PdM に任せる
 
 - id: ADR-007
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: cleanup用staffロール追加 D-003
 - 背景: ロールを足しても値が未設定なら親を継承したままになり、安いモデルに落とす目的が果たせない。
 - 決定: ロール定義だけでなく、staff の provider / model / thinking と Cursor / Claude の slug も設定する。ただし実ファイル models.conf への投入は PdM の ichy-models.sh set に任せ、実装の差分には含めない。
@@ -89,7 +93,8 @@ slug: "setup"
 ## ADR-010 Claude Code のプールは claude_pool として cursor_pool と対称に作る
 
 - id: ADR-010
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: 難易度でプールからモデルを選ぶ D-004
 - 背景: `[claude]` には単一の `claude_model` しか無かった。
 - 決定: `[claude]` に `<role>_claude_pool=<slug>,...` を足し、命名・フラグ・検証・unset・show を `cursor_pool` と対称にする。プールのフラグは検出ホストに関係なく書ける（拒否しない）。
@@ -99,7 +104,8 @@ slug: "setup"
 ## ADR-011 プールがあるロールの単一値フィールドは、プールの先頭を返す
 
 - id: ADR-011
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: 難易度でプールからモデルを選ぶ D-005
 - 背景: 一次（既定）のモデルをどこに置くかの選択があった。別の `*_primary` キーを作る案もあった。
 - 決定: `get <role> claude_model` / `cursor_model` はプールがあればその先頭、無ければ単一値を返す。pi は既存どおりプールの先頭から provider / model / thinking が決まる。
@@ -120,7 +126,8 @@ slug: "setup"
 ## ADR-013 launch の既定ホストを検出したホストにする
 
 - id: ADR-013
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: 難易度でプールからモデルを選ぶ D-007
 - 背景: `launch <role>` の既定ホストが pi に固定されており、Claude Code 上でも `pi --provider ...` を返していた。
 - 決定: `--host` 省略時は検出したホストで出力する。Claude Code では `claude-model: <slug>`（未設定なら `inherit`）を出す。
@@ -130,7 +137,8 @@ slug: "setup"
 ## ADR-014 models.conf のモデル候補はロールごとのプール `<role>_pool` に統一し、一次モデルは先頭エントリで決める（要素は provider/model だけ）
 
 - id: ADR-014
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: fixの収束 D-004 プール要素の@付きモデルid D-001
 - 背景: 第2段の並列実行に向けて、ロールごとに複数のモデル候補を持てる設定が要る。当初は arena 専用の行を足す案だったが、ロールごとのプールと重なった。その後、要素を `provider/model[@effort]` と読む規則では、`pi --list-models` にある `cursor/claude-opus-5.5@300k` のような `@` を含む実モデル ID を保存できないことが分かった（`300k` が effort 語でないので exit 2）。
 - 決定: `[pi]` に `<role>_pool=<provider>/<model>, ...` を置ける（`inherit` 不可）。要素は最初の `/` で provider と model に分け、model は残り全部（`@` を含んでよい）とする。effort はプールに持たせず、effort 語の検証もしない。プールがあるロールは先頭の要素が provider / model を決め、thinking は決めない（`get <role> thinking` は exit 1）。無いロールは従来の単一値を使う。arena 専用のキーは作らない。既存の単一値と、`x@high` のような旧書式の要素は読み続け、書き換えも自動変換もしない。`arena.sh` の要素分解も同じ規則にそろえる。
@@ -154,7 +162,8 @@ slug: "setup"
 ## ADR-016 使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する
 
 - id: ADR-016
-- status: accepted
+- status: superseded
+- superseded-by: ADR-018
 - source: プール要素の@付きモデルid D-004
 - 背景: 実在しない要素を外す（ADR-015）と、プールの全要素が外れる場合がある。ユーザの回答はこの場合を扱っていなかった。
 - 決定: `get <role> pool` は exit 1 とし、provider / model / thinking は単一値（無ければ親の継承）から解決する。
@@ -163,10 +172,51 @@ slug: "setup"
 ## ADR-017 models.conf の pdm_* を移行で削除し、ichy-setup から pdm ロールを外す
 
 - id: ADR-017
-- status: accepted
+- status: superseded
+- superseded-by: ADR-019
 - source: pdm基準の取得とpdm設定の整理 D-001
 - 背景: PdM の強さの基準は ichy-mode 開始時のスナップショットから決まり、models.conf の pdm_* は基準に使われないのに設定できた。
 - 決定: 既存の pdm_* キーを読み込み時の移行で削除し、ichy-setup は pdm を聞かず書き込まない。show の PdM 起動コマンド・PdM slug 行と launch pdm も無くす。set|get|unset|launch|validate|range pdm は unknown role: pdm で exit 2。
 - 理由: キーを消すだけでは ichy-setup が pdm を聞いて書き戻す。残して無視する案・unset の案内だけ出す案はユーザ判断で却下（確定）。
 - 影響: 移行は config_path から呼ぶ（ICHY_SETUP_CONFIG 指定時も）。変更があるときだけ mktemp + mv で原子的に書き換え、他の行とコメントは保ち、stderr に1行通知する（既存の split file 移行と同じ流儀）。2回目は書き換えない。pdm をロールとして受けていた quota-fallback.sh も unknown role: pdm で拒否するよう揃えた。
+
+## ADR-018 モデル設定はホストごとの一覧1本だけにし、ロールごとの設定を全廃する
+
+- id: ADR-018
+- status: accepted
+- source: ichy-setup-をモデル一覧だけにする D-001 ichy-setup-をモデル一覧だけにする D-002
+- 背景: models.conf がロールごとに単一値、pool、fallback、強さの幅を持ち、設定と解決の経路が多かった。PdM は開始時の基準に対する強さの幅で子のモデルを選ぶので、ロールごとの設定は重複していた。
+- 決定: キーは `[pi] pool`、`[cursor] cursor_pool`、`[claude] claude_pool` の3本だけにする（`inherit` は要素にしない）。`launch` とロール引数は廃止し、`list` を足す。一覧が空か未設定なら、子は全員 PdM のモデルを継承する。`dispatch.sh` は models.conf からモデルもエフォートも解決せず、明示の env、無ければ親を使う。
+- 理由: 利用者が、未設定なら全員継承すると決めた。dispatch が一覧の先頭を既定に使う案は、ロールの強さの幅を無視するので却下し、PdM が選んだ1件を env で渡す形にした。
+- 影響: 他ホストの slug フラグ、ロールごとのプールと単一値、`launch` に関する決定は無くなる。要素の `@` 以降をモデル ID の一部として読むこと、一覧に effort を持たせないことは変わらない。ADR-015 の「プール」はこの一覧を指す。ロール（ADR-005、ADR-006）は強さの幅を選ぶためだけに残る。
+
+## ADR-019 models.conf に書式バージョン v1 を入れ、旧形式は互換なしで読まず、移行もしない
+
+- id: ADR-019
+- status: accepted
+- source: ichy-setup-をモデル一覧だけにする D-005 ichy-setup-をモデル一覧だけにする D-006
+- 背景: 旧いロール別設定の移行は、読み込み時の自動移行、ロック、`migrate` と設計を変えるたびに回帰が出た。読めない設定の上書きや、並行する書き込みの巻き戻しの原因にもなった。
+- 決定: 自動移行、ロック、`migrate` を廃止する。v1 は最初のセクションより前に `version=1` を1つ持つ。`version=` の無いファイル（v0）は警告して未設定として扱い、`validate` は exit 2、`set` は指定した一覧だけの v1 ファイルに置き換え、`unset` は触らない。未知のバージョンと重複した `version=` では、`set` と `unset` が exit 2 で何も書かない。
+- 理由: 利用者が、移行を直し続けるより、`ichy-setup` で一覧を作り直す設計を選んだ。v0 への `set` を拒否して手で消させる案は、やり直すだけで復旧できる利点を損なうので却下した。
+- 影響: 旧ロールキー、`pdm_*`、旧分割ファイルは、読まず、検査も報告もしない。`pdm` がロールでないことは変わらない。並行する書き込みは後勝ちになる。
+
+## ADR-020 設定の読取失敗は未設定と区別して exit 2 にし、書き込みは1回の mv で置き換える
+
+- id: ADR-020
+- status: accepted
+- source: ichy-setup-をモデル一覧だけにする D-007 ichy-setup-をモデル一覧だけにする D-008
+- 背景: 読み取り途中の I/O エラーを見逃した `set` が、設定を切り詰めて置き換える経路があった。複数ホストの `set` が、一部だけ書いたあとに「何も書かなかった」と報告する経路もあった。
+- 決定: 設定は、終了値で成否が分かる操作で全体を読む。読取失敗は読み取りコマンドでも `set` と `unset` でも exit 2 とし、書き込みは行わない。`set` はすべての一覧を一時ファイルに書き、1回の `mv` で置き換える。失敗したときは元のファイルを1バイトも変えない。
+- 理由: 読取失敗を未設定とみなすと、利用者の設定を無言で失う。全部入るか何も入らないかにすれば、失敗後の状態を誤って報告しない。
+- 影響: 存在しない設定の `validate` は exit 0、存在するが読めない設定は exit 2 になる。通常のファイル以外には書かない。
+
+## ADR-021 モデルの候補は、`candidates` が出せたホストでは2段の番号で選び、出せなければ slug を書いてもらう
+
+- id: ADR-021
+- status: accepted
+- source: モデル候補の提示と複数選択 D-001 モデル候補の提示と複数選択 D-002 モデル候補の提示と複数選択 D-003 cursorのモデル一覧を番号で選ぶ D-001 cursorのモデル一覧を番号で選ぶ D-002
+- 背景: 候補を数件に絞って出していたので、狙ったモデルが一覧に無かった。「Cursor / Claude Code には一覧 CLI が無い」と固定していたが、Cursor の `agent --list-models` は slug の一覧を出す。
+- 決定: `candidates` が候補を1件以上出せたら、第1段でモデル名の全件、第2段でそのモデル名の実候補の全件を番号で出す。CLI の不在、失敗、0件のときは exit 3 とし、slug をカンマ区切りで書いてもらう。どちらになるかはホスト名で固定しない。候補は減らさず、CLI が出した値だけを使う。pi のモデル ID、対話の画面、設定ファイルから slug を推測しない。effort は聞かない。
+- 理由: provider にこだわらずモデル名で選び、次に実候補を選ぶ、とユーザが決めた。その場の成否で決めれば、CLI の対応が変わっても対話の手順を変えずに済む。effort は起動ごとに PdM が判断する。
+- 影響: `candidates` はホストごとに分岐し、`ICHY_CURSOR_AGENT` と `ICHY_CLAUDE` で CLI を差し替えられる。Cursor と Claude Code での `--provider` は exit 2。どのホストがどちらの聞き方かは `shared/hosts.md` に書く。
 

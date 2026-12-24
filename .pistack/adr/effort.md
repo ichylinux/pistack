@@ -8,7 +8,8 @@ slug: "effort"
 ## ADR-001 保存されたエフォートは子起動の既定であり、固定ではない
 
 - id: ADR-001
-- status: accepted
+- status: superseded
+- superseded-by: ADR-020
 - source: 子のエフォートを難易度で選ぶ D-001
 - 背景: セットアップで保存したエフォートが、そのまま子の起動に使われていた。保存値が高くても、その起動の中身が軽ければ下げたい。
 - 決定: 親がその子の難易度を見て、エフォートだけをその起動に使う。モデルの族と provider は変えない（ロールにプールがあり、その列の中から選ぶ場合を除く。ADR-006）。`models.conf` も書き換えない。判断手順は `skills/ichy-mode/SKILL.md`、渡し方は `shared/hosts.md` に置く。
@@ -109,7 +110,8 @@ slug: "effort"
 ## ADR-011 強さの幅は [pi] のロール別 min/max 2フィールドに保存する
 
 - id: ADR-011
-- status: accepted
+- status: superseded
+- superseded-by: ADR-020
 - source: pdm基準のモデル強度幅 D-002
 - 背景: 上下限をどこで設定・上書きできるようにするかで実装範囲が変わる。
 - 決定: <role>_strength_min / <role>_strength_max を既定セクション [pi] に置くホスト共通フィールドとし、ichy-models.sh set --strength-min / --strength-max で設定する。ichy-setup の対話手順は変えない。pdm には設定できない。未設定時は既定値を返すので get の「未設定は exit 1」の契約は幅フィールドだけ例外にする。
@@ -119,7 +121,8 @@ slug: "effort"
 ## ADR-012 強さの幅は arena では補助スクリプトの出力を --pick に渡す
 
 - id: ADR-012
-- status: accepted
+- status: superseded
+- superseded-by: ADR-021
 - source: pdm基準のモデル強度幅 D-003
 - 背景: 上下限は子の起動・arena 候補・利用上限の代替列のすべてに適用する（ユーザ確定）。
 - 決定: arena.sh に幅を内蔵せず、strength-range.sh filter --count N の出力を arena.sh candidates --pick に渡す。範囲内を列順で先に、足りない分を基準点に近い順で足す。
@@ -160,7 +163,8 @@ slug: "effort"
 ## ADR-016 PdM のエフォートは基準点として記録・表示するだけで、幅の判定に使わない
 
 - id: ADR-016
-- status: accepted
+- status: superseded
+- superseded-by: ADR-020
 - source: pdm基準の開始時スナップショット D-002
 - 背景: 基準にエフォートを含めるとき、子のエフォート選択や上下限の判定にどう効かせるかが未定だった。
 - 決定: baseline_effort= として記録・表示するだけにする。上下限の判定はモデルの3水準のまま、子の effort は従来どおり起動ごとの難易度判断（上限 high）。
@@ -196,4 +200,24 @@ slug: "effort"
 - 決定: --slug を優先し、無ければ ${TMPDIR:-/tmp}/pistack-hook-title-cursor-<CURSOR_SESSION_ID の / と : を _ に> の JSON の model を使う。無い・空・inherit なら baseline=none apply=no。エフォートは slug 接尾辞から。
 - 理由: hook が既に現在モデルを状態ファイルに残しており、hook 側を変えずに Cursor でも基準を取れる。
 - 影響: ファイル名の作り方と JSON から model を抜く sed が hook の実装に依存する。実 hook に状態ファイルを書かせて capture で読む integration テスト（overlay の model を拾わない確認込み、node が無ければ skip）で固定した。
+
+## ADR-020 強さの幅はロールごとに固定し、子のエフォートの既定は PdM の開始時エフォートにする
+
+- id: ADR-020
+- status: accepted
+- source: ichy-setup-をモデル一覧だけにする D-001 ichy-setup-をモデル一覧だけにする D-002
+- 背景: ロールごとの設定を全廃したので、保存した強さの幅と、保存したエフォートを既定にする規則が成り立たなくなった。
+- 決定: 強さの幅は、reviewer と techlead を `same`〜`stronger`、implementer と staff を `weaker`〜`same` に固定し、保存しない。子のエフォートは、これまでどおり起動ごとに親が難易度で選ぶ。`dispatch.sh` の解決順は、明示の env、PdM の開始時エフォート（上限 high。`off` なら段を渡さない）、開始時が未記録のときだけ親の現在値とする。
+- 理由: PdM は開始時のスナップショットを基準に選ぶので、ロールごとの保存値は重複していた。既定を開始時エフォートにすることは利用者が決めた。
+- 影響: 開始時エフォートは記録と表示だけでなく、子の既定にも使う。強さの幅の判定には使わない。開始時が `off` なら、現在が `xhigh` でも段は渡らない。
+
+## ADR-021 arena の候補は implementer の幅の内側だけにし、足りなければ起動しない
+
+- id: ADR-021
+- status: accepted
+- source: ichy-setup-をモデル一覧だけにする D-004
+- 背景: ロールごとのプールが無くなり、一覧から候補と judge を選ぶ必要があった。ADR-012 は、足りない分を幅の外から足すとしていた。
+- 決定: 候補は、一覧を implementer の幅で絞った先頭3件にする。`--pick` は2件以上 `min(3, 件数)` 件以下とし、範囲内が2件未満なら exit 1 で不発にする。judge は、reviewer の幅で絞った中から親と別の provider を選ぶ。
+- 理由: 件数を埋めるために幅の外のモデルを起動すると、強さの幅という選択基準を破る（レビューで指摘された）。
+- 影響: ADR-009 の `--pick` の件数の条件もこの範囲に変わる。`--pick` を省けるのは、基準が無い（`apply=no`）ときと、先頭3件と完全に一致するときだけである。
 

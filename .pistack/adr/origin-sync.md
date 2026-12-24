@@ -100,7 +100,7 @@ slug: "origin-sync"
 
 - id: ADR-010
 - status: accepted
-- source: 決定的判断のツール化レビュー
+- source: 決定的判断のツール化レビュー D-006
 - 背景: クラウド環境（commit-mode が pr）は、環境が指定した作業ブランチで作業し、そのブランチを push して PR を作る。起動時の取得が既定ブランチへ checkout すると、以後の作業とコミットが作業ブランチから外れ、既定ブランチへ直接積まれうる。
 - 決定: `scripts/commit-mode.sh` が `pr` のとき、現在ブランチが既定ブランチでなく先端が HEAD の祖先でないときは checkout しない。作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward（`fast-forward`）、できなければマージコミット（`merge`）。既定ブランチの ref は動かさない。衝突したら取り込みを取り消し、`merge conflict` で止める。`none` と、既定ブランチ上・detached・未コミット・sequencer 途中の扱いは従来どおり。commit-mode が判定できないときは `commit-mode failed` で止める。
 - 理由: 取得の意図は最新の既定ブランチを取り込むことで、どのブランチで作業するかを変えることではない。クラウド環境のブランチ指定と両立させる。
@@ -115,4 +115,14 @@ slug: "origin-sync"
 - 決定: 未追跡の `.pistack/` とその配下は、これまでどおり判定から外す。加えて commit-mode が `resolved` のときだけ、追跡された `.pistack/sessions/*-ASK.md` の未ステージの変更を外す。ステージ済み、ほかの追跡ファイルの変更、`.pistack/` 外の未追跡は止める。`pr` と `none` は変えない。
 - 理由: 取得は未完了セッションの判定より前なので、止まると次の依頼で子を起動できない。先端が同じ ASK を変えているときは git が拒むので、緩めても上書きしない。
 - 影響: 先端が同じ ASK を変えているときは `checkout failed` で止まり、作業ツリーと ref は動かない。
+
+## ADR-012 origin/HEAD が欠落しているときだけ `git remote set-head origin -a` で設定して続ける
+
+- id: ADR-012
+- status: accepted
+- source: origin-head-欠落時の自動復旧 D-001
+- 背景: クラウド環境ではリポジトリの取得時に `refs/remotes/origin/HEAD` が作られず、起動直後の取得が `origin/HEAD is missing` で止まった。
+- 決定: origin/HEAD がシンボリック ref としても通常の ref としても無いときだけ、`git remote set-head origin -a` を1回実行して解決し直す。解決できなければ従来どおり止め、作業ツリーを動かさない。fetch を省略する経路でも同じにする。
+- 理由: `set-head -a` は origin に問い合わせるので、既定ブランチの名前を誤らない。`main` などを推測する案は、誤る可能性があるので却下した。既にある origin/HEAD を書き換えると利用者の設定を壊すので、欠落時に限る。
+- 影響: 出力と停止の文言は変わらない。欠落時だけ問い合わせが1回増える。壊れた origin/HEAD は自動で直さず、止まる。
 

@@ -90,7 +90,8 @@ slug: "retrospective"
 ## ADR-008 セッション開始日は SPEC がある日付。別の日付の SPEC は別セッションとして同じ slug の RETRO に追記する
 
 - id: ADR-008
-- status: accepted
+- status: superseded
+- superseded-by: ADR-015
 - source: ichy-retrospective D-010 同タイトルのretro統合 D-001
 - 背景: 開始点を対象ファイルの日付やその日の最小 NNN から導くと、REVIEW が翌日になる通常のセッションが分割され、材料と title を失う。SPEC / REVIEW が1件も無い ASK だけのセッションは、この規則だけでは開始日が決まらなかった。同じタイトルを日付違いで使うと、別ファイルに分かれて同じ題材の蒸留が分散した。
 - 決定: 開始日はそのセッションの SPEC がある日付。SPEC の無い日の後続 REVIEW は直前のセッションの続きとして扱う。別の日付の SPEC は別セッションの開始であり、同じ slug の RETRO があればそこへ追記する。同じ日付でより小さい NNN が後から足されたときは、記録済みの開始ファイルが残っている限り同じセッションのまま。TARGET も1セッション1行にする。ASK は属する TARGET の直後にだけ出す。材料・開始点・`session_id` はこの開始点から導く。SPEC / REVIEW が1件も無いセッションだけは、最古の ASK 日付を開始日とし、その日の最小 NNN の ASK を開始ファイルにする。
@@ -136,3 +137,33 @@ slug: "retrospective"
 - 決定: `list-retro-targets.sh` は、ファイル名が SPEC / REVIEW の行で理由が `ASK not done (status=...)` の KEEP 行も対象に数える。ASK 行は数えないので、ASK だけで `done` でないセッションは従来どおり対象外。ichy-retrospective の SKILL.md の対象の説明と判定表にも同じ行を足した。cleanup 側の判定は変えない。
 - 理由: ユーザの決定は「cleanup が消さない」ことだけで、蒸留の対象を変えることは決めていない。決定の無い振る舞い変更は現状維持（変更前に戻す）で閉じた。cleanup の理由の優先順位上、この理由は未解決・spec only・未レビュー SPEC が無いときだけ出るので、変更前の DELETE + `no RETRO` と同じ集合になる。
 - 影響: 対象の判定が cleanup の理由の文字列と優先順位に依存する（変えるときは両方を見る）。統合テストで in-progress / abandoned の ASK を持つ解決済みセッションが対象になり、ASK だけの in-progress と未解決 REVIEW のセッションは出ないこと、RETRO があっても対象に残ることを固定した。最初の設計文書は「自動的に外れる」「ichy-retrospective を変更しない」と書いたまま食い違っている（申し送り参照）。
+## ADR-015 セッション開始日は現存する SPEC / REVIEW の最古の日付とし、現存するファイルは1セッションとして扱う
+
+- id: ADR-015
+- status: accepted
+- source: retro-の開始日と-cleanup-の照合 D-001
+- 背景: SPEC のある日付をすべて開始日の候補にしていたので、SPEC を翌日に改訂したセッションでは開始日が翌日になった。cleanup は最古の日付と照合するので、`no RETRO` で残し続けた。
+- 決定: `new-retro-file.sh` の開始日を、cleanup の `session_start_date` と同じ規則にする。渡されたレポートは、slug とディレクトリの特定にだけ使う。「別の日付の SPEC は別セッション」は廃止し、振り返りの対象も slug ごとに1行にする。ASK だけのセッションの規則（最古の ASK の日付と、その日の最小 NNN）は変えない。
+- 理由: cleanup の削除の単位は slug 全体なので、開始日ごとの照合とは合わない。ichy-mode が最古の SPEC を渡す案は、最新 REVIEW を渡す決定を覆し、単独の実行では直らない。
+- 影響: ichy-mode は最新の REVIEW を渡したままでよい。同じタイトルの RETRO を1本にすることは変わらない。
+
+## ADR-016 RETRO のあとに足された後日の SPEC / REVIEW は、後続セッションとして追記する
+
+- id: ADR-016
+- status: accepted
+- source: retro-の開始日と-cleanup-の照合 D-002
+- 背景: 現存するファイルを1セッションとすると、RETRO のあとに足された後日の仕事も記録済みとみなされ、蒸留されずに cleanup で消える。
+- 決定: 記録済みと判定したとき、上限日 B（RETRO の `date` と記録済みの開始日の最大）より後の SPEC / REVIEW があれば、最も古い日付のものを後続セッションとして追記し、stderr に `later-work:` を出す。`--force` のときは追記しない。
+- 理由: cleanup が RETRO の `date` を見て残す案は、開始日の一致で削除する契約を広く変える。
+- 影響: B と同じ日の続きと、ASK だけの追加は追記されない（既知の限界）。
+
+## ADR-017 ずれた開始日の遡及修正は、未蒸留の範囲を蒸留して `--distilled` を申告してからだけ書き換える
+
+- id: ADR-017
+- status: accepted
+- source: retro-の開始日と-cleanup-の照合 D-004
+- 背景: 旧版は、ずれた開始日以後のファイルしか蒸留していない。日付だけを直すと、cleanup がそれより前のファイルを未蒸留のまま消す。
+- 決定: `fix-retro-start-date.sh` は、`--distilled` が無ければ RETRO を変えず、未蒸留のファイルを示して exit 3 で終わる。`--distilled` があれば、開始日の項目とファイル名だけを直す。ずれた RETRO が2本以上なら exit 1 とする。cleanup の `fix:` の行には `--distilled` を含めない。
+- 理由: 警告だけで書き換えると、読まずに cleanup へ進んだときに消える。書き換えを遅らせれば、日付のずれによる KEEP がそのまま守りになる。`new-retro-file.sh --force` は蒸留を失う。
+- 影響: `--distilled` は申告であり、スクリプトは蒸留の中身を確かめない。
+
