@@ -95,7 +95,7 @@ The mark at the front of the terminal title tells you the current state and whet
 | Mark | State | What to do |
 | --- | --- | --- |
 | `●` | Running. You are settling details with the PdM or having a normal conversation, and it is not running on its own yet | Stay close. A question may follow |
-| `▶` | Running on its own. From the start of the first child, or of a step the PdM does itself, until it finishes or stops with a question | You can step away. Come back when it changes to `?` or `✓` |
+| `▶` | Running on its own. From the start of the first child, of a step the PdM does itself, or of distilling ADRs, until it finishes or stops with a question | You can step away. Come back when it changes to `?` or `✓` |
 | `?` | Stopped, waiting for your answer or action (a question, a permission prompt, a dialog, or an API error in Claude Code) | Open the screen and answer or act |
 | `✓` | Finished | Check the result and send the next request |
 
@@ -134,9 +134,9 @@ On all three hosts the leading mark is the first of these that applies.
 4. The last turn ended with a question or, in Claude Code, an API error: `?`
 5. Otherwise: `✓`
 
-Running on its own starts when a pistack child starts or when the PdM signals the start of a step it does itself, and ends when the turn finishes, ends with a question or an API error, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts or the signal is run.
+Running on its own starts when a pistack child starts or when the PdM signals the start of a step it does itself or of distilling ADRs (`ichy-adr`), and ends when the turn finishes, ends with a question or an API error, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts or the signal is run.
 
-The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` runs before a step it does itself. The hook and the extension detect only a command that runs this script alone (`bash <absolute path>`). A command that merely contains the path, one chained with other commands, or one run inside a subagent does not switch the mark to `▶`. The script itself changes nothing.
+The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` runs before a step it does itself and before distilling ADRs. The hook and the extension detect only a command that runs this script alone (`bash <absolute path>`). A command that merely contains the path, one chained with other commands, or one run inside a subagent does not switch the mark to `▶`. The script itself changes nothing.
 
 | Host | Turn that ended with a question | Permission prompt | Question dialog |
 | --- | --- | --- | --- |

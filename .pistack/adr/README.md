@@ -229,9 +229,10 @@
 | pistack タイトル拡張 | [ADR-035](title.md#adr-035-自律走行中の実行の記号を-▶-にし、●-は子を起動していない実行中に絞る) | 自律走行中の実行の記号を `▶` にし、`●` は子を起動していない実行中に絞る | superseded | title.md |
 | pistack タイトル拡張 | [ADR-036](title.md#adr-036-claude-code-の自動の再開は、userpromptsubmit-の本文の先頭で見分けて自律走行を続ける) | Claude Code の自動の再開は、UserPromptSubmit の本文の先頭で見分けて自律走行を続ける | accepted | title.md |
 | pistack タイトル拡張 | [ADR-037](title.md#adr-037-pi-の自律走行は、既存の-tick-が子の状態ファイルを見つけたときに始める) | pi の自律走行は、既存の tick が子の状態ファイルを見つけたときに始める | superseded | title.md |
-| pistack タイトル拡張 | [ADR-038](title.md#adr-038-自律走行-▶-は、最初の子の起動か、pdm-が自分でやるステップの開始の合図から始める) | 自律走行 `▶` は、最初の子の起動か、PdM が自分でやるステップの開始の合図から始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-038](title.md#adr-038-自律走行-▶-は、最初の子の起動か、pdm-が自分でやるステップの開始の合図から始める) | 自律走行 `▶` は、最初の子の起動か、PdM が自分でやるステップの開始の合図から始める | superseded | title.md |
 | pistack タイトル拡張 | [ADR-039](title.md#adr-039-pi-の自律走行は、tick-が子の状態ファイルを見つけたときか、合図のコマンドの実行で始める) | pi の自律走行は、tick が子の状態ファイルを見つけたときか、合図のコマンドの実行で始める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-040](title.md#adr-040-開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める) | 開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-041](title.md#adr-041-自律走行-▶-は、最初の子の起動か、pdm-が自分でやるステップか-adr-のまとめの開始の合図から始める) | 自律走行 `▶` は、最初の子の起動か、PdM が自分でやるステップか ADR のまとめの開始の合図から始める | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |

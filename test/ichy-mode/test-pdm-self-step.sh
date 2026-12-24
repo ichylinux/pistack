@@ -88,6 +88,13 @@ has_text "$steps" '自分でやるステップごとに実行してよい。' '�
 has_text "$steps" '序盤ゲート中、読むだけの確認、子に渡すステップ、`choose` / `busy` の停止では実行しない。' '手順'
 has_text "$avoid" '自分でやるステップの前に開始の合図を省くこと。' 'やらないこと'
 has_text "$avoid" '序盤ゲート中、読むだけの確認、子に渡すステップ、`choose` / `busy` の停止で開始の合図を実行すること。' 'やらないこと'
+# ADR のまとめ（ichy-adr のインライン実行）も、どの経路でも合図から始める。
+adr="$(section "$skill" '## ADR')"
+[[ -n "$adr" ]] || fail "missing ## ADR"
+has_text "$adr" '`ichy-adr` をインラインで実行するときは、下のどの経路でも、`ichy-adr` の最初のコマンドの前に開始の合図 `bash <skill-dir>/scripts/self-step-start.sh` を実行する。' 'ADR'
+has_text "$steps" '`ichy-adr` をインラインで実行する前にも、同じ合図を実行する（「ADR」）。' '手順'
+has_text "$avoid" '`ichy-adr` をインラインで実行する前に開始の合図を省くこと。' 'やらないこと'
+
 lacks_text "$seat" '自分でやるステップそのものでは出さない。' '席を外せる一言'
 has_text "$seat" '自分でやるステップが先なら、その開始の合図の直前に出す。' '席を外せる一言'
 has_text "$seat" 'そのあとの最初の子の直前には重ねて出さない。' '席を外せる一言'
