@@ -8,7 +8,8 @@ slug: "verify"
 ## ADR-001 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない
 
 - id: ADR-001
-- status: accepted
+- status: superseded
+- superseded-by: ADR-028
 - source: github-actions-verify-失敗 D-003
 - 背景: 失敗は CI で見つかったが、レビュー環境から Actions を再実行できない。
 - 決定: 合格は `PISTACK_TITLE_IO_COUNT=1` のハーネス exit 0 と `./scripts/verify.sh` exit 0 の2つとする。node の版（22 系、v22.23.5）を記録する。Actions の再実行は受け入れにしない。
@@ -204,4 +205,14 @@ slug: "verify"
 - 決定: `skills/` のスクリプトにも同じ禁止を適用し、18か所すべてを `grep -q ... <<<"$text"` に書き換える。`test/tooling/test-no-printf-grep-pipe.sh` の走査対象に `skills/*/scripts/*.sh` を足す。`loop-next.sh` だけを直す案と、`grep -q` をやめて出力を捨てる案は採らない。
 - 理由: 本番のスクリプトでは、まれな偽の結果が判定そのものを誤らせる。走査対象を広げれば再発を検査で止められる。直す範囲はユーザの回答で確定した。出力を捨てる案は、テストで既に使っている形と揃わない。
 - 影響: 検査器は `test/*/*.sh`、`scripts/*.sh`、`skills/*/scripts/*.sh` を走査し、`printf` に限らず、どのコマンドの出力でも `grep -q` へのパイプを検出する。`| { grep -q x; }` と `| \grep -q x` は検出しない。`grep -q` 以外の、途中で読むのをやめるコマンドは見ない。
+
+## ADR-028 手元の作業は関連テストだけで確認し、全件は CI に任せる
+
+- id: ADR-028
+- status: accepted
+- source: verify.shで関連テストだけを流す D-001
+- 背景: `./scripts/verify.sh` は全105本を毎回実行し、手元で数分かかった。ichy-fix は修正の周回ごとに全件の実行を求めていた。これまでの決定は、手元の `verify.sh` 全体の成功を完了の合格条件にしていた。
+- 決定: 実装、レビュー、修正の確認は、変更に関連するテストをおおまかに選んで実行すればよい。全件は CI が引数なしの `verify.sh` で実行する。ichy-execute と ichy-fix の指示は、CI が全件を実行するリポジトリに限って関連テストでよいとし、CI が無いか分からないときは全件とする。
+- 理由: ユーザが「必ずCIが全件を拾うので各タスクは関連テストをおおまかに拾って確認でOK」と決めた。スキルは他のリポジトリでも使うので、CI が無い所で検証が弱くならないように条件を付けた。
+- 影響: 選び漏れは、プッシュして CI が動くまで見つからない。`AGENTS.md` に選び方の目安を置き、`test-verify.sh` が規則の文と、CI が引数なしで実行することを検査する。
 

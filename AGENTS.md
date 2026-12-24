@@ -19,6 +19,12 @@
 - **`ichy-models.sh` の `set` / `unset`** は書き込み後に `cloud-models-conf.sh push` を呼び、ユーザストアへ反映する。`show` / `list` / `get` / `set` / `unset` の前には `pull` する。
 - 手元の Cursor ではユーザストアは無いので、`cloud-models-conf.sh` はスキップされ、従来どおり `~/.config` だけが使われる。
 
+## テスト
+
+- 全件のテストは CI（`.github/workflows/verify.yml`）が必ず実行する。手元の作業では、実装、レビュー、修正のどれでも、変更に関連するテストだけを実行すればよい。
+- 関連テストは、おおまかに選ぶ。目安は、変更したスキルの `test/<スキル名>` と、`grep -l <変更したファイル名> test/*/test-*.sh` で見つかるテストである。
+- 実行は `./scripts/verify.sh test/<name> test/<name>/test-<x>.sh ...` で行う。指定したテストと、構文や README などの軽い検査だけが動く。引数なしは全件である。
+
 ## 言語
 
 - ユーザへのチャット応答は日本語で行う。クラウド環境（ユーザ単位の `~/.claude/CLAUDE.md` が無い環境）でも同じである。

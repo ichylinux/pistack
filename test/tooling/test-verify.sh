@@ -843,6 +843,66 @@ EOF
   assert_contains "$out" "bash 4+ parameter expansion" "bin bash 4+ message"
 }
 
+# テストのパスを渡すと、そのテストだけが動く
+case_select_tests() {
+  local d="$tmpd/case-select" t out ec
+  skeleton_repo "$d"
+  mkdir -p "$d/test/tooling" "$d/test/ichy-fix"
+  for t in ichy-fix/test-a ichy-fix/test-ab ichy-fix/test-b tooling/test-c; do
+    printf '#!/usr/bin/env bash\nexit 0\n' >"$d/test/$t.sh"
+    chmod +x "$d/test/$t.sh"
+  done
+  # 選んでいないテストの失敗は結果に出ない
+  printf '#!/usr/bin/env bash\nexit 1\n' >"$d/test/tooling/test-c.sh"
+
+  out="$(cd "$d" && ./scripts/verify.sh test/ichy-fix/test-a.sh 2>&1)" || fail "select one file: $out"
+  assert_contains "$out" "OK: test-a.sh" "select one file runs it"
+  assert_not_contains "$out" "OK: test-ab.sh" "select one file must not match by prefix"
+  assert_contains "$out" "selected tests passed (1 of 4;" "select one file reports the count"
+  assert_not_contains "$out" "all checks passed" "a partial run must not claim a full pass"
+  assert_contains "$out" "skills/ matches README skill list" "select keeps the light checks"
+
+  # ディレクトリ、末尾の /、重複、絶対パス。同じテストは1回だけ動く
+  out="$(cd "$d" && ./scripts/verify.sh ./test/ichy-fix/ "$(pwd)/test/ichy-fix/test-a.sh" 2>&1)" ||
+    fail "select a directory: $out"
+  assert_contains "$out" "selected tests passed (3 of 4;" "select a directory without duplicates"
+
+  ec=0
+  out="$(cd "$d" && ./scripts/verify.sh test/ichy-fix test/tooling 2>&1)" || ec=$?
+  [[ "$ec" -ne 0 ]] || fail "a selected failing test should fail verify"
+  assert_contains "$out" "test/tooling/test-c.sh (exit 1)" "selected failure is named"
+
+  ec=0
+  out="$(cd "$d" && ./scripts/verify.sh test/ichy-fix test/ichy-fix/test-none.sh 2>&1)" || ec=$?
+  [[ "$ec" -ne 0 ]] || fail "a path that matches no test should fail"
+  assert_contains "$out" "no test matches: test/ichy-fix/test-none.sh" "unmatched path is named"
+
+  ec=0
+  out="$(cd "$d" && ./scripts/verify.sh --links-only test/ichy-fix 2>&1)" || ec=$?
+  [[ "$ec" -ne 0 ]] || fail "--links-only with test paths should fail"
+  assert_contains "$out" "cannot be combined" "--links-only with test paths message"
+
+  ec=0
+  out="$(cd "$d" && ./scripts/verify.sh ichy-fix 2>&1)" || ec=$?
+  [[ "$ec" -ne 0 ]] || fail "an argument outside test/ should fail"
+  assert_contains "$out" "unknown argument: ichy-fix" "unknown argument message"
+}
+
+# 関連テストだけでよいのは CI が全件を実行するときだけ。CI は引数なしで実行する
+case_related_tests_doc() {
+  local f
+  for f in "$ROOT/skills/ichy-execute/SKILL.md" "$ROOT/skills/ichy-fix/SKILL.md"; do
+    grep -qF 'CI が全件のテストを実行するリポジトリでは、テストは変更に関連するものだけでよい。' "$f" ||
+      fail "related-tests rule missing in $f"
+    grep -qF 'CI が無いとき、または CI が全件を実行するか分からないときは全件を実行する。' "$f" ||
+      fail "full-run fallback missing in $f"
+  done
+  grep -qE '^ *- run: \./scripts/verify\.sh$' "$ROOT/.github/workflows/verify.yml" ||
+    fail "CI must run verify.sh without test paths"
+}
+
+case_select_tests
+case_related_tests_doc
 case_runs_gitignore
 case_bin_syntax_error
 

@@ -7,17 +7,24 @@ cd "$ROOT"
 
 run_links=0
 links_only=0
+selectors=()
 for arg in "$@"; do
   case "$arg" in
     --links) run_links=1 ;;
     --links-only) links_only=1; run_links=1 ;;
     -h | --help)
-      echo "usage: $(basename "$0") [--links] [--links-only]" >&2
+      echo "usage: $(basename "$0") [--links] [--links-only] [test/<name> | test/<name>/test-*.sh ...]" >&2
       echo "  default: offline checks only" >&2
+      echo "  test paths (from the repo root): run only those tests; the other offline checks still run" >&2
       echo "  --links: offline checks + README URL checks" >&2
       echo "  --links-only: README URL checks only" >&2
       echo "  env VERIFY_JOBS: tests run at once (default: CPU count, at most 8; 1 = one by one)" >&2
       exit 0
+      ;;
+    test/* | ./test/* | "$ROOT"/test/*)
+      arg="${arg#"$ROOT"/}"
+      arg="${arg#./}"
+      selectors+=("${arg%/}")
       ;;
     *)
       echo "unknown argument: $arg" >&2
@@ -25,6 +32,10 @@ for arg in "$@"; do
       ;;
   esac
 done
+if [[ "$links_only" -eq 1 && ${#selectors[@]} -gt 0 ]]; then
+  echo "--links-only cannot be combined with test paths" >&2
+  exit 1
+fi
 
 fail() {
   echo "verify: FAIL: $*" >&2
@@ -212,6 +223,34 @@ for repo_test in "${repo_test_scripts[@]}"; do
   [[ -x "$repo_test" ]] || fail "not executable: $repo_test"
 done
 
+# パスの指定があれば、動かすテストだけをそれに絞る。何にも一致しない指定は、
+# 0 本のまま成功に見えないように失敗にする。
+total_tests=${#repo_test_scripts[@]}
+if [[ ${#selectors[@]} -gt 0 ]]; then
+  selected=()
+  for selector in "${selectors[@]}"; do
+    matched=0
+    for repo_test in "${repo_test_scripts[@]}"; do
+      rel="${repo_test#"$ROOT"/}"
+      if [[ "$rel" == "$selector" || "$rel" == "$selector"/* ]]; then
+        matched=1
+        break
+      fi
+    done
+    [[ "$matched" -eq 1 ]] || fail "no test matches: $selector"
+  done
+  for repo_test in "${repo_test_scripts[@]}"; do
+    rel="${repo_test#"$ROOT"/}"
+    for selector in "${selectors[@]}"; do
+      if [[ "$rel" == "$selector" || "$rel" == "$selector"/* ]]; then
+        selected+=("$repo_test")
+        break
+      fi
+    done
+  done
+  repo_test_scripts=("${selected[@]}")
+fi
+
 # 同時に動かす本数。CPU 数を超えて起動しない。上限 8 は、負荷で待ちの検査を落とさないため。
 default_jobs() {
   local n
@@ -336,4 +375,8 @@ report_results final
 [[ ! -e "$work/failed" && "$passed" -eq ${#repo_test_scripts[@]} ]] ||
   fail "only $passed of ${#repo_test_scripts[@]} tests finished"
 
-echo "verify: all checks passed"
+if [[ ${#selectors[@]} -gt 0 ]]; then
+  echo "verify: selected tests passed ($passed of $total_tests; the rest were not run)"
+else
+  echo "verify: all checks passed"
+fi

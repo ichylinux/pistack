@@ -227,7 +227,7 @@
 | pistack タイトル拡張 | [ADR-035](title.md#adr-035-自律走行中の実行の記号を-▶-にし、●-は子を起動していない実行中に絞る) | 自律走行中の実行の記号を `▶` にし、`●` は子を起動していない実行中に絞る | accepted | title.md |
 | pistack タイトル拡張 | [ADR-036](title.md#adr-036-claude-code-の自動の再開は、userpromptsubmit-の本文の先頭で見分けて自律走行を続ける) | Claude Code の自動の再開は、UserPromptSubmit の本文の先頭で見分けて自律走行を続ける | accepted | title.md |
 | pistack タイトル拡張 | [ADR-037](title.md#adr-037-pi-の自律走行は、既存の-tick-が子の状態ファイルを見つけたときに始める) | pi の自律走行は、既存の tick が子の状態ファイルを見つけたときに始める | accepted | title.md |
-| 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | accepted | verify.md |
+| 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
 | 検証と文書契約 | [ADR-004](verify.md#adr-004-恒久契約はセッション配下に置かず、verify-はセッション非依存で-green-にする) | 恒久契約はセッション配下に置かず、verify はセッション非依存で green にする | accepted | verify.md |
@@ -247,3 +247,4 @@
 | 検証と文書契約 | [ADR-025](verify.md#adr-025-verifysh-はテストを並列に実行し、本数は-verify_jobs-で変える) | verify.sh はテストを並列に実行し、本数は VERIFY_JOBS で変える | accepted | verify.md |
 | 検証と文書契約 | [ADR-026](verify.md#adr-026-並列の取り合いは-noclobber（o_excl）で決め、mkdir-の成否に頼らない) | 並列の取り合いは noclobber（O_EXCL）で決め、mkdir の成否に頼らない | accepted | verify.md |
 | 検証と文書契約 | [ADR-027](verify.md#adr-027-テストと-skills・scripts-のスクリプトでは、コマンドの出力を-grep--q-にパイプで渡さず、grep--q--text-を使い、検査器で固定する) | テストと `skills/`・`scripts/` のスクリプトでは、コマンドの出力を `grep -q` にパイプで渡さず、`grep -q ... <<<"$text"` を使い、検査器で固定する | accepted | verify.md |
+| 検証と文書契約 | [ADR-028](verify.md#adr-028-手元の作業は関連テストだけで確認し、全件は-ci-に任せる) | 手元の作業は関連テストだけで確認し、全件は CI に任せる | accepted | verify.md |
