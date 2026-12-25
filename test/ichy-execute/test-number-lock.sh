@@ -362,6 +362,100 @@ code=$?
 set -e
 [[ "$code" -eq 0 ]] || fail "steal deleted an owner's meta written after the stale check"
 
+# 奪取の最初の読み取りのあとで meta が消え、判定の直後に新しい持ち主がロックを
+# 取っても、その meta を消さない。書きかけで空の meta も同じである。
+dead="$(dead_pid)"
+for body in full empty; do
+  d="$tmpd/vanished-$body"
+  mkdir -p "$d/claims/num-van.lock"
+  printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/claims/num-van.lock/meta"
+  set +e
+  (
+    set -e
+    source "$CLAIM"
+    lock="$d/claims/num-van.lock"
+    claim_mutex_stale() { # 判定のときには meta が無く、直後に新しい meta が現れる
+      rm -f "$1/meta"
+      claim_mutex_read "$1" || true
+      if [[ "$body" == "full" ]]; then
+        printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$1/meta"
+      else
+        : >"$1/meta"
+      fi
+      return 0
+    }
+    claim_mutex_steal "$lock"
+    [[ -f "$lock/meta" ]]
+  )
+  code=$?
+  set -e
+  [[ "$code" -eq 0 ]] || fail "steal deleted a new owner's meta ($body) after the old meta vanished"
+done
+
+# 奪取側が pid を読んでから kill -0 するまでに、前の持ち主が解放して終わり、別の
+# プロセスがロックを取る。奪取側は新しい持ち主の meta を消さず、同時に採番しない。
+# 奪取側の kill を差し替え、guard の中の最初の kill -0 の直前に持ち主を入れ替える。
+wait_file() { # <file>
+  local n=0
+  while [[ ! -e "$1" ]]; do
+    n=$((n + 1))
+    [[ "$n" -le 1200 ]] || return 1
+    "$REAL_SLEEP" 0.05 2>/dev/null || "$REAL_SLEEP" 1
+  done
+}
+d="$tmpd/swap"
+lock="$d/.pistack/claims/num-swap.lock"
+mkdir -p "$d/.pistack/sessions" "$lock"
+chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
+printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$lock/meta"
+export REAL_SLEEP
+export -f wait_file
+# 新しい持ち主。go を待ってロックを取り、end までロックを持つ。
+bash -c '
+  set -euo pipefail
+  source "$1"
+  wait_file "$2/go"
+  number_lock_hold "$2/.pistack/sessions" swap new-owner
+  cp "$NUMBER_LOCK_PATH/meta" "$2/owner.meta"
+  : >"$2/ready"
+  wait_file "$2/end"
+  number_lock_confirm
+' _ "$ROOT/skills/ichy-cleanup/scripts/number-lock.sh" "$d" 2>"$d/owner.err" &
+owner=$!
+set +e
+(
+  cd "$d"
+  export SWAP_DIR="$d" SWAP_LOCK="$lock"
+  kill() {
+    if [[ "$1" == "-0" && -d "$SWAP_LOCK.steal" && ! -e "$SWAP_DIR/go" ]]; then
+      rm -f "$SWAP_LOCK/meta"
+      rmdir "$SWAP_LOCK"
+      : >"$SWAP_DIR/go"
+      wait_file "$SWAP_DIR/ready"
+    fi
+    builtin kill "$@"
+  }
+  export -f kill
+  ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" Swap >"$d/out" 2>"$d/err"
+)
+code=$?
+set -e
+[[ -e "$d/ready" ]] || fail "the owner was not swapped during the steal ($(cat "$d/err" "$d/owner.err"))"
+swap_meta=kept
+cmp -s "$d/owner.meta" "$lock/meta" || swap_meta=lost
+swap_files="$(find "$d/.pistack/sessions" -name '*.md' -print)"
+: >"$d/end"
+owner_code=0
+wait "$owner" || owner_code=$?
+[[ "$swap_meta" == "kept" ]] || fail "steal deleted the meta of the owner that took the lock during the check"
+[[ "$code" -ne 0 && -z "$swap_files" ]] || fail "two processes numbered at once (exit $code, files $swap_files)"
+grep -q 'lock timed out' "$d/err" || fail "swapped owner: stderr (got $(cat "$d/err"))"
+[[ "$owner_code" -eq 0 ]] || fail "the new owner lost its lock ($(cat "$d/owner.err"))"
+[[ ! -e "$lock" && ! -e "$lock.steal" ]] || fail "swapped owner left a lock"
+(cd "$d" && bash "$NS" Swap >/dev/null)
+got="$(nums_of "$d/.pistack/sessions" swap)"
+[[ "$got" == "001 " ]] || fail "numbering after the swapped owner (got $got)"
+
 # mkdir 後に meta を書けなかった取得者は、他の持ち主の meta が入ったロックを消さない。
 d="$tmpd/foreignmeta"
 mkdir -p "$d/claims/num-fm.lock"

@@ -541,7 +541,7 @@ claim_mutex_wait() {
 
 # Caller holds the guard. Re-checks staleness under the guard, then clears.
 claim_mutex_steal() {
-  local lockdir="$1" guard="$1.steal" age=""
+  local lockdir="$1" guard="$1.steal" age="" dead_pid dead_host
   if ! mkdir "$guard" 2>/dev/null; then
     # A guard older than 10 seconds has no live holder; its holder died mid-steal.
     age="$(claim_dir_age "$guard" 2>/dev/null || true)"
@@ -550,13 +550,22 @@ claim_mutex_steal() {
     fi
     return 1
   fi
-  # Meta is deleted only when it names a dead pid: such a meta cannot be
-  # replaced (exclusive create), so it is the one that was checked. A lock
+  # The owner can release, and another process can take the lock, between
+  # reading the pid and kill -0. So the meta is read again after the pid is
+  # known to be dead, and deleted only when it still names that pid: a dead
+  # owner cannot release it, and exclusive create prevents a replacement.
+  # Checking in the other order would leave a gap before the delete. An empty
+  # pid means that the meta disappeared during the check. A lock
   # without meta may be an owner between mkdir and its meta write (whole-second
   # ages can call 1s "2s"), so it is only rmdir'ed and survives a late meta.
   if claim_mutex_read "$lockdir"; then
     if claim_mutex_stale "$lockdir"; then
-      claim_mutex_clear "$lockdir"
+      dead_pid="$MUTEX_PID"
+      dead_host="$MUTEX_HOST"
+      if [[ -n "$dead_pid" ]] && claim_mutex_read "$lockdir" &&
+        [[ "$MUTEX_PID" == "$dead_pid" && "$MUTEX_HOST" == "$dead_host" ]]; then
+        claim_mutex_clear "$lockdir"
+      fi
     fi
   elif claim_mutex_stale "$lockdir"; then
     claim_mutex_clear_empty "$lockdir"
