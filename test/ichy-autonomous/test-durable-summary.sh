@@ -115,6 +115,7 @@ check_summary() { # <exit code> ; 終わったあとの summary.txt と出力が
   [[ "$(python3 -c 'import os, sys; print("%o" % (os.stat(sys.argv[1]).st_mode & 0o777))' "$sum")" == 600 ]] || fail "mode is not 600"
   grep -E "^result: $1 [a-z7]" "$sum" >/dev/null || fail "result does not match exit $1: $(cat "$sum")"
   grep -E '^ended: 2026-12-2[45]T' "$sum" >/dev/null || fail "no end time"
+  grep -qE '^elapsed: ([0-9]+h[0-9]{2}m|[0-9]+m[0-9]{2}s|[0-9]+s)$' "$sum" || fail "no elapsed line: $(cat "$sum")"
   for st in done parked stopped pending; do
     n="$(grep -c "^$st"$'\t' "$queue" || true)"
     total=$((total + n))
@@ -156,6 +157,7 @@ check_summary 0
 has "queue: $RUN_ID"
 has 'started: 2026-12-24T23:00:00+0900'
 has 'ended: 2026-12-24T23:00:30+0900'
+has 'elapsed: 30s'
 has 'options: on_question=stop payg_after=- deadline=- max_resumes=5'
 has 'waited: 30s'
 has "log: $run_dir/runner.log"
@@ -163,6 +165,7 @@ has "log: $run_dir/runner.log"
 has_not 'next:'
 grep -xF 'result: running' "$tmpd/during-Alpha" >/dev/null || fail "$(cat "$tmpd/during-Alpha")"
 grep -xF 'ended: -' "$tmpd/during-Alpha" >/dev/null || fail "$(cat "$tmpd/during-Alpha")"
+grep -xF 'elapsed: 0s' "$tmpd/during-Alpha" >/dev/null || fail "$(cat "$tmpd/during-Alpha")"
 grep -xF 'waiting_until: 2026-12-24T23:00:30+0900' "$tmpd/during-Alpha" >/dev/null || fail "$(cat "$tmpd/during-Alpha")"
 grep -xF '[01] done  Alpha (alpha)' "$tmpd/during-Beta" >/dev/null || fail "$(cat "$tmpd/during-Beta")"
 

@@ -152,13 +152,19 @@ progress_write() { # <text>
 }
 
 progress_event() { # <text>
+  local now elapsed_s ts
   (( PROGRESS_ON == 1 )) || return 0
   if (( PROGRESS_STATUS_SHOWN == 1 )); then
     progress_write $'\r\033[K'
     PROGRESS_STATUS_SHOWN=0
     PROGRESS_STATUS_DRAWN=""
   fi
-  progress_write "[$(date +%H:%M:%S)] $1"$'\n'
+  now="$(date +%s)"
+  elapsed_s=$(( now - ${RUN_STARTED:-$now} ))
+  (( elapsed_s >= 0 )) || elapsed_s=0
+  fmt_duration "$elapsed_s"
+  ts="$(date +%H:%M:%S)"
+  progress_write "[$ts +$DUR_TEXT] $1"$'\n'
   progress_tick
 }
 
@@ -786,6 +792,7 @@ stash_next_step() { # <reason> <n of stash@{n}> <key>
 render_summary() { # <running か終了コード>
   local result="$1" i st nn sha num entries next_lines="" unfinished=0 since="" have_git=1 first=""
   local n_done=0 n_parked=0 n_stopped=0 n_pending=0 n_running=0 total="${#QUEUE_STATUSES[@]}"
+  local now_s elapsed_s
   for (( i = 0; i < total; i++ )); do
     case "${QUEUE_STATUSES[$i]}" in
       done) n_done=$((n_done + 1)) ;;
@@ -797,6 +804,10 @@ render_summary() { # <running か終了コード>
   done
   (( n_done == total )) || unfinished=1
 
+  now_s="$(date +%s)"
+  elapsed_s=$(( now_s - RUN_STARTED ))
+  (( elapsed_s >= 0 )) || elapsed_s=0
+  fmt_duration "$elapsed_s"
   printf 'ichy-durable summary\n'
   printf 'queue: %s\n' "$ACTIVE_RUN_ID"
   printf 'result: %s\n' "$(result_text "$result")"
@@ -804,8 +815,9 @@ render_summary() { # <running か終了コード>
   if [[ "$result" == "running" ]]; then
     printf 'ended: -\n'
   else
-    printf 'ended: %s\n' "$(format_iso_epoch "$(date +%s)")"
+    printf 'ended: %s\n' "$(format_iso_epoch "$now_s")"
   fi
+  printf 'elapsed: %s\n' "$DUR_TEXT"
   if [[ -n "$MODE_SWITCHED_AT" ]]; then
     printf 'mode: wait -> payg (%s)\n' "$(format_iso_epoch "$MODE_SWITCHED_AT")"
   else

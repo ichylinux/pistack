@@ -199,11 +199,16 @@ qid1="$(make_queue "$proj1" Alpha Beta)"
 ec="$(run_plain "$proj1" "$qid1" "$FAKE_PI" "$tmpd/o1" "$tmpd/e1")"
 [[ "$ec" == 0 ]] || fail "case 1: exit $ec: $(cat "$tmpd/e1")"
 ev="$tmpd/o1"
-grep -qE '^\[[0-9]{2}:[0-9]{2}:[0-9]{2}\] queue .*: タスク 2 件（完了 0 件）、モード payg$' "$ev" || fail "case 1: no start line: $(cat "$ev")"
+DUR_RE='([0-9]+h[0-9]{2}m|[0-9]+m[0-9]{2}s|[0-9]+s)'
+grep -qE "^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+$DUR_RE\] queue .*: タスク 2 件（完了 0 件）、モード payg$" "$ev" || fail "case 1: no start line: $(cat "$ev")"
+if grep -vqE "^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+$DUR_RE\] " "$ev"; then
+  fail "case 1: a progress line lacks the elapsed suffix: $(cat "$ev")"
+fi
 grep -qE '\] \[01/02\] 開始: Alpha（試行 1）$' "$ev" || fail "case 1: no start event for Alpha: $(cat "$ev")"
 grep -qE '\] \[01/02\] 完了: Alpha$' "$ev" || fail "case 1: no done event for Alpha: $(cat "$ev")"
 grep -qE '\] \[02/02\] 完了: Beta$' "$ev" || fail "case 1: no done event for Beta: $(cat "$ev")"
-grep -qE '\] 終了: 0 all tasks finished$' "$ev" || fail "case 1: no end event: $(cat "$ev")"
+grep -qE "^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+$DUR_RE\] 終了: 0 all tasks finished$" "$ev" || fail "case 1: no end event: $(cat "$ev")"
+grep -qE "^elapsed: $DUR_RE$" "$proj1/.pistack/runs/$qid1/summary.txt" || fail "case 1: summary lacks elapsed"
 if grep -q $'\r' "$ev" || grep -q $'\033' "$ev"; then
   fail "case 1: non-terminal stdout has control characters"
 fi
@@ -218,6 +223,7 @@ ec="$(run_plain "$proj2" "$qid2" "$FAKE_PI" "$tmpd/o2" "$tmpd/e2" --no-progress)
 [[ ! -s "$tmpd/o2" ]] || fail "case 2: stdout must stay empty: $(cat "$tmpd/o2")"
 grep -qF "summary: $proj2/.pistack/runs/$qid2/summary.txt" "$tmpd/e2" || fail "case 2: stderr lacks the summary path"
 [[ "$(grep -c $'\tdone\t' "$proj2/.pistack/runs/$qid2/runner.log")" == 1 ]] || fail "case 2: runner.log lacks done event"
+grep -qE "^elapsed: $DUR_RE$" "$proj2/.pistack/runs/$qid2/summary.txt" || fail "case 2: summary lacks elapsed"
 
 # --- 3. 止まったタスク: 「止まった」のイベントと exit 1 の終わり ---
 proj3="$tmpd/p3"
@@ -263,7 +269,7 @@ if rc != 0:
 if mode == "progress":
     assert "実行中 [01/02] Alpha".encode() in buf, "no status line while Alpha runs"
     assert b"\x1b[K" in buf, "the status line is not redrawn in place"
-    done_re = "\r\x1b\\[K\\[\\d{2}:\\d{2}:\\d{2}\\] \\[01/02\\] 完了: Alpha"
+    done_re = "\r\x1b\\[K\\[\\d{2}:\\d{2}:\\d{2} \\+[0-9]+[hms][0-9]*[ms]?\\] \\[01/02\\] 完了: Alpha"
     assert re.search(done_re.encode("utf-8"), buf), "the status line is not cleared before the done event"
     assert "[02/02] 完了: Beta".encode() in buf, "no done event for Beta"
     assert "終了: 0 all tasks finished".encode() in buf, "no end event"
@@ -347,7 +353,10 @@ qid10="$(make_queue "$proj10" Alpha)"
   fail "case 10: $(cat "$tmpd/e10")"
 grep -qE '\] \[01/01\] 待機: Alpha（crash exit=1）、[0-9]{2}:[0-9]{2} に再開$' "$tmpd/o10" || fail "case 10: no wait event: $(cat "$tmpd/o10")"
 grep -qE '\] \[01/01\] (開始|再開): Alpha（試行 2）$' "$tmpd/o10" || fail "case 10: no event for the second attempt: $(cat "$tmpd/o10")"
+grep -qE '^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+30s\] \[01/01\] (開始|再開): Alpha（試行 2）$' "$tmpd/o10" || fail "case 10: the second attempt lacks +30s: $(cat "$tmpd/o10")"
+grep -qE '^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+30s\] 終了: 0 all tasks finished$' "$tmpd/o10" || fail "case 10: the end line lacks +30s: $(cat "$tmpd/o10")"
 grep -q '^result: 0 ' "$proj10/.pistack/runs/$qid10/summary.txt" || fail "case 10: summary result is not 0"
+grep -q '^elapsed: 30s$' "$proj10/.pistack/runs/$qid10/summary.txt" || fail "case 10: summary elapsed is not 30s"
 
 # --- 11. 同じ待機を端末で: 状態行「待機中」が出て、2回目の前に消される（R-005） ---
 proj11="$tmpd/p11"
@@ -362,7 +371,7 @@ import sys
 text = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
 if not re.search(r"待機中 \[01/01\] Alpha（\d\d:\d\d 再開）", text):
     sys.exit("no waiting status line")
-if not re.search(r"待機中 \[01/01\] Alpha[^\r\n]*\r\x1b\[K\[\d\d:\d\d:\d\d\] \[01/01\] (開始|再開): Alpha（試行 2）", text):
+if not re.search(r"待機中 \[01/01\] Alpha[^\r\n]*\r\x1b\[K\[\d\d:\d\d:\d\d \+[0-9]+[hms][0-9]*[ms]?\] \[01/01\] (開始|再開): Alpha（試行 2）", text):
     sys.exit("the waiting line is not cleared before the second attempt")
 PY
 
