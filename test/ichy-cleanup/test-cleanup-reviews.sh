@@ -1868,7 +1868,8 @@ EOF
     if [[ "$mode" == porcelain ]]; then
       keep_row "$out" "$1" "$2" "changed during cleanup: $3"
     else
-      grep '^KEEP ' <<<"$out" | grep -qF "$s/2025-01-01-$1-$2-ASK.md  <- changed during cleanup: $3" ||
+      keeps="$(grep '^KEEP ' <<<"$out" || true)"
+      grep -qF "$s/2025-01-01-$1-$2-ASK.md  <- changed during cleanup: $3" <<<"$keeps" ||
         fail "late KEEP for $1-$2: $3 ($out)"
     fi
   }
