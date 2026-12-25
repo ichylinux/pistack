@@ -179,6 +179,7 @@ Claude Code 向けの補足:
 - Claude Code の非対話の起動（`claude -p` と Agent SDK。`CLAUDE_CODE_ENTRYPOINT` が `sdk-` で始まり、`CLAUDE_CODE_SESSION_ATTENDED` が `1` でない）ではタイトルを触らない。対話のセッションの中から起動すると、親の端末のタイトルを崩すためである
 - `TMUX` があれば、生のシーケンスに加えて tmux のパススルー（`ESC P tmux; ... ESC \`）でも書く。tmux 3.3 以降では `set -g allow-passthrough on` が要る。`STY`（screen）なら DCS で包んで書く
 - hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（Claude Code の hook は制御端末を持たない）ときは、祖先プロセスが持つ端末へ書く。探すのは自分と祖先のうち端末を持つ最初のプロセスだけで、それより遠い祖先へは登らない（Linux は `/proc/<pid>/fd/0,1,2` の `/dev/pts/N`、/proc が無い環境は `ps -A -o pid=,ppid=,tty=` を1回実行して `/dev/ttysNNN`。Linux の VT `/dev/ttyN` は対象外）。書き込み先は文字デバイスで所有者が自分のものだけ。端末がどこにも無い（IDE、CI）ときは何もしない。`PISTACK_TITLE_TTY` があれば常にそれを優先する。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない
+- IDE を端末から起動すると、IDE の中の hook が起動元の端末のタイトルを書き換えることがある。IDE がその端末を制御端末か標準入出力として持ち続けるときに起きる。hook からは端末で動く CLI と区別できないので、防いでいない。避けるには、アプリの一覧や Dock から起動するか、Linux では `setsid -f cursor . </dev/null >/dev/null 2>&1` のように端末から切り離して起動する。代わりのプロセスで確かめた動作で、実際の IDE では確認していない
 - 不要なら `node scripts/hook-config.mjs uninstall --host claude --file ~/.claude/settings.json`（Cursor は `--host cursor --file ~/.cursor/hooks.json`）で登録と、`env` の `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`（値が `"1"` のときだけ）を外す。`./scripts/link.sh --unlink` も同じ。自分で入れた `"1"` も外れる。install は既存の値（`"0"` など）も `"1"` で上書きし、uninstall で元の値には戻らない
 
 ## スキル一覧

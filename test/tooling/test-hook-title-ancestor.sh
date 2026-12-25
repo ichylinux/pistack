@@ -112,6 +112,18 @@ const real = ancestorTerminals({ pid: process.pid, hasProc: false, ps: (args) =>
 assert.ok(Array.isArray(real));
 ' || fail "unit checks failed"
 
+# --- README ---
+# 案内する起動方法は、下の e2e（切り離して起動した代わりのプロセス）で確かめる
+detach='setsid -f cursor . </dev/null >/dev/null 2>&1'
+# $1 の README の見出し $2 の節
+section() {
+  awk -v head="$2" '$0 == head { f = 1; next } f && /^## / { exit } f' "$1"
+}
+count="$(section "$ROOT/README.md" '## pistack スキルの表示' | grep -F 'IDE を端末から起動すると' | grep -cF "$detach" || true)"
+[[ "$count" == 1 ]] || fail "README.md: IDE limitation line count is $count, want 1"
+count="$(section "$ROOT/README.en.md" '## Skill display in the title' | grep -F 'IDE started from a terminal' | grep -cF "$detach" || true)"
+[[ "$count" == 1 ]] || fail "README.en.md: IDE limitation line count is $count, want 1"
+
 # --- e2e ---
 if ! command -v python3 >/dev/null 2>&1 || ! command -v setsid >/dev/null 2>&1 || [[ ! -r /proc/self/stat ]]; then
   echo "test-hook-title-ancestor: OK (unit only; e2e needs python3, setsid and /proc)"
@@ -199,6 +211,64 @@ for _ in range(100):
     time.sleep(0.1)
 if open(done).read().strip() != "0":
     sys.exit("hook did not exit 0")
+PY
+
+# IDE を端末から起動した形。pty を制御端末に持つ sh の下で、IDE の代わりの sh を起動し、その子として hook を動かす。
+# 端末から切り離して起動すれば起動元の端末に何も出ず、切り離さなければタイトルが出る（受け入れた制限）。
+python3 -I - <<'PY' || fail "e2e: IDE started from a terminal"
+import json, os, pty, select, sys, time
+
+hook, work, base = os.environ["HOOK"], os.environ["WORKDIR"], os.environ["TMPDIR"]
+
+# 代わりの IDE。hook の stdin はパイプ、stdout と stderr は捨てる。終了コードは一時ファイルに残す
+IDE = 'printf %s "$PAYLOAD" | node "$HOOK" >/dev/null 2>&1; echo $? > "$DONE.tmp"; mv "$DONE.tmp" "$DONE"'
+# 起動元のシェル。hook が終わるまで（上限10秒）pty を開いたままにする
+WAIT = '; n=0; while [ ! -e "$DONE" ] && [ $n -lt 100 ]; do sleep 0.1; n=$((n+1)); done; [ -e "$DONE" ]'
+LAUNCH = {
+    "detached": 'setsid -f sh -c "$IDE" </dev/null >/dev/null 2>&1',
+    "attached": 'sh -c "$IDE"',
+}
+
+def run(name):
+    state = os.path.join(base, "ide-" + name)
+    os.makedirs(state)
+    done = os.path.join(state, "status")
+    payload = json.dumps(dict(session_id="ide-" + name, cwd=work, hook_event_name="UserPromptSubmit",
+                              prompt="/skill-ichy-review x"))
+    pid, master = pty.fork()
+    if pid == 0:
+        env = dict(os.environ, TMPDIR=state, PAYLOAD=payload, DONE=done, IDE=IDE)
+        os.execvpe("sh", ["sh", "-c", LAUNCH[name] + WAIT], env)
+    data = b""
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        if not select.select([master], [], [], 0.3)[0]:
+            continue
+        try:
+            chunk = os.read(master, 4096)
+        except OSError:
+            break
+        if not chunk:
+            break
+        data += chunk
+    else:
+        sys.exit("%s: terminal did not close" % name)
+    os.close(master)
+    if os.waitpid(pid, 0)[1] != 0:
+        sys.exit("%s: hook did not finish" % name)
+    with open(done) as f:
+        rc = f.read().strip()
+    if rc != "0":
+        sys.exit("%s: hook exited %s" % (name, rc))
+    return data.decode()
+
+got = run("detached")
+if "\x1b]0;" in got:
+    sys.exit("detached: expected no title, got %r" % got)
+got = run("attached")
+want = "\x1b]0;● CC - proj · ichy-review\x07"
+if want not in got:
+    sys.exit("attached: expected %r in %r" % (want, got))
 PY
 
 echo "test-hook-title-ancestor: OK"

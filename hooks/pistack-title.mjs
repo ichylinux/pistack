@@ -53,6 +53,8 @@
  *     `CLAUDE_CODE_SESSION_ATTENDED` が `1` でない）でも
  *     何もしない。対話のセッションの中から起動されると、祖先の探索で親の端末に届く。強制終了で pop が
  *     漏れると親のタイトルが積まれたまま残り、親の終了時の pop が起動前のタイトルに戻らない。
+ *   - IDE を端末から起動し、IDE がその端末を制御端末か標準入出力として持ち続けると、IDE の中の hook が
+ *     起動元の端末のタイトルを書き換える。端末で動く CLI と区別できないので防がない。避け方は README にある。
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
