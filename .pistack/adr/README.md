@@ -214,6 +214,7 @@
 | セッションの排他（claim） | [ADR-010](session-claim.md#adr-010-session-claimsh-run-は、シグナルの-trap-を-claim-の取得より前に設定し、書き込みの直前に取得済みの印を付ける) | `session-claim.sh run` は、シグナルの trap を claim の取得より前に設定し、書き込みの直前に取得済みの印を付ける | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-011](session-claim.md#adr-011-run-自身はシグナルを終了コードとして記録し続け、claim-の削除はシグナルを無視するサブシェルで行う) | `run` 自身はシグナルを終了コードとして記録し続け、claim の削除はシグナルを無視するサブシェルで行う | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-012](session-claim.md#adr-012-busy-の一覧では保持中セッションを見せ、番号で選んだときだけ---steal-で引き継ぐ) | busy の一覧では保持中セッションを見せ、番号で選んだときだけ `--steal` で引き継ぐ | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-013](session-claim.md#adr-013-死んだロックの奪取は、pid-の死亡を確かめたあとに-meta-を読み直し、同じ持ち主のときだけ消す) | 死んだロックの奪取は、pid の死亡を確かめたあとに meta を読み直し、同じ持ち主のときだけ消す | accepted | session-claim.md |
 | セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
 | セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
 | ichy-setup のホスト別設定 | [ADR-001](setup.md#adr-001-他ホストの-slug-フラグは-exit-2-で拒否する) | 他ホストの slug フラグは exit 2 で拒否する | superseded | setup.md |
