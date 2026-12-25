@@ -327,24 +327,110 @@ function sanitize(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 
+// 監視イベントを取りこぼしても、これ以上は同じディレクトリを再列挙しない。
+const STATE_DIR_RESCAN_MS = 1000;
+
+type CandidateCache = {
+  dir: string;
+  prefix: string;
+  names: string[];
+  listedAt: number;
+  dirty: boolean;
+  watcher: fs.FSWatcher | null;
+  watcherFailed: boolean;
+};
+
+function closeCandidateWatcher(cache: CandidateCache): void {
+  if (cache.watcher) {
+    try {
+      cache.watcher.close();
+    } catch {
+      // 既に閉じていれば無視する
+    }
+    cache.watcher = null;
+  }
+  cache.dir = "";
+  cache.prefix = "";
+  cache.names = [];
+  cache.listedAt = 0;
+  cache.dirty = true;
+}
+
+function startCandidateWatcher(cache: CandidateCache, dir: string, prefix: string): void {
+  if (cache.watcher || cache.watcherFailed) return;
+  try {
+    const watcher = fs.watch(dir, { persistent: false }, (_event, filename) => {
+      if (cache.watcher !== watcher) return;
+      if (filename == null) {
+        cache.dirty = true;
+        return;
+      }
+      const name = filename.toString();
+      if (name === cache.prefix || name.startsWith(`${cache.prefix}-`)) cache.dirty = true;
+    });
+    watcher.on("error", () => {
+      if (cache.watcher !== watcher) return;
+      try {
+        watcher.close();
+      } catch {
+        // 既に閉じていれば無視する
+      }
+      cache.watcher = null;
+      cache.watcherFailed = true;
+      cache.dirty = true;
+    });
+    if (typeof watcher.unref === "function") watcher.unref();
+    cache.watcher = watcher;
+  } catch {
+    // 監視できない環境では従来どおり毎 tick 列挙する。
+    cache.watcherFailed = true;
+  }
+}
+
 /**
  * dispatch.sh が書く状態ファイル（`<base>` と、並列の子が書く `<base>-<run id>`）を、
  * 新しい順に並べる。並列の子は同じ base を共有しないので、どれか1つが表示を決める。
+ * 一時ディレクトリはファイルが多いので、列挙はディレクトリが変わったときだけにする。
  */
-function candidateStateFiles(base: string): string[] {
+function candidateStateFiles(base: string, cache: CandidateCache, fresh: boolean): string[] {
   // 基の状態ファイルは従来どおり毎 tick stat する（読み込みは mtime が変わったときだけ）。
   const baseStat = fs.statSync(base, { throwIfNoEntry: false });
   const dir = path.dirname(base);
   const prefix = path.basename(base);
-  let names: string[];
-  try {
-    names = fs.readdirSync(dir);
-  } catch {
-    return baseStat ? [base] : [];
+  if (cache.dir !== dir || cache.prefix !== prefix) {
+    if (cache.watcher) {
+      try {
+        cache.watcher.close();
+      } catch {
+        // 既に閉じていれば無視する
+      }
+    }
+    cache.watcher = null;
+    cache.dir = dir;
+    cache.prefix = prefix;
+    cache.names = [];
+    cache.listedAt = 0;
+    cache.dirty = true;
+  }
+  startCandidateWatcher(cache, dir, prefix);
+  const now = Date.now();
+  const mustList =
+    fresh || cache.watcherFailed || cache.dirty || now - cache.listedAt >= STATE_DIR_RESCAN_MS;
+  if (mustList) {
+    cache.dirty = false;
+    try {
+      const all = fs.readdirSync(dir);
+      cache.names = all.filter((name) => name === prefix || name.startsWith(`${prefix}-`));
+    } catch {
+      cache.names = [];
+      return baseStat?.isFile() ? [base] : [];
+    }
+    cache.listedAt = now;
   }
   const found: { file: string; mtimeMs: number }[] = [];
-  for (const name of names) {
-    if (name !== prefix && !name.startsWith(`${prefix}-`)) continue;
+  if (baseStat?.isFile()) found.push({ file: base, mtimeMs: baseStat.mtimeMs });
+  for (const name of cache.names) {
+    if (name === prefix) continue;
     const file = path.join(dir, name);
     try {
       const stat = fs.statSync(file);
@@ -360,12 +446,13 @@ function candidateStateFiles(base: string): string[] {
 function readOverlay(
   root: string | null,
   key: string,
-  cache: { body: StateBody | null },
+  cache: { body: StateBody | null; candidates: CandidateCache },
+  fresh: boolean,
 ): { skill: string; model: string } | null {
   const base = stateFilePath(root, key);
   if (!base) return null;
   // 期限切れや他人のファイルを飛ばして、残りの中で最新のものを使う。
-  for (const file of candidateStateFiles(base)) {
+  for (const file of candidateStateFiles(base, cache.candidates, fresh)) {
     const overlay = readStateFile(file, cache);
     if (overlay) return overlay;
   }
@@ -453,16 +540,27 @@ export default function (pi: ExtensionAPI) {
   let returnActive: string | null = null;
   // セッション key の実パス解決は tick の外で一度だけ行う。
   let sessionKeyCache: string | null = null;
-  const overlayCache: { body: StateBody | null } = { body: null };
+  const overlayCache: { body: StateBody | null; candidates: CandidateCache } = {
+    body: null,
+    candidates: {
+      dir: "",
+      prefix: "",
+      names: [],
+      listedAt: 0,
+      dirty: true,
+      watcher: null,
+      watcherFailed: false,
+    },
+  };
 
   function remember(ctx: ExtensionContext) {
     uiCtx = ctx;
     if (sessionKeyCache === null) sessionKeyCache = sessionKey(ctx);
   }
 
-  function currentOverlay(ctx: ExtensionContext) {
+  function currentOverlay(ctx: ExtensionContext, fresh = false) {
     if (sessionKeyCache === null) sessionKeyCache = sessionKey(ctx);
-    return readOverlay(root, sessionKeyCache, overlayCache);
+    return readOverlay(root, sessionKeyCache, overlayCache, fresh);
   }
 
   // 接頭辞の算出に使う。拡張は base だけでは書かない。
@@ -535,7 +633,8 @@ export default function (pi: ExtensionAPI) {
   }
 
   function apply(ctx: ExtensionContext) {
-    const overlay = currentOverlay(ctx);
+    // tick 以外の明示的な更新では、監視イベントの到着を待たずに列挙する。
+    const overlay = currentOverlay(ctx, true);
     if (overlay) {
       beginOverlay(ctx, overlay.skill, overlay.model, true);
       return;
@@ -719,6 +818,7 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("session_shutdown", async (event, ctx) => {
     clearInterval(timer);
+    closeCandidateWatcher(overlayCache.candidates);
     closed = true;
     asked = false;
     prompting = false;

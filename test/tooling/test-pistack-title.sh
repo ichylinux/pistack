@@ -80,6 +80,7 @@ cat >"$tmp/harness.mjs" <<'JS'
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { mock } from "node:test";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import { mkdtempSync, realpathSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -98,9 +99,11 @@ if (
 let realpathCalls = 0;
 let readCalls = 0;
 let statCalls = 0;
+let readdirCalls = 0;
 const realpathSyncOriginal = fs.realpathSync;
 const readFileSyncOriginal = fs.readFileSync;
 const statSyncOriginal = fs.statSync;
+const readdirSyncOriginal = fs.readdirSync;
 mock.method(fs, "realpathSync", function (...args) {
   realpathCalls += 1;
   return realpathSyncOriginal.apply(this, args);
@@ -112,6 +115,10 @@ mock.method(fs, "readFileSync", function (...args) {
 mock.method(fs, "statSync", function (...args) {
   statCalls += 1;
   return statSyncOriginal.apply(this, args);
+});
+mock.method(fs, "readdirSync", function (...args) {
+  readdirCalls += 1;
+  return readdirSyncOriginal.apply(this, args);
 });
 
 const [extPath, repo] = process.argv.slice(2);
@@ -159,10 +166,11 @@ function sleep(ms) {
 // 高負荷では sleep の復帰が期限を越え、拡張の tick が一度も走らないうちに時間切れになる。
 // 期限に加えて最低のポーリング回数を満たすまで打ち切らない。
 async function waitUntil(pred, timeoutMs = 1500) {
-  const start = Date.now();
+  // Date.now を止めるケースがあるので、期限は performance.now で測る。
+  const start = performance.now();
   for (let polls = 1; ; polls += 1) {
     if (pred()) return true;
-    if (polls >= 10 && Date.now() - start >= timeoutMs) return false;
+    if (polls >= 10 && performance.now() - start >= timeoutMs) return false;
     await sleep(20);
   }
 }
@@ -361,6 +369,153 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
     process.exit(1);
   }
   console.log(`pistack-title: ${passed} assertions passed (io count)`);
+  process.exit(0);
+}
+
+// AC-004: 一時ディレクトリに無関係なファイルがたくさんあっても、tick は毎回 readdir しない。
+// 並列の子の <base>-<run id> は従来どおり表示に反映する。
+if (process.env.PISTACK_TITLE_DIR_COST === "1") {
+  const manyTmp = mkdtempSync(path.join(os.tmpdir(), "pistack-title-many-"));
+  const savedTmpMany = process.env.TMPDIR;
+  process.env.TMPDIR = manyTmp;
+  delete process.env.ICHY_MODE_TITLE_STATE;
+  delete process.env.PI_SESSION_ID;
+  const FILE_COUNT = 2000;
+  for (let i = 0; i < FILE_COUNT; i += 1) {
+    writeFileSync(path.join(manyTmp, `unrelated-${String(i).padStart(5, "0")}`), "");
+  }
+  const manyBase = defaultStatePathFor(repo);
+  const manyRunState = `${manyBase}-run1`;
+  try {
+    const { ctx, titles } = makeCtx({ sessionId: "" });
+    const h = makeExt();
+    await loaded(h, ctx, [MODE]);
+    await h.session_start({}, ctx);
+    await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+    await h.agent_start({}, ctx);
+    // 定期再列挙を止め、以後の反映が監視イベントだけに依るようにする。
+    const frozenAt = Date.now();
+    let nowMs = frozenAt;
+    const clock = mock.method(Date, "now", () => nowMs);
+    await sleep(120);
+    readdirCalls = 0;
+    await sleep(300);
+    eq(readdirCalls, 0, "ticks do not list a large unchanged state directory");
+    writeFileSync(manyRunState, "ichy-execute\ncursor/many high\n");
+    eq(
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/many high`)),
+      true,
+      "a per-run state file in a large directory still drives the title",
+    );
+    eq(readdirCalls <= 2, true, `the large directory is listed only on change (got ${readdirCalls})`);
+    const listedAfterAdd = readdirCalls;
+    unlinkSync(manyRunState);
+    eq(
+      await waitUntil(() => titles.at(-1) === autonomousTitle(`${BASE} · ichy-mode`)),
+      true,
+      "removing the per-run state file restores the parent title",
+    );
+    eq(
+      readdirCalls - listedAfterAdd <= 2,
+      true,
+      `removing the per-run file does not start per-tick listing (got ${readdirCalls - listedAfterAdd})`,
+    );
+    await h.session_shutdown({}, ctx);
+
+    // 監視できない環境。Date.now は止めたままなので、定期再列挙では反映されない。
+    for (const mode of ["throw", "error"]) {
+      let watcher = null;
+      let watchCalls = 0;
+      let closeCalls = 0;
+      const watch = mock.method(fs, "watch", () => {
+        watchCalls += 1;
+        if (mode === "throw") throw Object.assign(new Error("watch limit"), { code: "ENOSPC" });
+        // イベントを一切届けない watcher。
+        watcher = new EventEmitter();
+        watcher.close = () => { closeCalls += 1; };
+        watcher.unref = () => {};
+        return watcher;
+      });
+      try {
+        const broken = makeCtx({ sessionId: "" });
+        const b = makeExt();
+        await loaded(b, broken.ctx, [MODE]);
+        await b.session_start({}, broken.ctx);
+        await b.input({ text: "/skill:ichy-mode", source: "interactive" }, broken.ctx);
+        await b.agent_start({}, broken.ctx);
+        eq(watchCalls, 1, `fs.watch is attempted (${mode})`);
+        if (mode === "error") {
+          let thrown = null;
+          try {
+            watcher.emit("error", Object.assign(new Error("watch failed"), { code: "EMFILE" }));
+          } catch (err) {
+            thrown = err.message;
+          }
+          eq(thrown, null, "a watcher error is handled");
+          eq(closeCalls, 1, "a failed watcher is closed");
+        }
+        writeFileSync(manyRunState, "ichy-execute\ncursor/many high\n");
+        eq(
+          await waitUntil(() => broken.titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/many high`)),
+          true,
+          `a per-run state file drives the title without a watcher (${mode})`,
+        );
+        eq(watchCalls, 1, `a failed watcher is not restarted (${mode})`);
+        await b.session_shutdown({}, broken.ctx);
+        unlinkSync(manyRunState);
+      } finally {
+        watch.mock.restore();
+      }
+    }
+    // 監視は生きているがイベントも error も届かない場合は、定期再列挙だけが検出する。
+    {
+      let watchCalls = 0;
+      const watch = mock.method(fs, "watch", () => {
+        watchCalls += 1;
+        const watcher = new EventEmitter();
+        watcher.close = () => {};
+        watcher.unref = () => {};
+        return watcher;
+      });
+      try {
+        const quiet = makeCtx({ sessionId: "" });
+        const q = makeExt();
+        await loaded(q, quiet.ctx, [MODE]);
+        await q.session_start({}, quiet.ctx);
+        await q.input({ text: "/skill:ichy-mode", source: "interactive" }, quiet.ctx);
+        await q.agent_start({}, quiet.ctx);
+        eq(watchCalls, 1, "fs.watch is started for the quiet watcher");
+        writeFileSync(manyRunState, "ichy-execute\ncursor/many high\n");
+        await sleep(150);
+        eq(
+          quiet.titles.at(-1),
+          runningTitle(`${BASE} · ichy-mode`),
+          "a missed watch event is not seen before the rescan interval",
+        );
+        nowMs += 1000;
+        eq(
+          await waitUntil(() => quiet.titles.at(-1) === autonomousTitle(`${BASE} · ichy-execute cursor/many high`)),
+          true,
+          "a missed watch event is recovered by the periodic rescan",
+        );
+        await q.session_shutdown({}, quiet.ctx);
+        unlinkSync(manyRunState);
+      } finally {
+        watch.mock.restore();
+      }
+    }
+    clock.mock.restore();
+  } finally {
+    try { unlinkSync(manyRunState); } catch {}
+    rmSync(manyTmp, { recursive: true, force: true });
+    if (savedTmpMany === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = savedTmpMany;
+  }
+  if (failures > 0) {
+    console.error(`pistack-title: ${failures} failed, ${passed} passed`);
+    process.exit(1);
+  }
+  console.log(`pistack-title: ${passed} assertions passed (dir cost)`);
   process.exit(0);
 }
 
@@ -1690,11 +1845,13 @@ run_harness_e2e() { # <state tmpdir> <ctx session id (empty ok)> <expected title
 if node --experimental-strip-types -e '0' >/dev/null 2>&1; then
   check_harness_wrapper strip
   PISTACK_TITLE_IO_COUNT=1 run_harness --experimental-strip-types
+  PISTACK_TITLE_DIR_COST=1 run_harness --experimental-strip-types
   PISTACK_TITLE_STACK=1 run_harness --experimental-strip-types
   run_harness --experimental-strip-types
 else
   check_harness_wrapper plain
   PISTACK_TITLE_IO_COUNT=1 run_harness
+  PISTACK_TITLE_DIR_COST=1 run_harness
   PISTACK_TITLE_STACK=1 run_harness
   run_harness
 fi
