@@ -129,8 +129,9 @@ check_summary() { # <exit code> ; 終わったあとの summary.txt と出力が
 run() { # <expected exit> <args...>
   local want="$1" ec=0
   shift
+  # --no-progress: この試験は stdout が空であること（進捗の表示は test-durable-progress.sh）
   PATH="$fake_bin:$PATH" ICHY_PI="$FAKE_PI" ICHY_CLAUDE_USAGE="${USAGE:-$tmpd/usage-fail.sh}" \
-    "$DURABLE" --mode payg --queue "$RUN_ID" "$@" >"$tmpd/out" 2>"$tmpd/err" </dev/null || ec=$?
+    "$DURABLE" --mode payg --queue "$RUN_ID" --no-progress "$@" >"$tmpd/out" 2>"$tmpd/err" </dev/null || ec=$?
   [[ "$ec" -eq "$want" ]] || fail "exit $ec, expected $want: $(cat "$tmpd/err")"
 }
 
@@ -374,7 +375,7 @@ new_project "another runner" Alpha
 printf 'trap "exit 143" TERM\n: >"%s"\n/bin/sleep 60 &\nwait "$!"\n' "$tmpd/started" >"$PI_HOOK"
 (
   exec env PATH="$fake_bin:$PATH" ICHY_PI="$FAKE_PI" \
-    "$DURABLE" --mode payg --queue "$RUN_ID" >"$tmpd/out1" 2>"$tmpd/err1" </dev/null
+    "$DURABLE" --mode payg --queue "$RUN_ID" --no-progress >"$tmpd/out1" 2>"$tmpd/err1" </dev/null
 ) &
 runner=$!
 BG_PIDS+=("$runner")

@@ -3,7 +3,7 @@
 #
 # Usage:
 #   ichy-durable [--queue <id>] [--mode wait|payg] [--payg-after HH:MM] [--deadline HH:MM]
-#                [--max-resumes <n>] [--on-question stop|park]
+#                [--max-resumes <n>] [--on-question stop|park] [--no-progress]
 #   ichy-durable -h | --help
 #
 # Exit codes:
@@ -22,13 +22,15 @@
 #   143  terminated (SIGTERM)
 #
 # The result of the latest run is written to .pistack/runs/<id>/summary.txt.
+# While it runs, progress goes to stdout: one line per event, and on a terminal also one status line
+# that is redrawn in place. --no-progress turns both off; runner.log and summary.txt are written anyway.
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
 Usage:
   ichy-durable [--queue <id>] [--mode wait|payg] [--payg-after HH:MM] [--deadline HH:MM]
-               [--max-resumes <n>] [--on-question stop|park]
+               [--max-resumes <n>] [--on-question stop|park] [--no-progress]
   ichy-durable -h | --help
 
 Options:
@@ -40,6 +42,8 @@ Options:
   --on-question stop|park
                       When a task stops for a person: stop the run (default), or stash its
                       changes and go on with the next task (exit 8 at the end)
+  --no-progress       Do not print progress to stdout (the default prints one line per event,
+                      and on a terminal a status line with the current task and its elapsed time)
   -h, --help          Show this help and exit 0
 EOF
 }
@@ -96,6 +100,142 @@ import time
 ts = int(sys.argv[1])
 print(time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(ts)))
 PY
+}
+
+format_hm_epoch() { # <epoch>
+  python3 - "$1" <<'PY'
+import sys
+import time
+
+ts = int(sys.argv[1])
+print(time.strftime("%H:%M", time.localtime(ts)))
+PY
+}
+
+# Progress for the person at the terminal, on stdout. One line per event. On a terminal there is also
+# one status line, which is redrawn in place. PROGRESS_ON 0 (--no-progress, or a write that failed)
+# turns off both; the runner log and the summary are not affected. This runs about twice a second while
+# a pi runs, so it starts no process except for the status line's own width check (once per attempt).
+PROGRESS_ON=0
+PROGRESS_TTY=0
+PROGRESS_TOTAL="00"
+PROGRESS_STATUS_TEXT=""
+PROGRESS_STATUS_SINCE=0
+PROGRESS_STATUS_DRAWN=""
+PROGRESS_STATUS_SHOWN=0
+
+fmt_duration() { # <seconds> ; sets DUR_TEXT (no subshell)
+  local s="$1"
+  if (( s >= 3600 )); then
+    printf -v DUR_TEXT '%dh%02dm' $((s / 3600)) $((s % 3600 / 60))
+  elif (( s >= 60 )); then
+    printf -v DUR_TEXT '%dm%02ds' $((s / 60)) $((s % 60))
+  else
+    printf -v DUR_TEXT '%ds' "$s"
+  fi
+}
+
+# Write to stdout and always return 0. A reader that has gone (SIGPIPE) or a terminal that has gone (EIO)
+# turns the progress off, and the run goes on. The SIGPIPE trap is set only for this write, so that pi
+# and the other children keep the default.
+progress_write() { # <text>
+  (( PROGRESS_ON == 1 )) || return 0
+  trap ':' PIPE
+  if ! printf '%s' "$1" 2>/dev/null; then
+    PROGRESS_ON=0
+    PROGRESS_TTY=0
+    PROGRESS_STATUS_SHOWN=0
+    PROGRESS_STATUS_DRAWN=""
+  fi
+  trap - PIPE
+  return 0
+}
+
+progress_event() { # <text>
+  (( PROGRESS_ON == 1 )) || return 0
+  if (( PROGRESS_STATUS_SHOWN == 1 )); then
+    progress_write $'\r\033[K'
+    PROGRESS_STATUS_SHOWN=0
+    PROGRESS_STATUS_DRAWN=""
+  fi
+  progress_write "[$(date +%H:%M:%S)] $1"$'\n'
+  progress_tick
+}
+
+# Cut the title (never the prefix or the suffix) so that the whole line is narrower than <max columns>.
+# The parts go in on stdin, because a command line argument would depend on the locale of python.
+fit_status_text() { # <prefix> <title> <suffix> <max columns>
+  printf '%s\n%s\n%s\n' "$1" "$2" "$3" | python3 -c '
+import sys
+import unicodedata
+
+def width(s):
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+prefix, title, suffix = sys.stdin.buffer.read().decode("utf-8", "replace").split("\n")[:3]
+room = int(sys.argv[1]) - width(prefix) - width(suffix)
+if width(title) > room:
+    cut = ""
+    if room >= 2:
+        for c in title:
+            if width(cut + c) > room - 2:
+                break
+            cut += c
+        title = cut + "\u2026"
+    else:
+        title = ""
+sys.stdout.buffer.write((prefix + title + suffix).encode("utf-8"))
+' "$4"
+}
+
+# Start the status line for an attempt or a wait: "<prefix><title><suffix> | 経過 <time>". The time counts
+# from now, by SECONDS (not date). The width is read from the terminal; 80 if that fails.
+progress_set_status() { # <prefix> <title> <suffix>
+  local size="" cols=80
+  PROGRESS_STATUS_SINCE="$SECONDS"
+  PROGRESS_STATUS_DRAWN=""
+  PROGRESS_STATUS_TEXT=""
+  if (( PROGRESS_TTY == 0 )); then
+    return 0
+  fi
+  size="$(stty size <&9 2>/dev/null || true)"
+  if [[ "$size" == *" "* ]]; then
+    cols="${size##* }"
+  fi
+  if [[ ! "$cols" =~ ^[1-9][0-9]*$ ]]; then
+    cols=80
+  fi
+  # 17 columns are kept free: one for the last column, and 16 for " | 経過 " and the time.
+  PROGRESS_STATUS_TEXT="$(fit_status_text "$1" "$2" "$3" $(( cols - 17 )))" || PROGRESS_STATUS_TEXT=""
+  progress_tick
+  return 0
+}
+
+progress_clear_status() {
+  if (( PROGRESS_STATUS_SHOWN == 1 )); then
+    progress_write $'\r\033[K'
+  fi
+  PROGRESS_STATUS_SHOWN=0
+  PROGRESS_STATUS_DRAWN=""
+  PROGRESS_STATUS_TEXT=""
+  return 0
+}
+
+# Redraw the status line when its text or its elapsed time changed. Only on a terminal.
+progress_tick() {
+  local line
+  if (( PROGRESS_TTY == 0 )) || [[ -z "$PROGRESS_STATUS_TEXT" ]]; then
+    return 0
+  fi
+  fmt_duration $(( SECONDS - PROGRESS_STATUS_SINCE ))
+  line="$PROGRESS_STATUS_TEXT | 経過 $DUR_TEXT"
+  [[ "$line" != "$PROGRESS_STATUS_DRAWN" ]] || return 0
+  progress_write $'\r\033[K'"$line"
+  PROGRESS_STATUS_DRAWN="$line"
+  if (( PROGRESS_ON == 1 )); then
+    PROGRESS_STATUS_SHOWN=1
+  fi
+  return 0
 }
 
 require_plain_file() { # <path> ; 無いか、symlink でない通常ファイルなら 0
@@ -374,6 +514,7 @@ pdm_stderr_names_seven_day() { # <err_file>
 wait_until_epoch() { # <target_epoch> ; 0: 時刻に達した / 1: 先に deadline に達した
   local target="$1" now rem chunk
   while true; do
+    progress_tick
     now="$(date +%s)"
     if [[ -n "$DEADLINE_EPOCH" ]] && (( now >= DEADLINE_EPOCH )); then
       return 1
@@ -450,6 +591,22 @@ wait_pi_exit() { # <seconds> ; 0: the current pi exited / 1: still running
   done
 }
 
+# Wait for the current pi and set pi_ec (a variable of main). On a terminal, redraw the status line while
+# it runs. The sleep ignores INT, so that the trap handles it, as in wait_pi_exit.
+wait_current_pi() {
+  if (( PROGRESS_TTY == 1 )); then
+    while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
+      progress_tick
+      # The subshell ignores INT and exec keeps that, so the sleep does not die of a Ctrl-C.
+      ( trap '' INT; exec sleep 0.5 ) || true
+    done
+  fi
+  set +e
+  wait "$CURRENT_PI_PID"
+  pi_ec=$?
+  set -e
+}
+
 # A TERM sent right after the fork can be lost: the child still has this shell's trap and drops the
 # signal when it resets its traps. Send it again, but not at short intervals: pi takes a second TERM
 # as a request to exit at once, which would cut off the cleanup started by the first one.
@@ -477,6 +634,7 @@ on_signal() { # <130|143>
     return 0
   fi
   trap '' INT TERM
+  progress_clear_status
   if [[ -n "$WAIT_SLEEP_PID" ]]; then
     kill -TERM "$WAIT_SLEEP_PID" 2>/dev/null || true
     wait "$WAIT_SLEEP_PID" 2>/dev/null || true
@@ -509,6 +667,7 @@ on_signal() { # <130|143>
 
 finish_with_code() { # <code>
   local code="$1"
+  progress_clear_status
   if (( code != 0 )); then
     print_continue_hint_if_unfinished || true
   fi
@@ -521,6 +680,8 @@ finish_with_code() { # <code>
 # 実行中のタスクの行を閉じ、記録とメッセージを残して終える。slug / idx / resumes は main の変数を読む。
 stop_run() { # <exit code> <pending|running|stopped> <log detail> <message>
   local code="$1" row_status="$2" detail="$3" message="$4"
+  progress_clear_status
+  progress_event "[$(printf '%02d' $((idx + 1)))/$PROGRESS_TOTAL] 止まった: ${QUEUE_TITLES[$idx]}"
   record_reason "$detail"
   set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "$row_status" "$resumes"
   CURRENT_TASK_IDX=""
@@ -748,6 +909,8 @@ write_summary() { # <running か終了コード>
 
 write_final_summary() { # <exit code>
   WAITING_UNTIL=""
+  progress_clear_status
+  progress_event "終了: $(result_text "$1")"
   if write_summary "$1"; then
     echo "ichy-durable: summary: $ACTIVE_RUN_DIR/summary.txt" >&2
   fi
@@ -802,6 +965,7 @@ park_or_stop() { # <log detail> <message>
     if (( ec == 0 )) && [[ -n "$sha" ]]; then
       park_row "$detail"
       log_runner_event "park" "slug=$slug $detail stash=$sha"
+      progress_event "[$nn/$PROGRESS_TOTAL] 止まったので退避して次へ: $title"
       release_signals
       write_summary running || true
       return 0
@@ -838,6 +1002,7 @@ restore_parked_changes() {
   log_runner_event "restore" "slug=$slug blocked=$why"
   if (( ec == 5 )) && [[ "$on_question" == "park" ]]; then
     park_row "reason=$why"
+    progress_event "[$nn/$PROGRESS_TOTAL] 退避を戻せないので次へ: $title"
     release_signals
     write_summary running || true
     parked_again=1
@@ -914,6 +1079,7 @@ main() {
   local queue_arg="" mode="wait" deadline_spec="" max_resumes="5"
   local queue_given=0
   local on_question="stop" payg_after_spec="" payg_after_given=0
+  local progress_on=1
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -977,6 +1143,10 @@ main() {
         ;;
       --max-resumes=*)
         max_resumes="${1#--max-resumes=}"
+        shift
+        ;;
+      --no-progress)
+        progress_on=0
         shift
         ;;
       *)
@@ -1177,6 +1347,17 @@ main() {
   SUMMARY_READY=0
   SUMMARY_WARNED=0
   RUN_STARTED="$(date +%s)"
+  PROGRESS_ON="$progress_on"
+  PROGRESS_TTY=0
+  if (( PROGRESS_ON == 1 )) && [[ -t 1 ]]; then
+    PROGRESS_TTY=1
+    # The terminal as fd 9, for stty size: a command substitution has no other way to reach it.
+    exec 9>&1
+  fi
+  PROGRESS_STATUS_TEXT=""
+  PROGRESS_STATUS_SINCE=0
+  PROGRESS_STATUS_DRAWN=""
+  PROGRESS_STATUS_SHOWN=0
 
   if ! claim_mutex_acquire "$runs_dir/.acquire-runner.lock" 1 "ichy-durable: another runner is already active"; then
     print_continue_hint_if_unfinished || true
@@ -1201,6 +1382,7 @@ main() {
   fi
 
   local total_tasks="${#QUEUE_SLUGS[@]}"
+  PROGRESS_TOTAL="$(printf '%02d' "$total_tasks")"
   local idx nn slug title resumes attempt_num
   local state_kind="" state_path=""
   # What this run did with each task, for the summary.
@@ -1224,6 +1406,12 @@ main() {
     TASK_ERRS[$idx]=""
   done
   SUMMARY_READY=1
+
+  local st_i st_done=0
+  for (( st_i = 0; st_i < total_tasks; st_i++ )); do
+    [[ "${QUEUE_STATUSES[$st_i]}" != "done" ]] || st_done=$((st_done + 1))
+  done
+  progress_event "queue $run_id: タスク $total_tasks 件（完了 $st_done 件）、モード $mode"
 
   local run_models_conf="$ACTIVE_RUN_DIR/models.conf"
   if [[ "$mode" == "wait" ]]; then
@@ -1277,6 +1465,7 @@ main() {
         TASK_HELD[$idx]=1
         record_reason "waiting-for-phase phase=$phase"
         log_runner_event "hold" "slug=$slug reason=waiting-for-phase phase=$phase"
+        progress_event "[$nn/$PROGRESS_TOTAL] 待機: $title（フェーズ $phase の完了を待つ）"
         write_summary running || true
         continue
       fi
@@ -1301,6 +1490,7 @@ main() {
           set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "done" "$resumes"
           CURRENT_TASK_IDX=""
           log_runner_event "done" "slug=$slug"
+          progress_event "[$nn/$PROGRESS_TOTAL] 完了: $title"
           write_summary running || true
           break
           ;;
@@ -1366,6 +1556,12 @@ main() {
       TASK_ERRS[$idx]="$err_file"
       CURRENT_ATTEMPT_ID="${run_id}-${nn}-${attempt_num}"
       log_runner_event "attempt" "slug=$slug kind=$state_kind attempt=$CURRENT_ATTEMPT_ID resumes=$resumes"
+      if [[ "$state_kind" == "resume" ]]; then
+        progress_event "[$nn/$PROGRESS_TOTAL] 再開: $title（試行 $attempt_num）"
+      else
+        progress_event "[$nn/$PROGRESS_TOTAL] 開始: $title（試行 $attempt_num）"
+      fi
+      progress_set_status "実行中 [$nn/$PROGRESS_TOTAL] " "$title" "（試行 $attempt_num）"
 
       # Until the pid is recorded, on_signal could not stop the new pi, so it only leaves a note.
       HOLD_SIGNALS=1
@@ -1378,19 +1574,17 @@ main() {
           export ICHY_SETUP_CONFIG="$run_models_conf"
         fi
         exec "$pi_bin" -p --no-skills --skill "$repo_root/skills/ichy-mode" "$prompt" \
-          </dev/null >"$out_file" 2>"$err_file"
+          </dev/null >"$out_file" 2>"$err_file" 9>&-
       ) &
       CURRENT_PI_PID=$!
       release_signals
-      set +e
-      wait "$CURRENT_PI_PID"
-      pi_ec=$?
-      set -e
+      wait_current_pi
       CURRENT_PI_PID=""
 
       cleanup_attempt_processes "$CURRENT_ATTEMPT_ID"
       log_runner_event "exit" "slug=$slug attempt=$CURRENT_ATTEMPT_ID code=$pi_ec"
       CURRENT_ATTEMPT_ID=""
+      progress_clear_status
 
       read_task_state "$slug" ||
         stop_run 1 stopped "reason=post-state-error" "failed to inspect state after attempt for '$slug'"
@@ -1405,6 +1599,7 @@ main() {
         set_task_row "$ACTIVE_QUEUE_FILE" "$idx" "done" "$resumes"
         CURRENT_TASK_IDX=""
         log_runner_event "done" "slug=$slug"
+        progress_event "[$nn/$PROGRESS_TOTAL] 完了: $title"
         write_summary running || true
         break
       fi
@@ -1515,6 +1710,8 @@ main() {
       if (( wake_at > now_ts )); then
         log_runner_event "wait" "slug=$slug reason=$wait_reason until=$wake_at"
         WAITING_UNTIL="$wake_at"
+        progress_event "[$nn/$PROGRESS_TOTAL] 待機: $title（$wait_reason）、$(format_hm_epoch "$wake_at") に再開"
+        progress_set_status "待機中 [$nn/$PROGRESS_TOTAL] " "$title" "（$(format_hm_epoch "$wake_at") 再開）"
         write_summary running || true
         WAIT_STARTED="$(date +%s)"
         wait_until_epoch "$wake_at" || {
@@ -1522,6 +1719,7 @@ main() {
           stop_run 6 pending "reason=deadline-during-wait" "deadline ($deadline_spec) reached while waiting"
         }
         record_wait_end
+        progress_clear_status
       fi
     done
   done

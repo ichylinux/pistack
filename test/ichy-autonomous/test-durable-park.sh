@@ -108,9 +108,17 @@ new_project() { # <label> <title...> ; 綺麗なリポジトリと queue を作�
 run() { # <expected exit> <args...>
   local want="$1" ec=0
   shift
-  ICHY_PI="$FAKE_PI" "$DURABLE" --mode payg --queue "$RUN_ID" "$@" >"$tmpd/out" 2>"$tmpd/err" </dev/null || ec=$?
+  ICHY_PI="$FAKE_PI" "$DURABLE" --mode payg --queue "$RUN_ID" --no-progress "$@" >"$tmpd/out" 2>"$tmpd/err" </dev/null || ec=$?
   [[ "$ec" -eq "$want" ]] || fail "exit $ec, expected $want: $(cat "$tmpd/err")"
   [[ ! -s "$tmpd/out" ]] || fail "stdout must stay empty: $(cat "$tmpd/out")"
+}
+
+# 進捗は既定のまま（stdout に出る）。出た行は $tmpd/shown に残す
+run_shown() { # <expected exit> <args...>
+  local want="$1" ec=0
+  shift
+  ICHY_PI="$FAKE_PI" "$DURABLE" --mode payg --queue "$RUN_ID" "$@" >"$tmpd/shown" 2>"$tmpd/err" </dev/null || ec=$?
+  [[ "$ec" -eq "$want" ]] || fail "exit $ec, expected $want: $(cat "$tmpd/err")"
 }
 
 rows() { # 行の状態を空白区切りで出す
@@ -357,7 +365,9 @@ EOF
     sessions="$(cksum .pistack/sessions/*alpha*)"
     printf 'printf "%%s\\n" "$title" >"done-$title"\ngit add "done-$title"\ngit commit -qm "$title"\nfinish\n' >"$PI_HOOK"
     if [[ "$option" == park ]]; then
-      run 8 --on-question park
+      run_shown 8 --on-question park
+      grep -F '退避を戻せないので次へ: Alpha' "$tmpd/shown" >/dev/null ||
+        fail "no progress line for the conflict: $(cat "$tmpd/shown")"
       expect_rows "parked done done"
       expect_calls "Beta Gamma"
       git reset -q --hard HEAD~2
