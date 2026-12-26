@@ -5,7 +5,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 ja="$ROOT/README.md"
-en="$ROOT/README.en.md"
+en="${README_EN_UNDER_TEST:-$ROOT/README.en.md}"
 
 fail() {
   echo "test-readme-en: FAIL: $*" >&2
@@ -49,6 +49,27 @@ tr_en="$(transitions "$en")"
   diff <(printf '%s\n' "$tr_ja") <(printf '%s\n' "$tr_en") >&2 || true
   fail "mermaid transition lines differ"
 }
+
+# gate の状態ラベルは英訳しても幅上限に収まる短い表示名にする
+gate_label_ok() {
+  local lines
+  lines="$(awk '
+    /^```mermaid$/ { inb = 1; next }
+    inb && /^```$/ { inb = 0; next }
+    inb { line = $0; gsub(/^[ \t]+|[ \t]+$/, "", line); print line }
+  ' "$1")"
+  grep -qxF --text 'state "Session talk (PdM)" as gate' <<<"$lines"
+}
+gate_label_ok "$en" || fail "README.en.md gate state label is not Session talk (PdM)"
+if [[ -z "${README_EN_UNDER_TEST:-}" ]]; then
+  gate_work="$(mktemp -d)"
+  trap 'rm -rf "$gate_work"' EXIT
+  sed 's/state "Session talk (PdM)" as gate/state "Session talk (PdM writes the ASK)" as gate/' "$ROOT/README.en.md" >"$gate_work/old.md"
+  README_EN_UNDER_TEST="$gate_work/old.md" bash "$0" >"$gate_work/out" 2>"$gate_work/err" && \
+    fail "old gate state label was accepted"
+  trap - EXIT
+  rm -rf "$gate_work"
+fi
 
 # AC-009: README.en.md の相対リンクが全て実在する
 # （コードフェンス外の ](target)。アンカー・http(s)・mailto・絶対パスは除く）

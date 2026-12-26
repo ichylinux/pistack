@@ -72,6 +72,7 @@
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-007](diagram.md#adr-007-図の契約を変えるときは、同じ依頼で-adr-の-diagram-と索引も揃える) | 図の契約を変えるときは、同じ依頼で ADR の diagram と索引も揃える | accepted | diagram.md |
+| README セッションの流れ図 | [ADR-008](diagram.md#adr-008-状態の表示名は閲覧側のラベル幅上限190に収まる長さにする) | 状態の表示名は閲覧側のラベル幅上限190に収まる長さにする | accepted | diagram.md |
 | 子の起動と利用上限時の代替モデル | [ADR-001](dispatch.md#adr-001-終端パターンは1ファイルだけが持ち、dispatch-は-fallback-設定時だけ-exit-5-を返す) | 終端パターンは1ファイルだけが持ち、dispatch は fallback 設定時だけ exit 5 を返す | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-002](dispatch.md#adr-002-利用上限の判定は-exit-5-かつ-dispatch-usage-limit-行あり) | 利用上限の判定は exit 5 かつ dispatch: usage limit 行あり | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-003](dispatch.md#adr-003-inherit-の解決値は、明示指定なしの再起動で-dispatch-が実際に解決する値) | inherit の解決値は、明示指定なしの再起動で dispatch が実際に解決する値 | superseded | dispatch.md |

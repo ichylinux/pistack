@@ -41,6 +41,7 @@ pistack/
 │   ├── sessions/               # REVIEW / SPEC / ASK
 │   ├── claims/                 # 実行中セッションの所有者（リポジトリに入れない）
 │   ├── runs/                   # 夜間実行の queue とログ（リポジトリに入れない）
+│   ├── db/                     # テストリソースのロックなどの DB（リポジトリに入れない）
 │   └── retrospecives/          # RETRO（ichy-retrospective）
 └── skills/
     └── <skill-name>/
@@ -49,7 +50,7 @@ pistack/
         └── scripts/            # 任意（テストは test/ へ）
 ```
 
-セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に、夜間実行の queue とログは `runs/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
+セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に、夜間実行の queue とログは `runs/` に、テストリソースのロックの DB は `db/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
 
 ## セットアップ
 
@@ -59,6 +60,7 @@ pistack/
 ./scripts/link.sh --unlink    # 解除
 ```
 
+- 前提: git と sqlite3 3.26.0 以上（テストリソースのロックで使う）
 - コマンド: `~/.local/bin/<name>`（`PISTACK_BIN_DIR` で変更可）へ `bin/ichy-durable` をリンクする
 - スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）。配布リンクされるのは `ichy-mode`、`ichy-setup` の2つだけである。内部スキル8つ（`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストともリンクされず、スラッシュ候補に出ない。旧版が作った古い内部スキルのリンクは `./scripts/link.sh`（または `./scripts/link.sh --unlink`）で外れる。子はリポジトリの `skills/<name>/SKILL.md` を絶対パスで読む
 - 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
@@ -218,7 +220,7 @@ Claude Code 向けの補足:
 ```mermaid
 stateDiagram-v2
   state "ichy-mode（PdM）" as mode
-  state "セッショントーク（PdM が ASK を書く）" as gate
+  state "セッショントーク（PdM）" as gate
   state "ichy-execute" as execute
   state "ichy-review" as review1
   state "ichy-fix" as fix

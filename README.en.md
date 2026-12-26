@@ -41,6 +41,7 @@ pistack/
 │   ├── sessions/               # REVIEW / SPEC / ASK
 │   ├── claims/                 # owners of running sessions (not committed to the repository)
 │   ├── runs/                   # queues and logs for unattended runs (not committed to the repository)
+│   ├── db/                     # DB for test resource locks and so on (not committed to the repository)
 │   └── retrospecives/          # RETRO (ichy-retrospective)
 └── skills/
     └── <skill-name>/
@@ -49,7 +50,7 @@ pistack/
         └── scripts/            # optional (tests go under test/)
 ```
 
-Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, and queues and logs for unattended runs go in `runs/` under the same root. Do not share the namespace root with other pistack directories.
+Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, queues and logs for unattended runs go in `runs/`, and the DB for test resource locks goes in `db/` under the same root. Do not share the namespace root with other pistack directories.
 
 ## Setup
 
@@ -59,6 +60,7 @@ Session files are kept in `sessions/`, and RETRO files go in its sibling `retros
 ./scripts/link.sh --unlink    # unlink
 ```
 
+- Requirements: git and sqlite3 3.26.0 or newer (used by test resource locks)
 - Commands: links `bin/ichy-durable` into `~/.local/bin/<name>` (changeable with `PISTACK_BIN_DIR`)
 - Skills: `~/.agents/skills/<name>` (changeable with `PI_SKILLS_DIR`) → registered as `/skill:<name>` (`enableSkillCommands` defaults to true). Only `ichy-mode` and `ichy-setup` are distributed as links. The eight internal skills (`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`) are not linked on any of the three hosts and do not appear as slash candidates. Old internal skill links created by earlier versions are removed by `./scripts/link.sh` (or `./scripts/link.sh --unlink`). Children read `skills/<name>/SKILL.md` in the repository by absolute path
 - Extensions: `~/.pi/agent/extensions/<file>.ts` (changeable with `PI_EXTENSIONS_DIR`). `link.sh` links each `extensions/*.ts` / `*.js` as one extension per file
@@ -217,7 +219,7 @@ The entry point is `ichy-mode`. The workers in the diagram are subagents that `i
 ```mermaid
 stateDiagram-v2
   state "ichy-mode (PdM)" as mode
-  state "Session talk (PdM writes the ASK)" as gate
+  state "Session talk (PdM)" as gate
   state "ichy-execute" as execute
   state "ichy-review" as review1
   state "ichy-fix" as fix

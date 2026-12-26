@@ -25,7 +25,7 @@ slug: "diagram"
 - status: accepted
 - source: readme図を遷移図にする D-002 図にプロンプトを入れない D-003 readmeのセッションの流れをゴールデンルートに D-001
 - 背景: 列挙された遷移では `ichy-review` が2回到達し、1回目の出口と2回目の出口が違う。サブエージェントを1状態ずつにまとめると、1回目から `ichy-retrospective` へ直行する辺が列挙に無い。
-- 決定: 状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup`。表示名は `ichy-mode（PdM）`、`セッショントーク（PdM が ASK を書く）`、`ichy-execute`、`ichy-review`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup`。id は表示名ではない。`review1` が1回目、`review2` が2回目。ほかの id は1状態である。
+- 決定: 状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup`。表示名は `ichy-mode（PdM）`、`セッショントーク（PdM）`、`ichy-execute`、`ichy-review`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup`。id は表示名ではない。`review1` が1回目、`review2` が2回目。ほかの id は1状態である。
 - 理由: 1回目と2回目で出口が違うため、`ichy-review` を1状態にまとめない。表示名の種類は7つで、`ichy-review` の表示名はどちらも `ichy-review` である。
 - 影響: 状態は8つ。状態宣言は遷移より前、字下げは2スペース。
 
@@ -48,3 +48,13 @@ slug: "diagram"
 - 決定: 図の契約を変える依頼の中で、diagram の ADR と索引をインプレースで現行図に合わせる。`ichy-adr` は PdM がインラインで実行し、子の1段原則の外に置く。`scripts/dispatch.sh` に adr 役割は足さない。
 - 理由: 図の契約を変えるなら accepted の ADR を同時に揃えないと、ADR と README が食い違ったまま残る。役割を1つ足すと dispatch の契約とテストが広く変わる。
 - 影響: 変更ファイルは README、テスト、`docs/adr/diagram.md`、`docs/adr/README.md`、SPEC になる。ADR の決定本文は変えず、状態数・辺数・リード文・影響行を数え直す。インラインの ichy-adr を実行する時点は「ADR の運用」ADR-006 に従う。
+
+## ADR-008 状態の表示名は閲覧側のラベル幅上限190に収まる長さにする
+
+- id: ADR-008
+- status: accepted
+- source: readmeのセッションの流れ図の見切れを直す Q-001
+- 背景: markdown-folder-viewer は state ラベルを textWidth（全角14・ASCII7、+8）が190を超えると `…` で切る。`セッショントーク（PdM が ASK を書く）` は267、`Session talk (PdM writes the ASK)` は239 で、どちらも閲覧時に切れていた。
+- 決定: 図の状態の表示名は textWidth が190以下になる長さにする。gate の表示名は日本語版を `セッショントーク（PdM）`、英語版を `Session talk (PdM)` とする。
+- 理由: 閲覧側の描画を変えずに、ラベルを省略なしで読めるようにするため。
+- 影響: 表示名を変えるときは README の図、テスト、この ADR と索引を同じ依頼で揃える。状態 id と遷移は変えない。

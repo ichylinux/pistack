@@ -135,7 +135,7 @@ got_lines="$(awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' <<<"$block" | sort)
 expected_lines="$(sort <<'EOF'
 stateDiagram-v2
 state "ichy-mode（PdM）" as mode
-state "セッショントーク（PdM が ASK を書く）" as gate
+state "セッショントーク（PdM）" as gate
 state "ichy-execute" as execute
 state "ichy-review" as review1
 state "ichy-fix" as fix
@@ -159,6 +159,24 @@ if [[ "$got_lines" != "$expected_lines" ]]; then
 fi
 
 states_before_transitions "$readme" || fail "state declarations follow a transition"
+
+label_width_ok() {
+  python3 - "$1" <<'PY2'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+m = re.search(r"^```mermaid\n(.*?)^```", text, re.S | re.M)
+if not m:
+    sys.exit(1)
+labels = re.findall(r'^[ \t]*state "([^"]*)" as ', m.group(1), re.M)
+if not labels:
+    sys.exit(1)
+for label in labels:
+    width = sum(14 if ord(ch) > 127 else 7 for ch in label) + 8
+    if width > 190:
+        sys.exit(1)
+PY2
+}
+label_width_ok "$readme" || fail "state label exceeds width budget"
 
 if [[ -z "${README_FLOW_UNDER_TEST:-}" ]]; then
   work="$(mktemp -d)"
@@ -207,6 +225,8 @@ if [[ -z "${README_FLOW_UNDER_TEST:-}" ]]; then
     { print }
   ' "$ROOT/README.md" >"$work/reordered.md"
   states_before_transitions "$work/reordered.md" && fail "reordered states were accepted"
+  sed 's/state "セッショントーク（PdM）" as gate/state "セッショントーク（PdM が ASK を書く）" as gate/' "$ROOT/README.md" >"$work/wide.md"
+  label_width_ok "$work/wide.md" && fail "over-budget state label was accepted"
   trap - EXIT
   rm -rf "$work"
 fi
