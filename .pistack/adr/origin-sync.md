@@ -126,3 +126,23 @@ slug: "origin-sync"
 - 理由: `set-head -a` は origin に問い合わせるので、既定ブランチの名前を誤らない。`main` などを推測する案は、誤る可能性があるので却下した。既にある origin/HEAD を書き換えると利用者の設定を壊すので、欠落時に限る。
 - 影響: 出力と停止の文言は変わらない。欠落時だけ問い合わせが1回増える。壊れた origin/HEAD は自動で直さず、止まる。
 
+## ADR-013 .pistack/ の追跡は pistack 側の .pistack/.gitignore で制御し、起動時に作ってコミットする
+
+- id: ADR-013
+- status: accepted
+- source: 未追跡データを-.pistack-tmp-に移し-gitignore-を自動作成 D-002
+- 背景: 実行データが増えるたびに、利用側のルート .gitignore に行を足していた。
+- 決定: .pistack/.gitignore（内容は tmp/）が無ければ起動時の origin の取得が作り、commit-mode に関係なくそのファイルだけをコミットする（プッシュしない）。.pistack が親の設定で無視されていれば、ファイルは作るが Git 操作はしない。ルート .gitignore の .pistack/claims/・.pistack/runs/・.pistack/db/ の行は消す。
+- 理由: .pistack/ 配下の Git 管理は pistack がコントロールする方針である。全体を管理外にしたい利用者は、自分でルート .gitignore に .pistack/ を書くので、その場合に勝手にコミットしない。
+- 影響: 既にある .pistack/.gitignore は書き換えない。作成や移動に失敗しても起動は止めず、通知だけにする（開始を止めるほどの前提ではない）。2台がそれぞれ自動コミットすると分岐し、利用者の rebase が要る。
+
+## ADR-014 origin に合わせる前に追跡された claim を退避し、合わせた後に手元を優先して戻す
+
+- id: ADR-014
+- status: accepted
+- source: 未追跡データを-.pistack-tmp-に移し-gitignore-を自動作成 D-005
+- 背景: claim を追跡すると未コミットの変更が常に残り、起動時の origin 合わせが止まりうる。
+- 決定: 先端と blob が違う claim だけを、取得ロックを取ってから退避し、合わせた後に手元を優先して戻す。
+- 理由: 判定から外すだけでは、手元で消した claim が fast-forward で黙って復活し、手元と先端の両方が変えた claim では git が拒んで止まる。git stash は利用者や夜間実行の退避に混ざり、skip-worktree は先端が消した場合と本物のマージで手元を守れない。
+- 影響: ステージの状態は保たず内容だけを保つ。中断時は claim に加えて、開始したマージと進めた ref も戻す必要がある。
+

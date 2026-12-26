@@ -175,6 +175,7 @@
 | セッション進行と retro / cleanup | [ADR-059](ichy-mode.md#adr-059-fix-のモデルと再-fix-の使用済みは-review-のフロントマターに残し、再-fix-は起動前に記録する) | fix のモデルと再 fix の使用済みは REVIEW のフロントマターに残し、再 fix は起動前に記録する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-060](ichy-mode.md#adr-060-再-fix-の1回はループごとに数え、fix-の最大3周には数えない) | 再 fix の1回はループごとに数え、fix の最大3周には数えない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-061](ichy-mode.md#adr-061-タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す) | タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-062](ichy-mode.md#adr-062-完了コミットに自動で入れる-claim-の変更は削除だけにする) | 完了コミットに自動で入れる claim の変更は削除だけにする | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -193,12 +194,15 @@
 | 起動時の origin 同期 | [ADR-010](origin-sync.md#adr-010-クラウド環境では作業ブランチに留まり、既定ブランチを取り込む) | クラウド環境では作業ブランチに留まり、既定ブランチを取り込む | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-011](origin-sync.md#adr-011-dirty-判定から外すのは、未追跡の-pistack-と、resolved-での追跡された-ask-の未ステージの変更だけにする) | dirty 判定から外すのは、未追跡の .pistack/ と、`resolved` での追跡された ASK の未ステージの変更だけにする | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-012](origin-sync.md#adr-012-originhead-が欠落しているときだけ-git-remote-set-head-origin--a-で設定して続ける) | origin/HEAD が欠落しているときだけ `git remote set-head origin -a` で設定して続ける | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-013](origin-sync.md#adr-013-pistack-の追跡は-pistack-側の-pistackgitignore-で制御し、起動時に作ってコミットする) | .pistack/ の追跡は pistack 側の .pistack/.gitignore で制御し、起動時に作ってコミットする | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-014](origin-sync.md#adr-014-origin-に合わせる前に追跡された-claim-を退避し、合わせた後に手元を優先して戻す) | origin に合わせる前に追跡された claim を退避し、合わせた後に手元を優先して戻す | accepted | origin-sync.md |
 | テストリソースのロック | [ADR-001](resource-lock.md#adr-001-テストリソースのロックは再入させず、取得ごとのトークンで持つ) | テストリソースのロックは再入させず、取得ごとのトークンで持つ | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-002](resource-lock.md#adr-002-ロックの持ち主は---pid-で手順のシェルにできるようにする) | ロックの持ち主は --pid で手順のシェルにできるようにする | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-003](resource-lock.md#adr-003-db-全体を握らず、短いトランザクションで行を管理する) | DB 全体を握らず、短いトランザクションで行を管理する | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-004](resource-lock.md#adr-004-linked-worktree-は主作業ツリーの-db-を共有する) | linked worktree は主作業ツリーの DB を共有する | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-005](resource-lock.md#adr-005-主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の-umask-で作る) | 主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の umask で作る | accepted | resource-lock.md |
-| テストリソースのロック | [ADR-006](resource-lock.md#adr-006-db-はプロジェクトごとに置き、pistackdb-にまとめる) | DB はプロジェクトごとに置き、.pistack/db/ にまとめる | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-006](resource-lock.md#adr-006-db-はプロジェクトごとに置き、pistackdb-にまとめる) | DB はプロジェクトごとに置き、.pistack/db/ にまとめる | superseded | resource-lock.md |
+| テストリソースのロック | [ADR-007](resource-lock.md#adr-007-db-は-pistacktmpdb-に置く) | DB は .pistack/tmp/db に置く | accepted | resource-lock.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は背景と理由が書けるものだけを-d-にする) | 残す内容は5分類。決定は背景と理由が書けるものだけを D にする | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-同じタイトル（同じ-slug）の-retro-は1本。後続セッションは既存-retro-に追記する) | 同じタイトル（同じ slug）の RETRO は1本。後続セッションは既存 RETRO に追記する | accepted | retrospective.md |
@@ -234,6 +238,7 @@
 | セッションの排他（claim） | [ADR-011](session-claim.md#adr-011-run-自身はシグナルを終了コードとして記録し続け、claim-の削除はシグナルを無視するサブシェルで行う) | `run` 自身はシグナルを終了コードとして記録し続け、claim の削除はシグナルを無視するサブシェルで行う | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-012](session-claim.md#adr-012-busy-の一覧では保持中セッションを見せ、番号で選んだときだけ---steal-で引き継ぐ) | busy の一覧では保持中セッションを見せ、番号で選んだときだけ `--steal` で引き継ぐ | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-013](session-claim.md#adr-013-死んだロックの奪取は、pid-の死亡を確かめたあとに-meta-を読み直し、同じ持ち主のときだけ消す) | 死んだロックの奪取は、pid の死亡を確かめたあとに meta を読み直し、同じ持ち主のときだけ消す | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-014](session-claim.md#adr-014-claim-は-git-追跡にし、実行データは-pistacktmp-に置く) | claim は Git 追跡にし、実行データは .pistack/tmp/ に置く | accepted | session-claim.md |
 | セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
 | セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
 | ichy-setup のホスト別設定 | [ADR-001](setup.md#adr-001-他ホストの-slug-フラグは-exit-2-で拒否する) | 他ホストの slug フラグは exit 2 で拒否する | superseded | setup.md |

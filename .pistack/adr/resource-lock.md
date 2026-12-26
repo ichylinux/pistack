@@ -58,10 +58,21 @@ slug: "resource-lock"
 ## ADR-006 DB はプロジェクトごとに置き、.pistack/db/ にまとめる
 
 - id: ADR-006
-- status: accepted
+- status: superseded
+- superseded-by: ADR-007
 - source: フェーズ1-sqlite-でロックと実績を管理する-テストリソースのロック D-006
 - 背景: ロックの DB の置き場所を決める。今後、統計用の DB などが増える想定がある。
 - 決定: プロジェクトごとの .pistack/db/locks.db に置き、ホスト名とリソース名をキーにする。
 - 理由: 今後の DB ファイルの増加を見込んで db ディレクトリを用意する。別ホストならテスト DB も別の前提でよいので、ロックはホストごとに管理できる。
 - 影響: 別ホストの行は競合とみなさず、削除もしない。.gitignore と退避の除外に db を含める。
+
+## ADR-007 DB は .pistack/tmp/db に置く
+
+- id: ADR-007
+- status: accepted
+- source: 未追跡データを-.pistack-tmp-に移し-gitignore-を自動作成 D-001
+- 背景: claims/、runs/、db/ はすべてルート .gitignore で無視されていた。pistack が .pistack/ 配下の追跡を制御する方針になり、Git 管理下に置かない実行データを .pistack/tmp/ 配下へ集めることになった。
+- 決定: プロジェクトごとのテストリソースのロック DB は <プロジェクト>/.pistack/tmp/db/locks.db に置く。linked worktree では主作業ツリーの対応ディレクトリを使い、無ければ作る。
+- 理由: 実行データは .pistack/tmp/ 配下に置くという決定に従う。.pistack/tmp/ は .pistack/.gitignore で無視される。
+- 影響: 主作業ツリー側に .pistack/tmp/db ディレクトリができる。旧 .pistack/db は ichy-mode の起動時に .pistack/tmp/db へ移す。
 

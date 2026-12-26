@@ -626,3 +626,13 @@ slug: "ichy-mode"
 - 理由: 選んだメモが違ったとき、打ち切らずに戻れるようにするため。
 - 影響: `skills/ichy-adr/scripts/new-handoff-memo.sh` の `--options`、`ichy-mode` と `ichy-ask` の SKILL.md、関連テストを変えた。既存の `行わない` の扱いは変えない。既存のタスクメモは書き換えない。
 
+## ADR-062 完了コミットに自動で入れる claim の変更は削除だけにする
+
+- id: ADR-062
+- status: accepted
+- source: 未追跡データを-.pistack-tmp-に移し-gitignore-を自動作成 D-006
+- 背景: claim を追跡すると、完了コミットに claim の状態が混ざりうる。
+- 決定: 作業ツリーから消えた当該 slug の claim の削除だけを完了コミットに入れる。生きた claim と子のコミットには claim を含めない。
+- 理由: 保持中の claim が HEAD に残ると、他のマシンで失効しないことがある。WIP で追跡された claim の削除をコミットしないときも同じことが起きる。
+- 影響: claim を追跡に載せるのは、利用者が拠点を移るときの WIP コミットである。
+
