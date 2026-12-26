@@ -198,6 +198,10 @@ proj1="$tmpd/p1"
 qid1="$(make_queue "$proj1" Alpha Beta)"
 ec="$(run_plain "$proj1" "$qid1" "$FAKE_PI" "$tmpd/o1" "$tmpd/e1")"
 [[ "$ec" == 0 ]] || fail "case 1: exit $ec: $(cat "$tmpd/e1")"
+# bash 自身のエラーは「<スクリプトのパス>: 」で始まる（続く行番号と文言はロケールで変わる）
+if grep -qF "$DURABLE: " "$tmpd/e1"; then
+  fail "case 1: stderr has a shell error: $(cat "$tmpd/e1")"
+fi
 ev="$tmpd/o1"
 DUR_RE='([0-9]+h[0-9]{2}m|[0-9]+m[0-9]{2}s|[0-9]+s)'
 grep -qE "^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+$DUR_RE\] queue .*: タスク 2 件（完了 0 件）、モード payg$" "$ev" || fail "case 1: no start line: $(cat "$ev")"

@@ -808,7 +808,7 @@ wait_current_pi() {
   # A self-pipe for read -t: the builtin waits without starting a sleep command, so a test's sleep
   # stub only sees the real waits of the runner. The subshell ignores INT, so Ctrl-C still reaches
   # the trap.
-  exec {wait_fd}<> <(trap '' INT; exec :)
+  exec {wait_fd}<> <(trap '' INT; :)
   while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
     stage_poll || true
     progress_tick
