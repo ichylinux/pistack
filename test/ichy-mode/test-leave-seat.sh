@@ -70,7 +70,7 @@ labeled_items() {
 expect_report_items() {
   local got want
   got="$(labeled_items "$1")"
-  want="$(printf '%s\n' 依頼 結果 実行 モデル レポート 残 他 範囲外 次)"
+  want="$(printf '%s\n' 依頼 結果 コミット 実行 モデル レポート 残 他 範囲外 次)"
   [[ "$got" == "$want" ]] || fail "報告フォーマット items differ
 got:
 ${got}
@@ -93,10 +93,10 @@ expect_report_template() {
   bullets="$(printf '%s\n' "$block" | grep '^- ' || true)"
   n="$(printf '%s\n' "$bullets" | grep -c . || true)"
   n="${n//[[:space:]]/}"
-  [[ "$n" == "9" ]] || fail "報告テンプレートの行数が9ではない (got ${n})
+  [[ "$n" == "10" ]] || fail "報告テンプレートの行数が10ではない (got ${n})
 ${bullets}"
   prefixes="$(printf '%s\n' "$bullets" | sed -n 's/^\(- [^:]*:\).*/\1/p')"
-  want_prefixes="$(printf '%s\n' '- 依頼:' '- 結果:' '- 実行:' '- モデル:' '- レポート:' '- 残:' '- 他:' '- 範囲外:' '- 次:')"
+  want_prefixes="$(printf '%s\n' '- 依頼:' '- 結果:' '- コミット:' '- 実行:' '- モデル:' '- レポート:' '- 残:' '- 他:' '- 範囲外:' '- 次:')"
   [[ "$prefixes" == "$want_prefixes" ]] || fail "報告テンプレートの接頭辞が違う
 got:
 ${prefixes}
@@ -239,8 +239,8 @@ expect_template_mutation_fails() {
   [[ "$rc" -eq 1 ]] || fail "$label should exit 1 (got ${rc})"
 }
 
-expect_template_mutation_fails 'コロン付きの10個目' "$(printf '%s\n' "$report" | insert_before_fence_close '- 席を外して: よい')"
-expect_template_mutation_fails 'コロン無しの10個目' "$(printf '%s\n' "$report" | insert_before_fence_close '- 席を外して')"
+expect_template_mutation_fails 'コロン付きの11個目' "$(printf '%s\n' "$report" | insert_before_fence_close '- 席を外して: よい')"
+expect_template_mutation_fails 'コロン無しの11個目' "$(printf '%s\n' "$report" | insert_before_fence_close '- 席を外して')"
 expect_template_mutation_fails '- 次: の値に一文' "$(printf '%s\n' "$report" | sed 's/^\(- 次: .*\)>$/\1席を外してよい。>/')"
 
 lacks_text "$(cat "$skill")" 'ここから先は対話がありません。席を外して大丈夫です。' 'SKILL.md'

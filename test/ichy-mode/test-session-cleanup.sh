@@ -238,7 +238,7 @@ lacks_text "$commit_sec" '`git add -A -- <対象>`' 'セッション完了のコ
 lacks_text "$commit_sec" '`git diff --cached --quiet -- <対象>`' 'セッション完了のコミット'
 lacks_text "$commit_sec" '`git commit -m "<件名>" -- <対象>`' 'セッション完了のコミット'
 has_text "$commit_sec" '`振り返り` で複数 slug を控えるとき、対象はすべての slug の `in` の和集合と、PdM がコンテキストからセッションに関係すると判断した `out` のパスとする。`範囲外` は、どの slug でも `in` にならず、セッションに関係しないと判断した `out` のパスだけである。' 'セッション完了のコミット'
-has_text "$commit_sec" '対象にセッションファイル以外の `.pistack/` 以外のパスが1件も無く、コミットしない `out` に `.pistack/` 以外のパスがあるときはコミットしない。`結果` に `コミット=なし（セッションの実装の変更が無い）` と書き、`残` に `out` の件数を1行書く。' 'セッション完了のコミット'
+has_text "$commit_sec" '対象にセッションファイル以外の `.pistack/` 以外のパスが1件も無く、コミットしない `out` に `.pistack/` 以外のパスがあるときはコミットしない。報告の `コミット` に `なし（セッションの実装の変更が無い）` と書き、`残` に `out` の件数を1行書く。' 'セッション完了のコミット'
 has_text "$commit_sec" '`commit=none` TAB `reason=no-implementation` TAB `out=<n>` は安全弁' 'セッション完了のコミット'
 has_text "$commit_sec" '対象を付けない `git add -A`、`git commit -a`、`--no-verify` は使わない。' 'セッション完了のコミット'
 has_text "$commit_sec" 'コミットが失敗したとき（フックの失敗を含む）は成功として報告しない。`残` に1行書く。' 'セッション完了のコミット'
@@ -247,8 +247,11 @@ has_text "$steps" '`cleanup` を子に渡す前に「claim の解放、対象の
 # 標準パターンの箇条は、ループ出口の retro / cleanup / ichy-adr / コミットの正本（手順の5）を指す。
 has_text "$patterns" 'セッション完了のループ出口の `retro`、`cleanup --apply`、`ichy-adr`、「セッション完了のコミット」は、手順の5に従う。' '標準パターン'
 lacks_text "$patterns" '他タイトルと未解決セッションは消さない' '標準パターン'
-has_text "$report" '`結果` の最後に、「セッション完了のコミット」の結果を `コミット=<短いハッシュ 件名 / なし（理由）>` として書く。' '報告フォーマット'
-lacks_text "$report" '- コミット:' '報告フォーマット'
+has_text "$report" '- コミット: <短いハッシュ 件名 / なし（理由）>' '報告フォーマット'
+has_text "$report" '「コミット」は専用の1行である。`結果` の行に混ぜず、どの依頼でも、コミットしなかったときも省かない。' '報告フォーマット'
+has_text "$report" 'cleanup の削除コミットだけのときは `なし（セッションファイルの削除コミットのみ）` と書く。' '報告フォーマット'
+has_text "$report" '失敗したときは `なし（コミットに失敗）` とし、`残` に1行書く。' '報告フォーマット'
+lacks_text "$(cat skills/ichy-mode/SKILL.md)" '`コミット=' 'SKILL.md'
 
 has_text "$avoid" 'ユーザ確認なしの `cleanup --apply` を、手順の5と `振り返り`（「サブエージェントへのタスク文」）の条件の外で行わせること。' 'やらないこと'
 lacks_text "$avoid" '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言い' 'やらないこと'
