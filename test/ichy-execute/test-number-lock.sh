@@ -136,7 +136,7 @@ while ((i < 8)); do
   (
     set +e
     cd "$d"
-    with_waits "$tmpd/par.waits" "$d/.pistack/claims/num-par.lock" \
+    with_waits "$tmpd/par.waits" "$d/.pistack/tmp/locks/num-par.lock" \
       env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Par >"$tmpd/o.$i" 2>"$tmpd/e.$i"
     echo $? >"$tmpd/c.$i"
   ) &
@@ -162,7 +162,7 @@ chmod 700 "$d/.pistack" "$d/.pistack/sessions"
 (
   set +e
   cd "$d"
-  with_waits "$tmpd/mix.waits" "$d/.pistack/claims/num-mix.lock" \
+  with_waits "$tmpd/mix.waits" "$d/.pistack/tmp/locks/num-mix.lock" \
     env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Mix >"$tmpd/mix-s.out" 2>"$tmpd/mix-s.err"
   echo $? >"$tmpd/mix-s.code"
 ) &
@@ -170,7 +170,7 @@ sp=$!
 (
   set +e
   cd "$d"
-  with_waits "$tmpd/mix.waits" "$d/.pistack/claims/num-mix.lock" \
+  with_waits "$tmpd/mix.waits" "$d/.pistack/tmp/locks/num-mix.lock" \
     env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NR" Mix >"$tmpd/mix-r.out" 2>"$tmpd/mix-r.err"
   echo $? >"$tmpd/mix-r.code"
 ) &
@@ -178,7 +178,7 @@ rp=$!
 (
   set +e
   cd "$d"
-  with_waits "$tmpd/mix.waits" "$d/.pistack/claims/num-mix.lock" \
+  with_waits "$tmpd/mix.waits" "$d/.pistack/tmp/locks/num-mix.lock" \
     env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NA" Mix >"$tmpd/mix-a.out" 2>"$tmpd/mix-a.err"
   echo $? >"$tmpd/mix-a.code"
 ) &
@@ -195,13 +195,13 @@ check_waits "mixed" "$tmpd/mix.waits" free 0 "$MAX_FREE_MS"
 
 # --- 生きているロックはタイムアウト。ファイルは作らない ---
 d="$tmpd/held"
-mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/num-held.lock"
-chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
-printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/num-held.lock/meta"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/tmp/locks/num-held.lock"
+chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
+printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/tmp/locks/num-held.lock/meta"
 set +e
 (
   cd "$d"
-  with_waits "$tmpd/held.waits" "$d/.pistack/claims/num-held.lock" \
+  with_waits "$tmpd/held.waits" "$d/.pistack/tmp/locks/num-held.lock" \
     env ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" Held >"$tmpd/held.out" 2>"$tmpd/held.err"
   echo $? >"$tmpd/held.code"
 )
@@ -213,35 +213,35 @@ check_waits "live lock with timeout 1" "$tmpd/held.waits" all "$TIMEOUT_MIN_MS" 
 
 # --- 解放されたロックは、次の1回を待たずに取る ---
 d="$tmpd/freed"
-mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/num-freed.lock"
-chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
-printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/num-freed.lock/meta"
-out="$(cd "$d" && with_waits "$tmpd/freed.waits" "$d/.pistack/claims/num-freed.lock" \
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/tmp/locks/num-freed.lock"
+chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
+printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/tmp/locks/num-freed.lock/meta"
+out="$(cd "$d" && with_waits "$tmpd/freed.waits" "$d/.pistack/tmp/locks/num-freed.lock" \
   env WAIT_RELEASE_AT=3 ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Freed)"
 [[ -f "$out" ]] || fail "a released lock should create a spec"
 check_waits "released lock" "$tmpd/freed.waits" all $((POLL_MS * 3)) $((POLL_MS * 3))
 
 # --- 同じホストで死んだロックは奪う ---
 d="$tmpd/stale"
-mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/num-stale.lock"
-chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/tmp/locks/num-stale.lock"
+chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
 dead="$(dead_pid)"
-printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/.pistack/claims/num-stale.lock/meta"
-out="$(cd "$d" && with_waits "$tmpd/stale.waits" "$d/.pistack/claims/num-stale.lock" bash "$NS" Stale)"
+printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/.pistack/tmp/locks/num-stale.lock/meta"
+out="$(cd "$d" && with_waits "$tmpd/stale.waits" "$d/.pistack/tmp/locks/num-stale.lock" bash "$NS" Stale)"
 [[ -f "$out" ]] || fail "stale lock should still create a spec"
-[[ ! -d "$d/.pistack/claims/num-stale.lock" ]] || fail "numbering should release its lock"
+[[ ! -d "$d/.pistack/tmp/locks/num-stale.lock" ]] || fail "numbering should release its lock"
 check_waits "stale lock" "$tmpd/stale.waits" all 0 0
 
 # --- 別ホストの死んだロックは奪わない ---
 d="$tmpd/other"
-mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/num-other.lock"
-chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
+mkdir -p "$d/.pistack/sessions" "$d/.pistack/tmp/locks/num-other.lock"
+chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
 dead="$(dead_pid)"
-printf 'pid=%s\nhost=%s\n' "$dead" "other-host" >"$d/.pistack/claims/num-other.lock/meta"
+printf 'pid=%s\nhost=%s\n' "$dead" "other-host" >"$d/.pistack/tmp/locks/num-other.lock/meta"
 set +e
 (
   cd "$d"
-  with_waits "$tmpd/other.waits" "$d/.pistack/claims/num-other.lock" \
+  with_waits "$tmpd/other.waits" "$d/.pistack/tmp/locks/num-other.lock" \
     env ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" Other >"$tmpd/other.out" 2>"$tmpd/other.err"
   echo $? >"$tmpd/other.code"
 )
@@ -249,7 +249,7 @@ set -e
 [[ "$(cat "$tmpd/other.code")" != "0" ]] || fail "a foreign lock should time out"
 grep -q 'lock timed out' "$tmpd/other.err" || fail "foreign lock stderr (got $(cat "$tmpd/other.err"))"
 [[ -z "$(find "$d/.pistack/sessions" -name '*.md' -print)" ]] || fail "foreign lock created a session file"
-[[ -d "$d/.pistack/claims/num-other.lock" ]] || fail "foreign lock should remain"
+[[ -d "$d/.pistack/tmp/locks/num-other.lock" ]] || fail "foreign lock should remain"
 check_waits "foreign lock with timeout 1" "$tmpd/other.waits" all "$TIMEOUT_MIN_MS" 1000
 
 # 不正な待ち時間は既定の 10 秒に落ち、ファイルは作られる。
@@ -260,7 +260,7 @@ for bad in 0 abc; do
   set +e
   (
     cd "$d"
-    with_waits "$d/waits" "$d/.pistack/claims/num-bad-$bad.lock" \
+    with_waits "$d/waits" "$d/.pistack/tmp/locks/num-bad-$bad.lock" \
       env ICHY_NUMBER_LOCK_TIMEOUT="$bad" bash "$NS" "Bad $bad" >"$d/out" 2>"$d/err"
     echo $? >"$d/code"
   )
@@ -277,16 +277,16 @@ dead="$(dead_pid)"
 round=0
 while ((round < 3)); do
   d="$tmpd/stalepar-$round"
-  mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/num-race.lock"
-  chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
-  printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/.pistack/claims/num-race.lock/meta"
+  mkdir -p "$d/.pistack/sessions" "$d/.pistack/tmp/locks/num-race.lock"
+  chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
+  printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/.pistack/tmp/locks/num-race.lock/meta"
   i=0
   pids=""
   while ((i < 8)); do
     (
       set +e
       cd "$d"
-      with_waits "$tmpd/race.$round.waits" "$d/.pistack/claims/num-race.lock" \
+      with_waits "$tmpd/race.$round.waits" "$d/.pistack/tmp/locks/num-race.lock" \
         env ICHY_NUMBER_LOCK_TIMEOUT="$PARALLEL_TIMEOUT" bash "$NS" Race >"$tmpd/race.$round.$i" 2>"$tmpd/racee.$round.$i"
       echo $? >"$tmpd/racec.$round.$i"
     ) &
@@ -303,8 +303,8 @@ while ((round < 3)); do
   done
   got="$(nums_of "$d/.pistack/sessions" race)"
   [[ "$got" == "001 002 003 004 005 006 007 008 " ]] || fail "stale parallel round $round numbers (got $got)"
-  [[ ! -e "$d/.pistack/claims/num-race.lock" ]] || fail "stale parallel round $round left the numbering lock"
-  [[ ! -e "$d/.pistack/claims/num-race.lock.steal" ]] || fail "stale parallel round $round left the steal guard"
+  [[ ! -e "$d/.pistack/tmp/locks/num-race.lock" ]] || fail "stale parallel round $round left the numbering lock"
+  [[ ! -e "$d/.pistack/tmp/locks/num-race.lock.steal" ]] || fail "stale parallel round $round left the steal guard"
   check_waits "stale parallel round $round" "$tmpd/race.$round.waits" free 0 "$MAX_FREE_MS"
   round=$((round + 1))
 done
@@ -404,9 +404,9 @@ wait_file() { # <file>
   done
 }
 d="$tmpd/swap"
-lock="$d/.pistack/claims/num-swap.lock"
+lock="$d/.pistack/tmp/locks/num-swap.lock"
 mkdir -p "$d/.pistack/sessions" "$lock"
-chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
+chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
 printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$lock/meta"
 export REAL_SLEEP
 export -f wait_file
@@ -465,5 +465,23 @@ bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-fm.lock'"
 mkdir -p "$d/claims/num-empty.lock"
 bash -c "source '$CLAIM'; claim_mutex_clear_empty '$d/claims/num-empty.lock'"
 [[ ! -e "$d/claims/num-empty.lock" ]] || fail "clear_empty left an empty lock"
+
+# --dir docs/specs のように親が .pistack でないときは <親>/claims/ を使い、<親>/tmp は作らない。
+d="$tmpd/docsspecs"
+mkdir -p "$d"
+out_ds="$(cd "$d" && bash "$NS" "Docs Spec" --dir docs/specs)"
+[[ -f "$out_ds" ]] || fail "--dir docs/specs did not create spec"
+[[ -d "$d/docs/claims" ]] || fail "--dir docs/specs should create docs/claims"
+[[ ! -e "$d/docs/tmp" ]] || fail "--dir docs/specs must not create docs/tmp"
+[[ ! -e "$d/.pistack" ]] || fail "--dir docs/specs must not create .pistack"
+mkdir -p "$d/docs/claims/num-docs-held.lock"
+printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/docs/claims/num-docs-held.lock/meta"
+set +e
+(cd "$d" && ICHY_NUMBER_LOCK_TIMEOUT=1 bash "$NS" "Docs Held" --dir docs/specs >/dev/null 2>"$d/docs.err")
+ec_ds=$?
+set -e
+[[ "$ec_ds" -ne 0 ]] || fail "--dir docs/specs live lock in docs/claims should time out"
+grep -q 'lock timed out' "$d/docs.err" || fail "--dir docs/specs timeout stderr ($(cat "$d/docs.err"))"
+[[ ! -e "$d/docs/tmp" ]] || fail "--dir docs/specs timeout must not create docs/tmp"
 
 echo "test-number-lock: OK"

@@ -835,26 +835,48 @@ save 0
 run_park 0 restore --key "$KEY"
 [[ "$out" == restored=* && "$(cat src)" == f && "$(stash_count)" == 0 ]] || fail "$label: $out"
 
-# --- テストリソースのロック DB は退避にも汚れにも含めない ---
-new_repo "test lock db is left alone"
-mkdir -p .pistack/db
+# --- .pistack/tmp/ と旧 .pistack/runs、.pistack/db は退避にも汚れにも含めない ---
+new_repo "pistack tmp and legacy runs/db are left alone" ""
+mkdir -p .pistack/tmp/runs/r1 .pistack/tmp/db .pistack/tmp/locks .pistack/tmp/state .pistack/db
+printf 'tmp-queue\n' >.pistack/tmp/runs/r1/queue
+printf 'tmp-db\n' >.pistack/tmp/db/locks.db
+printf 'tmp-lock\n' >.pistack/tmp/locks/num-x.lock
+printf 'tmp-state\n' >.pistack/tmp/state/fallback-x.state
 printf 'lock-db\n' >.pistack/db/locks.db
 baseline
-[[ "$base_clean" == 1 ]] || fail "$label: .pistack/db must not count as a change"
+[[ "$base_clean" == 1 ]] || fail "$label: .pistack/tmp and legacy dirs must not count as a change"
 save 0
-[[ "$out" == "stash=none" ]] || fail "$label: only .pistack/db must not be saved: $out"
-[[ "$(cat .pistack/db/locks.db)" == "lock-db" ]] || fail "$label: lock db changed"
+[[ "$out" == "stash=none" ]] || fail "$label: only .pistack/tmp and legacy dirs must not be saved: $out"
+[[ "$(cat .pistack/tmp/runs/r1/queue)" == "tmp-queue" &&
+  "$(cat .pistack/tmp/db/locks.db)" == "tmp-db" &&
+  "$(cat .pistack/db/locks.db)" == "lock-db" ]] || fail "$label: tmp or lock db changed"
 make_changes
+printf 'tmp-queue-2\n' >.pistack/tmp/runs/r1/queue
+printf 'tmp-db-2\n' >.pistack/tmp/db/locks.db
 printf 'lock-db-2\n' >.pistack/db/locks.db
 save 0
 sha="$(value stash)"
 [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "$label: save printed $out"
-[[ "$(cat .pistack/db/locks.db)" == "lock-db-2" ]] || fail "$label: lock db changed during save"
-if git cat-file -e "$sha^3:.pistack/db/locks.db" 2>/dev/null; then
-  fail "$label: lock db was saved in the stash entry"
-fi
+[[ "$(cat .pistack/tmp/runs/r1/queue)" == "tmp-queue-2" &&
+  "$(cat .pistack/tmp/db/locks.db)" == "tmp-db-2" &&
+  "$(cat .pistack/db/locks.db)" == "lock-db-2" ]] || fail "$label: tmp or lock db changed during save"
+for excluded_entry in \
+  ".pistack/tmp/runs/r1/queue" \
+  ".pistack/tmp/db/locks.db" \
+  ".pistack/tmp/locks/num-x.lock" \
+  ".pistack/tmp/state/fallback-x.state" \
+  ".pistack/runs/r/queue" \
+  ".pistack/db/locks.db"
+do
+  if git cat-file -e "$sha^3:$excluded_entry" 2>/dev/null; then
+    fail "$label: $excluded_entry was saved in the stash entry"
+  fi
+done
 run_park 0 restore --key "$KEY"
-[[ "$out" == "restored=$sha" && "$(cat .pistack/db/locks.db)" == "lock-db-2" ]] || fail "$label: $out"
+[[ "$out" == "restored=$sha" &&
+  "$(cat .pistack/tmp/runs/r1/queue)" == "tmp-queue-2" &&
+  "$(cat .pistack/tmp/db/locks.db)" == "tmp-db-2" &&
+  "$(cat .pistack/db/locks.db)" == "lock-db-2" ]] || fail "$label: $out"
 changes_are_back
 sessions_intact
 

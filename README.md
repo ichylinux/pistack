@@ -38,10 +38,10 @@ pistack/
 │   ├── <skill-name>/           # スキル脚本の回帰テスト（test-*.sh はこの直下のみ）
 │   └── tooling/                # 予約名: リポジトリ機械（verify 等）のテスト
 ├── .pistack/                   # 名前空間の根
+│   ├── .gitignore              # tmp/ を無視（ichy-mode の起動時に自動作成）
 │   ├── sessions/               # REVIEW / SPEC / ASK
-│   ├── claims/                 # 実行中セッションの所有者（リポジトリに入れない）
-│   ├── runs/                   # 夜間実行の queue とログ（リポジトリに入れない）
-│   ├── db/                     # テストリソースのロックなどの DB（リポジトリに入れない）
+│   ├── claims/                 # 実行中セッションの所有者
+│   ├── tmp/                    # リポジトリに入れない実行データ（runs / db / locks / state）
 │   └── retrospecives/          # RETRO（ichy-retrospective）
 └── skills/
     └── <skill-name>/
@@ -50,7 +50,7 @@ pistack/
         └── scripts/            # 任意（テストは test/ へ）
 ```
 
-セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に、夜間実行の queue とログは `runs/` に、テストリソースのロックの DB は `db/` に置く。名前空間の根を他の pistack ディレクトリと共有しない。
+セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に、リポジトリに入れない実行データ（夜間実行の queue とログの `tmp/runs/`、テストリソースのロックの DB の `tmp/db/`、ロックの `tmp/locks/`、利用上限の状態の `tmp/state/`）は `tmp/` 配下に置く。`ichy-mode` の起動時に `.pistack/.gitignore`（内容は `tmp/`）が無ければ自動作成し、無視されていなければその1ファイルだけをコミットする。`.pistack/` 全体を Git に入れない利用者は、自分でルート `.gitignore` に `.pistack/` を書く。名前空間の根を他の pistack ディレクトリと共有しない。
 
 ## セットアップ
 
@@ -188,7 +188,7 @@ Claude Code 向けの補足:
 
 手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、直接呼べるスキルだけを載せ、何をするかだけを書く。直接の入口は `ichy-mode` と `ichy-setup` である。内部スキルは `ichy-mode` が使うもので、直接は呼ばない。ユーザースキルディレクトリへ配布リンクされるのは `ichy-mode` と `ichy-setup` の2つだけで、内部スキル8つ（`ichy-autonomous` を含む）は3ホストともリンクされずスラッシュ候補に出ない。古いリンクは `./scripts/link.sh`（または `--unlink`）で外れる。
 
-夜間実行の queue（`.pistack/runs/<id>/queue`）は内部スキル `ichy-autonomous` が作る。チャットからは起動しない。端末で `ichy-durable` を実行すると（queue が無ければ）先にこの対話が開く。対話では複数の依頼や未完了タスクのセッショントークを済ませ、queue を作って終わる。子も実装も起動せず、取得した claim をすべて解放する。作った queue は `ichy-durable` がタスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら無人で進める。
+夜間実行の queue（`.pistack/tmp/runs/<id>/queue`）は内部スキル `ichy-autonomous` が作る。チャットからは起動しない。端末で `ichy-durable` を実行すると（queue が無ければ）先にこの対話が開く。対話では複数の依頼や未完了タスクのセッショントークを済ませ、queue を作って終わる。子も実装も起動せず、取得した claim をすべて解放する。作った queue は `ichy-durable` がタスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら無人で進める。
 
 `ichy-durable` の運用オプション（全体は `ichy-durable --help`）:
 
@@ -196,7 +196,7 @@ Claude Code 向けの補足:
 - `park` でも、変更をそのタスクのものと決められないときや、作業ツリーを綺麗に戻せないときは exit 1 で全体を止める（始める前から変更があった、タスクがコミットした、ブランチが変わったなど）。`/proc` が無い macOS では残ったプロセスを確かめられないので、`pi` を起動したあとの `park` はできず、exit 1 で止まる。
 - 退避したタスクの後で別のタスクが変更を残して中断すると、次の起動は、その変更が片付くまで前のタスクを始めずに exit 1 で止まる。中断したタスクを先に対話の `ichy-mode` で完了させる。
 - `--payg-after HH:MM`: その時刻まではサブスクの枠だけで待ち、過ぎたら従量課金のモデルも使う。`--deadline` より前の時刻を指定する。`--mode payg` とは同時に使えない。
-- 結果は `.pistack/runs/<id>/summary.txt` に書く。タスクごとの状態、止まった理由、最後の出力（質問の文）、退避の場所、続け方、起動からの総経過時間（`elapsed:` 行、`8m31s` の形）が載る。
+- 結果は `.pistack/tmp/runs/<id>/summary.txt` に書く。タスクごとの状態、止まった理由、最後の出力（質問の文）、退避の場所、続け方、起動からの総経過時間（`elapsed:` 行、`8m31s` の形）が載る。
 - 実行中は端末（stdout）に進捗を出す。タスクの開始、再開、完了、待機、止まったときに1行ずつ書き、各行の先頭の時刻には起動からの累計経過を添える（`[02:05:10 +8m31s] ...` の形）。終了行にも総経過を出す。端末では「実行中 [01/03] 題名（試行 1） | 経過 2m05s」のような状態行を1行で書き換える。動いているかどうかが画面で分かる。`--no-progress` で両方を止める（`runner.log` と `summary.txt` は従来どおり書く）。
 
 [skills/ichy-autonomous/SKILL.md](skills/ichy-autonomous/SKILL.md)

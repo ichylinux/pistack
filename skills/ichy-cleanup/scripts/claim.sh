@@ -1,7 +1,8 @@
 # Claim files and mkdir locks for one worktree.
-# Sourced by pick-resume, cleanup, numbering, and session-claim.
+# Sourced by pick-resume, cleanup, numbering, fetch-origin, and session-claim.
 # A claim lives at <parent of sessions>/claims/<slug>.claim.
-# When sessions is <cwd>/.pistack/sessions, that is <cwd>/.pistack/claims/<slug>.claim.
+# When sessions is <cwd>/.pistack/sessions, that is <cwd>/.pistack/claims/<slug>.claim,
+# and locks and claim staging files live under <cwd>/.pistack/tmp/locks/.
 
 claim_self_host() {
   if [[ "${CLAIM_HOST_DONE:-0}" -eq 1 ]]; then
@@ -287,12 +288,14 @@ claim_slug_from_title() {
 
 claim_write() {
   local path="$1" host="$2" owner="$3" pid="$4" started="$5" hb="$6" child="$7"
-  local dir tmp
+  local dir ns tmp
   case "$host$owner$pid$started$hb$child" in
     *$'\n'*|*$'\r'*) return 1 ;;
   esac
   dir="$(dirname "$path")"
-  tmp="$(mktemp "$dir/.claim.XXXXXX")" || return 1
+  ns="$(dirname "$dir")"
+  claim_ensure_tmp_dir "$ns" "locks" "claim" || return 1
+  tmp="$(mktemp "$ns/tmp/locks/.claim.XXXXXX")" || return 1
   {
     printf 'host=%s\n' "$host"
     printf 'owner=%s\n' "$owner"
@@ -344,6 +347,13 @@ claim_ensure_dir() {
   if [[ "$created" -eq 1 ]]; then
     chmod 700 "$claims" || return 1
   fi
+  return 0
+}
+
+claim_ensure_tmp_dir() {
+  local ns="${1%/}" name="$2" prefix="$3"
+  claim_ensure_dir "$ns/tmp" "$prefix" || return 1
+  claim_ensure_dir "$ns/tmp/$name" "$prefix" || return 1
   return 0
 }
 

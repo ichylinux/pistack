@@ -82,8 +82,8 @@ done
 pi1_pid="$(cat "$pi_started")"
 
 # 実行中は queue が running でロックが存在する
-[[ "$(queue_first_status "$proj1/.pistack/runs/$qid1/queue")" == "running" ]] || fail "expected running before SIGTERM"
-[[ -d "$proj1/.pistack/runs/.acquire-runner.lock" ]] || fail "expected runner lock while active"
+[[ "$(queue_first_status "$proj1/.pistack/tmp/runs/$qid1/queue")" == "running" ]] || fail "expected running before SIGTERM"
+[[ -d "$proj1/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "expected runner lock while active"
 
 kill -TERM "$runner1"
 set +e
@@ -96,16 +96,16 @@ set -e
 if kill -0 "$pi1_pid" 2>/dev/null; then
   fail "fake pi pid $pi1_pid is still alive after runner SIGTERM"
 fi
-[[ ! -e "$proj1/.pistack/runs/.acquire-runner.lock" ]] || fail "runner lock remained after SIGTERM"
-[[ "$(queue_first_status "$proj1/.pistack/runs/$qid1/queue")" == "pending" ]] ||
-  fail "queue row did not return to pending after SIGTERM: $(cat "$proj1/.pistack/runs/$qid1/queue")"
+[[ ! -e "$proj1/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "runner lock remained after SIGTERM"
+[[ "$(queue_first_status "$proj1/.pistack/tmp/runs/$qid1/queue")" == "pending" ]] ||
+  fail "queue row did not return to pending after SIGTERM: $(cat "$proj1/.pistack/tmp/runs/$qid1/queue")"
 
 # --- 1b. 最初の TERM が効かなくても、送り直しで 10 秒未満に終わる ---
 start_term_run() { # <dir> <title> <偽 pi> <偽 pi が pid を書くファイル> [<env の追加>...] ; run_pid / run_queue に入れる
   local dir="$1" title="$2" pi="$3" ready="$4" qid _ask j=0
   shift 4
   IFS=$'\t' read -r qid _ask <<<"$(make_ready_project "$dir" "$title")"
-  run_queue="$dir/.pistack/runs/$qid/queue"
+  run_queue="$dir/.pistack/tmp/runs/$qid/queue"
   (
     cd "$dir"
     exec env ICHY_PI="$pi" "$@" "$DURABLE" --mode payg --queue "$qid" >"$dir/run.out" 2>"$dir/run.err"
@@ -131,7 +131,7 @@ finish_term_run() { # <label> <偽 pi の pid> <dir> <上限の秒数> ; TERM �
   if kill -0 "$pi_pid" 2>/dev/null; then
     fail "$label: fake pi pid $pi_pid is still alive"
   fi
-  [[ ! -e "$dir/.pistack/runs/.acquire-runner.lock" ]] || fail "$label: runner lock remained"
+  [[ ! -e "$dir/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "$label: runner lock remained"
   [[ "$(queue_first_status "$run_queue")" == "pending" ]] || fail "$label: row is not pending: $(cat "$run_queue")"
 }
 
@@ -202,7 +202,7 @@ chmod +x "$fake_pi2"
 runner2=$!
 BG_PIDS+=("$runner2")
 
-rlog2="$proj2/.pistack/runs/$qid2/runner.log"
+rlog2="$proj2/.pistack/tmp/runs/$qid2/runner.log"
 i=0
 while ! { [[ -f "$rlog2" ]] && grep -q $'\twait\t' "$rlog2"; } && (( i < 100 )); do
   python3 -c 'import time; time.sleep(0.05)'
@@ -220,8 +220,8 @@ t_after="$(date +%s)"
 
 [[ "$ec2" -eq 143 ]] || fail "expected exit 143 on SIGTERM during wait, got $ec2"
 (( t_after - t_before < 10 )) || fail "SIGTERM during 30s wait took too long (${t_after}-${t_before}s)"
-[[ ! -e "$proj2/.pistack/runs/.acquire-runner.lock" ]] || fail "runner lock remained after wait SIGTERM"
-[[ "$(queue_first_status "$proj2/.pistack/runs/$qid2/queue")" == "pending" ]] ||
+[[ ! -e "$proj2/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "runner lock remained after wait SIGTERM"
+[[ "$(queue_first_status "$proj2/.pistack/tmp/runs/$qid2/queue")" == "pending" ]] ||
   fail "queue row did not return to pending after wait SIGTERM"
 
 # --- 2b. wait の記録の直後の TERM を繰り返しても、すべて 10 秒未満で exit 143 ---
@@ -248,7 +248,7 @@ term_after_wait_record() { # <label> <PATH> [<TERM の前に現れるのを待�
   t1="$(date +%s)"
   [[ "$ec" -eq 143 ]] || fail "$label: expected exit 143, got $ec"
   (( t1 - t0 < 10 )) || fail "$label: SIGTERM took $((t1 - t0))s"
-  [[ "$(queue_first_status "$proj2/.pistack/runs/$qid2/queue")" == "pending" ]] || fail "$label: row is not pending"
+  [[ "$(queue_first_status "$proj2/.pistack/tmp/runs/$qid2/queue")" == "pending" ]] || fail "$label: row is not pending"
 }
 
 for (( trial = 1; trial <= 20; trial++ )); do
@@ -299,9 +299,9 @@ set +e
 wait "$runner2c"
 ec2c=$?
 set -e
-queue2c="$proj2c/.pistack/runs/$qid2c/queue"
+queue2c="$proj2c/.pistack/tmp/runs/$qid2c/queue"
 [[ "$ec2c" -eq 143 ]] || fail "expected exit 143 on SIGTERM after session files were removed, got $ec2c"
-[[ ! -e "$proj2c/.pistack/runs/.acquire-runner.lock" ]] || fail "runner lock remained after done-state SIGTERM"
+[[ ! -e "$proj2c/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "runner lock remained after done-state SIGTERM"
 [[ "$(queue_first_status "$queue2c")" == "running" ]] ||
   fail "row must stay running when session files are gone: $(cat "$queue2c")"
 
@@ -497,10 +497,10 @@ EOF
   set -e
   [[ "$ec5" -eq "$want5" ]] || fail "$sig during a park: expected exit $want5, got $ec5: $(cat "$tmpd/r5.err")"
   [[ ! -e "$tmpd/git.signal" ]] || fail "$sig during a park: git got the signal"
-  [[ "$(queue_first_status "$proj5/.pistack/runs/$qid5/queue")" == "parked" ]] ||
-    fail "$sig during a park: row is not parked: $(cat "$proj5/.pistack/runs/$qid5/queue")"
+  [[ "$(queue_first_status "$proj5/.pistack/tmp/runs/$qid5/queue")" == "parked" ]] ||
+    fail "$sig during a park: row is not parked: $(cat "$proj5/.pistack/tmp/runs/$qid5/queue")"
   [[ "$(cat "$proj5/file")" == base && ! -e "$proj5/new-file" ]] || fail "$sig during a park: changes were not moved"
-  [[ ! -e "$proj5/.pistack/runs/.acquire-runner.lock" ]] || fail "$sig during a park: runner lock remained"
+  [[ ! -e "$proj5/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "$sig during a park: runner lock remained"
 
   cat >"$fake_pi5" <<EOF
 #!/usr/bin/env bash

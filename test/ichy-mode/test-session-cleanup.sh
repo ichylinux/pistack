@@ -207,7 +207,7 @@ report="$(sed -n '/^## 報告フォーマット$/,$p' skills/ichy-mode/SKILL.md)
 [[ -n "$report" ]] || fail "missing ## 報告フォーマット"
 has_text "$commit_sec" '`scripts/commit-mode.sh` が `resolved` のときだけ、PdM はセッション完了の最後に、そのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。' 'セッション完了のコミット'
 has_text "$commit_sec" '`none` ではこの節を使わず、PdM はコミットしない（`ichy-adr` 自身のコミットは「ADR」に従う）。`pr` の扱いは変えない' 'セッション完了のコミット'
-has_text "$commit_sec" '`ichy-adr` の手順10を除き、PdM のコミットは、1依頼につきこの1つだけである。' 'セッション完了のコミット'
+has_text "$commit_sec" '`ichy-adr` の手順10を除き、PdM のコミットは、1依頼につきこの1つだけである（起動時の `fetch-origin.sh` による `.pistack/.gitignore` の1コミットは別である。「origin の取得」）。' 'セッション完了のコミット'
 has_text "$commit_sec" '子は `resolved` でもコミットもプッシュもしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。' 'セッション完了のコミット'
 has_text "$commit_sec" '最新 REVIEW の `review-state.sh` が `state=resolved`（must-fix / question / regression がすべて0）でループを抜け、ループ出口の `retro` の RETRO の保存を確認し、そのタイトルの `cleanup --apply` が成功した。' 'セッション完了のコミット'
 has_text "$commit_sec" '`振り返り`: `retro` が作成または追記したタイトルの `cleanup --apply` が成功した。`振り返り` が消せたタイトルは解決済み（残0件）とみなす。' 'セッション完了のコミット'
@@ -243,6 +243,7 @@ has_text "$commit_sec" '`commit=none` TAB `reason=no-implementation` TAB `out=<n
 has_text "$commit_sec" '対象を付けない `git add -A`、`git commit -a`、`--no-verify` は使わない。' 'セッション完了のコミット'
 has_text "$commit_sec" 'コミットが失敗したとき（フックの失敗を含む）は成功として報告しない。`残` に1行書く。' 'セッション完了のコミット'
 has_text "$steps" '`commit-mode.sh` が `resolved` のときは、`cleanup --apply` を子に渡す直前に対象を控え、その成功（と `ichy-adr`）のあとに「セッション完了のコミット」を1回行う。' '手順'
+has_text "$steps" '`cleanup` を子に渡す前に「claim の解放、対象の控え、起動」の順で行う。' '手順'
 # 標準パターンの箇条は、ループ出口の retro / cleanup / ichy-adr / コミットの正本（手順の5）を指す。
 has_text "$patterns" 'セッション完了のループ出口の `retro`、`cleanup --apply`、`ichy-adr`、「セッション完了のコミット」は、手順の5に従う。' '標準パターン'
 lacks_text "$patterns" '他タイトルと未解決セッションは消さない' '標準パターン'

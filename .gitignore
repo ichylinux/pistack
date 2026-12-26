@@ -1,9 +1,3 @@
 /.project
 # ルートの tmp のみ（tmpfoo は対象外）
 /tmp
-# 実行中セッションの所有者。リポジトリには入れない
-/.pistack/claims/
-# 夜間実行の queue とログ。リポジトリには入れない
-/.pistack/runs/
-# テストリソースのロックなどの DB。リポジトリには入れない
-/.pistack/db/

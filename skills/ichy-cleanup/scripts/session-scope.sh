@@ -17,8 +17,9 @@
 # no backquote, `/`, or `.`; an item is the text after its label and the lines
 # below it up to the next non-blank line indented no deeper than it;
 # backquotes and Japanese punctuation around a path are separators; a cite
-# ending in / covers the paths under it). Every other path is out, including other sessions'
-# files. This is the same rule pick-resume-session.sh uses for dirty.
+# ending in / covers the paths under it), or when it is the session claim file
+# <parent of dir>/claims/<slug>.claim. Every other path is out, including other
+# sessions' files and claims.
 # stdout: one line per path, "in" TAB <path> or "out" TAB <path>, in git order.
 # Nothing is printed outside a work tree or when nothing is uncommitted.
 # Exit 1 when dir is missing, 2 on a usage error.
@@ -64,6 +65,13 @@ fi
 load_porcelain "$dir"
 ((${#PORC[@]} > 0)) || exit 0
 
+claim_rel=""
+if [[ "$PISTACK_REL" == */* ]]; then
+  claim_rel="${PISTACK_REL%/*}/claims/${slug}.claim"
+elif [[ -n "$PISTACK_REL" && "$PISTACK_REL" != "." ]]; then
+  claim_rel="claims/${slug}.claim"
+fi
+
 cites=()
 shopt -s nullglob
 for f in "$dir"/*-SPEC.md "$dir"/*-REVIEW.md; do
@@ -80,6 +88,8 @@ shopt -u nullglob
 for p in "${PORC[@]}"; do
   where="out"
   if session_file_hit "$p" "$slug"; then
+    where="in"
+  elif [[ -n "$claim_rel" && "$p" == "$claim_rel" ]]; then
     where="in"
   else
     for c in "${cites[@]+"${cites[@]}"}"; do

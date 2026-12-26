@@ -72,11 +72,11 @@ verify
 bash "$ARENA" snapshot --run "$run" >/dev/null
 
 # .pistack/ の未追跡ファイル（claim の heartbeat、利用上限の状態ファイル）の作成や書き換えは改変ではない
-mkdir -p "$repo/.pistack/claims"
+mkdir -p "$repo/.pistack/claims" "$repo/.pistack/tmp/state"
 printf 'heartbeat_at=1\nchild_running=1\n' >"$repo/.pistack/claims/foo.claim"
 bash "$ARENA" snapshot --run "$run" >/dev/null
 printf 'heartbeat_at=2\nchild_running=0\n' >"$repo/.pistack/claims/foo.claim"
-printf 'failed X\n' >"$repo/.pistack/claims/fallback-foo-fix-1.state"
+printf 'failed X\n' >"$repo/.pistack/tmp/state/fallback-foo-fix-1.state"
 verify
 [[ "$ec" -eq 0 && "$out" == "main=unchanged" ]] || fail "changes under .pistack/ are not a change of the main tree ($ec $out)"
 

@@ -182,4 +182,26 @@ set -e
 grep -qF 'session-scope.sh --slug <slug>' "$ROOT/skills/ichy-mode/SKILL.md" || fail "ichy-mode SKILL.md must name session-scope.sh"
 grep -qF 'session-scope.sh --slug <slug>' "$ROOT/skills/ichy-review/SKILL.md" || fail "ichy-review SKILL.md must name session-scope.sh"
 
+# --- AC-040: そのセッションの claim は in、別の slug の claim は out -----------------
+
+w="$tmpd/claims"
+mkdir -p "$w/.pistack/sessions" "$w/.pistack/claims"
+(
+  cd "$w"
+  git init -q
+  git config user.email t@example.com
+  git config user.name t
+  printf 'mine\n' >.pistack/claims/sess-a.claim
+  printf 'other\n' >.pistack/claims/other.claim
+  git add -A
+  git commit -qm init
+)
+rm -f "$w/.pistack/claims/sess-a.claim"
+printf 'other2\n' >"$w/.pistack/claims/other.claim"
+out="$(cd "$w" && bash "$SS" --slug sess-a | sort)"
+want="$(printf '%s\n' \
+  $'in\t.pistack/claims/sess-a.claim' \
+  $'out\t.pistack/claims/other.claim' | sort)"
+[[ "$out" == "$want" ]] || fail "claim in/out split: [$out]"
+
 echo "test-session-scope: OK"

@@ -830,11 +830,19 @@ case_en_relative_link_missing
 case_en_relative_link_ok
 case_en_links_only
 
-# .pistack/runs/x は無視され、.pistack 自体は無視されない
+# .pistack/tmp/ は無視され、.pistack と claims と sessions と .gitignore は無視されない
 case_runs_gitignore() {
-  git -C "$ROOT" check-ignore -q -- .pistack/runs/x || fail ".pistack/runs/x should be ignored"
-  if git -C "$ROOT" check-ignore -q -- .pistack; then
-    fail ".pistack itself must not be ignored"
+  local p
+  for p in .pistack/tmp/runs/x .pistack/tmp/db/locks.db; do
+    git -C "$ROOT" check-ignore -q -- "$p" || fail "$p should be ignored"
+  done
+  for p in .pistack .pistack/claims/example.claim .pistack/sessions/example.md .pistack/.gitignore; do
+    if git -C "$ROOT" check-ignore -q -- "$p"; then
+      fail "$p must not be ignored"
+    fi
+  done
+  if grep -qF -- '.pistack' "$ROOT/.gitignore"; then
+    fail "root .gitignore must not mention .pistack"
   fi
 }
 

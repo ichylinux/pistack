@@ -601,4 +601,73 @@ run_sc "$w" --scope "$tmpd/scope-hook"
 run_sc "$w" --scope "$tmpd/no-such" --subject x
 [[ "$CODE" -eq 2 ]] || fail "missing scope file exits 2 (got $CODE)"
 
+# --- AC-040, AC-041: 完了したセッションの claim の削除だけを完了コミットに入れる ---
+
+w="$tmpd/claim-removal"
+new_repo "$w"
+mkdir -p "$w/.pistack/claims"
+printf 'mine\n' >"$w/.pistack/claims/sess.claim"
+printf 'other\n' >"$w/.pistack/claims/other.claim"
+printf '## 9. 実装メモ\n\n- 変更ファイル: `src/a.ts`\n' >"$w/.pistack/sessions/2026-12-01-sess-001-SPEC.md"
+git -C "$w" add -- .pistack/claims .pistack/sessions/2026-12-01-sess-001-SPEC.md
+git -C "$w" commit -qm claims
+rm -f "$w/.pistack/claims/sess.claim"
+printf 'other2\n' >"$w/.pistack/claims/other.claim"
+printf 'a2\n' >>"$w/src/a.ts"
+(cd "$w" && bash "$SS" --slug sess) >"$tmpd/scope-claim"
+grep -qxF $'in\t.pistack/claims/sess.claim' "$tmpd/scope-claim" ||
+  fail "session-scope should put the released claim in: $(cat "$tmpd/scope-claim")"
+grep -qxF $'out\t.pistack/claims/other.claim' "$tmpd/scope-claim" ||
+  fail "session-scope should put the other claim out: $(cat "$tmpd/scope-claim")"
+run_sc "$w" --scope "$tmpd/scope-claim" --subject 'feat(x): claim'
+[[ "$CODE" -eq 0 ]] || fail "claim removal exit $CODE ($(cat "$ERR_FILE"))"
+want="$(printf '%s\n' '.pistack/claims/sess.claim' 'src/a.ts' | sort)"
+[[ "$(head_files "$w")" == "$want" ]] || fail "claim removal commit files: [$(head_files "$w")]"
+[[ "$(git -C "$w" show HEAD:.pistack/claims/other.claim)" == "other" ]] ||
+  fail "claim removal must not include the other claim"
+[[ "$(git -C "$w" status --porcelain=v1)" == ' M .pistack/claims/other.claim' ]] ||
+  fail "claim removal leaves the other claim: [$(git -C "$w" status --porcelain=v1)]"
+
+w="$tmpd/claim-present"
+new_repo "$w"
+mkdir -p "$w/.pistack/claims"
+printf 'mine\n' >"$w/.pistack/claims/sess.claim"
+printf 'other\n' >"$w/.pistack/claims/other.claim"
+git -C "$w" add -- .pistack/claims
+git -C "$w" commit -qm claims
+printf 'mine2\n' >"$w/.pistack/claims/sess.claim"
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'in\tsrc/a.ts\nin\t.pistack/claims/sess.claim\nout\t.pistack/claims/other.claim\n' >"$tmpd/scope-claim-present"
+run_sc "$w" --scope "$tmpd/scope-claim-present" --subject 'feat(x): claim present'
+[[ "$CODE" -eq 0 ]] || fail "claim present exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_files "$w")" == "src/a.ts" ]] || fail "claim present commit files: [$(head_files "$w")]"
+[[ "$(git -C "$w" show HEAD:.pistack/claims/sess.claim)" == "mine" ]] ||
+  fail "claim present must not change the claim in HEAD"
+[[ "$(git -C "$w" status --porcelain=v1)" == ' M .pistack/claims/sess.claim' ]] ||
+  fail "claim present leaves the claim modified: [$(git -C "$w" status --porcelain=v1)]"
+
+w="$tmpd/claim-never-tracked"
+new_repo "$w"
+printf 'a2\n' >>"$w/src/a.ts"
+printf 'in\tsrc/a.ts\nin\t.pistack/claims/never.claim\n' >"$tmpd/scope-claim-never"
+run_sc "$w" --scope "$tmpd/scope-claim-never" --subject 'feat(x): no claim'
+[[ "$CODE" -eq 0 ]] || fail "never tracked claim exit $CODE ($(cat "$ERR_FILE"))"
+[[ "$(head_files "$w")" == "src/a.ts" ]] || fail "never tracked claim commit files: [$(head_files "$w")]"
+
+w="$tmpd/claim-no-implementation"
+new_repo "$w"
+mkdir -p "$w/.pistack/claims"
+printf 'mine\n' >"$w/.pistack/claims/sess.claim"
+printf 'other\n' >"$w/.pistack/claims/other.claim"
+git -C "$w" add -- .pistack/claims
+git -C "$w" commit -qm claims
+rm -f "$w/.pistack/claims/sess.claim"
+printf 'b2\n' >>"$w/src/b.ts"
+printf 'in\t.pistack/claims/sess.claim\nout\tsrc/b.ts\n' >"$tmpd/scope-claim-noimpl"
+head_before="$(git -C "$w" rev-parse HEAD)"
+run_sc "$w" --scope "$tmpd/scope-claim-noimpl" --subject 'feat(x): no impl'
+[[ "$CODE" -eq 0 ]] || fail "claim no implementation exit $CODE ($(cat "$ERR_FILE"))"
+has_line $'commit=none\treason=no-implementation\tout=1' "claim no implementation"
+[[ "$(git -C "$w" rev-parse HEAD)" == "$head_before" ]] || fail "claim no implementation must not commit"
+
 echo "test-session-commit: OK"

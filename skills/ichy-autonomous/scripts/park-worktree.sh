@@ -8,7 +8,7 @@
 #
 # Run it in the directory that holds .pistack (a subdirectory of the repository
 # is fine). The scope is the whole repository except .pistack/sessions,
-# .pistack/claims, .pistack/runs and .pistack/db of that directory. Ignored files are left
+# .pistack/claims, .pistack/tmp, .pistack/runs and .pistack/db of that directory. Ignored files are left
 # alone. The stash message is "ichy-durable-parked:<key> <slug>", and the entry
 # is the only record: there is no other state file.
 #
@@ -63,7 +63,7 @@ require_git() { # sets head, current_ref, prefix, spec, session_spec
   glob="$(printf '%s.pistack' "$prefix" | LC_ALL=C sed -e 's/[][*?\\]/\\&/g' -e 's/^[^\\]/\\&/')"
   spec=(":(top)")
   session_spec=()
-  for d in sessions claims runs db; do
+  for d in sessions claims tmp runs db; do
     spec+=(":(top,exclude,glob)$glob/$d" ":(top,exclude,glob)$glob/$d/**")
     session_spec+=(":(top,literal)${prefix}.pistack/$d")
   done
@@ -211,7 +211,7 @@ can_apply() { # <sha>
   local path paths=()
   while IFS= read -r -d '' path; do
     case "$path" in
-      "$prefix.pistack/sessions/"* | "$prefix.pistack/claims/"* | "$prefix.pistack/runs/"* | "$prefix.pistack/db/"*)
+      "$prefix.pistack/sessions/"* | "$prefix.pistack/claims/"* | "$prefix.pistack/tmp/"* | "$prefix.pistack/runs/"* | "$prefix.pistack/db/"*)
         printf 'park-worktree: the stash entry would change a session file: %s\n' "$path" >&2
         return 1
         ;;

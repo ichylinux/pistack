@@ -324,12 +324,12 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 | 未設定で、`CLAUDE_CODE_REMOTE` が `true` | `pr`（クラウドの Claude Code。main へ入れるにはプルリクエストが必要） |
 | それ以外（pi、手元の Cursor、手元の Claude Code） | `resolved` |
 
-- `resolved`: 残0件でセッションを完了したときだけ、`ichy-mode`（PdM）がそのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。それ以外のコミットとプッシュは、依頼があったときだけ行う。ユーザが手元で使う開発環境の既定はこちらである。条件と対象は ichy-mode の SKILL.md「セッション完了のコミット」が正。
-- `none`: PdM と子はコミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。
-- `pr`: 変更を残した作業が終わったら、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。ブランチ名と PR の作り方は、そのクラウド実行環境が定めるものに従う。`ichy-adr` は commit-mode にかかわらず実行の最後に自身の変更だけを1コミットし、`pr` ではそのコミットもプッシュし、作業ブランチにプルリクエストが無ければ作る。
+- `resolved`: 残0件でセッションを完了したときだけ、`ichy-mode`（PdM）がそのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の origin の取得も、`.pistack/.gitignore` が無ければ作成し、無視されていなければ commit-mode にかかわらずその1ファイルだけを1コミットする（プッシュしない）。それ以外のコミットとプッシュは、依頼があったときだけ行う。ユーザが手元で使う開発環境の既定はこちらである。条件と対象は ichy-mode の SKILL.md「セッション完了のコミット」が正。
+- `none`: PdM と子はコミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットも例外である（プッシュしない）。
+- `pr`: 変更を残した作業が終わったら、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。ブランチ名と PR の作り方は、そのクラウド実行環境が定めるものに従う。子のコミットには `.pistack/claims/` を含めない。`ichy-adr` は commit-mode にかかわらず実行の最後に自身の変更だけを1コミットし、`pr` ではそのコミットもプッシュし、作業ブランチにプルリクエストが無ければ作る。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットはプッシュしない。
 - Issue の番号: 子（`ichy-execute` / `ichy-fix`）は、タスクに `Issue:` の行があり、自分がコミットするときだけ、実装・修正のコミットの件名を `bash <ichy-mode-dir>/scripts/issue-refs.sh subject --subject "<件名>" <番号> ...` の出力にする。件名の末尾に `(refs #65)` が付く（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス。各スキルのディレクトリから見て `../ichy-mode`）。`.pistack/` だけのコミット（着手の前の ASK、レビュー結果、RETRO など）と cleanup の削除コミットには付けない。行が無ければ付けず、番号を聞かず、推測もしない。Issue を閉じるキーワード（closes / fixes など）は使わない。`resolved` の完了の1コミットには、PdM が `session-commit.sh --issue` で付ける。番号の確認と記録は ichy-mode の SKILL.md「Issue の番号」が正。
 
-`ichy-retrospective` は、今回保存または更新した RETRO が差分にあるときだけ作る。対象が 0 件、またはすべて skip で差分が無いときは作らない。`ichy-execute` も実装の差分があるときだけ作る。例外として、`pr` で `制約` にコミットする ASK のパスが書かれているときは、着手の前にその ASK をコミットしてプッシュする（ichy-mode の SKILL.md「フェーズへの分割」）。`ichy-mode` 自身は、`resolved` のときのセッション完了の1コミットだけを行い、それ以外はコミットしない。`pr` と `none` ではコミットしない（`ichy-adr` をインラインで実行したときの `ichy-adr` 自身のコミットを除く）。`ichy-adr` は commit-mode にかかわらず、実行の最後にその実行で変更したパス（`.pistack/adr` 配下、設定があるときの翻訳版と翻訳状態ファイル、削除した RETRO、作ったタスクメモ）だけを1コミットする。`pr` では、ichy-adr が RETRO を消す前に作ったメモだけをコミットしてプッシュし（ichy-adr の SKILL.md の手順7）、最後の1コミットもプッシュして、作業ブランチにプルリクエストが無ければ作る。`none` と `resolved` ではプッシュしない。子は `resolved` でもコミットもプッシュもしない（`ichy-cleanup` が仕様どおり行う削除コミットは除く）。`none` と `resolved` のとき、子へ渡す制約は「コミット・プッシュしない」。`pr` のときは「変更をプルリクエストにする」。
+`ichy-retrospective` は、今回保存または更新した RETRO が差分にあるときだけ作る。対象が 0 件、またはすべて skip で差分が無いときは作らない。`ichy-execute` も実装の差分があるときだけ作る。例外として、`pr` で `制約` にコミットする ASK のパスが書かれているときは、着手の前にその ASK をコミットしてプッシュする（ichy-mode の SKILL.md「フェーズへの分割」）。`ichy-mode` 自身は、`resolved` のときのセッション完了の1コミットだけを行い、それ以外はコミットしない。`pr` と `none` ではコミットしない（`ichy-adr` をインラインで実行したときの `ichy-adr` 自身のコミットと、ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットを除く）。`ichy-adr` は commit-mode にかかわらず、実行の最後にその実行で変更したパス（`.pistack/adr` 配下、設定があるときの翻訳版と翻訳状態ファイル、削除した RETRO、作ったタスクメモ）だけを1コミットする。`pr` では、ichy-adr が RETRO を消す前に作ったメモだけをコミットしてプッシュし（ichy-adr の SKILL.md の手順7）、最後の1コミットもプッシュして、作業ブランチにプルリクエストが無ければ作る。`none` と `resolved` ではプッシュしない。子は `resolved` でもコミットもプッシュもしない（`ichy-cleanup` が仕様どおり行う削除コミットは除く）。子がコミットするときも `.pistack/claims/` は含めない。`none` と `resolved` のとき、子へ渡す制約は「コミット・プッシュしない」。`pr` のときは「変更をプルリクエストにする」。
 
 ## 利用上限
 
@@ -357,7 +357,7 @@ ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback
   --failed-provider "<失敗した起動の provider>" --failed-model "<失敗した起動の model>" \
   --resolved-provider "<親の provider>" --resolved-model "<親の model>" \
   --effort "<失敗した起動に渡した段>" \
-  --state "<cwd>/.pistack/claims/fallback-<slug>-<ステップ>.state" \
+  --state "<cwd>/.pistack/tmp/state/fallback-<slug>-<ステップ>.state" \
   [--strength "<要素>=<weaker|same|stronger>"]... [--subscription-rate-limit]
 ```
 
@@ -383,14 +383,14 @@ v1 では検出しない。終了コードも子の再起動も変えない。sl
 
 ## 夜間実行
 
-- 対話で queue（`.pistack/runs/<id>/queue`）を作る `ichy-autonomous` は内部スキルで、ユーザースキルディレクトリへ配布しない。起動は `bin/ichy-durable` だけが行い、チャットからは起動しない。
+- 対話で queue（`.pistack/tmp/runs/<id>/queue`）を作る `ichy-autonomous` は内部スキルで、ユーザースキルディレクトリへ配布しない。起動は `bin/ichy-durable` だけが行い、チャットからは起動しない。
 - 無人ループのランナー `bin/ichy-durable`（`~/.local/bin/ichy-durable`）は、queue が無い対話の起動（`pi --skill <repo>/skills/ichy-autonomous "/skill:ichy-autonomous"`）も、queue の各タスクの実行（`pi -p --no-skills --skill <repo>/skills/ichy-mode "<プロンプト>"`）も、常に `pi` を起動する。Cursor や Claude Code の CLI は起動しない。
 - `dispatch.sh` は、`ICHY_USAGE_LIMIT_LOG` が空でなく、`dispatch: usage limit` を出すときだけ、そのファイルに `<epoch>` TAB `<role>` TAB `<provider。空なら ->` TAB `<terminal|subscription_rate>` を追記する。書き込めないときは stderr に警告だけ出して終了コード 5 を保つ。`ICHY_USAGE_LIMIT_LOG` が未設定または空のときの出力と終了コードは変えず、起動する子プロセスには引き継がない。
-- `ichy-durable --on-question park` は、質問などで止まったタスクの変更を `skills/ichy-autonomous/scripts/park-worktree.sh` で1つの stash entry に退避し、作業ツリーが綺麗なことを確かめてから次のタスクへ進む。entry のメッセージは `ichy-durable-parked:<run_id>/<nn> <slug>`（`<nn>` は queue の行番号）で、これが唯一の記録である。`.pistack/sessions`、`.pistack/claims`、`.pistack/runs`、`.pistack/db` と、無視されたファイルは退避しない。この4つのディレクトリは、無視されていても追跡されていてもよい。次の起動では、そのタスクの最初の試行の前に戻し、成功した entry だけを消す。ステージ済みのセッションファイルがあっても戻し、そのステージは変えない。
-- 次のときは park せず、`stopped`・exit 1 で全体を止める: git の作業ツリーでない、タスクを始める時点で変更があった、HEAD が origin の既定ブランチの外へ動いた、ブランチが変わった、rebase・merge・cherry-pick の途中、上の4つのディレクトリにステージ済みの変更がある、退避に失敗したか退避しても変更が残る、残プロセスを走査できない（`/proc` の無い macOS で、`pi` を起動したあと）。完了のコミットを確認できない停止と再開回数の超過も park しない。
+- `ichy-durable --on-question park` は、質問などで止まったタスクの変更を `skills/ichy-autonomous/scripts/park-worktree.sh` で1つの stash entry に退避し、作業ツリーが綺麗なことを確かめてから次のタスクへ進む。entry のメッセージは `ichy-durable-parked:<run_id>/<nn> <slug>`（`<nn>` は queue の行番号）で、これが唯一の記録である。`.pistack/sessions`、`.pistack/claims`、`.pistack/tmp`（および旧版から残りうる `.pistack/runs`、`.pistack/db`）と、無視されたファイルは退避しない。この5つのディレクトリは、無視されていても追跡されていてもよい。次の起動では、そのタスクの最初の試行の前に戻し、成功した entry だけを消す。ステージ済みのセッションファイルがあっても戻し、そのステージは変えない。
+- 次のときは park せず、`stopped`・exit 1 で全体を止める: git の作業ツリーでない、タスクを始める時点で変更があった、HEAD が origin の既定ブランチの外へ動いた、ブランチが変わった、rebase・merge・cherry-pick の途中、上の5つのディレクトリにステージ済みの変更がある、退避に失敗したか退避しても変更が残る、残プロセスを走査できない（`/proc` の無い macOS で、`pi` を起動したあと）。完了のコミットを確認できない停止と再開回数の超過も park しない。
 - 復元は、先に一時ディレクトリの作業ツリーで同じ適用を試し、通ったときだけ本物の作業ツリーに適用する。次のときは、適用せずに競合（`restore-conflict`）として扱う: 試しの適用が競合するか、ほかの理由で失敗した。書くパスにあるもの、その上の階層、そのパスにあるディレクトリの中に、無視されたファイル、展開されたサブモジュール、別のリポジトリがある。`.pistack/sessions` などのセッションファイルが動く。試しの間にほかのプロセスが書いた変更があれば `restore-dirty`、適用の直前に書かれて git が断り、変更が残ったときは `restore-undo-failed` で全体を止める。どちらも、作業ツリーの変更は消さない。
 - タスクの最初の試行の前に、作業ツリーが綺麗でなく、最後に作業ツリーを使った未完了のタスク（`runner.log` の `attempt`・`restore`・`park`・`done` から決める）が別のタスクなら、`--on-question` の値によらず `other-task-changes`・exit 1 で止める。中断したタスク自身の続きは止めない。
 - park したタスクより後のフェーズは、ASK の `- フェーズ:` の行と題名の一覧から判断して始めず、`pending` のまま残す。park か保留が残れば exit 8 で終わる。
 - `--payg-after HH:MM` は、その時刻を過ぎて始める試行から `wait` を `payg` に切り替える。利用上限の待機はこの時刻で打ち切り、7 日枠に達していても止めずに待つ。
-- 結果は `.pistack/runs/<id>/summary.txt` に書く。起動ごとに上書きし、過去の経過は `runner.log` に残る。
+- 結果は `.pistack/tmp/runs/<id>/summary.txt` に書く。起動ごとに上書きし、過去の経過は `runner.log` に残る。
 - usage API のトークンは、macOS では Keychain（`security find-generic-password -s "Claude Code-credentials" -w`、10秒まで）、`~/.claude/.credentials.json` の順に読む。ほかの OS ではファイルだけを読む。どちらも読めなければ、リセット時刻が分からないものとして1800秒待つ。

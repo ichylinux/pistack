@@ -299,7 +299,7 @@ grep -qF "20261224-010000-101" "$tmpd/q2.err" || fail "AC-002: stderr missing fi
 grep -qF "20261224-010001-102" "$tmpd/q2.err" || fail "AC-002: stderr missing second queue id"
 
 # 2件目を done に書き換えると未完了は 1 件だけになり、引数なし（非端末）でもその 1 件を再開して完了する
-printf 'version=1\ndone\t0\t%s\tキュー選択タスク2\n' "$qslug2" >"$proj_q/.pistack/runs/20261224-010001-102/queue"
+printf 'version=1\ndone\t0\t%s\tキュー選択タスク2\n' "$qslug2" >"$proj_q/.pistack/tmp/runs/20261224-010001-102/queue"
 rm -f "$qask2"
 
 # すべて done の queue を --queue で指定したら何もせず exit 0（pi 未起動）
@@ -316,7 +316,7 @@ EOF
 chmod +x "$one_pi"
 (cd "$proj_q" && ICHY_PI="$one_pi" "$DURABLE" --mode payg </dev/null >/dev/null 2>&1) ||
   fail "AC-002: single unfinished queue should auto-resume without --queue"
-[[ "$(sed -n '2p' "$proj_q/.pistack/runs/20261224-010000-101/queue" | cut -f1)" == "done" ]] ||
+[[ "$(sed -n '2p' "$proj_q/.pistack/tmp/runs/20261224-010000-101/queue" | cut -f1)" == "done" ]] ||
   fail "AC-002: auto-resumed queue should be done"
 
 # --- AC-005: 2タスクの queue で pi が別プロセスで2回、queue の順に起動し、両行 done、exit 0 ---
@@ -368,11 +368,11 @@ pid_second="$(sed -n '2p' "$two_log" | cut -f1)"
 [[ "$pid_first" != "$pid_second" ]] || fail "AC-005: expected distinct pi processes"
 grep -qF "順番テスト第二" <<<"$(sed -n '1p' "$two_log")" || fail "AC-005: first run should be first queue entry (slug_b)"
 grep -qF "順番テスト第一" <<<"$(sed -n '2p' "$two_log")" || fail "AC-005: second run should be second queue entry (slug_a)"
-[[ "$(sed -n '2p' "$proj_two/.pistack/runs/20261224-020000-200/queue" | cut -f1)" == "done" ]] || fail "AC-005: row 1 not done"
-[[ "$(sed -n '3p' "$proj_two/.pistack/runs/20261224-020000-200/queue" | cut -f1)" == "done" ]] || fail "AC-005: row 2 not done"
-[[ "$(stat -c '%a' "$proj_two/.pistack/runs/20261224-020000-200")" == "700" ]] || fail "AC-005: run dir mode != 700"
-[[ "$(stat -c '%a' "$proj_two/.pistack/runs/20261224-020000-200/logs")" == "700" ]] || fail "AC-005: logs dir mode != 700"
-[[ "$(stat -c '%a' "$proj_two/.pistack/runs/20261224-020000-200/runner.log")" == "600" ]] || fail "AC-005: runner.log mode != 600"
+[[ "$(sed -n '2p' "$proj_two/.pistack/tmp/runs/20261224-020000-200/queue" | cut -f1)" == "done" ]] || fail "AC-005: row 1 not done"
+[[ "$(sed -n '3p' "$proj_two/.pistack/tmp/runs/20261224-020000-200/queue" | cut -f1)" == "done" ]] || fail "AC-005: row 2 not done"
+[[ "$(stat -c '%a' "$proj_two/.pistack/tmp/runs/20261224-020000-200")" == "700" ]] || fail "AC-005: run dir mode != 700"
+[[ "$(stat -c '%a' "$proj_two/.pistack/tmp/runs/20261224-020000-200/logs")" == "700" ]] || fail "AC-005: logs dir mode != 700"
+[[ "$(stat -c '%a' "$proj_two/.pistack/tmp/runs/20261224-020000-200/runner.log")" == "600" ]] || fail "AC-005: runner.log mode != 600"
 
 # --- AC-007: SPEC を残して exit 137 で死んだら、30秒後に「続き」+タイトル+SPEC絶対パスで再開（他セッション2件があってもぶれない） ---
 proj_crash="$tmpd/proj-crash"
@@ -455,8 +455,8 @@ ec_stop=$?
 set -e
 [[ "$ec_stop" -eq 1 ]] || fail "AC-008: expected exit 1 when PdM exits 0 unfinished, got $ec_stop"
 [[ "$(wc -l <"$stop_calls" | tr -d ' ')" == "1" ]] || fail "AC-008: second task must not start"
-[[ "$(sed -n '2p' "$proj_stop/.pistack/runs/20261224-040000-400/queue" | cut -f1)" == "stopped" ]] || fail "AC-008: row 1 not stopped"
-[[ "$(sed -n '3p' "$proj_stop/.pistack/runs/20261224-040000-400/queue" | cut -f1)" == "pending" ]] || fail "AC-008: row 2 not pending"
+[[ "$(sed -n '2p' "$proj_stop/.pistack/tmp/runs/20261224-040000-400/queue" | cut -f1)" == "stopped" ]] || fail "AC-008: row 1 not stopped"
+[[ "$(sed -n '3p' "$proj_stop/.pistack/tmp/runs/20261224-040000-400/queue" | cut -f1)" == "pending" ]] || fail "AC-008: row 2 not pending"
 grep -qF "ichy-durable --queue 20261224-040000-400" "$tmpd/stop.err" || fail "AC-008: stderr missing resume command"
 grep -qF "runner.log" "$tmpd/stop.err" || fail "AC-008: stderr missing log path"
 
@@ -479,16 +479,16 @@ set +e
 ec_keep=$?
 set -e
 [[ "$ec_keep" -eq 1 ]] || fail "default --on-question: expected exit 1, got $ec_keep"
-[[ "$(sed 1d "$proj_keep/.pistack/runs/20261224-041000-410/queue" | cut -f1 | tr '\n' ' ')" == "stopped pending " ]] ||
-  fail "default --on-question: $(cat "$proj_keep/.pistack/runs/20261224-041000-410/queue")"
+[[ "$(sed 1d "$proj_keep/.pistack/tmp/runs/20261224-041000-410/queue" | cut -f1 | tr '\n' ' ')" == "stopped pending " ]] ||
+  fail "default --on-question: $(cat "$proj_keep/.pistack/tmp/runs/20261224-041000-410/queue")"
 [[ -z "$(git -C "$proj_keep" stash list)" && -e "$proj_keep/changed-file" ]] ||
   fail "default --on-question: the change must stay in the work tree"
-if grep -q 'park=' "$proj_keep/.pistack/runs/20261224-041000-410/runner.log"; then
+if grep -q 'park=' "$proj_keep/.pistack/tmp/runs/20261224-041000-410/runner.log"; then
   fail "default --on-question: the stopped line must not mention park"
 fi
 
 # 行の状態は5つ。parked だけが残る queue も未完了として見つかり、pending・0 に戻ってから処理される
-keep_queue="$proj_keep/.pistack/runs/20261224-041000-410/queue"
+keep_queue="$proj_keep/.pistack/tmp/runs/20261224-041000-410/queue"
 printf 'version=1\ndone\t0\tx\tx\nparked\t3\t%s\t変更を残すタスク1\ndone\t0\ty\ty\n' "$k_slug1" >"$keep_queue"
 cat >"$keep_pi" <<EOF
 #!/usr/bin/env bash
@@ -514,7 +514,7 @@ set -e
 
 # 再起動時は stopped が pending・回数 0 に戻って同じ1つ目のタスクから再開できる（故意に回数 4 を書いておいても 0 に戻る）
 printf 'version=1\nstopped\t4\t%s\t自発停止タスク1\npending\t2\t%s\t後続タスク2\n' "$s_slug1" "$s_slug2" \
-  >"$proj_stop/.pistack/runs/20261224-040000-400/queue"
+  >"$proj_stop/.pistack/tmp/runs/20261224-040000-400/queue"
 stop_pi2="$tmpd/stop-pi2.sh"
 cat >"$stop_pi2" <<EOF
 #!/usr/bin/env bash
@@ -522,7 +522,7 @@ set -euo pipefail
 prompt="\${5:-}"
 if grep -qF "自発停止タスク1" <<<"\$prompt"; then
   # 起動し直しで再開回数が 0 にリセットされていることを確認
-  cnt="\$(sed -n '2p' "$proj_stop/.pistack/runs/20261224-040000-400/queue" | cut -f2)"
+  cnt="\$(sed -n '2p' "$proj_stop/.pistack/tmp/runs/20261224-040000-400/queue" | cut -f2)"
   [[ "\$cnt" == "0" ]] || exit 94
   rm -f "$proj_stop"/.pistack/sessions/*-SPEC.md "$s_ask1"
 elif grep -qF "後続タスク2" <<<"\$prompt"; then
@@ -536,8 +536,8 @@ chmod +x "$stop_pi2"
   cd "$proj_stop"
   PATH="$FAKE_BIN:$PATH" ICHY_PI="$stop_pi2" "$DURABLE" --mode payg --queue "20261224-040000-400" >/dev/null 2>"$tmpd/stop2.err"
 ) || fail "AC-008 restart failed: $(cat "$tmpd/stop2.err")"
-[[ "$(sed -n '2p' "$proj_stop/.pistack/runs/20261224-040000-400/queue" | cut -f1)" == "done" ]] || fail "AC-008: row 1 not done after restart"
-[[ "$(sed -n '3p' "$proj_stop/.pistack/runs/20261224-040000-400/queue" | cut -f1)" == "done" ]] || fail "AC-008: row 2 not done after restart"
+[[ "$(sed -n '2p' "$proj_stop/.pistack/tmp/runs/20261224-040000-400/queue" | cut -f1)" == "done" ]] || fail "AC-008: row 1 not done after restart"
+[[ "$(sed -n '3p' "$proj_stop/.pistack/tmp/runs/20261224-040000-400/queue" | cut -f1)" == "done" ]] || fail "AC-008: row 2 not done after restart"
 
 # --- セッションファイルを消して exit 1 になったときは完了とみなさず stopped + exit 1。再起動でタスク2から完走 ---
 proj_unver="$tmpd/proj-unverified-done"
@@ -568,9 +568,9 @@ ec_uv1=$?
 set -e
 [[ "$ec_uv1" -eq 1 ]] || fail "unverified completion: expected exit 1, got $ec_uv1"
 [[ "$(wc -l <"$uv_calls1" | tr -d ' ')" == "1" ]] || fail "unverified completion: task 2 must not start"
-[[ "$(sed -n '2p' "$proj_unver/.pistack/runs/20261224-045000-450/queue" | cut -f1)" == "stopped" ]] ||
+[[ "$(sed -n '2p' "$proj_unver/.pistack/tmp/runs/20261224-045000-450/queue" | cut -f1)" == "stopped" ]] ||
   fail "unverified completion: row 1 should be stopped"
-[[ "$(sed -n '3p' "$proj_unver/.pistack/runs/20261224-045000-450/queue" | cut -f1)" == "pending" ]] ||
+[[ "$(sed -n '3p' "$proj_unver/.pistack/tmp/runs/20261224-045000-450/queue" | cut -f1)" == "pending" ]] ||
   fail "unverified completion: row 2 should remain pending"
 grep -qF "セッションのファイルは消えたが、完了のコミットを確認できない" "$tmpd/uv1.err" ||
   fail "unverified completion: stderr missing unverified-commit message: $(cat "$tmpd/uv1.err")"
@@ -602,9 +602,9 @@ chmod +x "$uv_pi2"
   fail "unverified completion restart: expected 1 pi launch for task 2 only"
 grep -qF "コミット前終了後続タスク2" "$uv_calls2" ||
   fail "unverified completion restart: did not run task 2"
-[[ "$(sed -n '2p' "$proj_unver/.pistack/runs/20261224-045000-450/queue" | cut -f1)" == "done" ]] ||
+[[ "$(sed -n '2p' "$proj_unver/.pistack/tmp/runs/20261224-045000-450/queue" | cut -f1)" == "done" ]] ||
   fail "unverified completion restart: row 1 should be done"
-[[ "$(sed -n '3p' "$proj_unver/.pistack/runs/20261224-045000-450/queue" | cut -f1)" == "done" ]] ||
+[[ "$(sed -n '3p' "$proj_unver/.pistack/tmp/runs/20261224-045000-450/queue" | cut -f1)" == "done" ]] ||
   fail "unverified completion restart: row 2 should be done"
 
 # --- ランナーが試行の途中で止まり（行が running）、セッションファイルが無い queue は、pi を起動せず stopped + exit 1。再起動でタスク2から完走 ---
@@ -613,7 +613,7 @@ mkdir -p "$proj_intr"
 IFS=$'\t' read -r in_slug1 in_ask1 <<<"$(create_task_ask "$proj_intr" "中断後完了不明タスク1")"
 IFS=$'\t' read -r in_slug2 in_ask2 <<<"$(create_task_ask "$proj_intr" "中断後続タスク2")"
 (cd "$proj_intr" && ICHY_DURABLE_RUN_ID="20261224-047000-470" bash "$RQ" create --slug "$in_slug1" --slug "$in_slug2" >/dev/null)
-in_queue="$proj_intr/.pistack/runs/20261224-047000-470/queue"
+in_queue="$proj_intr/.pistack/tmp/runs/20261224-047000-470/queue"
 printf 'version=1\nrunning\t1\t%s\t中断後完了不明タスク1\npending\t0\t%s\t中断後続タスク2\n' "$in_slug1" "$in_slug2" >"$in_queue"
 rm -f "$in_ask1"
 
@@ -674,7 +674,7 @@ set -e
 [[ "$ec_max" -eq 1 ]] || fail "AC-009: expected exit 1, got $ec_max"
 [[ "$(wc -l <"$max_calls" | tr -d ' ')" == "3" ]] ||
   fail "AC-009: expected exactly 3 pi launches (1 + 2 resumes), got $(wc -l <"$max_calls")"
-[[ "$(sed -n '2p' "$proj_max/.pistack/runs/20261224-050000-500/queue" | cut -f1)" == "stopped" ]] ||
+[[ "$(sed -n '2p' "$proj_max/.pistack/tmp/runs/20261224-050000-500/queue" | cut -f1)" == "stopped" ]] ||
   fail "AC-009: row should be stopped"
 
 # --- AC-014: wait モードの一時 models.conf（サブスクのみ順序保持・通常 models.conf 不変・0件なら exit 2） ---
@@ -726,7 +726,7 @@ cp "$orig_conf" "$tmpd/user-models.conf.before"
 
 [[ "$(cat "$seen_cfg")" == "cursor/composer-2,claude-code/claude-opus-4-6" ]] ||
   fail "AC-014: expected subscription-only pool in original order, got '$(cat "$seen_cfg")'"
-[[ "$(cat "$seen_cfg_path")" == "$proj_wait/.pistack/runs/20261224-060000-600/models.conf" ]] ||
+[[ "$(cat "$seen_cfg_path")" == "$proj_wait/.pistack/tmp/runs/20261224-060000-600/models.conf" ]] ||
   fail "AC-014: unexpected ICHY_SETUP_CONFIG path: $(cat "$seen_cfg_path")"
 cmp -s "$orig_conf" "$tmpd/user-models.conf.before" ||
   fail "AC-014: user models.conf was modified"
@@ -826,7 +826,7 @@ python3 -c 'import time; time.sleep(120)' &
 live_holder=$!
 BG_PIDS+=("$live_holder")
 
-lock_dir="$proj_lock/.pistack/runs/.acquire-runner.lock"
+lock_dir="$proj_lock/.pistack/tmp/runs/.acquire-runner.lock"
 mkdir -p "$lock_dir"
 my_host="$(bash -c "source '$CLAIM_SH'; claim_self_host")"
 printf 'host=%s\npid=%s\nstarted_at=%s\n' "$my_host" "$live_holder" "$(date +%s)" >"$lock_dir/meta"
@@ -859,5 +859,46 @@ chmod +x "$lk_pi"
   ICHY_PI="$lk_pi" "$DURABLE" --mode payg --queue "20261224-080000-800" >/dev/null 2>"$tmpd/lock2.err"
 ) || fail "AC-017: dead-pid lock should be stolen and succeed: $(cat "$tmpd/lock2.err")"
 [[ ! -e "$lock_dir" ]] || fail "AC-017: runner lock should be released on exit"
+[[ ! -e "$proj_two/.pistack/runs" ]] || fail "AC-001: legacy .pistack/runs must not be created"
+if grep -qF 'old .pistack/runs found' "$tmpd/lock2.err"; then
+  fail "AC-007: notice must not appear when .pistack/runs does not exist"
+fi
+
+# --- 旧 .pistack/runs が残っているときの案内と、そのまま維持されること ---
+proj_old="$tmpd/proj-old-runs"
+mkdir -p "$proj_old/.pistack/runs/20261220-000000-001"
+printf 'legacy-queue\n' >"$proj_old/.pistack/runs/20261220-000000-001/queue"
+IFS=$'\t' read -r old_slug old_ask <<<"$(create_task_ask "$proj_old" "旧runs案内テスト")"
+(cd "$proj_old" && ICHY_DURABLE_RUN_ID="20261224-090000-900" bash "$RQ" create --slug "$old_slug" >/dev/null)
+old_pi="$tmpd/old-pi.sh"
+cat >"$old_pi" <<EOF
+#!/usr/bin/env bash
+rm -f "$old_ask"
+exit 0
+EOF
+chmod +x "$old_pi"
+(
+  cd "$proj_old"
+  ICHY_PI="$old_pi" "$DURABLE" --mode payg --queue "20261224-090000-900" >/dev/null 2>"$tmpd/old.err"
+) || fail "old .pistack/runs notice run failed: $(cat "$tmpd/old.err")"
+grep -qxF 'ichy-durable: old .pistack/runs found; start ichy-mode once to move it to .pistack/tmp/runs' "$tmpd/old.err" ||
+  fail "old .pistack/runs notice missing: $(cat "$tmpd/old.err")"
+[[ "$(cat "$proj_old/.pistack/runs/20261220-000000-001/queue")" == "legacy-queue" ]] ||
+  fail "old .pistack/runs contents must remain untouched by ichy-durable"
+
+# .pistack/tmp がシンボリックリンクのときは拒否し、リンク先に書かない
+proj_sym="$tmpd/proj-tmp-symlink"
+sym_target="$tmpd/sym-target"
+mkdir -p "$proj_sym/.pistack" "$sym_target"
+ln -s "$sym_target" "$proj_sym/.pistack/tmp"
+set +e
+(
+  cd "$proj_sym"
+  ICHY_PI="$NEVER_PI" "$DURABLE" --mode payg --queue "20261224-090000-900" >/dev/null 2>"$tmpd/sym.err"
+)
+ec_sym=$?
+set -e
+[[ "$ec_sym" -eq 2 ]] || fail ".pistack/tmp symlink should exit 2, got $ec_sym"
+[[ ! -e "$sym_target/runs" ]] || fail ".pistack/tmp symlink wrote through link"
 
 echo "test-durable: OK"

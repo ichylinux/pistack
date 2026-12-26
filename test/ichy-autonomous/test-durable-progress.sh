@@ -208,12 +208,12 @@ grep -qE '\] \[01/02\] 開始: Alpha（試行 1）$' "$ev" || fail "case 1: no s
 grep -qE '\] \[01/02\] 完了: Alpha$' "$ev" || fail "case 1: no done event for Alpha: $(cat "$ev")"
 grep -qE '\] \[02/02\] 完了: Beta$' "$ev" || fail "case 1: no done event for Beta: $(cat "$ev")"
 grep -qE "^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+$DUR_RE\] 終了: 0 all tasks finished$" "$ev" || fail "case 1: no end event: $(cat "$ev")"
-grep -qE "^elapsed: $DUR_RE$" "$proj1/.pistack/runs/$qid1/summary.txt" || fail "case 1: summary lacks elapsed"
+grep -qE "^elapsed: $DUR_RE$" "$proj1/.pistack/tmp/runs/$qid1/summary.txt" || fail "case 1: summary lacks elapsed"
 if grep -q $'\r' "$ev" || grep -q $'\033' "$ev"; then
   fail "case 1: non-terminal stdout has control characters"
 fi
-grep -q '^result: 0 ' "$proj1/.pistack/runs/$qid1/summary.txt" || fail "case 1: summary result is not 0"
-[[ "$(grep -c $'\tdone\t' "$proj1/.pistack/runs/$qid1/runner.log")" == 2 ]] || fail "case 1: runner.log lacks done events"
+grep -q '^result: 0 ' "$proj1/.pistack/tmp/runs/$qid1/summary.txt" || fail "case 1: summary result is not 0"
+[[ "$(grep -c $'\tdone\t' "$proj1/.pistack/tmp/runs/$qid1/runner.log")" == 2 ]] || fail "case 1: runner.log lacks done events"
 
 # --- 2. --no-progress: stdout は空。runner.log と summary は残る ---
 proj2="$tmpd/p2"
@@ -221,9 +221,9 @@ qid2="$(make_queue "$proj2" Alpha)"
 ec="$(run_plain "$proj2" "$qid2" "$FAKE_PI" "$tmpd/o2" "$tmpd/e2" --no-progress)"
 [[ "$ec" == 0 ]] || fail "case 2: exit $ec: $(cat "$tmpd/e2")"
 [[ ! -s "$tmpd/o2" ]] || fail "case 2: stdout must stay empty: $(cat "$tmpd/o2")"
-grep -qF "summary: $proj2/.pistack/runs/$qid2/summary.txt" "$tmpd/e2" || fail "case 2: stderr lacks the summary path"
-[[ "$(grep -c $'\tdone\t' "$proj2/.pistack/runs/$qid2/runner.log")" == 1 ]] || fail "case 2: runner.log lacks done event"
-grep -qE "^elapsed: $DUR_RE$" "$proj2/.pistack/runs/$qid2/summary.txt" || fail "case 2: summary lacks elapsed"
+grep -qF "summary: $proj2/.pistack/tmp/runs/$qid2/summary.txt" "$tmpd/e2" || fail "case 2: stderr lacks the summary path"
+[[ "$(grep -c $'\tdone\t' "$proj2/.pistack/tmp/runs/$qid2/runner.log")" == 1 ]] || fail "case 2: runner.log lacks done event"
+grep -qE "^elapsed: $DUR_RE$" "$proj2/.pistack/tmp/runs/$qid2/summary.txt" || fail "case 2: summary lacks elapsed"
 
 # --- 3. 止まったタスク: 「止まった」のイベントと exit 1 の終わり ---
 proj3="$tmpd/p3"
@@ -288,23 +288,23 @@ proj5="$tmpd/p5"
 qid5="$(make_queue "$proj5" Alpha)"
 python3 "$PTY_CHECK" "$DURABLE" "$proj5" "$qid5" "$FAKE_PI" quiet "$tmpd/pty5.out" --no-progress ||
   fail "case 5: --no-progress on a terminal: $(cat "$tmpd/pty5.out" 2>/dev/null || true)"
-grep -q '^result: 0 ' "$proj5/.pistack/runs/$qid5/summary.txt" || fail "case 5: summary result is not 0"
+grep -q '^result: 0 ' "$proj5/.pistack/tmp/runs/$qid5/summary.txt" || fail "case 5: summary result is not 0"
 
 # --- 6. stdout の読み手が先に消えても（| head -n1）、ランナーは止まらず全タスクを終える（R-001） ---
 proj6="$tmpd/p6"
 qid6="$(make_queue "$proj6" Alpha Beta)"
 (cd "$proj6" && ICHY_PI="$FAKE_PI" "$DURABLE" --mode payg --queue "$qid6" 2>"$tmpd/e6" </dev/null | head -n1 >"$tmpd/o6") ||
   fail "case 6: the runner stopped when stdout closed: $(cat "$tmpd/e6")"
-grep -q '^result: 0 ' "$proj6/.pistack/runs/$qid6/summary.txt" || fail "case 6: summary result is not 0"
-[[ "$(grep -c $'\tdone\t' "$proj6/.pistack/runs/$qid6/runner.log")" == 2 ]] || fail "case 6: not all tasks are done"
+grep -q '^result: 0 ' "$proj6/.pistack/tmp/runs/$qid6/summary.txt" || fail "case 6: summary result is not 0"
+[[ "$(grep -c $'\tdone\t' "$proj6/.pistack/tmp/runs/$qid6/runner.log")" == 2 ]] || fail "case 6: not all tasks are done"
 
 # --- 7. 端末の master を途中で閉じても、ランナーは止まらず全タスクを終える（R-001） ---
 proj7="$tmpd/p7"
 qid7="$(make_queue "$proj7" Alpha Beta)"
 res7="$(ICHY_PI="$FAKE_PI" python3 "$PTY_RUN" "$tmpd/pty7.out" 80 1 "$proj7" "$DURABLE" --mode payg --queue "$qid7")"
 [[ "$res7" == "rc=0 "* ]] || fail "case 7: the runner stopped when the terminal closed: $res7"
-grep -q '^result: 0 ' "$proj7/.pistack/runs/$qid7/summary.txt" || fail "case 7: summary result is not 0"
-[[ "$(grep -c $'\tdone\t' "$proj7/.pistack/runs/$qid7/runner.log")" == 2 ]] || fail "case 7: not all tasks are done"
+grep -q '^result: 0 ' "$proj7/.pistack/tmp/runs/$qid7/summary.txt" || fail "case 7: summary result is not 0"
+[[ "$(grep -c $'\tdone\t' "$proj7/.pistack/tmp/runs/$qid7/runner.log")" == 2 ]] || fail "case 7: not all tasks are done"
 
 # --- 8. 端末の幅が狭いとき、全角の長い題名でも状態行は幅未満に収まる（R-002） ---
 proj8="$tmpd/p8"
@@ -355,8 +355,8 @@ grep -qE '\] \[01/01\] 待機: Alpha（crash exit=1）、[0-9]{2}:[0-9]{2} に�
 grep -qE '\] \[01/01\] (開始|再開): Alpha（試行 2）$' "$tmpd/o10" || fail "case 10: no event for the second attempt: $(cat "$tmpd/o10")"
 grep -qE '^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+30s\] \[01/01\] (開始|再開): Alpha（試行 2）$' "$tmpd/o10" || fail "case 10: the second attempt lacks +30s: $(cat "$tmpd/o10")"
 grep -qE '^\[[0-9]{2}:[0-9]{2}:[0-9]{2} \+30s\] 終了: 0 all tasks finished$' "$tmpd/o10" || fail "case 10: the end line lacks +30s: $(cat "$tmpd/o10")"
-grep -q '^result: 0 ' "$proj10/.pistack/runs/$qid10/summary.txt" || fail "case 10: summary result is not 0"
-grep -q '^elapsed: 30s$' "$proj10/.pistack/runs/$qid10/summary.txt" || fail "case 10: summary elapsed is not 30s"
+grep -q '^result: 0 ' "$proj10/.pistack/tmp/runs/$qid10/summary.txt" || fail "case 10: summary result is not 0"
+grep -q '^elapsed: 30s$' "$proj10/.pistack/tmp/runs/$qid10/summary.txt" || fail "case 10: summary elapsed is not 30s"
 
 # --- 11. 同じ待機を端末で: 状態行「待機中」が出て、2回目の前に消される（R-005） ---
 proj11="$tmpd/p11"
@@ -383,7 +383,7 @@ mkdir -p "$proj12/.pistack/adr" "$proj12/.pistack/sessions"
   git init -q
   printf 'one\ntwo\nthree\n' >file
   printf 'adr 1\n' >.pistack/adr/0001.md
-  printf '/.pistack/claims/\n/.pistack/runs/\n' >.gitignore
+  printf '/.pistack/tmp/\n' >.gitignore
   git add .
   git add -f .pistack
   git commit -qm init
@@ -416,8 +416,8 @@ proj13="$tmpd/p13"
 qid13="$(make_queue "$proj13" "$long_title")"
 res13="$(LC_ALL=C LANG=C ICHY_PI="$FAKE_PI_T" FAKE_SLEEP=1 python3 "$PTY_RUN" "$tmpd/pty13.out" 60 0 "$proj13" "$DURABLE" --mode payg --queue "$qid13")"
 [[ "$res13" == "rc=0 "* ]] || fail "case 13: the runner stopped under LC_ALL=C: $res13 $(cat "$tmpd/pty13.out")"
-grep -q '^result: 0 ' "$proj13/.pistack/runs/$qid13/summary.txt" || fail "case 13: summary result is not 0"
-[[ "$(grep -c $'\tdone\t' "$proj13/.pistack/runs/$qid13/runner.log")" == 1 ]] || fail "case 13: the task is not done"
+grep -q '^result: 0 ' "$proj13/.pistack/tmp/runs/$qid13/summary.txt" || fail "case 13: summary result is not 0"
+[[ "$(grep -c $'\tdone\t' "$proj13/.pistack/tmp/runs/$qid13/runner.log")" == 1 ]] || fail "case 13: the task is not done"
 grep -q '実行中' "$tmpd/pty13.out" || fail "case 13: no status line under LC_ALL=C"
 
 # --- 14. ヘルプと冒頭コメントに --no-progress がある ---

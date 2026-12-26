@@ -67,15 +67,15 @@ ask_question() { # 未完了の SPEC を残して、質問して終わる
 }
 scope_status() {
   git status --porcelain=v1 --untracked-files=all -- . \
-    ':!.pistack/sessions' ':!.pistack/claims' ':!.pistack/runs'
+    ':!.pistack/sessions' ':!.pistack/claims' ':!.pistack/tmp/runs' ':!.pistack/tmp'
 }
 source "$PI_HOOK"
 EOF
 chmod +x "$FAKE_PI"
 export PI_CALLS="$tmpd/calls"
 
-# 既定は pistack の .gitignore と同じ形（claims と runs を無視し、sessions は追跡する）
-PISTACK_IGNORE=$'/.pistack/claims/\n/.pistack/runs/'
+# 既定は pistack と同じく .pistack/tmp/ を無視する形
+PISTACK_IGNORE='/.pistack/tmp/'
 new_project() { # <label> <title...> ; 綺麗なリポジトリと queue を作り、その中へ移る。.gitignore は $IGNORE で変えられる
   local title ask slug args=()
   label="$1"
@@ -101,8 +101,8 @@ new_project() { # <label> <title...> ; 綺麗なリポジトリと queue を作�
     args+=(--slug "$slug")
   done
   ICHY_DURABLE_RUN_ID="$RUN_ID" bash "$RQ" create "${args[@]}" >/dev/null
-  queue="$proj/.pistack/runs/$RUN_ID/queue"
-  rlog="$proj/.pistack/runs/$RUN_ID/runner.log"
+  queue="$proj/.pistack/tmp/runs/$RUN_ID/queue"
+  rlog="$proj/.pistack/tmp/runs/$RUN_ID/runner.log"
 }
 
 run() { # <expected exit> <args...>
@@ -144,9 +144,9 @@ expect_reason() { # <text> ; runner.log と stderr の両方に出る
   grep -F -- "$1" "$tmpd/err" >/dev/null || fail "stderr has no '$1': $(cat "$tmpd/err")"
 }
 
-snapshot() { # セッションファイルと runs を除いた作業ツリー、index、stash、HEAD
-  git status --porcelain=v1 --untracked-files=all -- . ':!.pistack/sessions' ':!.pistack/runs'
-  git diff HEAD -- . ':!.pistack/sessions' ':!.pistack/runs'
+snapshot() { # セッションファイルと tmp を除いた作業ツリー、index、stash、HEAD
+  git status --porcelain=v1 --untracked-files=all -- . ':!.pistack/sessions' ':!.pistack/tmp'
+  git diff HEAD -- . ':!.pistack/sessions' ':!.pistack/tmp'
   git stash list --format=%H
   git rev-parse HEAD
 }
@@ -182,8 +182,8 @@ case "\$title" in
   Beta)
     scope_status >"$tmpd/beta.status"
     ls .pistack/sessions/*alpha*-SPEC.md >"$tmpd/beta.spec"
-    cp ".pistack/runs/$RUN_ID/queue" "$tmpd/beta.queue"
-    test -s ".pistack/runs/$RUN_ID/runner.log"
+    cp ".pistack/tmp/runs/$RUN_ID/queue" "$tmpd/beta.queue"
+    test -s ".pistack/tmp/runs/$RUN_ID/runner.log"
     printf "beta\n" >beta
     git add -A
     git reset -q -- .pistack
@@ -217,8 +217,8 @@ EOF
     proj="$(mktemp -d "$tmpd/restart.XXXXXX")"
     cp -a "$parked_proj/." "$proj"
     cd "$proj"
-    queue="$proj/.pistack/runs/$RUN_ID/queue"
-    rlog="$proj/.pistack/runs/$RUN_ID/runner.log"
+    queue="$proj/.pistack/tmp/runs/$RUN_ID/queue"
+    rlog="$proj/.pistack/tmp/runs/$RUN_ID/runner.log"
     : >"$PI_CALLS"
     cat >"$PI_HOOK" <<EOF
 {
@@ -230,7 +230,7 @@ EOF
   cat .pistack/claims/other.claim
 } >"$tmpd/restored"
 git add -A
-git reset -q -- .pistack/sessions .pistack/claims .pistack/runs
+git reset -q -- .pistack/sessions .pistack/claims .pistack/tmp
 git commit -qm alpha
 finish
 EOF

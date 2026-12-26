@@ -23,7 +23,7 @@ JSON
 printf '{"models": []}\n' >"$tmpd/cursor.json"
 printf '%s\n' 'provider model' 'prov-x x1' 'prov-y y1' 'prov-z z1' >"$tmpd/list.txt"
 printf 'version=1\n[pi]\npool=prov-y/y1,prov-x/x1,prov-z/z1\n' >"$tmpd/models.conf"
-state="$tmpd/claims/fallback-demo-fix.state"
+state="$tmpd/.pistack/tmp/state/fallback-demo-fix.state"
 
 sel() { # <failed provider/model> [extra...]
   local failed="$1"
@@ -71,7 +71,7 @@ sel prov-x/x1 --state "$tmpd/bad.state"
 
 # 次の起動列（次の周の fix、別の依頼の同じステップ）: HOSTS.md の手順どおり最初に clear する。
 # 前の列で成功した A は除外されず、X の失敗で A が再び選ばれ、attempt は 1 から数える。
-state2="$tmpd/claims/fallback-demo-fix2.state"
+state2="$tmpd/.pistack/tmp/state/fallback-demo-fix2.state"
 sel prov-x/x1 --state "$state2"
 [[ "$sec" -eq 0 && "$(cat "$tmpd/out")" == $'provider=prov-y\nmodel=y1\nthinking=high\nattempt=1' ]] || fail "round 1 picks A ($(cat "$tmpd/out"))"
 out="$(bash "$Q" clear --state "$state2")"
@@ -82,7 +82,7 @@ sel prov-x/x1 --state "$state2"
 sel prov-x/x1 --state "$state2"
 [[ "$(cat "$tmpd/out")" != *"model=y1"* ]] || fail "without clear the chosen A stays excluded"
 # ファイルが無くても clear は exit 0。引数なし、シンボリックリンク、ディレクトリは exit 2
-out="$(bash "$Q" clear --state "$tmpd/claims/none.state")"
+out="$(bash "$Q" clear --state "$tmpd/.pistack/tmp/state/none.state")"
 [[ "$out" == "state=cleared" ]] || fail "clear without a file is state=cleared ($out)"
 ln -s "$state2" "$tmpd/link.state"
 mkdir -p "$tmpd/dir.state"
@@ -97,14 +97,18 @@ set -e
 [[ "$ec1" -eq 2 && "$ec2" -eq 2 && "$ec3" -eq 2 ]] || fail "clear usage errors exit 2 ($ec1 $ec2 $ec3)"
 [[ -f "$state2" ]] || fail "clear does not follow a symlink"
 
-grep -qF -- '--state' "$ROOT/shared/hosts.md" || fail "HOSTS.md must pass --state to select"
+grep -qF -- '--state "<cwd>/.pistack/tmp/state/fallback-<slug>-<ステップ>.state"' "$ROOT/shared/hosts.md" ||
+  fail "HOSTS.md must pass --state under .pistack/tmp/state/ to select"
+if grep -qF 'claims/fallback-' "$ROOT/shared/hosts.md"; then
+  fail "HOSTS.md must not keep claims/fallback-"
+fi
 grep -qF 'quota-fallback.sh clear --state' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear the state file per launch sequence"
 grep -qF 'ステップの子を最初に起動する前に' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear before the first launch of a step"
 
 # 親（inherit の解決先）が一覧にあり、最初の起動で落ちた → 別モデルを採る → それも落ちて具体候補が尽きる。
 # 同じ state で、最後の inherit は既に失敗した親を再実行せず exit 4。
 printf 'version=1\n[pi]\npool=prov-x/x1,prov-y/y1\n' >"$tmpd/parent.conf"
-pstate="$tmpd/claims/fallback-parent.state"
+pstate="$tmpd/.pistack/tmp/state/fallback-parent.state"
 psel() { # <failed provider/model> [extra...]
   local failed="$1"
   shift

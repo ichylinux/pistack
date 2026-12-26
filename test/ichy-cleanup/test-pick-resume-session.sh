@@ -460,4 +460,21 @@ assert_exact "$(choose_two "$d" clean clean \
   "outside a git repo both sessions are clean"
 [[ ! -e "$d/.git" ]] || fail "picker must not create a git dir"
 
+# --- AC-042: claim だけの未コミット変更は dirty の判定を変えない -------------------
+
+d="$tmpd/claim-only"
+setup_reviews "$d" "a.go:1" "a.go:1"
+mkdir -p "$d/.pistack/claims"
+printf 'c\n' >"$d/.pistack/claims/later.claim"
+git -C "$d" add -- .pistack/claims/later.claim
+git -C "$d" -c commit.gpgsign=false commit -q -m "claim"
+printf 'changed\n' >"$d/.pistack/claims/later.claim"
+printf 'untracked\n' >"$d/.pistack/claims/early.claim"
+run_pick "$d" "claim only"
+assert_clean_ok "claim only"
+assert_exact "$(choose_two "$d" clean clean \
+  "2026-01-01-later-010-REVIEW.md" "2026-06-01-early-002-REVIEW.md" \
+  review-open review-open)" \
+  "claim-only changes do not mark either session dirty"
+
 echo "test-pick-resume-session: OK"

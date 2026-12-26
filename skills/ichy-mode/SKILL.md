@@ -18,7 +18,7 @@ PdM はユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-f
 - サブエージェントは**1段だけ**。子はさらにサブエージェントを起動できない。担保方法はホストで違う（`HOSTS.md` の「ネスト禁止」）。
 - 受け渡しは**レポートファイル**。PdM はレポート全文をチャットに貼らない。読むのは要約・指摘一覧・残 open まで。
 - 1依頼 = 1 PdM 実行。**レビュータイトルは途中で変えない**（同タイトル＝1セッション。再レビューは同じタイトルで加番）。
-- コミットとプルリクエストは `scripts/commit-mode.sh` の結果に従う（条件は `HOSTS.md`）。`none` のときはコミットもプッシュをしない。ユーザが明示したときだけ、その指示をサブエージェントへの制約として渡す。`resolved` のときも、子にはコミットもプッシュもさせない。残0件でセッションを完了したときだけ、PdM がそのセッションの変更を1コミットにする（「セッション完了のコミット」）。`pr` のときは、子が変更をプルリクエストにするよう制約に書く。この1コミットを除き、PdM 自身はコミットしない。例外は `ichy-adr` で、commit-mode の `none` / `resolved` / `pr` にかかわらず、実行の最後に自身の変更だけを1コミットする（「ADR」）。自分でやるときも、`ichy-adr` を除き、コミットとプッシュはしない。`commit-mode.sh` が `pr` で、そのステップの完了にコミットまたはプルリクエストが含まれるときは、そのステップは子に渡す。
+- コミットとプルリクエストは `scripts/commit-mode.sh` の結果に従う（条件は `HOSTS.md`）。`none` のときはコミットもプッシュをしない。ユーザが明示したときだけ、その指示をサブエージェントへの制約として渡す。`resolved` のときも、子にはコミットもプッシュもさせない。残0件でセッションを完了したときだけ、PdM がそのセッションの変更を1コミットにする（「セッション完了のコミット」）。`pr` のときは、子が変更をプルリクエストにするよう制約に書く。この1コミットを除き、PdM 自身はコミットしない。例外は `ichy-adr` で、commit-mode の `none` / `resolved` / `pr` にかかわらず、実行の最後に自身の変更だけを1コミットする（「ADR」）。起動時の `fetch-origin.sh` が行う `.pistack/.gitignore` の1コミットも例外である（プッシュしない。「origin の取得」）。自分でやるときも、`ichy-adr` を除き、コミットとプッシュはしない。`commit-mode.sh` が `pr` で、そのステップの完了にコミットまたはプルリクエストが含まれるときは、そのステップは子に渡す。
 - 起動直後に origin を取得する。失敗したとき、または作業ツリーを既定ブランチへ合わせられないときは、子を起動しない。ワーカーは取得しない。手順は「origin の取得」。
 - 他のセッションが並行して動いているのは普通のことである。PdM は自分のセッションの対応分だけを見る。他のセッションやユーザが行ったコミット、プッシュ、未コミットの変更は、経緯を調べず、直さず、ユーザに確認を求めず、問題として報告しない。自分のセッションの変更が他のコミットに一緒に入ったときも、変更が HEAD に残っていれば同じ扱いで、そのまま手順を続ける。残っているかの確認は、経緯の調査に当たらない（「セッション完了のコミット」）。例外は、自分の対応分が失われたとき、または自分の手順を先に進められないときだけで、その事実を `残` に1行書く。
 
@@ -40,14 +40,14 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
 
 `scripts/commit-mode.sh` が `resolved` のときだけ、PdM はセッション完了の最後に、そのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。`none` ではこの節を使わず、PdM はコミットしない（`ichy-adr` 自身のコミットは「ADR」に従う）。`pr` の扱いは変えない（`HOSTS.md`）。モードは、対象を控える前にプロジェクトルートで `bash <skill-dir>/../../scripts/commit-mode.sh`（`fetch-origin.sh` が使うものと同じスクリプト）を1回実行して決める。
 
-子は `resolved` でもコミットもプッシュもしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。このコミットは PdM 自身が行い、子に渡さない。自分でやるステップのコミットではない。`ichy-adr` は PdM がインラインで実行し、自身の変更を1コミットする（「ADR」）。`ichy-adr` の手順10を除き、PdM のコミットは、1依頼につきこの1つだけである。
+子は `resolved` でもコミットもプッシュもしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。このコミットは PdM 自身が行い、子に渡さない。自分でやるステップのコミットではない。`ichy-adr` は PdM がインラインで実行し、自身の変更を1コミットする（「ADR」）。`ichy-adr` の手順10を除き、PdM のコミットは、1依頼につきこの1つだけである（起動時の `fetch-origin.sh` による `.pistack/.gitignore` の1コミットは別である。「origin の取得」）。
 
 - 条件: 次のときだけコミットする。
   - `実装して`、`レビューして直して`、セッション完了の依頼: 最新 REVIEW の `review-state.sh` が `state=resolved`（must-fix / question / regression がすべて0）でループを抜け、ループ出口の `retro` の RETRO の保存を確認し、そのタイトルの `cleanup --apply` が成功した。
   - `振り返り`: `retro` が作成または追記したタイトルの `cleanup --apply` が成功した。`振り返り` が消せたタイトルは解決済み（残0件）とみなす。
   - `state=must-fix` / `question` / `regression` / `unclosed` のとき、retro を起動しなかったとき、retro が失敗したとき、cleanup に進まなかったとき、`cleanup --apply` が失敗したときはコミットしない。他の依頼（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`、`ADRにまとめる`）でもこのコミットを行わない。`ADRにまとめる` でも `ichy-adr` 自身は自身の変更を1コミットする（「ADR」）。
-- 対象の控え: `session-scope.sh` は slug の SPEC / REVIEW の引用から `in` を決めるので、`cleanup --apply` のあとでは使えない。`cleanup --apply` を子に渡す直前に、プロジェクトルートで `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` を実行し、`in` 行と `out` 行を控える。控えは `mktemp` で作ったファイルに stdout をそのまま保存する。`振り返り` では、cleanup に渡す slug ごとに実行し、slug ごとに別のファイルへ控える。控えた `out` 行のパスは、コミットの直前に PdM がそのセッションのコンテキストから関係するかを判断する。同じ時点で、slug ごとに `bash <skill-dir>/scripts/issue-refs.sh show --slug <slug>` も実行し、出た Issue の番号を控える。番号は cleanup が消す ASK にあるので、`cleanup --apply` のあとでは読めない。
-- 対象: 控えた `in` 行のパス、控えた `out` 行のうち PdM がコンテキストからセッションに関係すると判断したパス、その slug の RETRO（`retro` が返した絶対パス）、残りのフェーズの ASK（「フェーズへの分割」）。`ichy-adr` が更新した `.pistack/adr` のファイルと `ichy-adr` が作ったタスクメモは、`ichy-adr` 自身が1コミットにするので対象に入れない（「ADR」）。`in` 行のうち `.pistack/sessions/` のセッションファイル自身は、cleanup が消して削除コミットするので外す。`out` 行のうちセッションに関係しないと判断したパスはコミットせず、報告の `範囲外` に書く（対象に入れた RETRO は書かない）。残りのフェーズの ASK は、別のタイトルのファイルだが、このセッションから出た作業の引き継ぎなので対象に入れ、題名を `残` に書く。`git check-ignore -q -- <ASK>` が exit 0 のものは、無視されていてコミットできないので対象から外し（`--add` に渡すとコミット全体が失敗する）、そのことを `残` に書く。`abandoned` にした ASK は、HEAD にあるもの（`git cat-file -e "HEAD:<リポジトリ相対パス>"` が exit 0）に未コミットの変更があるときだけ、前の依頼で取りやめたものも含めて対象に入れる。入れないと、取りやめがどのコミットにも残らない。それ以外の別のセッションの ASK は対象に入れない。関係するかの判断は、そのセッションの SPEC / REVIEW、依頼、RETRO、差分のコンテキストから行い、引用の有無やファイル名の一致だけでは決めない。
+- 対象の控え: `session-scope.sh` は slug の SPEC / REVIEW の引用から `in` を決めるので、`cleanup --apply` のあとでは使えない。`cleanup` を子に渡す前に「claim の解放、対象の控え、起動」の順で行う。`cleanup --apply` を子に渡す直前に、プロジェクトルートで `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` を実行し、`in` 行と `out` 行を控える。控えは `mktemp` で作ったファイルに stdout をそのまま保存する。`振り返り` では、cleanup に渡す slug ごとに実行し、slug ごとに別のファイルへ控える。控えた `out` 行のパスは、コミットの直前に PdM がそのセッションのコンテキストから関係するかを判断する。同じ時点で、slug ごとに `bash <skill-dir>/scripts/issue-refs.sh show --slug <slug>` も実行し、出た Issue の番号を控える。番号は cleanup が消す ASK にあるので、`cleanup --apply` のあとでは読めない。
+- 対象: 控えた `in` 行のパス、控えた `out` 行のうち PdM がコンテキストからセッションに関係すると判断したパス、その slug の RETRO（`retro` が返した絶対パス）、残りのフェーズの ASK（「フェーズへの分割」）。`ichy-adr` が更新した `.pistack/adr` のファイルと `ichy-adr` が作ったタスクメモは、`ichy-adr` 自身が1コミットにするので対象に入れない（「ADR」）。`in` 行のうち `.pistack/sessions/` のセッションファイル自身は、cleanup が消して削除コミットするので外す。`in` 行の `.pistack/claims/<slug>.claim` は、作業ツリーに無く HEAD か index にあるときだけ削除として対象に入り、作業ツリーにある claim は対象に入れない（他の slug の claim は `out` であり対象に入れない）。`out` 行のうちセッションに関係しないと判断したパスはコミットせず、報告の `範囲外` に書く（対象に入れた RETRO は書かない）。残りのフェーズの ASK は、別のタイトルのファイルだが、このセッションから出た作業の引き継ぎなので対象に入れ、題名を `残` に書く。`git check-ignore -q -- <ASK>` が exit 0 のものは、無視されていてコミットできないので対象から外し（`--add` に渡すとコミット全体が失敗する）、そのことを `残` に書く。`abandoned` にした ASK は、HEAD にあるもの（`git cat-file -e "HEAD:<リポジトリ相対パス>"` が exit 0）に未コミットの変更があるときだけ、前の依頼で取りやめたものも含めて対象に入れる。入れないと、取りやめがどのコミットにも残らない。それ以外の別のセッションの ASK は対象に入れない。関係するかの判断は、そのセッションの SPEC / REVIEW、依頼、RETRO、差分のコンテキストから行い、引用の有無やファイル名の一致だけでは決めない。
 - 複数 slug: `振り返り` で複数 slug を控えるとき、対象はすべての slug の `in` の和集合と、PdM がコンテキストからセッションに関係すると判断した `out` のパスとする。`範囲外` は、どの slug でも `in` にならず、セッションに関係しないと判断した `out` のパスだけである。
 - 安全弁: 対象にセッションファイル以外の `.pistack/` 以外のパスが1件も無く、コミットしない `out` に `.pistack/` 以外のパスがあるときはコミットしない。`結果` に `コミット=なし（セッションの実装の変更が無い）` と書き、`残` に `out` の件数を1行書く。RETRO だけのコミットを成功として報告しない。
 - 他のコミットに入った変更: そのセッションの実装の変更が、他のセッションやユーザのコミットで既に HEAD に入っていて、コミットする実装の差分が残っていないときは、失敗ではない。そう扱う前に、そのセッションが変えたパスごとに `git show HEAD:<パス>` を読み、実装の内容が HEAD にあることを確かめる（削除したパスは、HEAD に無いことを確かめる）。差分が空であることだけでは、変更が失われた場合と区別できない。HEAD にあるときは、スクリプトの出力が `commit=none` なら `結果` に `コミット=なし（変更は既にコミット済み）` と書き、安全弁で止まったときも `残` に `out` の件数を書かない。`commit=<短いハッシュ>` なら（RETRO などだけのコミットである）、ハッシュと件名を書き、`実装は既にコミット済み` と添える。他のコミットの件名や中身の食い違いは報告しない。HEAD に無いときは、変更が失われている。`残` にその事実を1行書き、安全弁の規則もそのまま使う。
@@ -107,7 +107,8 @@ bash <skill-dir>/scripts/fetch-origin.sh
 `<skill-dir>` はこのスキルのディレクトリである。`git fetch origin` は、エージェントセッション ID（ホストごとの env 名は `HOSTS.md` の「セッション ID」に従う）ごとに、その ID で ichy-mode が初めて動くときだけ行う。同じ ID の 2 回目以降は fetch せず、キャッシュされた `origin/HEAD` だけで合わせる判定を行う。ID が取れないとき、または `ICHY_ORIGIN_FORCE_FETCH=1` のときは毎回 fetch する。fetch を省略して祖先側にいるときの stdout は `session-cached` である。
 スクリプトは fetch したあと（または省略したあと）、作業ツリーを既定ブランチ `origin/HEAD` の先端に合わせる。
 `refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから判定を続ける。fetch を省略したときも同じである。既にあるときは触らない。設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。
-先端が HEAD の祖先でないときだけ合わせる。合わせるのは、未コミットの変更が無く、fast-forward かクリーンな checkout で先端に一致するときだけである。未コミットにはステージ済みと未追跡を含む。未追跡の `.pistack` とその配下だけは未コミットにしない。commit-mode が `resolved` のときは、追跡された `.pistack/sessions/*-ASK.md` の未ステージの変更も未コミットにしない（先端が同じ ASK を変えているときは `checkout failed` で止まり、上書きしない）。
+先端が HEAD の祖先でないときだけ合わせる。合わせるのは、未コミットの変更が無く、fast-forward かクリーンな checkout で先端に一致するときだけである。未コミットにはステージ済みと未追跡を含む。未追跡の `.pistack` とその配下だけは未コミットにしない。また `<cwd>/.pistack/claims/` 配下の変更（変更、削除、追加、未追跡、ステージ済み）も、未解決の競合を除き commit-mode にかかわらず未コミットに数えない。commit-mode が `resolved` のときは、追跡された `.pistack/sessions/*-ASK.md` の未ステージの変更も未コミットにしない（先端が同じ ASK を変えているときは `checkout failed` で止まり、上書きしない）。
+合わせる経路では、HEAD と先端で異なる `<cwd>/.pistack/claims/` のファイルを `<cwd>/.pistack/tmp/locks/.acquire-<slug>.lock` の下で一時退避してから合わせ、直後に復元して手元の作業ツリー（手元で消したものは無いまま）を優先して保つ（先端も同じ claim を変えていたときは stderr に `kept local` の行を出す。手元で変えていない claim は先端の内容になる。途中で止まったときや INT / TERM でも元に戻し、ロックが取れなければ何も動かさず `claim is busy` で止める。claim のステージ状態は保たず、先端が HEAD の祖先のときは作業ツリーにも index にも触れない）。
 先端が HEAD の祖先であるとき（一致を含む）は、rebase / merge / cherry-pick の途中を除き、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index もローカルブランチの ref も動かさない。stdout は `already-aligned` である。
 先端が HEAD の祖先でないときに未コミットがあるときは止める。
 先端が HEAD の祖先でなく、先端が追跡されていない無視ファイルと同じパスを持つときは止める。stderr は `ignored file would be overwritten`。衝突しない無視ファイルは止めない。
@@ -125,7 +126,8 @@ detached で先端が祖先でないときは止める。stderr は `detached HE
 exit 0 以外は止める。子は起動しない。作業ツリーは動かさない。
 origin が無い、git リポジトリでない、fetch が失敗した、先端が HEAD の祖先でないときに未コミットがある、合わせられない、も同じである。
 `ICHY_MODE_SUBAGENT=1` のときは取得しない。
-stdout が成功の1行であるときだけ、次の手順へ進む。
+合わせる処理が成功したあと（`already-aligned`、`session-cached`、`fast-forward`、`checkout`、`merge` のすべて）、成功の1行を出す前に、`<cwd>/.pistack/.gitignore` が無ければ内容 `tmp/` の1行で作成し、無視されていなければ commit-mode にかかわらず `chore(pistack): .pistack/.gitignore を追加` としてそのファイルだけを1コミットにする（プッシュしない。既存の `.pistack/.gitignore` は symlink を含め書き換えない。detached HEAD やコミット失敗時はファイルを残しステージを外して stderr に1行出し、成功とする）。続けて、旧 `<cwd>/.pistack/runs` と `<cwd>/.pistack/db` があれば直下の項目を `<cwd>/.pistack/tmp/runs` と `<cwd>/.pistack/tmp/db` へ移し、空になった旧ディレクトリを消す（使用中、追跡ファイルあり、同名あり、symlink などは見送り stderr に1行出す）。
+stdout が成功の1行であるときだけ、次の手順へ進む。成功時に `fetch-origin.sh` の stderr に出た通知行は、報告の `残` に書く。
 止めたときは、12行の報告に stderr の1行を書き、子の結果は書かない。
 
 ## PdM 基準のスナップショット
@@ -313,7 +315,7 @@ ASK の行も振り返り対象も0件の `no open session` で、残ってい�
    - 子のプロセスを起動する直前（「委譲の一言」のあと）に、そのセッションの claim を `heartbeat --child-running 1` にし、子が戻った直後に `--child-running 0` にする。取得、解放、heartbeat しない例外（`cleanup` ステップと `振り返り`）は「未完了セッション」に従う。
    - プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とする。パスはワーカー SKILL.md の絶対パスに置き換える。続けて「サブエージェントへのタスク文」のテンプレートを置く。最後に、子はサブエージェントを起動しない、と1行書く。
    - `<skill-dir>` はこのスキルのディレクトリ（`ichy-mode`）。子の役割は `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` だけで、`ask` は渡さない（「セッショントーク」）。
-   - 子の作業ディレクトリを PdM のカレントと変えると、子のレポートはそのディレクトリの `.pistack/sessions/` に出る。PdM も同じ作業ディレクトリで残件を探す。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
+   - 子の作業ディレクトリを PdM のカレントと変えると、子のレポートはそのディレクトリの `.pistack/sessions/` に出る。PdM も同じ作業ディレクトリで残件を探す。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。`.pistack/.gitignore` は ichy-mode の起動時にだけ作る。ほかでは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
    - 子の stdout は**スキルが定義した要約**（12行以内）。詳細は子が書いたレポートにある。
    - 終了コードと前提不足の扱いは `HOSTS.md` を見る。
 4. **結果を検証する**（PdM の仕事）
@@ -334,7 +336,7 @@ ASK の行も振り返り対象も0件の `no open session` で、残ってい�
    - そのセッションの最新 `*-REVIEW.md` の絶対パスを渡す。最新 `*-REVIEW.md` は `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug>` の1行の出力である（NNN の順で選ぶ。mtime、`ls -t`、再開行のパス、子の要約のパスでは選ばない）。この SKILL.md の「最新 `*-REVIEW.md`」は、すべてこの出力を指す。cleanup の `対象` に SPEC も含めて選ぶときは `--kind any` を付ける。exit 1 は、その slug の REVIEW が無いことである。子に渡す対象は、その絶対パスだけにする。入力レポートもそのパスにする（タスク文は「サブエージェントへのタスク文」）。返った RETRO の絶対パスが実在することを PdM が確認してから成功とする。`retro` が失敗したとき、または RETRO が保存されていないときは失敗として止まる。cleanup に進まない。
    - `実装して`、`レビューして直して`、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼は、上のループ出口の `retro` を1回だけにし、その RETRO の保存を確認してから `cleanup --apply` する。`retro` を2回起動しない。再開状態が `review-open` でも同じである。最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空で、返った RETRO の絶対パスが実在するときだけ cleanup する。must-fix が残るとき、`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。件数は再確認しない。ドライランでユーザに戻らない。削除はそのタイトルの SPEC / REVIEW / ASK だけである。RETRO は残す。他タイトルと未解決セッションは消さない。`cleanup --apply` はサブエージェントに渡す。タスク文に「ユーザは削除を承認済み」と明記する。PdM が直接削除しない。この3依頼の `cleanup --apply` では、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書き、`入力レポート` は n/a のままである。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` は書かない。
    - その `cleanup --apply` が成功したあとの `ichy-adr` は「ADR」の節に従う。
-   - `commit-mode.sh` が `resolved` のときは、`cleanup --apply` を子に渡す直前に対象を控え、その成功（と `ichy-adr`）のあとに「セッション完了のコミット」を1回行う。`振り返り` でも同じである。それ以外の終わり方ではコミットしない。
+   - `cleanup` を子に渡す前に「claim の解放、対象の控え、起動」の順で行う。`commit-mode.sh` が `resolved` のときは、`cleanup --apply` を子に渡す直前に対象を控え、その成功（と `ichy-adr`）のあとに「セッション完了のコミット」を1回行う。`振り返り` でも同じである。それ以外の終わり方ではコミットしない。
    - must-fix が残ったまま抜けるとき（`loop-next.sh` が `stop-max-rounds` または `stop-no-progress` を返す）、または regression で止まるときは retro を起動せず cleanup しない。理由を添えて報告して止まる。`ichy-retrospective` は must-fix、question、または regression が残るセッションを対象外としている。理由は、決定が変わりうるので、蒸留が古くなる。
    - question が残って止まるときは、セッショントークの1回再起動のあとでも retro も cleanup もしない。
    - 既存 RETRO があるときのスキップや `--force` は `ichy-retrospective` の規則のままである。PdM は `--force` を新たに要求しない。
@@ -347,7 +349,7 @@ ASK の行も振り返り対象も0件の `no open session` で、残ってい�
 
 ## テストリソースのロック
 
-テストが同じホストのほかの実行と共有するもの（DB、固定ポート、共有の一時ファイルなど）を使うときは、`skills/ichy-mode/scripts/resource-lock.sh` で `.pistack/db/locks.db` のロックを取る。取るのはテストを実行する者（子。PdM が自分でテストを実行するときは PdM）であり、子の起動時に PdM が代わりに取らない。
+テストが同じホストのほかの実行と共有するもの（DB、固定ポート、共有の一時ファイルなど）を使うときは、`skills/ichy-mode/scripts/resource-lock.sh` で `.pistack/tmp/db/locks.db` のロックを取る。取るのはテストを実行する者（子。PdM が自分でテストを実行するときは PdM）であり、子の起動時に PdM が代わりに取らない。
 
 名前付きリソースのロックと、プロジェクト全体のロック（`--project`。同じホストの名前付きロックすべてと排他）がある。同じ名前は同時に1つだけで、取れないときは待ち、上限を超えたら exit 124 になる。持ち主の pid が死んでいれば失効し、pid が無いときは heartbeat と TTL で失効する。別ホストの行は競合とみなさない。claim とは別物で、claim の代わりにならない。手順は `ichy-execute` の SKILL.md にある。
 
@@ -561,7 +563,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 
 `<skill-dir>` は `ichy-mode` のディレクトリである。再開行、`choose` の行、ASK の行のように slug が出力に書かれているときは `--slug` にその slug を渡す。新しいタイトルで始めるときは `--title` にレビュータイトルを渡し、slug を手で作らない。slug だけが要るとき（同じ slug の ASK や cleanup の `--slug` を探すとき）は `bash <ichy-cleanup-dir>/scripts/session-slug.sh "<レビュータイトル>"` の1行の出力を使う。作成スクリプトのファイル名と claim の名前は、この slug と同じである。失敗したら stdout は `busy` で、終了コードは 0 ではない。子を起動しない。奪って続けるのは `acquire --steal` か、`ICHY_SESSION_STEAL` が `1` のときだけである。そのとき claim は自分のものに置き換わる。
 
-子のプロセスを起動する直前（「委譲の一言」のあと）に `session-claim.sh heartbeat --slug <slug> --child-running 1`、子が戻った直後に `--child-running 0` を実行する。正常終了、エラー、および EXIT / INT / TERM では `session-claim.sh release --slug <slug>` で解放する。1つのシェルで包むときは `session-claim.sh run --slug <slug> -- <command>` が、取得から EXIT / INT / TERM での解放までを行う。`cleanup` ステップを子に渡す直前に、slug を持っているときだけ `session-claim.sh release --slug <slug>` を実行し、そのステップの間は claim を持たない。`振り返り` は slug を持たないので heartbeat も release もしない。削除対象は完了済みセッションなので、作業中の保護は不要。このステップでは heartbeat しない。子が戻ったあと、その slug は取り直さない。
+子のプロセスを起動する直前（「委譲の一言」のあと）に `session-claim.sh heartbeat --slug <slug> --child-running 1`、子が戻った直後に `--child-running 0` を実行する。正常終了、エラー、および EXIT / INT / TERM では `session-claim.sh release --slug <slug>` で解放する。1つのシェルで包むときは `session-claim.sh run --slug <slug> -- <command>` が、取得から EXIT / INT / TERM での解放までを行う。`cleanup` ステップを子に渡す直前に、slug を持っているときだけ `session-claim.sh release --slug <slug>` を実行し、そのステップの間は claim を持たない（`cleanup` を子に渡す前は「claim の解放、対象の控え、起動」の順で行う。「セッション完了のコミット」）。`振り返り` は slug を持たないので heartbeat も release もしない。削除対象は完了済みセッションなので、作業中の保護は不要。このステップでは heartbeat しない。子が戻ったあと、その slug は取り直さない。
 
 ## 標準パターン
 
@@ -718,7 +720,7 @@ review と fix の最大3周には数えない。
 - 子の代わりにテストスイートや検証コマンドを実行して、子の完了を確かめること。子の検証が足りないときに PdM が代行すること。
 - 他のセッションやユーザのコミット、プッシュ、未コミットの変更を、問題として報告すること、またはその確認をユーザに求めること（「原則」の例外を除く）。
 - レビュータイトルを途中で変える（子の起動前に、フェーズの順序の変更で題名を替えるときを除く。セッションが分裂し、`superseded` と採番が壊れる）。
-- 無限ループ。`commit-mode.sh` が `none` または `resolved` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットと、`resolved` の「セッション完了のコミット」、`ichy-adr` 自身の変更のコミットは除く）。`pr` のときに、差分があるのにプルリクエストを作らせないこと。ユーザ確認なしの `cleanup --apply` を、手順の5と `振り返り`（「サブエージェントへのタスク文」）の条件の外で行わせること。`振り返り` の `cleanup --apply` を引数なし（完了済みの全タイトル）で実行させること。PdM が直接削除すること。
+- 無限ループ。`commit-mode.sh` が `none` または `resolved` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットと、`resolved` の「セッション完了のコミット」、`ichy-adr` 自身の変更のコミットは除く）。起動時の `fetch-origin.sh` による `.pistack/.gitignore` の1コミットも除く（「origin の取得」）。`pr` のときに、差分があるのにプルリクエストを作らせないこと。ユーザ確認なしの `cleanup --apply` を、手順の5と `振り返り`（「サブエージェントへのタスク文」）の条件の外で行わせること。`振り返り` の `cleanup --apply` を引数なし（完了済みの全タイトル）で実行させること。PdM が直接削除すること。
 - `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` の手順をこのスキルに写して再実装すること（各 SKILL.md が正）。
 - 「セッション完了のコミット」の条件を満たさないときにコミットすること。セッションに関係しないと判断した `out` 行のパスや他タイトルの変更をそのコミットに含めること（「セッション完了のコミット」の対象に挙げた ASK は除く）。`--no-verify` を使うこと。`resolved` でプッシュやプルリクエストをすること。そのコミットを子にさせること。
 - 番号の指定が無い依頼で Issue の番号を聞くこと、または推測して付けること。見つからない番号のまま作業を始めること。確かめられないことを、見つからないこととして止まること。refs を対応内容以外のコミットに付けること。Issue を閉じるキーワードを使うこと（「Issue の番号」）。

@@ -12,7 +12,7 @@
 # Location: <cwd>/.pistack/sessions. This script creates that directory, and
 # <cwd>/.pistack when it is missing (mode 700 only when this process creates
 # each one). Numbering counts only the files in the session directory.
-# The same slug is numbered under a lock at <cwd>/.pistack/claims/num-<slug>.lock.
+# The same slug is numbered under a lock at <cwd>/.pistack/tmp/locks/num-<slug>.lock.
 # A timeout exits non-zero and creates no file.
 # Legacy names in that directory do not affect the sequence.
 # Run it from the project root; do not cd elsewhere.

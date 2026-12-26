@@ -21,7 +21,7 @@
 #   130  interrupted (SIGINT)
 #   143  terminated (SIGTERM)
 #
-# The result of the latest run is written to .pistack/runs/<id>/summary.txt.
+# The result of the latest run is written to .pistack/tmp/runs/<id>/summary.txt.
 # While it runs, progress goes to stdout: one line per event, and on a terminal also one status line
 # that is redrawn in place. --no-progress turns both off; runner.log and summary.txt are written anyway.
 set -euo pipefail
@@ -34,7 +34,7 @@ Usage:
   ichy-durable -h | --help
 
 Options:
-  --queue <id>        Resume a specific queue under .pistack/runs/<id>/queue
+  --queue <id>        Resume a specific queue under .pistack/tmp/runs/<id>/queue
   --mode wait|payg    Subscription-only wait mode (default: wait) or standard payg fallback mode
   --payg-after HH:MM  Switch from wait to payg at the next occurrence of local HH:MM
   --deadline HH:MM    Stop before starting or waiting past the next occurrence of local HH:MM
@@ -1225,17 +1225,22 @@ main() {
     exit 3
   fi
 
-  local cwd pistack_dir runs_dir
+  local cwd pistack_dir tmp_dir runs_dir
   cwd="$(pwd -P)"
   pistack_dir="$cwd/.pistack"
-  runs_dir="$pistack_dir/runs"
+  tmp_dir="$pistack_dir/tmp"
+  runs_dir="$tmp_dir/runs"
 
   if [[ -L "$pistack_dir" ]] || [[ -e "$pistack_dir" && ! -d "$pistack_dir" ]]; then
     echo "ichy-durable: invalid .pistack directory: $pistack_dir" >&2
     exit 2
   fi
+  if [[ -L "$tmp_dir" ]] || [[ -e "$tmp_dir" && ! -d "$tmp_dir" ]]; then
+    echo "ichy-durable: invalid .pistack/tmp directory: $tmp_dir" >&2
+    exit 2
+  fi
   if [[ -L "$runs_dir" ]] || [[ -e "$runs_dir" && ! -d "$runs_dir" ]]; then
-    echo "ichy-durable: invalid .pistack/runs directory: $runs_dir" >&2
+    echo "ichy-durable: invalid .pistack/tmp/runs directory: $runs_dir" >&2
     exit 2
   fi
 
@@ -1252,6 +1257,10 @@ main() {
       echo "ichy-durable: --payg-after ($(format_iso_epoch "$PAYG_AFTER_EPOCH")) is not before --deadline ($(format_iso_epoch "$DEADLINE_EPOCH")); すぐに従量課金を使うなら --mode payg" >&2
       exit 2
     fi
+  fi
+
+  if [[ -d "$pistack_dir/runs" && ! -L "$pistack_dir/runs" ]]; then
+    echo "ichy-durable: old .pistack/runs found; start ichy-mode once to move it to .pistack/tmp/runs" >&2
   fi
 
   local run_id=""
@@ -1335,7 +1344,7 @@ main() {
 
   # shellcheck source=/dev/null
   source "$CLAIM_SH"
-  claim_ensure_dir "$runs_dir" "ichy-durable" || exit 2
+  claim_ensure_tmp_dir "$pistack_dir" "runs" "ichy-durable" || exit 2
 
   ACTIVE_RUN_ID="$run_id"
   ACTIVE_RUN_DIR="$runs_dir/$run_id"

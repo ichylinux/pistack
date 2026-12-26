@@ -58,7 +58,7 @@ gate_label_ok() {
     inb && /^```$/ { inb = 0; next }
     inb { line = $0; gsub(/^[ \t]+|[ \t]+$/, "", line); print line }
   ' "$1")"
-  grep -qxF --text 'state "Session talk (PdM)" as gate' <<<"$lines"
+  grep -qxF -- 'state "Session talk (PdM)" as gate' <<<"$lines"
 }
 gate_label_ok "$en" || fail "README.en.md gate state label is not Session talk (PdM)"
 if [[ -z "${README_EN_UNDER_TEST:-}" ]]; then

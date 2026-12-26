@@ -1,11 +1,11 @@
 ---
 name: ichy-autonomous
-description: Internal skill started only by bin/ichy-durable, not a direct entry point, to prepare a durable task queue through an interactive session talk. Accept multiple items from the open-work menu and new free-form requests, finish every session-talk ASK to ready, release all session claims, and write .pistack/runs/<id>/queue without starting workers or implementation. Not distributed to user skill directories and not started from chat; overnight queues are prepared by running ichy-durable in a terminal.
+description: Internal skill started only by bin/ichy-durable, not a direct entry point, to prepare a durable task queue through an interactive session talk. Accept multiple items from the open-work menu and new free-form requests, finish every session-talk ASK to ready, release all session claims, and write .pistack/tmp/runs/<id>/queue without starting workers or implementation. Not distributed to user skill directories and not started from chat; overnight queues are prepared by running ichy-durable in a terminal.
 ---
 
 # ichy-autonomous
 
-複数の依頼や未完了タスクの判断を対話で先に固め、無人ランナー `ichy-durable` が順に実行するための **queue**（`<cwd>/.pistack/runs/<id>/queue`）を作る内部スキルである。
+複数の依頼や未完了タスクの判断を対話で先に固め、無人ランナー `ichy-durable` が順に実行するための **queue**（`<cwd>/.pistack/tmp/runs/<id>/queue`）を作る内部スキルである。
 
 このスキルは直接実行の入口ではない。ユーザースキルディレクトリへ配布されない。起動は `bin/ichy-durable` だけが行い、`--skill` でリポジトリの `skills/ichy-autonomous` を読み込ませる。チャットの依頼からは起動しない。夜間実行の準備は、端末で `ichy-durable` を実行して行う。
 

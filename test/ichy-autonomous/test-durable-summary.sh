@@ -92,9 +92,9 @@ new_project() { # <label> <title...>
   cd "$proj"
   git init -q
   printf 'base\n' >file
-  # pistack の .gitignore と同じ形（claims と runs を無視し、sessions は追跡する）
-  printf '%s\n' /.pistack/claims/ /.pistack/runs/ >.gitignore
-  mkdir -p .pistack/sessions
+  # pistack の .pistack/.gitignore と同じ形（tmp/ を無視し、sessions と claims は追跡可能）
+  mkdir -p .pistack .pistack/sessions
+  printf 'tmp/\n' >.pistack/.gitignore
   printf 'another session\n' >.pistack/sessions/tracked.md
   git add .
   git commit -qm init
@@ -104,7 +104,7 @@ new_project() { # <label> <title...>
     args+=(--slug "$(sed -n 's/^slug: "\(.*\)"$/\1/p' "$ask")")
   done
   ICHY_DURABLE_RUN_ID="$RUN_ID" bash "$RQ" create "${args[@]}" >/dev/null
-  run_dir="$proj/.pistack/runs/$RUN_ID"
+  run_dir="$proj/.pistack/tmp/runs/$RUN_ID"
   queue="$run_dir/queue"
   sum="$run_dir/summary.txt"
 }
@@ -233,7 +233,7 @@ real_git="$(command -v git)"
 mkdir -p "$tmpd/fail-git"
 cat >"$tmpd/fail-git/git" <<EOF
 #!/usr/bin/env bash
-[[ "\$1 \${2:-}" != "stash push" ]] || set -- "\$@" ':(top,exclude,literal).pistack/runs'
+[[ "\$1 \${2:-}" != "stash push" ]] || set -- "\$@" ':(top,exclude,literal).pistack/tmp/runs'
 exec "$real_git" "\$@"
 EOF
 chmod +x "$tmpd/fail-git/git"
@@ -300,7 +300,7 @@ has "  - 続ける: ichy-durable --queue $RUN_ID（下の [01] の手順のあ�
 
 proj="$parked_proj"
 cd "$proj"
-run_dir="$proj/.pistack/runs/$RUN_ID"
+run_dir="$proj/.pistack/tmp/runs/$RUN_ID"
 queue="$run_dir/queue"
 sum="$run_dir/summary.txt"
 printf 'finish\n' >"$PI_HOOK"

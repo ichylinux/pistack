@@ -94,7 +94,7 @@ CODE=0
 [[ "$CODE" -eq 3 ]] || fail "acquire without sqlite3 exited $CODE"
 [[ ! -s "$d/out2" ]] || fail "acquire without sqlite3 wrote stdout"
 [[ "$(cat "$d/err2")" == *sqlite3* ]] || fail "acquire without sqlite3 stderr"
-[[ ! -e "$d/.pistack/db" ]] || fail "acquire without sqlite3 created .pistack/db"
+[[ ! -e "$d/.pistack/tmp/db" ]] || fail "acquire without sqlite3 created .pistack/tmp/db"
 
 stub_bin() { # <version>
   local b="$tmpd/bin-$1"
@@ -117,7 +117,7 @@ CODE=0
 CODE=0
 ( cd "$d" && PATH="$b325" "$BASH_BIN" "$RL" acquire --resource db >"$d/out2" 2>"$d/err2" ) || CODE=$?
 [[ "$CODE" -eq 3 ]] || fail "acquire with 3.25.3 exited $CODE"
-[[ ! -e "$d/.pistack/db" ]] || fail "acquire with 3.25.3 created .pistack/db"
+[[ ! -e "$d/.pistack/tmp/db" ]] || fail "acquire with 3.25.3 created .pistack/tmp/db"
 for v in 3.26.0 3.100.0; do
   b="$(stub_bin "$v")"
   CODE=0
@@ -135,7 +135,7 @@ rl_env "$d" HOME="$h" PI_SESSION_ID="a'b" CURSOR_SESSION_ID= -- acquire --resour
 [[ "$CODE" -eq 0 ]] || fail "AC-002 acquire exited $CODE: $ERR"
 token_ok "$OUT" || fail "AC-002 token: $OUT"
 [[ "$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" == "1" ]] || fail "AC-002 stdout must be one line"
-db="$d/.pistack/db/locks.db"
+db="$d/.pistack/tmp/db/locks.db"
 [[ -f "$db" ]] || fail "AC-002 DB not created"
 [[ "$(dbq "$db" "SELECT count(*) FROM locks;")" == "1" ]] || fail "AC-002 row count"
 row="$(dbq "$db" "SELECT host,resource,token,owner,pid,started_at,heartbeat_at FROM locks;")"
@@ -168,7 +168,7 @@ tok_db="$OUT"
 rl "$d" acquire --resource cache --pid "$$"
 [[ "$CODE" -eq 0 ]] || fail "AC-007 cache exited $CODE: $ERR"
 tok_cache="$OUT"
-[[ "$(row_count "$d/.pistack/db/locks.db")" == "2" ]] || fail "AC-007 should have 2 rows"
+[[ "$(row_count "$d/.pistack/tmp/db/locks.db")" == "2" ]] || fail "AC-007 should have 2 rows"
 rl "$d" release --token "$tok_db"
 [[ "$CODE" -eq 0 ]] || fail "AC-007 release db exited $CODE"
 rl "$d" release --token "$tok_cache"
@@ -195,14 +195,14 @@ for kind in resource project; do
   fi
   [[ "$CODE" -eq 0 ]] || fail "AC-010 $kind stale acquire exited $CODE: $ERR"
   [[ "$OUT" != "$old" ]] || fail "AC-010 $kind should get a new token"
-  [[ "$(row_count "$d/.pistack/db/locks.db")" == "1" ]] || fail "AC-010 $kind old row left"
+  [[ "$(row_count "$d/.pistack/tmp/db/locks.db")" == "1" ]] || fail "AC-010 $kind old row left"
   rl "$d" release --token "$OUT"
   [[ "$CODE" -eq 0 ]] || fail "AC-010 $kind release exited $CODE"
 done
 
 # --- AC-013: 別ホストの行は競合せず、消えない ---
 new_project ac013; d="$LAST_PROJECT"
-db="$d/.pistack/db/locks.db"
+db="$d/.pistack/tmp/db/locks.db"
 rl "$d" acquire --resource init --pid "$$"
 [[ "$CODE" -eq 0 ]] || fail "AC-013 init acquire exited $CODE: $ERR"
 rl "$d" release --token "$OUT"
@@ -221,7 +221,7 @@ rl "$d" release --token "$OUT"
 
 # --- AC-014, AC-015: release と heartbeat ---
 new_project ac014; d="$LAST_PROJECT"
-db="$d/.pistack/db/locks.db"
+db="$d/.pistack/tmp/db/locks.db"
 rl "$d" acquire --resource db --pid "$$"
 tok1="$OUT"
 rl "$d" acquire --resource cache --pid "$$"
@@ -286,12 +286,12 @@ mkdir -p "$WORK"
 rl "$wt1" acquire --resource db --pid "$$"
 [[ "$CODE" -eq 0 ]] || fail "AC-016 worktree acquire exited $CODE: $ERR"
 tok_db="$OUT"
-[[ -f "$repo/.pistack/db/locks.db" ]] || fail "AC-016 DB not in main worktree"
-[[ ! -e "$wt1/.pistack/db/locks.db" ]] || fail "AC-016 DB created in linked worktree"
+[[ -f "$repo/.pistack/tmp/db/locks.db" ]] || fail "AC-016 DB not in main worktree"
+[[ ! -e "$wt1/.pistack/tmp/db/locks.db" ]] || fail "AC-016 DB created in linked worktree"
 rl "$wt1/proj/sub" acquire --resource subdb --pid "$$"
 [[ "$CODE" -eq 0 ]] || fail "AC-016 subdir worktree acquire exited $CODE: $ERR"
 tok_sub="$OUT"
-[[ -f "$repo/proj/sub/.pistack/db/locks.db" ]] || fail "AC-016 subdir DB not in main worktree"
+[[ -f "$repo/proj/sub/.pistack/tmp/db/locks.db" ]] || fail "AC-016 subdir DB not in main worktree"
 wt_pids=()
 blocked_check() { # <name> <dir> <resource>
   local name="$1" dir="$2" res="$3"
@@ -324,11 +324,11 @@ rl "$wt1/newpkg" acquire --resource newdb --pid "$$"
 umask "$saved_umask"
 [[ "$CODE" -eq 0 ]] || fail "AC-016 new subdir acquire exited $CODE: $ERR"
 tok_new="$OUT"
-[[ -f "$repo/newpkg/.pistack/db/locks.db" ]] || fail "AC-016 new subdir DB not in main worktree"
+[[ -f "$repo/newpkg/.pistack/tmp/db/locks.db" ]] || fail "AC-016 new subdir DB not in main worktree"
 [[ ! -e "$wt1/newpkg/.pistack" ]] || fail "AC-016 new subdir DB created in linked worktree"
 [[ "$(stat -c '%a' "$repo/newpkg")" == "755" ]] || fail "AC-016 new subdir ignores the caller's umask"
-[[ "$(stat -c '%a' "$repo/newpkg/.pistack/db")" == "700" ]] || fail "AC-016 new subdir db dir mode"
-[[ "$(stat -c '%a' "$repo/newpkg/.pistack/db/locks.db")" == "600" ]] || fail "AC-016 new subdir locks.db mode"
+[[ "$(stat -c '%a' "$repo/newpkg/.pistack/tmp/db")" == "700" ]] || fail "AC-016 new subdir db dir mode"
+[[ "$(stat -c '%a' "$repo/newpkg/.pistack/tmp/db/locks.db")" == "600" ]] || fail "AC-016 new subdir locks.db mode"
 rl_env "$wt2/newpkg" ICHY_TEST_LOCK_TIMEOUT=1 -- acquire --resource newdb --pid "$$"
 [[ "$CODE" -eq 124 ]] || fail "AC-016 new subdir second worktree should be blocked, got $CODE: $ERR"
 rl "$wt1/newpkg" release --token "$tok_new"
@@ -364,7 +364,7 @@ mkdir -p "$d"
 WORK="$d"
 rl "$d" acquire --resource db --pid "$$"
 [[ "$CODE" -eq 0 ]] || fail "AC-016 outside git acquire exited $CODE: $ERR"
-[[ -f "$d/.pistack/db/locks.db" ]] || fail "AC-016 outside git DB not in cwd"
+[[ -f "$d/.pistack/tmp/db/locks.db" ]] || fail "AC-016 outside git DB not in cwd"
 rl "$d" release --token "$OUT"
 
 # --- AC-018: 引数誤りは exit 2 で DB を作らない ---
@@ -383,7 +383,7 @@ expect_bad_args() {
     cd "$d" && env CURSOR_SESSION_ID= PI_SESSION_ID= "$BASH_BIN" "$RL" "$@" >"$d/out" 2>"$d/err"
   ) || CODE=$?
   [[ "$CODE" -eq 2 ]] || fail "AC-018 [$spec_text] exited $CODE: $(cat "$d/err")"
-  [[ ! -e "$d/.pistack/db" ]] || fail "AC-018 [$spec_text] created .pistack/db"
+  [[ ! -e "$d/.pistack/tmp/db" ]] || fail "AC-018 [$spec_text] created .pistack/tmp/db"
 }
 expect_bad_args
 expect_bad_args bogus
@@ -410,11 +410,13 @@ expect_bad_args heartbeat --token cccccccccccccccccccccccccccccccc extra
 new_project ac020-perm; d="$LAST_PROJECT"
 rl "$d" acquire --resource db --pid "$$"
 [[ "$CODE" -eq 0 ]] || fail "AC-020 acquire exited $CODE: $ERR"
-[[ "$(stat -c '%a' "$d/.pistack/db")" == "700" ]] || fail "AC-020 db dir mode"
-[[ "$(stat -c '%a' "$d/.pistack/db/locks.db")" == "600" ]] || fail "AC-020 locks.db mode"
+[[ "$(stat -c '%a' "$d/.pistack/tmp")" == "700" ]] || fail "AC-020 tmp dir mode"
+[[ "$(stat -c '%a' "$d/.pistack/tmp/db")" == "700" ]] || fail "AC-020 db dir mode"
+[[ "$(stat -c '%a' "$d/.pistack/tmp/db/locks.db")" == "600" ]] || fail "AC-020 locks.db mode"
+[[ ! -e "$d/.pistack/db" ]] || fail "AC-020 legacy .pistack/db must not be created"
 rl "$d" release --token "$OUT"
 
-for which in pistol db locks; do
+for which in pistol tmp db locks; do
   new_project "ac020-$which"; d="$LAST_PROJECT"
   target="$tmpd/target-$which"
   mkdir -p "$target"
@@ -424,38 +426,54 @@ for which in pistol db locks; do
     rl "$d" acquire --resource db --pid "$$"
     [[ "$CODE" -eq 1 ]] || fail "AC-020 .pistack symlink exited $CODE"
     [[ -L "$d/.pistack" && "$(readlink "$d/.pistack")" == "$before" ]] || fail "AC-020 .pistack link changed"
-    [[ ! -e "$target/db" ]] || fail "AC-020 wrote through .pistack symlink"
-  elif [[ "$which" == "db" ]]; then
+    [[ ! -e "$target/tmp" && ! -e "$target/db" ]] || fail "AC-020 wrote through .pistack symlink"
+  elif [[ "$which" == "tmp" ]]; then
     mkdir -p "$d/.pistack"
-    ln -s "$target" "$d/.pistack/db"
-    before="$(readlink "$d/.pistack/db")"
+    ln -s "$target" "$d/.pistack/tmp"
+    before="$(readlink "$d/.pistack/tmp")"
+    rl "$d" acquire --resource db --pid "$$"
+    [[ "$CODE" -eq 1 ]] || fail "AC-020 .pistack/tmp symlink exited $CODE"
+    [[ -L "$d/.pistack/tmp" && "$(readlink "$d/.pistack/tmp")" == "$before" ]] || fail "AC-020 .pistack/tmp link changed"
+    [[ ! -e "$target/db" ]] || fail "AC-020 wrote through .pistack/tmp symlink"
+    rl "$d" heartbeat --token 0123456789abcdef0123456789abcdef
+    [[ "$CODE" -eq 1 ]] || fail "AC-020 .pistack/tmp symlink heartbeat exited $CODE"
+    rl "$d" release --token 0123456789abcdef0123456789abcdef
+    [[ "$CODE" -eq 1 ]] || fail "AC-020 .pistack/tmp symlink release exited $CODE"
+  elif [[ "$which" == "db" ]]; then
+    mkdir -p "$d/.pistack/tmp"
+    ln -s "$target" "$d/.pistack/tmp/db"
+    before="$(readlink "$d/.pistack/tmp/db")"
     rl "$d" acquire --resource db --pid "$$"
     [[ "$CODE" -eq 1 ]] || fail "AC-020 db symlink exited $CODE"
-    [[ -L "$d/.pistack/db" && "$(readlink "$d/.pistack/db")" == "$before" ]] || fail "AC-020 db link changed"
+    [[ -L "$d/.pistack/tmp/db" && "$(readlink "$d/.pistack/tmp/db")" == "$before" ]] || fail "AC-020 db link changed"
     [[ ! -e "$target/locks.db" ]] || fail "AC-020 wrote through db symlink"
+    rl "$d" heartbeat --token 0123456789abcdef0123456789abcdef
+    [[ "$CODE" -eq 1 ]] || fail "AC-020 db symlink heartbeat exited $CODE"
+    rl "$d" release --token 0123456789abcdef0123456789abcdef
+    [[ "$CODE" -eq 1 ]] || fail "AC-020 db symlink release exited $CODE"
   else
-    mkdir -p "$d/.pistack/db"
+    mkdir -p "$d/.pistack/tmp/db"
     printf 'target\n' >"$target/file"
-    ln -s "$target/file" "$d/.pistack/db/locks.db"
-    before="$(readlink "$d/.pistack/db/locks.db")"
+    ln -s "$target/file" "$d/.pistack/tmp/db/locks.db"
+    before="$(readlink "$d/.pistack/tmp/db/locks.db")"
     rl "$d" acquire --resource db --pid "$$"
     [[ "$CODE" -eq 1 ]] || fail "AC-020 locks.db symlink exited $CODE"
-    [[ -L "$d/.pistack/db/locks.db" && "$(readlink "$d/.pistack/db/locks.db")" == "$before" ]] ||
+    [[ -L "$d/.pistack/tmp/db/locks.db" && "$(readlink "$d/.pistack/tmp/db/locks.db")" == "$before" ]] ||
       fail "AC-020 locks.db link changed"
     [[ "$(cat "$target/file")" == "target" ]] || fail "AC-020 wrote through locks.db symlink"
   fi
 done
 
 new_project ac020-broken; d="$LAST_PROJECT"
-mkdir -p "$d/.pistack/db"
-printf 'not a sqlite database\n' >"$d/.pistack/db/locks.db"
-before_sum="$(cksum <"$d/.pistack/db/locks.db")"
+mkdir -p "$d/.pistack/tmp/db"
+printf 'not a sqlite database\n' >"$d/.pistack/tmp/db/locks.db"
+before_sum="$(cksum <"$d/.pistack/tmp/db/locks.db")"
 start=$SECONDS
 rl_env "$d" ICHY_TEST_LOCK_TIMEOUT=5 -- acquire --resource db --pid "$$"
 elapsed=$((SECONDS - start))
 [[ "$CODE" -eq 1 ]] || fail "AC-020 broken DB exited $CODE: $ERR"
 [[ "$elapsed" -lt 2 ]] || fail "AC-020 broken DB waited ${elapsed}s"
-[[ "$(cksum <"$d/.pistack/db/locks.db")" == "$before_sum" ]] || fail "AC-020 broken DB was changed"
+[[ "$(cksum <"$d/.pistack/tmp/db/locks.db")" == "$before_sum" ]] || fail "AC-020 broken DB was changed"
 
 # パスに busy を含むプロジェクトで、開けないエラーを競合と誤認せずに exit 1
 new_project ac020-busy-error; d="$LAST_PROJECT"
@@ -511,13 +529,13 @@ b_review="$(extract_block "$ROOT/skills/ichy-review/SKILL.md")"
 for needle in 'resource-lock.sh acquire' '--pid "$$"' 'release --token' '--project' 'ICHY_TEST_LOCK_TIMEOUT' 'exit 124' 'exit 3'; do
   [[ "$b_exec" == *"$needle"* ]] || fail "AC-021 block should mention: $needle"
 done
-for needle in 'resource-lock.sh' '.pistack/db/locks.db'; do
+for needle in 'resource-lock.sh' '.pistack/tmp/db/locks.db'; do
   grep -qF -- "$needle" "$ROOT/skills/ichy-mode/SKILL.md" || fail "AC-021 mode SKILL should mention $needle"
 done
 
 # 例のコマンドをそのまま実行する
 new_project ac021; d="$LAST_PROJECT"
-db="$d/.pistack/db/locks.db"
+db="$d/.pistack/tmp/db/locks.db"
 mode_dir="$ROOT/skills/ichy-mode"
 example="$(printf '%s\n' "$b_exec" | awk '
   /^```bash$/ { inb = 1; next }
@@ -538,9 +556,15 @@ run_example "true" 0
 run_example "sh -c 'exit 7'" 7
 
 # --- AC-023: gitignore、README、verify-bash32 ---
-grep -qF -- '/.pistack/db/' "$ROOT/.gitignore" || fail "AC-023 .gitignore lacks /.pistack/db/"
+git -c safe.directory="$ROOT" -C "$ROOT" check-ignore -q -- .pistack/tmp/db/locks.db || fail "AC-023 .pistack/tmp/db/locks.db should be ignored"
+if git -c safe.directory="$ROOT" -C "$ROOT" check-ignore -q -- .pistack/.gitignore; then
+  fail "AC-023 .pistack/.gitignore must not be ignored"
+fi
+if grep -qF -- '.pistack' "$ROOT/.gitignore"; then
+  fail "AC-023 root .gitignore must not mention .pistack"
+fi
 for f in README.md README.en.md; do
-  grep -qF -- 'db/' "$ROOT/$f" || fail "AC-023 $f lacks db/"
+  grep -qF -- 'tmp/db/' "$ROOT/$f" || fail "AC-023 $f lacks tmp/db/"
   grep -qF -- 'sqlite3 3.26.0' "$ROOT/$f" || fail "AC-023 $f lacks sqlite3 3.26.0"
 done
 grep -qF -- 'sqlite' "$ROOT/scripts/verify-bash32.sh" || fail "AC-023 verify-bash32 lacks sqlite"
@@ -578,7 +602,7 @@ case_ac003() {
     fi
   done
   [[ "$ok" -eq 1 && "$timeout" -eq 7 ]] || fail "AC-003 ok=$ok timeout=$timeout"
-  [[ "$(row_count "$p/.pistack/db/locks.db")" == "1" ]] || fail "AC-003 row count"
+  [[ "$(row_count "$p/.pistack/tmp/db/locks.db")" == "1" ]] || fail "AC-003 row count"
 }
 
 case_ac004() {
@@ -639,8 +663,8 @@ case_ac005() {
   [[ "$elapsed" -ge 1 ]] || fail "AC-005 timeout ended after ${elapsed}s"
   [[ "$ERR" == *"db"* && "$ERR" == *"$HOST:owner-5"* && "$ERR" == *"$$"* ]] ||
     fail "AC-005 timeout stderr: $ERR"
-  [[ "$(row_count "$p/.pistack/db/locks.db")" == "1" ]] || fail "AC-005 row count"
-  [[ "$(dbq "$p/.pistack/db/locks.db" "SELECT token FROM locks;")" == "$owner_tok" ]] ||
+  [[ "$(row_count "$p/.pistack/tmp/db/locks.db")" == "1" ]] || fail "AC-005 row count"
+  [[ "$(dbq "$p/.pistack/tmp/db/locks.db" "SELECT token FROM locks;")" == "$owner_tok" ]] ||
     fail "AC-005 owner row changed"
 }
 
@@ -708,7 +732,7 @@ case_ac011_alive() {
   mkdir -p "$p" "$WORK"
   rl "$p" acquire --resource db --pid "$$"
   [[ "$CODE" -eq 0 ]] || fail "AC-011 alive holder exited $CODE: $ERR"
-  db="$p/.pistack/db/locks.db"
+  db="$p/.pistack/tmp/db/locks.db"
   dbq "$db" "UPDATE locks SET heartbeat_at=1;"
   rl_env "$p" ICHY_TEST_LOCK_TIMEOUT=1 -- acquire --resource db --pid "$$"
   [[ "$CODE" -eq 124 ]] || fail "AC-011 alive pid with old heartbeat exited $CODE: $ERR"
@@ -720,7 +744,7 @@ case_ac011_empty_pid() {
   mkdir -p "$p" "$WORK"
   rl "$p" acquire --resource db --pid "$$"
   [[ "$CODE" -eq 0 ]] || fail "AC-011 empty holder exited $CODE: $ERR"
-  db="$p/.pistack/db/locks.db"
+  db="$p/.pistack/tmp/db/locks.db"
   now="$(date +%s)"
   dbq "$db" "UPDATE locks SET pid='', heartbeat_at=$now;"
   rl_env "$p" ICHY_TEST_LOCK_TIMEOUT=1 -- acquire --resource db --pid "$$"
@@ -737,7 +761,7 @@ case_ac012() {
   mkdir -p "$p" "$WORK"
   rl "$p" acquire --resource db --pid "$$"
   [[ "$CODE" -eq 0 ]] || fail "AC-012 init exited $CODE: $ERR"
-  local db="$p/.pistack/db/locks.db"
+  local db="$p/.pistack/tmp/db/locks.db"
   dbq "$db" "UPDATE locks SET pid='99999999', heartbeat_at=1;"
   local pids=()
   i=0
@@ -822,8 +846,8 @@ case_signal() { # <signal> <expected exit>
   wait "$pid" || rc=$?
   [[ "$rc" -eq "$want" ]] || fail "AC-017 $sig exited $rc, want $want: $(cat "$WORK/e")"
   [[ -z "$(cat "$WORK/o")" ]] || fail "AC-017 $sig waiter wrote stdout"
-  [[ "$(row_count "$p/.pistack/db/locks.db")" == "1" ]] || fail "AC-017 $sig row count"
-  [[ "$(dbq "$p/.pistack/db/locks.db" "SELECT token FROM locks;")" == "$owner" ]] ||
+  [[ "$(row_count "$p/.pistack/tmp/db/locks.db")" == "1" ]] || fail "AC-017 $sig row count"
+  [[ "$(dbq "$p/.pistack/tmp/db/locks.db" "SELECT token FROM locks;")" == "$owner" ]] ||
     fail "AC-017 $sig owner row changed"
   rl "$p" release --token "$owner"
   [[ "$CODE" -eq 0 ]] || fail "AC-017 $sig release exited $CODE"
@@ -908,7 +932,7 @@ EOS
     i=$((i + 1))
   done
   [[ -e "$marker" ]] || fail "AC-017 own-row $sig marker not created"
-  [[ "$(row_count "$p/.pistack/db/locks.db")" == "1" ]] || fail "AC-017 own-row $sig row missing after insert"
+  [[ "$(row_count "$p/.pistack/tmp/db/locks.db")" == "1" ]] || fail "AC-017 own-row $sig row missing after insert"
   if [[ "$sig" == "TERM" ]]; then
     kill -TERM "$pid"
   else
@@ -918,7 +942,7 @@ EOS
   wait "$pid" || rc=$?
   [[ "$rc" -eq "$want" ]] || fail "AC-017 own-row $sig exited $rc, want $want: $(cat "$WORK/e")"
   [[ -z "$(cat "$WORK/o")" ]] || fail "AC-017 own-row $sig wrote stdout"
-  [[ "$(row_count "$p/.pistack/db/locks.db")" == "0" ]] || fail "AC-017 own-row $sig left a row"
+  [[ "$(row_count "$p/.pistack/tmp/db/locks.db")" == "0" ]] || fail "AC-017 own-row $sig left a row"
 }
 
 case_signal_after_insert TERM 143
@@ -929,10 +953,10 @@ new_project ac018-journal
 p="$WORK"
 rl "$p" acquire --resource db
 [[ "$CODE" -eq 0 ]] || fail "AC-001 acquire exited $CODE: $ERR"
-mode="$(dbq "$p/.pistack/db/locks.db" "PRAGMA journal_mode;")"
+mode="$(dbq "$p/.pistack/tmp/db/locks.db" "PRAGMA journal_mode;")"
 [[ "$mode" == "delete" ]] || fail "AC-001 journal_mode=$mode"
-[[ ! -e "$p/.pistack/db/locks.db-wal" ]] || fail "AC-001 created locks.db-wal"
-[[ ! -e "$p/.pistack/db/locks.db-shm" ]] || fail "AC-001 created locks.db-shm"
+[[ ! -e "$p/.pistack/tmp/db/locks.db-wal" ]] || fail "AC-001 created locks.db-wal"
+[[ ! -e "$p/.pistack/tmp/db/locks.db-shm" ]] || fail "AC-001 created locks.db-shm"
 
 # --- AC-002: sqlite3 呼び出しのロック待ち ---
 new_project ac018-timeout

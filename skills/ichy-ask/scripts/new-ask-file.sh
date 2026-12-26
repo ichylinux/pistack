@@ -14,8 +14,9 @@
 # This script creates the directory (mode 700 only when this process creates
 # it). The default path also creates <cwd>/.pistack the same way when it is
 # missing. The file is 0600. Numbering counts only the files in that directory.
-# The same slug is numbered under a lock at <parent of that directory>/claims/
-# num-<slug>.lock. A timeout exits non-zero and creates no file.
+# The same slug is numbered under a lock at <parent>/tmp/locks/num-<slug>.lock
+# when <parent> is named .pistack, else <parent>/claims/num-<slug>.lock.
+# A timeout exits non-zero and creates no file.
 # Run it from the project root; do not cd into the skill directory.
 set -euo pipefail
 

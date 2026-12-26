@@ -34,6 +34,7 @@ CLAIM_ACQUIRED=0
 RUN_CHILD=""
 RUN_SIGNAL_STATUS=""
 CLAIMS=""
+LOCKS=""
 
 if [[ $# -lt 1 ]]; then
   usage
@@ -136,7 +137,9 @@ prepare_claims() {
     fi
   fi
   claim_ensure_dir "$ns/claims" "session-claim" || return 1
+  claim_ensure_tmp_dir "$ns" "locks" "session-claim" || return 1
   CLAIMS="$(cd "$ns/claims" && pwd)"
+  LOCKS="$(cd "$ns/tmp/locks" && pwd)"
   CLAIM_PATH="$CLAIMS/$SLUG.claim"
   return 0
 }
@@ -204,7 +207,7 @@ refresh_own_claim() {
 with_lock() {
   local timeout lock
   timeout="$(lock_timeout)" || return 1
-  lock="$CLAIMS/.acquire-${SLUG}.lock"
+  lock="$LOCKS/.acquire-${SLUG}.lock"
   claim_mutex_acquire "$lock" "$timeout" "session-claim: lock timed out" || return 1
   return 0
 }
@@ -318,8 +321,8 @@ run_release() {
   trap '' INT TERM
   # The signal may have landed while this process held the acquire lock. Only a
   # lock whose meta names this pid is removed.
-  if [[ -n "$CLAIMS" ]]; then
-    CLAIM_MUTEX="$CLAIMS/.acquire-${SLUG}.lock"
+  if [[ -n "$LOCKS" ]]; then
+    CLAIM_MUTEX="$LOCKS/.acquire-${SLUG}.lock"
     claim_mutex_release || true
   fi
   if [[ "${CLAIM_ACQUIRED:-0}" -eq 1 ]]; then

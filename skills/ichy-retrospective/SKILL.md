@@ -69,7 +69,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
      4. `new-retro-file.sh <開始ファイル> --porcelain` を叩く。`skipped` ならそのまま、`appended`（`later-work:`）なら後日分を蒸留する。
    - `multiple RETROs record a moved start date` で止まったとき（同 slug の RETRO が2本以上ずれている）は、`new-retro-file.sh <開始ファイル>` を叩く。統合（`merge:`）と同時に S のセッションの追記（`append:`）まで進む。このとき蒸留するのは、直前の `undistilled:` 行の日付のファイルだけで、記録済みの日付の分を二重に書かない。そのあと `fix-retro-start-date.sh <開始ファイル>` を叩き直し、`ok (matches)` を確かめる。
    - 保存に失敗したら、そのセッションを成功として報告しない。PdM 経由なら cleanup に進ませない（要約の状態を `failed` にする）。
-   - 保存先は `<cwd>/.pistack/retrospecives/<最初のセッション開始日>-<slug>-RETRO.md`。より古い開始日のセッションを追記したときは、スクリプトがその日付の名前へ変え、`session_date` もその日付にする。stdout のパスを使う。セッションは `<...>/.pistack/sessions` の実ディレクトリに限る（symlink と外のパスは拒否）。ディレクトリはスクリプトが作る。スキルは git add も .gitignore も書かない。
+   - 保存先は `<cwd>/.pistack/retrospecives/<最初のセッション開始日>-<slug>-RETRO.md`。より古い開始日のセッションを追記したときは、スクリプトがその日付の名前へ変え、`session_date` もその日付にする。stdout のパスを使う。セッションは `<...>/.pistack/sessions` の実ディレクトリに限る（symlink と外のパスは拒否）。ディレクトリはスクリプトが作る。`.pistack/.gitignore` は ichy-mode の起動時にだけ作る。ほかでは git add も .gitignore も書かない。
 5. **反映する**
    - リポジトリルート（`scripts/verify.sh` があるディレクトリ）で次を実行する。
      ```bash

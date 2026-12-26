@@ -88,6 +88,10 @@ cout="$(cd "$wc" && bash "$RQ" create --slug タスク1 --slug task-two)"
 qpath="$(sed -n 's/^queue=//p' <<<"$cout")"
 nhint="$(sed -n 's/^next=//p' <<<"$cout")"
 [[ -f "$qpath" ]] || fail "queue file was not created: $qpath"
+[[ "$qpath" == "$wc/.pistack/tmp/runs/"*"/queue" ]] || fail "queue path must be under .pistack/tmp/runs: $qpath"
+[[ ! -e "$wc/.pistack/runs" ]] || fail "legacy .pistack/runs must not be created"
+assert_eq "700" "$(stat -c '%a' "$wc/.pistack/tmp")" ".pistack/tmp mode 700"
+assert_eq "700" "$(stat -c '%a' "$wc/.pistack/tmp/runs")" ".pistack/tmp/runs mode 700"
 run_id="$(basename "$(dirname "$qpath")")"
 assert_eq "ichy-durable --queue $run_id" "$nhint" "next= without ICHY_DURABLE_RUN_ID"
 
@@ -100,7 +104,7 @@ assert_eq "600" "$(stat -c '%a' "$qpath")" "queue file mode 600"
 cout_env="$(cd "$wc" && ICHY_DURABLE_RUN_ID="20261224-010203-4242" bash "$RQ" create --slug task-two --slug タスク1)"
 qpath_env="$(sed -n 's/^queue=//p' <<<"$cout_env")"
 nhint_env="$(sed -n 's/^next=//p' <<<"$cout_env")"
-[[ "$qpath_env" == *"/.pistack/runs/20261224-010203-4242/queue" ]] ||
+[[ "$qpath_env" == *"/.pistack/tmp/runs/20261224-010203-4242/queue" ]] ||
   fail "ICHY_DURABLE_RUN_ID not used in path: $qpath_env"
 assert_eq "このセッションを終了すると無人ループが始まる" "$nhint_env" "next= with ICHY_DURABLE_RUN_ID"
 
@@ -126,7 +130,7 @@ set +e
 ec=$?
 set -e
 assert_status 1 "$ec" "in-progress ASK exits 1"
-[[ ! -d "$wf/.pistack/runs" ]] || fail "in-progress failure created runs dir"
+[[ ! -d "$wf/.pistack/tmp/runs" && ! -d "$wf/.pistack/runs" ]] || fail "in-progress failure created runs dir"
 
 # 2. nonexistent slug
 set +e
@@ -134,7 +138,7 @@ set +e
 ec=$?
 set -e
 assert_status 1 "$ec" "missing slug exits 1"
-[[ ! -d "$wf/.pistack/runs" ]] || fail "missing slug failure created runs dir"
+[[ ! -d "$wf/.pistack/tmp/runs" && ! -d "$wf/.pistack/runs" ]] || fail "missing slug failure created runs dir"
 
 # 3. duplicate slug
 set +e
@@ -142,7 +146,7 @@ set +e
 ec=$?
 set -e
 assert_status 1 "$ec" "duplicate slug exits 1"
-[[ ! -d "$wf/.pistack/runs" ]] || fail "duplicate slug failure created runs dir"
+[[ ! -d "$wf/.pistack/tmp/runs" && ! -d "$wf/.pistack/runs" ]] || fail "duplicate slug failure created runs dir"
 
 # 4. open session + also an in-progress ASK for the same slug -> rejected
 both_spec="$(cd "$wf" && bash "$NEW_SPEC" "Open Ask")"
@@ -152,7 +156,7 @@ set +e
 ec=$?
 set -e
 assert_status 1 "$ec" "open session with in-progress ASK still exits 1"
-[[ ! -d "$wf/.pistack/runs" ]] || fail "mixed in-progress ASK failure created runs dir"
+[[ ! -d "$wf/.pistack/tmp/runs" && ! -d "$wf/.pistack/runs" ]] || fail "mixed in-progress ASK failure created runs dir"
 
 # --- phases: slugs of the phases before a slug, from its ASK -----------------
 wp="$tmpd/wp"

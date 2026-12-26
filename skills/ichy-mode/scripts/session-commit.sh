@@ -13,8 +13,10 @@
 # that hand work over to a later session, and the out paths the PdM judged from
 # the session context to belong to the session; absolute, or relative to the
 # current directory; one written as an in or out path is that path, even when a
-# symlink took the place of its parent). The outside paths are the out paths that
-# are in for no --scope file and are not an --add path.
+# symlink took the place of its parent). An in path at .pistack/claims/<slug>.claim
+# is included only as a removal (absent from the work tree and present in HEAD
+# or the index); a claim still in the work tree is skipped. The outside paths
+# are the out paths that are in for no --scope file and are not an --add path.
 #
 # When no target outside .pistack/ is left after removing the session files and
 # an outside path is not under .pistack/, nothing is staged or committed.
@@ -44,6 +46,7 @@
 set -euo pipefail
 
 session_path_re='(^|/)\.pistack/sessions/[0-9]{4}-[0-9]{2}-[0-9]{2}-[^/]+-[0-9]+-(REVIEW|SPEC|ASK)\.md$'
+claim_path_re='(^|/)\.pistack/claims/[^/]+\.claim$'
 pistack_re='(^|/)\.pistack/'
 
 usage() {
@@ -221,10 +224,19 @@ is_replaced() {
   [[ -n "$mode" ]] || in_head "$p"
 }
 
+claim_removals=()
+for p in "${ins[@]+"${ins[@]}"}"; do
+  [[ "$p" =~ $claim_path_re ]] || continue
+  [[ ! -e "$top/$p" && ! -L "$top/$p" ]] || continue
+  if in_head "$p" || in_index "$p" >/dev/null; then
+    contains "$p" "${claim_removals[@]+"${claim_removals[@]}"}" || claim_removals+=("$p")
+  fi
+done
+
 targets=()
 replaced=() # the targets that are gone and have something else in their place
 present=() # the targets git add can match; a staged removal is in HEAD only
-for p in "${impl[@]+"${impl[@]}"}" "${added[@]+"${added[@]}"}"; do
+for p in "${impl[@]+"${impl[@]}"}" "${added[@]+"${added[@]}"}" "${claim_removals[@]+"${claim_removals[@]}"}"; do
   contains "$p" "${targets[@]+"${targets[@]}"}" && continue
   if is_replaced "$p"; then
     replaced+=("$p")

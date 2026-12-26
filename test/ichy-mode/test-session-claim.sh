@@ -82,10 +82,10 @@ if grep -qF -- 'git 管理外' "$ROOT/README.md"; then
   fail "README must not use the forbidden phrase"
 fi
 if git -C "$ROOT" check-ignore -q -- .pistack/claims/example.claim; then
-  :
-else
-  fail "a file under .pistack/claims/ should be ignored"
+  fail ".pistack/claims/example.claim must not be ignored"
 fi
+git -C "$ROOT" check-ignore -q -- .pistack/tmp/locks/example.lock ||
+  fail ".pistack/tmp/locks/example.lock should be ignored"
 if git -C "$ROOT" check-ignore -q -- .pistack; then
   fail ".pistack must not be ignored"
 fi
@@ -114,7 +114,13 @@ claim="$d/.pistack/claims/alpha.claim"
 [[ "$(field "$claim" host)" == "$HOST" ]] || fail "host mismatch"
 [[ "$(stat -c '%a' "$d/.pistack")" == "700" ]] || fail ".pistack mode"
 [[ "$(stat -c '%a' "$d/.pistack/claims")" == "700" ]] || fail "claims mode"
+[[ "$(stat -c '%a' "$d/.pistack/tmp")" == "700" ]] || fail "tmp mode"
+[[ "$(stat -c '%a' "$d/.pistack/tmp/locks")" == "700" ]] || fail "tmp/locks mode"
 [[ "$(stat -c '%a' "$claim")" == "600" ]] || fail "claim mode"
+[[ -z "$(find "$d/.pistack/claims" -mindepth 1 ! -name '*.claim' -print)" ]] ||
+  fail "claims/ must contain only *.claim"
+[[ -z "$(find "$d/.pistack/tmp/locks" -mindepth 1 -print)" ]] ||
+  fail "tmp/locks/ must have no leftover locks or temp files"
 pidv="$(field "$claim" pid)"
 if [[ -n "$pidv" ]]; then
   kill -0 "$pidv" 2>/dev/null || fail "recorded pid is dead"
@@ -262,7 +268,7 @@ run_signal() {
   set -e
   [[ "$rc" -eq "$want" ]] || fail "$root: run should exit $want after $sig (got $rc)"
   [[ ! -e "$root/.pistack/claims/alpha.claim" ]] || fail "$root: claim remained after $sig"
-  [[ ! -e "$root/.pistack/claims/.acquire-alpha.lock" ]] || fail "$root: acquire lock remained after $sig"
+  [[ ! -e "$root/.pistack/tmp/locks/.acquire-alpha.lock" ]] || fail "$root: acquire lock remained after $sig"
 }
 
 # claim を置いた直後（取得ロックを持ったまま）にシグナルを送る mv の代役。
@@ -419,9 +425,9 @@ done
 round=0
 while ((round < 3)); do
   d="$tmpd/lockmix-$round"
-  mkdir -p "$d/.pistack/sessions" "$d/.pistack/claims/.acquire-mix.lock"
-  chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/claims"
-  printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/.pistack/claims/.acquire-mix.lock/meta"
+  mkdir -p "$d/.pistack/sessions" "$d/.pistack/tmp/locks/.acquire-mix.lock"
+  chmod 700 "$d/.pistack" "$d/.pistack/sessions" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
+  printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$d/.pistack/tmp/locks/.acquire-mix.lock/meta"
   pids=""
   i=0
   while ((i < 8)); do
@@ -443,17 +449,17 @@ while ((round < 3)); do
     [[ "$(cat "$d/c.$i")" == "0" ]] || fail "round $round acquire $i failed on a dead lock ($(cat "$d/e.$i"))"
     i=$((i + 1))
   done
-  [[ ! -e "$d/.pistack/claims/.acquire-mix.lock" ]] || fail "round $round left the acquire lock"
-  [[ ! -e "$d/.pistack/claims/.acquire-mix.lock.steal" ]] || fail "round $round left the steal guard"
+  [[ ! -e "$d/.pistack/tmp/locks/.acquire-mix.lock" ]] || fail "round $round left the acquire lock"
+  [[ ! -e "$d/.pistack/tmp/locks/.acquire-mix.lock.steal" ]] || fail "round $round left the steal guard"
   round=$((round + 1))
 done
 [[ "$round" -eq 3 ]] || fail "acquire mix should run 3 rounds (got $round)"
 
 # 生きているプロセスの取得ロックは時間切れ。claim は作られない。
 d="$tmpd/lockheld"
-mkdir -p "$d/.pistack/claims/.acquire-live.lock"
-chmod 700 "$d/.pistack" "$d/.pistack/claims" 2>/dev/null || true
-printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/.acquire-live.lock/meta"
+mkdir -p "$d/.pistack/tmp/locks/.acquire-live.lock"
+chmod 700 "$d/.pistack" "$d/.pistack/tmp" "$d/.pistack/tmp/locks" 2>/dev/null || true
+printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/tmp/locks/.acquire-live.lock/meta"
 begin="$(date +%s)"
 set +e
 (
@@ -478,9 +484,9 @@ elapsed=$((end - begin))
 # run_poll_case <dir> <timeout> <start_frac_ms> <short: ok|fail> <clock: ms|s> [inherited poll]
 run_poll_case() {
   local d="$1" timeout="$2" frac="$3" short="$4" clock="$5" inherit="${6:-}" lock rc
-  mkdir -p "$d/.pistack/claims/.acquire-poll.lock"
-  chmod 700 "$d/.pistack" "$d/.pistack/claims"
-  lock="$d/.pistack/claims/.acquire-poll.lock"
+  mkdir -p "$d/.pistack/tmp/locks/.acquire-poll.lock"
+  chmod 700 "$d/.pistack" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
+  lock="$d/.pistack/tmp/locks/.acquire-poll.lock"
   printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$lock/meta"
   set +e
   (
@@ -579,9 +585,9 @@ now_ms() {
 }
 run_min_wait_case() { # <dir>
   local d="$1" t0 t1
-  mkdir -p "$d/.pistack/claims/.acquire-min.lock"
-  chmod 700 "$d/.pistack" "$d/.pistack/claims"
-  printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/.acquire-min.lock/meta"
+  mkdir -p "$d/.pistack/tmp/locks/.acquire-min.lock"
+  chmod 700 "$d/.pistack" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
+  printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/tmp/locks/.acquire-min.lock/meta"
   if ! t0="$(now_ms)" || [[ ! "$t0" =~ ^[0-9]+$ ]]; then
     # ミリ秒の時計が無いホストでは測れない。同じ条件は上の clock=s で確かめている。
     return 0
@@ -592,7 +598,7 @@ run_min_wait_case() { # <dir>
   done
   if (
     source "$CLAIM_SH"
-    claim_mutex_acquire "$d/.pistack/claims/.acquire-min.lock" 1 "claim: lock timed out"
+    claim_mutex_acquire "$d/.pistack/tmp/locks/.acquire-min.lock" 1 "claim: lock timed out"
   ) 2>"$d/err"; then
     fail "min wait should time out"
   fi
@@ -608,12 +614,12 @@ run_min_wait_case "$tmpd/min-late"
 # timeout 1 は 50ms の 20 回分なので、時計が止まっていればちょうど 20 回で切れる。
 run_frozen_clock_case() { # <dir> <frozen>
   local d="$1" frozen="$2" rc n
-  mkdir -p "$d/.pistack/claims/.acquire-frozen.lock"
-  chmod 700 "$d/.pistack" "$d/.pistack/claims"
-  printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/claims/.acquire-frozen.lock/meta"
+  mkdir -p "$d/.pistack/tmp/locks/.acquire-frozen.lock"
+  chmod 700 "$d/.pistack" "$d/.pistack/tmp" "$d/.pistack/tmp/locks"
+  printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$d/.pistack/tmp/locks/.acquire-frozen.lock/meta"
   set +e
   env EPOCHREALTIME=1765000000.000000 FROZEN="$frozen" CLAIM_SH="$CLAIM_SH" \
-    LOCK="$d/.pistack/claims/.acquire-frozen.lock" COUNT="$d/count" \
+    LOCK="$d/.pistack/tmp/locks/.acquire-frozen.lock" COUNT="$d/count" \
     bash -c '
       set -euo pipefail
       if [[ "$FROZEN" == "1" ]]; then
@@ -650,5 +656,38 @@ run_frozen_clock_case() { # <dir> <frozen>
 }
 run_frozen_clock_case "$tmpd/frozen-env" 0
 run_frozen_clock_case "$tmpd/frozen-var" 1
+
+# mktemp を差し替え、claim_write の一時ファイルが tmp/locks/ に作られ、操作後に残らないことを確かめる。
+spy_mktemp="$tmpd/spy-mktemp"
+mkdir -p "$spy_mktemp"
+cat >"$spy_mktemp/mktemp" <<EOF
+#!/bin/sh
+out="\$("$(command -v mktemp)" "\$@")" || exit \$?
+printf '%s\n' "\$out" >>"$tmpd/mktemp.log"
+printf '%s\n' "\$out"
+EOF
+chmod +x "$spy_mktemp/mktemp"
+d="$tmpd/mktemp-check"
+mkdir -p "$d"
+: >"$tmpd/mktemp.log"
+(
+  cd "$d"
+  PATH="$spy_mktemp:$PATH" env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \
+    bash "$SC" acquire --slug alpha >/dev/null
+  PATH="$spy_mktemp:$PATH" env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \
+    bash "$SC" heartbeat --slug alpha --child-running 1
+  [[ -z "$(find "$d/.pistack/claims" -mindepth 1 ! -name '*.claim' -print)" ]] || exit 11
+  [[ -z "$(find "$d/.pistack/tmp/locks" -mindepth 1 -print)" ]] || exit 12
+  PATH="$spy_mktemp:$PATH" env CURSOR_SESSION_ID=runner PI_SESSION_ID="" \
+    bash "$SC" release --slug alpha
+  [[ -z "$(find "$d/.pistack/claims" -mindepth 1 -print)" ]] || exit 13
+  [[ -z "$(find "$d/.pistack/tmp/locks" -mindepth 1 -print)" ]] || exit 14
+) || fail "mktemp check subshell failed ($?)"
+[[ -s "$tmpd/mktemp.log" ]] || fail "mktemp spy recorded nothing"
+while IFS= read -r recorded; do
+  [[ "$recorded" == *"/.pistack/tmp/locks/.claim."* ]] ||
+    fail "claim_write temp file was not under .pistack/tmp/locks/: $recorded"
+  [[ ! -e "$recorded" ]] || fail "claim_write temp file remained: $recorded"
+done <"$tmpd/mktemp.log"
 
 echo "test-session-claim: OK"

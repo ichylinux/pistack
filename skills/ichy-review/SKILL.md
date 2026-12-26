@@ -26,7 +26,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    ```
    - 再レビュー（同タイトルの前回レポートがある）では `--supersede-previous` を付ける。スクリプトが前回レポート（同じ slug の superseded でない最新 REVIEW。NNN の順）を `superseded` にし、新しいレポートの `supersedes` に書く。stderr の `supersede: <前回の絶対パス>` が前回レポートであり、「再レビューの分類」で読む `## 対応ログ` もそのファイルである。`fix-log: yes` なら対応ログに記入がある。前回に `status:` 行が無いと exit 1 で何も作らない。
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
-   - 出力されたパスを控える。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。スキルは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
+   - 出力されたパスを控える。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。`.pistack/.gitignore` は ichy-mode の起動時にだけ作る。ほかでは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
    - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大40文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/sessions/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
    - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。
    - `tmp/pistack` に残したファイルは読まれず、`mv tmp/pistack/* .pistack/sessions/` で連番は維持される。

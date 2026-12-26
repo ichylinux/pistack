@@ -306,7 +306,7 @@ ec2b=$?
 set -e
 [[ "$ec2b" -eq 1 ]] || fail "cursor-only usage-limit log should stop with exit 1, got $ec2b"
 [[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "cursor-only usage-limit log must not sleep"
-[[ "$(sed -n '2p' "$proj2b/.pistack/runs/$qid2b/queue" | cut -f1)" == "stopped" ]] || fail "expected stopped row"
+[[ "$(sed -n '2p' "$proj2b/.pistack/tmp/runs/$qid2b/queue" | cut -f1)" == "stopped" ]] || fail "expected stopped row"
 
 # 2c. stderr にも usage-limit.log にも一致が無くても、wait モードで pool に claude-code/ があり usage API が 100 以上なら待機する
 reset_clock "$BASE_EPOCH"
@@ -367,7 +367,7 @@ ec3=$?
 set -e
 [[ "$ec3" -eq 5 ]] || fail "expected exit 5 on 7-day limit, got $ec3: $(cat "$tmpd/e3")"
 [[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "7-day limit must not call sleep"
-[[ "$(sed -n '2p' "$proj3/.pistack/runs/$qid3/queue" | cut -f1)" == "pending" ]] || fail "expected pending row on exit 5"
+[[ "$(sed -n '2p' "$proj3/.pistack/tmp/runs/$qid3/queue" | cut -f1)" == "pending" ]] || fail "expected pending row on exit 5"
 grep -qF "$seven_reset" "$tmpd/e3" || fail "stderr missing 7-day reset time: $(cat "$tmpd/e3")"
 
 # --- 4. usage API が失敗し、証拠があるときは 1800秒待って再開。証拠が無ければ待たない ---
@@ -447,7 +447,7 @@ ec5a=$?
 set -e
 [[ "$ec5a" -eq 6 ]] || fail "expected exit 6 when wake_at passes deadline, got $ec5a: $(cat "$tmpd/e5a")"
 [[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "must not call sleep when wake_at >= deadline"
-[[ "$(sed -n '2p' "$proj5a/.pistack/runs/$qid5a/queue" | cut -f1)" == "pending" ]] || fail "row must stay pending on exit 6"
+[[ "$(sed -n '2p' "$proj5a/.pistack/tmp/runs/$qid5a/queue" | cut -f1)" == "pending" ]] || fail "row must stay pending on exit 6"
 
 # 現在 23:00 で --deadline 06:00（翌日 06:00 = +25200秒）。
 # 1つ目のタスクでは +7260秒 (< +25200秒) の待機が通り（翌日として扱われている証明）、
@@ -490,8 +490,8 @@ ec5b=$?
 set -e
 [[ "$ec5b" -eq 6 ]] || fail "expected exit 6 before task 2 after passing next-day 06:00 deadline, got $ec5b: $(cat "$tmpd/e5b")"
 [[ "$(cat "$calls5b")" == "2" ]] || fail "task 2 must not be started after deadline, calls=$(cat "$calls5b")"
-[[ "$(sed -n '2p' "$proj5b/.pistack/runs/$qid5b/queue" | cut -f1)" == "done" ]] || fail "task 1 should be done"
-[[ "$(sed -n '3p' "$proj5b/.pistack/runs/$qid5b/queue" | cut -f1)" == "pending" ]] || fail "task 2 should remain pending"
+[[ "$(sed -n '2p' "$proj5b/.pistack/tmp/runs/$qid5b/queue" | cut -f1)" == "done" ]] || fail "task 1 should be done"
+[[ "$(sed -n '3p' "$proj5b/.pistack/tmp/runs/$qid5b/queue" | cut -f1)" == "pending" ]] || fail "task 2 should remain pending"
 
 # --- 6. --payg-after と 7 日枠。偽 pi は、呼ばれるたびに時刻と ICHY_SETUP_CONFIG を記録して $PI6_HOOK を読む ---
 export PI6_HOOK="$tmpd/hook6.bash" PI6_LOG="$tmpd/calls6"
@@ -546,8 +546,8 @@ run6() { # <label> <expected exit> <題名> <題名2 か -> <args...> ; 偽 pi �
       "$DURABLE" --queue "$qid6" "$@" >"$tmpd/o6" 2>"$tmpd/e6"
   ) || ec=$?
   [[ "$ec" -eq "$want" ]] || fail "$label6: exit $ec, expected $want: $(cat "$tmpd/e6")"
-  rlog6="$proj6/.pistack/runs/$qid6/runner.log"
-  row6="$(sed -n 2p "$proj6/.pistack/runs/$qid6/queue" | cut -f1,2 | tr '\t' ' ')"
+  rlog6="$proj6/.pistack/tmp/runs/$qid6/runner.log"
+  row6="$(sed -n 2p "$proj6/.pistack/tmp/runs/$qid6/queue" | cut -f1,2 | tr '\t' ' ')"
 }
 
 expect6() { # <calls> ; 呼ばれた時刻と設定ファイル
@@ -602,7 +602,7 @@ expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0300 + 600)) $conf6"
 
 USAGE6="$usage_fail" run6 "max resumes before the switch" 0 A - --max-resumes 1 --payg-after 03:00 <<'EOF'
 (( n > 2 )) || limit 5-hour
-sed -n 2p .pistack/runs/*/queue | cut -f1,2 >"$PI6_LOG.row"
+sed -n 2p .pistack/tmp/runs/*/queue | cut -f1,2 >"$PI6_LOG.row"
 finish a
 EOF
 expect6 "$BASE_EPOCH models.conf"$'\n'"$((BASE_EPOCH + 1800)) models.conf"$'\n'"$T0300 $conf6"

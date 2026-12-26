@@ -1,20 +1,28 @@
 # Numbering lock for new-spec-file.sh, new-review-file.sh, and new-ask-file.sh.
-# The lock directory is <parent of the sessions directory>/claims/num-<slug>.lock.
-# Its pid is this numbering process, so a dead script does not keep the lock.
+# When the parent of the sessions directory is named .pistack, the lock
+# directory is <parent>/tmp/locks/num-<slug>.lock; otherwise <parent>/claims/
+# num-<slug>.lock. Its pid is this numbering process, so a dead script does not
+# keep the lock.
 
 source "${BASH_SOURCE[0]%/*}/claim.sh"
 
 number_lock_acquire() {
   local sessions="$1" slug="$2" tool="$3"
-  local parent claims lock timeout raw
+  local parent lock_dir lock timeout raw
   parent="$(dirname "$sessions")"
+  parent="${parent%/}"
   if [[ -L "$parent" ]]; then
     printf '%s: refusing symlink: %s\n' "$tool" "$parent" >&2
     return 1
   fi
-  claims="$parent/claims"
-  claim_ensure_dir "$claims" "$tool" || return 1
-  lock="$claims/num-${slug}.lock"
+  if [[ "${parent##*/}" == ".pistack" ]]; then
+    claim_ensure_tmp_dir "$parent" "locks" "$tool" || return 1
+    lock_dir="$parent/tmp/locks"
+  else
+    lock_dir="$parent/claims"
+    claim_ensure_dir "$lock_dir" "$tool" || return 1
+  fi
+  lock="$lock_dir/num-${slug}.lock"
   raw="$(claim_lock_timeout "${ICHY_NUMBER_LOCK_TIMEOUT:-}" 10)" || {
     printf '%s: bad numbering lock timeout\n' "$tool" >&2
     return 1

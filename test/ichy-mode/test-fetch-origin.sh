@@ -57,8 +57,10 @@ pair() {
   WORK="$tmpd/$1/work"
   git init -q -b main "$ORIGIN"
   ident "$ORIGIN"
+  mkdir -p "$ORIGIN/.pistack"
+  printf 'tmp/\n' >"$ORIGIN/.pistack/.gitignore"
   printf 'base\n' >"$ORIGIN/file.txt"
-  git -C "$ORIGIN" add file.txt
+  git -C "$ORIGIN" add file.txt .pistack/.gitignore
   git -C "$ORIGIN" commit -qm base
   git clone -q "$ORIGIN" "$WORK"
   ident "$WORK"
@@ -625,8 +627,10 @@ bare_pair_nohead() {
   git init -q --bare -b main "$ORIGIN"
   git init -q -b main "$SEED"
   ident "$SEED"
+  mkdir -p "$SEED/.pistack"
+  printf 'tmp/\n' >"$SEED/.pistack/.gitignore"
   printf 'base\n' >"$SEED/file.txt"
-  git -C "$SEED" add file.txt
+  git -C "$SEED" add file.txt .pistack/.gitignore
   git -C "$SEED" commit -qm base
   git -C "$SEED" remote add origin "$ORIGIN"
   git -C "$SEED" push -q origin main
@@ -718,8 +722,10 @@ rm -rf "$sess_head_tmp"
 
 git init -q -b main "$tmpd/unborn/origin"
 ident "$tmpd/unborn/origin"
+mkdir -p "$tmpd/unborn/origin/.pistack"
+printf 'tmp/\n' >"$tmpd/unborn/origin/.pistack/.gitignore"
 printf 'born\n' >"$tmpd/unborn/origin/file.txt"
-git -C "$tmpd/unborn/origin" add file.txt
+git -C "$tmpd/unborn/origin" add file.txt .pistack/.gitignore
 git -C "$tmpd/unborn/origin" commit -qm born
 git init -q -b main "$tmpd/unborn/work"
 git -C "$tmpd/unborn/work" remote add origin "$tmpd/unborn/origin"

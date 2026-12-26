@@ -38,10 +38,10 @@ pistack/
 │   ├── <skill-name>/           # regression tests for skill scripts (test-*.sh only directly in this directory)
 │   └── tooling/                # reserved name: tests for repository tooling (verify, etc.)
 ├── .pistack/                   # namespace root
+│   ├── .gitignore              # ignores tmp/ (created automatically when ichy-mode starts)
 │   ├── sessions/               # REVIEW / SPEC / ASK
-│   ├── claims/                 # owners of running sessions (not committed to the repository)
-│   ├── runs/                   # queues and logs for unattended runs (not committed to the repository)
-│   ├── db/                     # DB for test resource locks and so on (not committed to the repository)
+│   ├── claims/                 # owners of running sessions
+│   ├── tmp/                    # runtime data not committed to the repository (runs / db / locks / state)
 │   └── retrospecives/          # RETRO (ichy-retrospective)
 └── skills/
     └── <skill-name>/
@@ -50,7 +50,7 @@ pistack/
         └── scripts/            # optional (tests go under test/)
 ```
 
-Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, queues and logs for unattended runs go in `runs/`, and the DB for test resource locks goes in `db/` under the same root. Do not share the namespace root with other pistack directories.
+Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, and runtime data that does not go into the repository (`tmp/runs/` for queues and logs of unattended runs, `tmp/db/` for the test resource lock DB, `tmp/locks/` for locks, and `tmp/state/` for usage-limit state) goes under `tmp/` beneath the same root. When `ichy-mode` starts, if `.pistack/.gitignore` (containing `tmp/`) is missing, it creates the file and, unless ignored, commits that file alone. Users who do not want `.pistack/` in Git at all should add `.pistack/` to their root `.gitignore` themselves. Do not share the namespace root with other pistack directories.
 
 ## Setup
 
@@ -188,7 +188,7 @@ The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` r
 
 Procedures are written in each `skills/<name>/SKILL.md`. This list covers only the skills you call directly, and only states what each one does. The direct entry points are `ichy-mode` and `ichy-setup`. The internal skills are used by `ichy-mode` and are not called directly. Only `ichy-mode` and `ichy-setup` are distributed as links to the user skill directories; the eight internal skills (including `ichy-autonomous`) are not linked on any of the three hosts and do not appear as slash candidates. Old links are removed by `./scripts/link.sh` (or `--unlink`).
 
-The overnight queue (`.pistack/runs/<id>/queue`) is written by the internal skill `ichy-autonomous`. It is never started from chat: run `ichy-durable` in a terminal, and when no queue exists it opens this interactive session first. In the session, complete the session talk for multiple requests and unfinished items, write the queue, and exit. It starts neither workers nor implementation and releases every acquired claim before returning. `ichy-durable` then executes the queued tasks unattended, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits.
+The overnight queue (`.pistack/tmp/runs/<id>/queue`) is written by the internal skill `ichy-autonomous`. It is never started from chat: run `ichy-durable` in a terminal, and when no queue exists it opens this interactive session first. In the session, complete the session talk for multiple requests and unfinished items, write the queue, and exit. It starts neither workers nor implementation and releases every acquired claim before returning. `ichy-durable` then executes the queued tasks unattended, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits.
 
 Operating options of `ichy-durable` (see `ichy-durable --help` for all of them):
 
@@ -196,7 +196,7 @@ Operating options of `ichy-durable` (see `ichy-durable --help` for all of them):
 - Even with `park`, the whole run ends with exit 1 when the changes cannot be attributed to the task or the work tree cannot be made clean (for example, there were changes before the task started, the task made a commit, or the branch changed). macOS has no `/proc`, so leftover processes cannot be checked; there, `park` is not possible once `pi` has run for the task, and the run ends with exit 1.
 - If another task was interrupted after a parked one and left changes, the next run does not start the earlier task on top of them: it ends with exit 1 until those changes are dealt with. Finish the interrupted task with `ichy-mode` first.
 - `--payg-after HH:MM`: wait on the subscription limits only until that time, then use pay-as-you-go models as well. The time must be before `--deadline`. It cannot be combined with `--mode payg`.
-- The result is written to `.pistack/runs/<id>/summary.txt`: the state of each task, why it stopped, its last output (the question), where its changes are stashed, and how to continue.
+- The result is written to `.pistack/tmp/runs/<id>/summary.txt`: the state of each task, why it stopped, its last output (the question), where its changes are stashed, and how to continue.
 
 [skills/ichy-autonomous/SKILL.md](skills/ichy-autonomous/SKILL.md)
 

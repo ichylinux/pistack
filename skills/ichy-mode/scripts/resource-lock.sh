@@ -6,7 +6,7 @@
 #   resource-lock.sh heartbeat --token <token>
 #   resource-lock.sh release --token <token>
 #
-# Locks live in <project>/.pistack/db/locks.db, where <project> is the main
+# Locks live in <project>/.pistack/tmp/db/locks.db, where <project> is the main
 # worktree directory in a linked worktree and the current directory otherwise.
 # Exit: 0 ok, 1 runtime error, 2 usage error, 3 sqlite3 missing or too old,
 # 124 wait limit reached.
@@ -166,7 +166,7 @@ resolve_project() {
 }
 
 set_db_paths() {
-  DB_DIR="$PROJECT_DIR/.pistack/db"
+  DB_DIR="$PROJECT_DIR/.pistack/tmp/db"
   DB_PATH="$DB_DIR/locks.db"
 }
 
@@ -204,7 +204,7 @@ prepare_acquire_dirs() {
   if [[ -n "$PROJECT_REL" ]]; then
     ensure_main_project_dir || return 1
   fi
-  claim_ensure_dir "$DB_DIR" "resource-lock" || return 1
+  claim_ensure_tmp_dir "$PROJECT_DIR/.pistack" "db" "resource-lock" || return 1
   if [[ -L "$DB_PATH" ]]; then
     printf 'resource-lock: refusing symlink: %s\n' "$DB_PATH" >&2
     return 1
@@ -217,9 +217,13 @@ prepare_acquire_dirs() {
 }
 
 check_existing_db() {
-  local ns="$PROJECT_DIR/.pistack"
+  local ns="$PROJECT_DIR/.pistack" tmp_dir="$PROJECT_DIR/.pistack/tmp"
   if [[ -L "$ns" || ( -e "$ns" && ! -d "$ns" ) ]]; then
     printf 'resource-lock: refusing path: %s\n' "$ns" >&2
+    return 1
+  fi
+  if [[ -L "$tmp_dir" || ( -e "$tmp_dir" && ! -d "$tmp_dir" ) ]]; then
+    printf 'resource-lock: refusing path: %s\n' "$tmp_dir" >&2
     return 1
   fi
   if [[ -L "$DB_DIR" || ( -e "$DB_DIR" && ! -d "$DB_DIR" ) ]]; then

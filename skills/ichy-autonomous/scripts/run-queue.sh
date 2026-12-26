@@ -7,7 +7,7 @@
 #
 # create validates every slug against <cwd>/.pistack/sessions (ready ASK or an
 # open session row, and no in-progress ASK), refuses duplicates and existing run
-# IDs, and writes <cwd>/.pistack/runs/<id>/queue (mode 600, dir 700).
+# IDs, and writes <cwd>/.pistack/tmp/runs/<id>/queue (mode 600, dir 700).
 # ID is $ICHY_DURABLE_RUN_ID when non-empty, else YYYYMMDD-HHMMSS-<pid>.
 #
 # state prints the first matching row for <slug>:
@@ -119,7 +119,7 @@ cmd_create() {
     die_create "invalid run id: $run_id"
   fi
 
-  local runs_dir="$PWD/.pistack/runs"
+  local runs_dir="$PWD/.pistack/tmp/runs"
   local run_dir="$runs_dir/$run_id"
 
   if [[ -e "$run_dir" || -L "$run_dir" ]]; then
@@ -168,7 +168,7 @@ cmd_create() {
     titles+=("$title")
   done
 
-  claim_ensure_dir "$runs_dir" "run-queue" || exit 1
+  claim_ensure_tmp_dir "$PWD/.pistack" "runs" "run-queue" || exit 1
   mkdir "$run_dir"
   chmod 700 "$run_dir"
 

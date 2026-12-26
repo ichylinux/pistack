@@ -36,6 +36,10 @@ expected="$tmpd/proj1/.pistack/sessions/$date_str-my-feature-001-SPEC.md"
 [[ ! -d "$tmpd/proj1/docs" ]] || fail "docs/ must not be created"
 [[ ! -d "$tmpd/proj1/specs" ]] || fail "specs/ must not be created"
 [[ ! -e "$tmpd/proj1/tmp" ]] || fail "writer must not create tmp/"
+[[ -d "$tmpd/proj1/.pistack/tmp/locks" ]] || fail "writer should create .pistack/tmp/locks"
+[[ "$(stat -c '%a' "$tmpd/proj1/.pistack/tmp")" == "700" ]] || fail ".pistack/tmp mode 700"
+[[ "$(stat -c '%a' "$tmpd/proj1/.pistack/tmp/locks")" == "700" ]] || fail ".pistack/tmp/locks mode 700"
+[[ ! -e "$tmpd/proj1/.pistack/claims" ]] || fail "default numbering must not create .pistack/claims"
 [[ ! -e "/tmp/pistack/${expected##*/}" ]] || fail "writer must not write /tmp/pistack"
 body="$(cat "$expected")"
 assert_contains "$body" 'title: "My Feature"' "frontmatter title"
@@ -131,6 +135,10 @@ out7="$(cd "$tmpd/proj5" && bash "$NS" "With Dir" --dir rel)"
 [[ "$out7" == "$tmpd/proj5/rel/$date_str-with-dir-001-SPEC.md" ]] ||
   fail "--dir should win and resolve relative (got $out7)"
 [[ -f "$out7" ]] || fail "--dir file not created"
+[[ -d "$tmpd/proj5/claims" && ! -e "$tmpd/proj5/tmp" ]] || fail "--dir rel should use parent claims/ without tmp/"
+out7_docs="$(cd "$tmpd/proj5" && bash "$NS" "Docs Dir" --dir docs/specs)"
+[[ -f "$out7_docs" && -d "$tmpd/proj5/docs/claims" && ! -e "$tmpd/proj5/docs/tmp" ]] ||
+  fail "--dir docs/specs should use docs/claims and not create docs/tmp"
 
 # --- --dir と SPEC_DIR の同時指定では --dir が勝つ -----------------------
 out_pri="$(cd "$tmpd/proj5" && SPEC_DIR="$tmpd/envdir-priority" bash "$NS" "Pri Both" --dir cli)"
