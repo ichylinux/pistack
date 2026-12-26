@@ -32,7 +32,7 @@ has "$HOSTS" "--async" "hosts.md should document --async"
 # ichy-mode: arena の節と手順、回帰の打ち切りとの順序
 has "$MODE" "## arena" "ichy-mode SKILL.md needs the arena section"
 has "$MODE" "--regression" "ichy-mode SKILL.md should tie arena to --regression"
-has "$MODE" "まず「arena」の節の発動条件を見る" "regression stop must check arena first"
+has "$MODE" "(1) の条件を満たさないときは、「arena」の節の発動条件を見る" "regression stop must check the re-fix, then arena"
 has "$MODE" "arena.sh pick-judge" "arena section should name the judge check"
 has "$MODE" "arena.sh prepare" "arena section should name prepare"
 has "$MODE" "arena.sh fanout" "arena section should name fanout"
@@ -43,6 +43,12 @@ has "$HOSTS" "## arena" "hosts.md should have the arena section"
 has "$HOSTS" "| cursor |" "hosts.md should have the cursor arena row"
 has "$HOSTS" "| claude |" "hosts.md should have the claude row (no arena)"
 has "$MODE" 'HOSTS.md` の「arena」の節' "ichy-mode SKILL should point to hosts.md for host rules"
+
+# 順序は再 fix → arena → 停止。発動の行と「回帰の打ち切り」の行の両方で確かめる
+row="$(grep -F '**回帰の打ち切り（原因ベース）**' "$MODE")"
+[[ "$row" == *'「回帰の再 fix」の条件を見て'*'「arena」の節の発動条件を見る'*'そこで周を止める'* ]] ||
+  fail "the order should be re-fix, arena, stop: $row"
+has "$MODE" "「回帰の再 fix」を使用済みか、その条件を満たさない周" "arena starts only after the re-fix"
 
 # 同じ周で2回目の arena をしない
 has "$MODE" "同じ周で2回目の arena はしない" "arena must run at most once per round"

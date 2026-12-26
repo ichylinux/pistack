@@ -85,7 +85,7 @@ out="$(bash "$LN" --request implement --start "$S/2026-12-01-foo-001-REVIEW.md" 
 out="$(bash "$LN" --request implement --start "$S/2026-12-01-foo-001-REVIEW.md" --latest "$S/2026-12-02-foo-003-REVIEW.md" --prev "$S/2026-12-01-foo-002-REVIEW.md")"
 [[ "$out" == next=retro$'\t'round=3$'\t'* ]] || fail "round 3 resolved goes to retro ($out)"
 
-# 解決 → retro。question → stop-question。regression → stop-regression
+# 解決 → retro。question → stop-question。regression → 再 fix が未使用なら refix-regression
 report 2026-12-02-foo-004-REVIEW.md "R-001 high fixed"
 [[ "$(next_of --request session-complete --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md")" == next=retro ]] ||
   fail "an empty first review goes to retro"
@@ -93,8 +93,13 @@ report 2026-12-02-foo-004-REVIEW.md "R-001 medium question"
 [[ "$(next_of --request implement --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md")" == next=stop-question ]] ||
   fail "a question stops"
 report 2026-12-02-foo-004-REVIEW.md "R-001 high open" "R-002 medium regression"
-[[ "$(next_of --request implement --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md")" == next=stop-regression ]] ||
-  fail "a regression stops before must-fix"
+[[ "$(next_of --request implement --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md")" == next=refix-regression ]] ||
+  fail "a regression with the re-fix unused comes before must-fix"
+report 2026-12-02-foo-004-REVIEW.md "R-001 high question" "R-002 medium regression"
+[[ "$(next_of --request implement --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md")" == next=refix-regression ]] ||
+  fail "a regression comes before a question"
+[[ "$(next_of --request fix-once --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md")" == next=stop-not-in-loop ]] ||
+  fail "fix-once never runs the re-fix"
 
 # review-open の再開で最初から must-fix が空 → ループに入らない
 report 2026-12-02-foo-004-REVIEW.md "R-001 high fixed" "R-002 low open"
@@ -111,6 +116,80 @@ report 2026-12-02-foo-004-REVIEW.md "R-001 high fixed" "R-002 low open"
 report 2026-12-02-foo-bar-003-REVIEW.md "R-001 high open"
 out="$(bash "$LN" --request implement --start "$S/2026-12-02-foo-003-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md")"
 [[ "$out" == *$'\t'round=2$'\t'* ]] || fail "another slug is not counted ($out)"
+
+# 回帰の再 fix（fix-record.sh refix）は1回だけで、周に数えない
+FR="$ROOT/skills/ichy-mode/scripts/fix-record.sh"
+rx() { printf '%s/2026-12-03-rx-%s-REVIEW.md' "$S" "$1"; }
+rxr() { local n="$1"; shift; report "2026-12-03-rx-$n-REVIEW.md" "$@"; }
+rxr 001 "R-001 high fixed"
+rxr 002 "R-001 high regression"
+bash "$FR" refix --report "$(rx 002)" --model p/strong
+# 子が落ちて回帰が残ったまま再開しても、使用済みと分かる
+out="$(next_of --request resume --start "$(rx 002)" --latest "$(rx 002)")"
+[[ "$out" == next=stop-regression ]] || fail "a re-fix that crashed is used ($out)"
+# 再 fix が regression を fixed にする
+sed -i 's/^- 状態: regression/- 状態: fixed/' "$(rx 002)"
+# 新しい must-fix が同じ数だけ出ても、再 fix のせいで止めない。周は 1 → 2 のまま
+rxr 003 "R-001 high open"
+out="$(bash "$LN" --request implement --start "$(rx 001)" --latest "$(rx 003)")"
+[[ "$out" == next=fix$'\t'round=2$'\t'* ]] || fail "the re-fix is not a round and has no count to shrink from ($out)"
+# 同じ指摘が残るときは止める
+rxr 003 "R-002 high open R-001"
+out="$(next_of --request implement --start "$(rx 001)" --latest "$(rx 003)")"
+[[ "$out" == next=stop-no-progress ]] || fail "a carried finding stops after the re-fix ($out)"
+# 2回目の回帰では再 fix しない。再開では --start が再 fix より後でも使用済み
+rxr 003 "R-001 high regression"
+for st in 001 002 003; do
+  out="$(next_of --request resume --start "$(rx "$st")" --latest "$(rx 003)")"
+  [[ "$out" == next=stop-regression ]] || fail "a second regression stops (start $st: $out)"
+done
+# 再開でなければ、同じループの中の記録だけが使用済み
+for st in 001 002; do
+  out="$(next_of --request implement --start "$(rx "$st")" --latest "$(rx 003)")"
+  [[ "$out" == next=stop-regression ]] || fail "the re-fix is once per loop (start $st: $out)"
+done
+out="$(next_of --request implement --start "$(rx 003)" --latest "$(rx 003)")"
+[[ "$out" == next=refix-regression ]] || fail "a new loop has its own re-fix ($out)"
+# 再開ファイルから再 fix してすぐ解決したら、ループに入ったので retro
+rxr 003 "R-001 high fixed"
+out="$(next_of --request resume --start "$(rx 002)" --latest "$(rx 003)")"
+[[ "$out" == next=retro ]] || fail "a resume that ran the re-fix goes to retro ($out)"
+# 再 fix を挟んでも fix は3回まで。REVIEW が4つ目（3周目）は fix、5つ目（4周目）で止まる
+rxr 003 "R-001 high fixed" "R-002 high fixed" "R-003 high fixed"
+rxr 004 "R-001 high open" "R-002 high open"
+out="$(bash "$LN" --request implement --start "$(rx 001)" --latest "$(rx 004)")"
+[[ "$out" == next=fix$'\t'round=3$'\t'* ]] || fail "the re-fix takes nothing from the 3 fixes ($out)"
+sed -i 's/^- 状態: open/- 状態: fixed/' "$(rx 004)"
+rxr 005 "R-001 high open"
+out="$(bash "$LN" --request implement --start "$(rx 001)" --latest "$(rx 005)")"
+[[ "$out" == next=stop-max-rounds$'\t'round=4$'\t'* ]] || fail "the 3 fixes still end the loop ($out)"
+# 再 fix の次の周からは、件数をまた比べる
+rxr 003 "R-001 high fixed"
+rxr 004 "R-001 high open"
+out="$(next_of --request implement --start "$(rx 001)" --latest "$(rx 004)")"
+[[ "$out" == next=stop-no-progress ]] || fail "later rounds compare the counts again ($out)"
+
+# 再 fix の途中で落ち、再開して同じ REVIEW に通常の fix をしたら、周に数えて件数も比べる
+ry() { printf '%s/2026-12-04-ry-%s-REVIEW.md' "$S" "$1"; }
+ryr() { local n="$1"; shift; report "2026-12-04-ry-$n-REVIEW.md" "$@"; }
+ryr 002 "R-001 high regression" "R-002 high open" "R-003 high open" "R-004 high open" "R-005 high open"
+sed -i '/^### R-001 /a - 分類: 回帰（fix 由来）' "$(ry 002)"
+bash "$FR" refix --report "$(ry 002)" --model p/strong
+bash "$FR" fix --report "$(ry 002)" --model -
+sed -i 's/^- 状態: .*/- 状態: fixed/' "$(ry 002)"
+# 通常の fix が減らしたのは4件のうち0件。再 fix が直した回帰は減った数に入れない
+ryr 003 "R-001 high open" "R-002 high open" "R-003 high open" "R-004 high open"
+out="$(bash "$LN" --request resume --start "$(ry 002)" --latest "$(ry 003)")"
+[[ "$out" == next=stop-no-progress$'\t'round=2$'\t'*"4 -> 4" ]] || fail "a normal fix after the re-fix has to shrink must-fix ($out)"
+ryr 003 "R-001 high open" "R-002 high open" "R-003 high open"
+out="$(bash "$LN" --request resume --start "$(ry 002)" --latest "$(ry 003)")"
+[[ "$out" == next=fix$'\t'round=2$'\t'* ]] || fail "a normal fix after the re-fix is a round ($out)"
+ryr 004 "R-001 high open" "R-002 high open"
+out="$(bash "$LN" --request resume --start "$(ry 002)" --latest "$(ry 004)")"
+[[ "$out" == next=fix$'\t'round=3$'\t'* ]] || fail "the third normal fix is allowed ($out)"
+ryr 005 "R-001 high open"
+out="$(bash "$LN" --request resume --start "$(ry 002)" --latest "$(ry 005)")"
+[[ "$out" == next=stop-max-rounds$'\t'round=4$'\t'* ]] || fail "no fourth normal fix after a crashed re-fix ($out)"
 
 set +e
 bash "$LN" --request nope --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md" >/dev/null 2>&1

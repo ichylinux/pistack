@@ -106,6 +106,7 @@
 | 子起動時のエフォート | [ADR-019](effort.md#adr-019-cursor-の-capture-は-title-hook-の状態ファイルの-model-を基準にする) | Cursor の capture は title hook の状態ファイルの model を基準にする | accepted | effort.md |
 | 子起動時のエフォート | [ADR-020](effort.md#adr-020-強さの幅はロールごとに固定し、子のエフォートの既定は-pdm-の開始時エフォートにする) | 強さの幅はロールごとに固定し、子のエフォートの既定は PdM の開始時エフォートにする | accepted | effort.md |
 | 子起動時のエフォート | [ADR-021](effort.md#adr-021-arena-の候補は-implementer-の幅の内側だけにし、足りなければ起動しない) | arena の候補は implementer の幅の内側だけにし、足りなければ起動しない | accepted | effort.md |
+| 子起動時のエフォート | [ADR-022](effort.md#adr-022-回帰の再-fix-に限り-implementer-の強さの幅を使わず、pdm-より強いモデルも選べる) | 回帰の再 fix に限り implementer の強さの幅を使わず、PdM より強いモデルも選べる | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |
@@ -136,7 +137,7 @@
 | セッション進行と retro / cleanup | [ADR-029](ichy-mode.md#adr-029-回答は番号を基本にし、自由記述も受ける。依頼が無いときの自由記述はユーザの新しい依頼として受ける) | 回答は番号を基本にし、自由記述も受ける。依頼が無いときの自由記述はユーザの新しい依頼として受ける | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-030](ichy-mode.md#adr-030-依頼が無いときの一覧はセッションの状態で出し分け、no-open-session-では定型の選択肢を出さない) | 依頼が無いときの一覧はセッションの状態で出し分け、`no open session` では定型の選択肢を出さない | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-031](ichy-mode.md#adr-031-表示は3ホスト共通のテキストの番号付き箇条書きとし、ホスト差分にしない) | 表示は3ホスト共通のテキストの番号付き箇条書きとし、ホスト差分にしない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-032](ichy-mode.md#adr-032-ichy-mode-の周回の打ち切りを原因ベースにし、fix-由来の回帰を検出した周で止めて人へ返す) | ichy-mode の周回の打ち切りを原因ベースにし、fix 由来の回帰を検出した周で止めて人へ返す | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-032](ichy-mode.md#adr-032-ichy-mode-の周回の打ち切りを原因ベースにし、fix-由来の回帰を検出した周で止めて人へ返す) | ichy-mode の周回の打ち切りを原因ベースにし、fix 由来の回帰を検出した周で止めて人へ返す | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-033](ichy-mode.md#adr-033-実装を2段階に分け、第1段（プール、regression-分類、打ち切り）を先に閉じる) | 実装を2段階に分け、第1段（プール、regression 分類、打ち切り）を先に閉じる | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-034](ichy-mode.md#adr-034-in-progress-の-ask-の列挙は専用スクリプトに分け、セッション一覧のスクリプトには混ぜない) | in-progress の ASK の列挙は専用スクリプトに分け、セッション一覧のスクリプトには混ぜない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-035](ichy-mode.md#adr-035-ask-の行を選んだときは、どの状態でもその-slug-の-claim-を取得する) | ASK の行を選んだときは、どの状態でもその slug の claim を取得する | accepted | ichy-mode.md |
@@ -162,6 +163,9 @@
 | セッション進行と retro / cleanup | [ADR-055](ichy-mode.md#adr-055-issue-の実在は依頼を受けた時点で確かめ、確かめられないときは「未確認」として続ける) | Issue の実在は依頼を受けた時点で確かめ、確かめられないときは「未確認」として続ける | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-056](ichy-mode.md#adr-056-消した対象の位置を範囲外のものが占めるときだけ、一時-index-で完了コミットを作る) | 消した対象の位置を範囲外のものが占めるときだけ、一時 index で完了コミットを作る | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-057](ichy-mode.md#adr-057-並行する他のセッションやユーザの作業は、報告で問題として扱わない) | 並行する他のセッションやユーザの作業は、報告で問題として扱わない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-058](ichy-mode.md#adr-058-fix-由来の回帰では、直前の-fix-より強いモデルの再-fix-を1回試し、残れば-arena、それでも残れば人へ返す) | fix 由来の回帰では、直前の fix より強いモデルの再 fix を1回試し、残れば arena、それでも残れば人へ返す | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-059](ichy-mode.md#adr-059-fix-のモデルと再-fix-の使用済みは-review-のフロントマターに残し、再-fix-は起動前に記録する) | fix のモデルと再 fix の使用済みは REVIEW のフロントマターに残し、再 fix は起動前に記録する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-060](ichy-mode.md#adr-060-再-fix-の1回はループごとに数え、fix-の最大3周には数えない) | 再 fix の1回はループごとに数え、fix の最大3周には数えない | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |

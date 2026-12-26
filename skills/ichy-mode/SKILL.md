@@ -86,7 +86,7 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
 - ロール対応（強さの幅を選ぶためだけに使う）: `spec` → `techlead`、`execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。PdM はこのプロセス自身で、ロールではない。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。`spec` は、複雑な要件の仕様だけを書くステップである（「仕様の委譲」）。
 - 一覧の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。子を起動するたびに読む一覧は `bash <ichy-setup-dir>/scripts/ichy-models.sh list`（選択中ホストの一覧。未設定は exit 1）。
 - 設定は1つの `pistack/models.conf`。書式は v1（`version=1`）で、`version=1` が無い旧形式 v0 は読まれない。旧形式の一覧は ichy-setup で v1 として作り直す。ホストごとのセクションとキーは `HOSTS.md` のモデル解決の優先順に従う。
-- 強さの幅: このプロセス（PdM）のモデルをセッションの基準点とする。子のロールごとに、基準から見た強さの下限と上限を `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で持つ。幅は既定値に固定で、設定しない。`reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`。フロンティアか非フロンティアかで区分けしない。幅と基準は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` で読む（`apply=no` なら幅を適用しない）。保存先と基準モデルの取り方は `HOSTS.md` の「PdM 基準の強さの幅」に従う。
+- 強さの幅: このプロセス（PdM）のモデルをセッションの基準点とする。子のロールごとに、基準から見た強さの下限と上限を `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で持つ。幅は既定値に固定で、設定しない。`reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`。フロンティアか非フロンティアかで区分けしない。幅と基準は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` で読む（`apply=no` なら幅を適用しない）。例外は「回帰の再 fix」の1回だけで、`implementer` の幅を使わない。保存先と基準モデルの取り方は `HOSTS.md` の「PdM 基準の強さの幅」に従う。
 - PdM 自身のモデルは設定項目ではない（`models.conf` に `pdm` は無い）。実行中に変えられず、強さの基準は開始時のスナップショットだけである。
 
 1ステップの起動先は1つだけ決める。同じステップで複数ホストは使わない。起動先・子の種別・`model` の決め方は `HOSTS.md` に従う。モデルは、一覧があれば、強さの幅で絞った中から難易度で1件を選ぶ。エフォートは、子を起動する手順の判断で、その起動ごとに決める。
@@ -302,7 +302,7 @@ ASK の行も振り返り対象も0件の `no open session` で、残ってい�
    - ホスト判定・子の起動方法・`model` の渡し方は `HOSTS.md` に従う。同じステップで複数ホストは使わない。ホスト判定は、最初の子を起動する前に `bash <ichy-setup-dir>/scripts/ichy-models.sh host` を1回実行し、その1行の出力を使う（`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パス）。env の表を手で評価しない。
    - 子を起動するとき、エフォートはその起動の中身で親が判断して選ぶ。エフォートは設定に保存しない。対象は `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけである。ロール名だけではエフォートを決めない。モデルの族と provider は変えない（一覧の中から選ぶ場合を除く）。`models.conf` は書き換えない。
    - 子を起動する直前に、`bash <ichy-setup-dir>/scripts/ichy-models.sh list` で一覧を読む（一覧の要素とホストごとの渡し方は `HOSTS.md` の「難易度で一覧から選ぶ」）。一覧があれば、次の項目の強さの幅で絞った中から、この起動の難易度で1件を選ぶ。判断が付かないときは `inherit` にする（モデルを渡さず親を継承する。親が一覧に無くてもよい）。一覧の並び順では選ばない。一覧の外のモデルは選ばない（この継承だけが例外）。一覧が無い（exit 1）、または読めないときは、モデルを渡さず親を継承する。`pdm` は一覧から選ばない。選んだ1件を、その起動に渡す値にする。エフォートは、下の項目の規則で、この起動ごとに選ぶ。
-   - 強さの幅: 一覧があるとき、選ぶ前に `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` を読む。`apply=yes` なら、一覧の各要素に基準（`baseline=`）から見たラベル（`weaker` / `same` / `stronger`）を付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role <role> --entries "<一覧>" --label "<要素>=<ラベル>" ...` を実行する。その出力の中から、難易度とサブスク優先で1件を選ぶ。範囲内の要素が無いときは、スクリプトが基準点に最も近い要素を出す（範囲外でも選んで起動を続ける）。ラベルは親の判断であり、強さの順序表は作らない。判断が付かない要素にはラベルを付けない（範囲内として残る）。`apply=no`、またはスクリプトが 0 以外で終わったときは、幅を使わず一覧から選ぶ。
+   - 強さの幅: 一覧があるとき、選ぶ前に `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` を読む。`apply=yes` なら、一覧の各要素に基準（`baseline=`）から見たラベル（`weaker` / `same` / `stronger`）を付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role <role> --entries "<一覧>" --label "<要素>=<ラベル>" ...` を実行する。その出力の中から、難易度とサブスク優先で1件を選ぶ。範囲内の要素が無いときは、スクリプトが基準点に最も近い要素を出す（範囲外でも選んで起動を続ける）。ラベルは親の判断であり、強さの順序表は作らない。判断が付かない要素にはラベルを付けない（範囲内として残る）。`apply=no`、またはスクリプトが 0 以外で終わったときは、幅を使わず一覧から選ぶ。「回帰の再 fix」の1回だけは、この絞り込みをせず、その節の規則で選ぶ。
    - サブスク優先: 一覧の中から選ぶとき、同程度の強さならサブスクの要素を選ぶ。要素の課金種別は、その provider を `bash <skill-dir>/scripts/model-billing.sh <provider>` に渡して得る（stdout の1行が `subscription` か `payg`）。強さと難易度は親が判断する。スクリプトは課金種別だけを返し、強さの順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。判断が付かないときは `inherit` にする。`model-billing.sh` が 0 以外で終わったときは、課金種別を使わず従来どおり選ぶ（難易度だけ。付かなければ `inherit`）。全ホスト共通の規則である。課金種別の推定と、slug の一覧の扱いは `HOSTS.md` の「難易度で一覧から選ぶ」に従う。
    - 明らかに軽い子は下げる。明らかに重い子は、`high` を上限に、そのモデルが持つ段の範囲で上げる。判断が付かないときは開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）にする。開始時エフォートも無ければ、エフォートを渡さない。開始時エフォートを使う起動の渡し方（開始時が `off` なら、実行中に変わった親の段も渡さない）は `HOSTS.md` の「子起動時のエフォート」に従う。何段動かすかの表は作らない。親の判断である。例は判断を消さない。軽い例は、ドライランだけの cleanup、箇所が明らかな小さい fix、差分が小さい再レビュー、短いセッションの retro である。重い例は、新規の仕様と実装、広い差分のレビュー、同じ指摘が残った再修正、ホスト差分とスクリプトとテストにまたがる変更である。
    - 使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は親が選ばない。親が選ぶ段の上限は `high` である。`xhigh` と `max` は選ばない。開始時エフォートが `xhigh` または `max` でも、その起動では `high` を選ぶ。解決したモデルにエフォートの段が無いとき（継承、または段の無いモデル名）は、族を推測して名前を作らない。そのまま起動する。末尾の `fast` はエフォートではない。エフォートは `fast` の直前のトークンであり、`fast` は残す。選んだ値の渡し方は `HOSTS.md` に従う。
@@ -325,10 +325,10 @@ ASK の行も振り返り対象も0件の `no open session` で、残ってい�
    - `判断:` の行が無い依頼で、子が question を1件返したときは、その1件をユーザに返す。PdM は決めない。
 5. **反復する**
    - `review` → `fix` → 同タイトルで `review`（再レビュー）までを基本1周とする。新規実装は序盤ゲートのあと `execute` から始める。
-   - 次の周の `fix` を起動するのは、渡したレポートに対する `list-findings.sh --must-fix` が1行以上のときだけ。再開では `pick-resume-session.sh` の `resume` のパス、再レビューのあとではその新しいレポートのパスを使う。空なら次の `fix` は起動しない。`--open` に行が残っていても、その行を報告する。同じレポートに `--regression` の行が1件でもあれば、`fix` は起動せず、次の「回帰の打ち切り」に従う。子に別のレポートを選ばせない。`--must-fix` が空の REVIEW は解決済みであり、low と info が open でも `review-open` に残さない（low と info は旧レポートにだけ現れる。ichy-review は今は critical / high / medium だけを書く）。残件の蒸留は `ichy-retrospective` が行う。
+   - 次の周の `fix` を起動するのは、渡したレポートに対する `list-findings.sh --must-fix` が1行以上のときだけ。再開では `pick-resume-session.sh` の `resume` のパス、再レビューのあとではその新しいレポートのパスを使う。空なら次の `fix` は起動しない。`--open` に行が残っていても、その行を報告する。同じレポートに `--regression` の行が1件でもあれば、この通常の `fix` は起動せず、次の「回帰の打ち切り」に従う。子に別のレポートを選ばせない。`fix` を起動する直前（自分でやるときは作業の前）に、`bash <skill-dir>/scripts/fix-record.sh fix --report <渡す REVIEW> --model <モデル>` で、その fix のモデルを REVIEW に残す。値は、その起動に実際に渡す `<provider>/<model>`（または slug）で、`inherit` と自分でやるときは親のモデル（スナップショットの `baseline=`）である。親のモデルが分からない（`none`）ときは `-` を渡す（モデルは不明のまま、`fix` をしたことだけが残る）。利用上限で代替したときは、再起動の直前にその値で書き直す。「指摘に対応して」の `fix` でも残す（動きは変わらない）。`--must-fix` が空の REVIEW は解決済みであり、low と info が open でも `review-open` に残さない（low と info は旧レポートにだけ現れる。ichy-review は今は critical / high / medium だけを書く）。残件の蒸留は `ichy-retrospective` が行う。
    - 「指摘に対応して」は重要度に関係なく `fix` を1回だけ起動し、戻ったら止める。周回しない。retro を起動しない。cleanup も足さない。
-   - ループとは、`review` → `fix` → 同タイトルの再レビュー（最大3周。前の周より must-fix が減らないとき、または前の周の指摘が must-fix のまま残るときは、周を重ねず打ち切る）である。周の数と打ち切りは PdM が数えず、`review` が戻るたびに `bash <skill-dir>/scripts/loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --start <ループを始めた REVIEW> --latest <最新 REVIEW>` の1行で決める。`--start` は、この依頼の初回 `review` が作った REVIEW、または `review-open` の再開ファイルである。`--latest` は `latest-session-file.sh` の出力である。stdout は `next=<fix|retro|stop-regression|stop-question|stop-unclosed|stop-no-progress|stop-max-rounds|stop-not-in-loop>` TAB `round=<n>` TAB `reason=<一行>` である。`next=fix` のときだけ次の `fix` を起動し、`next=retro` のときだけループ出口の `retro` に進む（フェーズの ASK を持つセッションでは、先に「フェーズへの分割」の「仕様のレビューの続き」を見る）。それ以外は止まり、`reason` を報告に書く（`stop-regression` は下の回帰の打ち切りと arena に従う）。前の周と同じ指摘かどうかは、再レビューが各指摘に書く `- 前回: R-###` 行だけで照合する。番号の文字列が同じでも、`- 前回:` が無ければ別の指摘である。このループを持つのは `実装して`、`レビューして直して`、`review-open` の再開で `--must-fix` が1行以上あってループに入ったあと、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼である。
-   - **回帰の打ち切り（原因ベース）**: `review`（初回または再レビュー）のあと、最新 REVIEW に `list-findings.sh <report> --regression` の行が1件以上あれば、まず「arena」の節の発動条件を見る。発動するときは arena を行い、その結果を見てから止めるかどうかを決める。発動しないとき（条件を満たさない、または arena が起動できない）は、そこで周を止める。次の `fix` は起動しない。`retro` も `cleanup` も起動しない。`--must-fix` の件数より先に判定する（regression は数の対象外なので、`--must-fix` が空でも止める）。周の上限（最大3周）と ID の規則より優先する。レポートは `partial` のまま、報告の `残` に regression の ID とタイトルを書いて人に返す。regression が無いときは、以下の従来の規則に従う。
+   - ループとは、`review` → `fix` → 同タイトルの再レビュー（最大3周。前の周より must-fix が減らないとき、または前の周の指摘が must-fix のまま残るときは、周を重ねず打ち切る）である。周の数と打ち切りは PdM が数えず、`review` が戻るたびに `bash <skill-dir>/scripts/loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --start <ループを始めた REVIEW> --latest <最新 REVIEW>` の1行で決める。`--start` は、この依頼の初回 `review` が作った REVIEW、または `review-open` の再開ファイルである。`--latest` は `latest-session-file.sh` の出力である。stdout は `next=<fix|retro|refix-regression|stop-regression|stop-question|stop-unclosed|stop-no-progress|stop-max-rounds|stop-not-in-loop>` TAB `round=<n>` TAB `reason=<一行>` である。`next=fix` のときだけ次の `fix` を起動し、`next=retro` のときだけループ出口の `retro` に進む（フェーズの ASK を持つセッションでは、先に「フェーズへの分割」の「仕様のレビューの続き」を見る）。`next=refix-regression` と `next=stop-regression` は下の「回帰の打ち切り」に従う。それ以外は止まり、`reason` を報告に書く。回帰の再 fix の1回は、このスクリプトが `round` に数えず、その直後の再レビューでは must-fix の件数を比べない（同じ指摘が残るかは見る）。再 fix をした REVIEW に、あとから通常の `fix` もしたとき（再 fix の途中で落ちて再開したとき）は、その REVIEW を1周と数え、件数も比べる。前の周と同じ指摘かどうかは、再レビューが各指摘に書く `- 前回: R-###` 行だけで照合する。番号の文字列が同じでも、`- 前回:` が無ければ別の指摘である。このループを持つのは `実装して`、`レビューして直して`、`review-open` の再開で `--must-fix` が1行以上あってループに入ったあと、または回帰の再 fix を行ってループに入ったあと、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼である。
+   - **回帰の打ち切り（原因ベース）**: `review`（初回または再レビュー）のあと、最新 REVIEW に `list-findings.sh <report> --regression` の行が1件以上あれば、次の順で進む。(1) `loop-next.sh` が `next=refix-regression` なら、「回帰の再 fix」の条件を見て、満たせば再 fix を1回だけ行い、同じタイトルで再レビューする。(2) `next=stop-regression`（再 fix は使用済み）のとき、または (1) の条件を満たさないときは、「arena」の節の発動条件を見る。発動するときは arena を行い、その結果を見てから止めるかどうかを決める。(3) 発動しないとき（条件を満たさない、または arena が起動できない）は、そこで周を止める。次の `fix` は起動しない。`retro` も `cleanup` も起動しない。この順序は `--must-fix` の件数より先に判定する（regression は数の対象外なので、`--must-fix` が空でも止める）。周の上限（最大3周）と ID の規則より優先する。レポートは `partial` のまま、報告の `残` に regression の ID とタイトルと、再 fix を使用済みか、しなかった理由（見込みが無い / より強いモデルが一覧に無い）を書いて人に返す。regression が無いときは、以下の従来の規則に従う。
    - ループ出口の判定は `bash <ichy-cleanup-dir>/scripts/review-state.sh <最新 REVIEW>` の1行だけで行う。stdout は `state=<resolved|must-fix|question|regression|unclosed>` TAB `must_fix=<n>` TAB `question=<n>` TAB `regression=<n>` である。出口は `state=resolved` のときだけである。この SKILL.md で「`--must-fix` と `--regression` が両方空」と書いた出口の条件は、すべて `state=resolved` を指す。`state=question` は question が残って止まるときであり、`--must-fix` と `--regression` が両方空でも retro も cleanup もしない（question の行は `list-findings.sh <report> --question` で出す）。`state=regression` は回帰の打ち切り、`state=unclosed` はレポートのコメントかコードフェンスが閉じていない失敗であり、どちらも retro も cleanup もしない。
    - そのループを `list-findings.sh --must-fix` が空で、かつ `--regression` も空で抜けたときだけ、同タイトルで `retro` を1回だけ起動する。初回レビューで既に空で `fix` を0回のときも、ループの手順を終えるので起動する。これは `実装して` と `レビューして直して` とセッション完了の初回 `review` に限る。`review-open` の再開で最初から空のときはループに入らないので retro も cleanup もしない。
    - そのセッションの最新 `*-REVIEW.md` の絶対パスを渡す。最新 `*-REVIEW.md` は `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug>` の1行の出力である（NNN の順で選ぶ。mtime、`ls -t`、再開行のパス、子の要約のパスでは選ばない）。この SKILL.md の「最新 `*-REVIEW.md`」は、すべてこの出力を指す。cleanup の `対象` に SPEC も含めて選ぶときは `--kind any` を付ける。exit 1 は、その slug の REVIEW が無いことである。子に渡す対象は、その絶対パスだけにする。入力レポートもそのパスにする（タスク文は「サブエージェントへのタスク文」）。返った RETRO の絶対パスが実在することを PdM が確認してから成功とする。`retro` が失敗したとき、または RETRO が保存されていないときは失敗として止まる。cleanup に進まない。
@@ -528,7 +528,7 @@ stdout は `no open session`、`resume` の1行、`choose` と続く行、また
 
 `choose` は止まる。未コミットの差分がどのセッションにも無いとき、または2件以上のセッションにあるときである。子を起動しない。序盤ゲートを始めない。`振り返り` の例外は手順の1に従う。`ADRにまとめる` も手順の1に従う。`解決済みを掃除して` も同じである。この停止そのものでは席を外せる一言も出さない。ASK の行を選んだときは、この停止の対象ではなく「選択肢の提示」の規則に従う。最新の行を選ばない。`clean` を既定にしない。質問は1つで、PdM が聞く。選択肢は続く行で、各行は状態、slug、`dirty` または `clean`、絶対パスである。PdM はその行を「選択肢の提示」の番号付き箇条書きで出す。ユーザの番号が、その番号の行のパスを選ぶ。選んだ行は、その状態の `resume` と同じ続きに入る。その続きで最初に自律走行に入る直前の一文は「席を外せる一言」に従う。
 
-`resume` が `review-open` のときは、そのレポートの `list-findings.sh --regression` を先に見る。1行以上なら回帰の打ち切りとして、`fix` を起動せず、報告の `残` に regression の ID を書いて止まる（retro も cleanup もしない）。そうでなければ、そのレポートの `list-findings.sh --must-fix` を見る。1行以上なら `fix` を起動し、戻ったら同タイトルで再レビューする。このループに入ったあとのループ出口の `retro` と `cleanup --apply` は、手順の5に従う。フェーズの ASK を持つセッションで、最新の SPEC が `implemented` でなければ、ループ出口に進まない（「フェーズへの分割」の「仕様のレビューの続き」）。最初から `--must-fix` が空のときはループに入らず止め、残っている open の行を報告する。retro も cleanup もしない。その REVIEW は解決済みなので、次の再開では `review-open` に出ない。残った low と info は `ichy-retrospective` の対象である。`fix` と再レビューには、再開ファイルの絶対パスを `対象` と `入力レポート` に渡す。ループ出口の `retro` へ渡すのは、再レビュー後の最新 `*-REVIEW.md` の絶対パスだけであり、再開ファイルではない。子に別のレポートを選ばせない。
+`resume` が `review-open` のときは、そのレポートの `list-findings.sh --regression` を先に見る。1行以上なら、`loop-next.sh --request resume` に再開ファイルを `--start` と `--latest` の両方で渡す（「指摘に対応して」では渡さず、下の停止に進む）。`next=refix-regression` で「回帰の再 fix」の条件を満たすときは、再 fix を行い、同タイトルで再レビューする。これでループに入ったことになり、以後は手順の5に従う（`--start` は再開ファイルのままである）。`next=stop-regression` のとき、または条件を満たさないときは、`fix` も arena も起動せず、報告の `残` に regression の ID と理由を書いて止まる（retro も cleanup もしない）。regression が無ければ、そのレポートの `list-findings.sh --must-fix` を見る。1行以上なら `fix` を起動し、戻ったら同タイトルで再レビューする。このループに入ったあとのループ出口の `retro` と `cleanup --apply` は、手順の5に従う。フェーズの ASK を持つセッションで、最新の SPEC が `implemented` でなければ、ループ出口に進まない（「フェーズへの分割」の「仕様のレビューの続き」）。最初から `--must-fix` が空のときはループに入らず止め、残っている open の行を報告する。retro も cleanup もしない。その REVIEW は解決済みなので、次の再開では `review-open` に出ない。残った low と info は `ichy-retrospective` の対象である。`fix` と再レビューには、再開ファイルの絶対パスを `対象` と `入力レポート` に渡す。ループ出口の `retro` へ渡すのは、再レビュー後の最新 `*-REVIEW.md` の絶対パスだけであり、再開ファイルではない。子に別のレポートを選ばせない。
 
 `resume` が `spec-pending` のときは、SPEC の `status` を読む。新しい SPEC は作らない。
 
@@ -564,9 +564,9 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 | --- | --- | --- |
 | レビューして | `review` | 終了する。残件と重要度を返す。序盤ゲートは走らない |
 | 指摘に対応して（既存レポート） | 序盤ゲート → レポート特定 → `fix` | `fix` が返ったら終了する。周回しない。question で止めない |
-| レビューして直して | 序盤ゲート → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | `list-findings.sh --must-fix` と `--regression` が両方空で抜けたら同タイトルで `retro` を1回だけ起動する。RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。初回レビューで既に空で `fix` を0回のときも起動する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。空でなければ最大3周。旧レポートが `superseded` か確認する（`latest-session-file.sh` が新しいレポートを返す）。question で止めない。question が残って止まるときも retro も cleanup もしない |
-| 実装して（新機能・初回実装） | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 序盤ゲートを終えてから子を起動する。question で止めない。`list-findings.sh --must-fix` と `--regression` が両方空で抜けたら同タイトルで `retro` を1回だけ起動する。RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。初回レビューで既に空で `fix` を0回のときも起動する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。question が残って止まるときも retro も cleanup もしない。最大3周 |
-| セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 実装完了を依頼されたときだけ。ループ出口の `retro` を1回だけにし、`retro` を2回起動しない。最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空なら、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを `retro` に渡す。入力レポートもそのパスである。RETRO の保存を確認してから cleanup する。削除はそのタイトルのセッションだけである。`retro` が失敗したら cleanup しない。件数は再確認しない。must-fix が残るとき、または regression があるときは cleanup しない。最大3周 |
+| レビューして直して | 序盤ゲート → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | `list-findings.sh --must-fix` と `--regression` が両方空で抜けたら同タイトルで `retro` を1回だけ起動する。RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。初回レビューで既に空で `fix` を0回のときも起動する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。空でなければ最大3周（回帰の再 fix の1回は数えない）。旧レポートが `superseded` か確認する（`latest-session-file.sh` が新しいレポートを返す）。question で止めない。question が残って止まるときも retro も cleanup もしない |
+| 実装して（新機能・初回実装） | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 序盤ゲートを終えてから子を起動する。question で止めない。`list-findings.sh --must-fix` と `--regression` が両方空で抜けたら同タイトルで `retro` を1回だけ起動する。RETRO の保存を確認してから、そのタイトルだけ `cleanup --apply` する。初回レビューで既に空で `fix` を0回のときも起動する。must-fix が残るとき、または regression があるときは retro も cleanup もしない。question が残って止まるときも retro も cleanup もしない。最大3周（回帰の再 fix の1回は数えない） |
+| セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す | 序盤ゲート → `execute` → `review` → `fix` → `review`（同タイトル）→ `retro` → `cleanup --apply` | 実装完了を依頼されたときだけ。ループ出口の `retro` を1回だけにし、`retro` を2回起動しない。最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空なら、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを `retro` に渡す。入力レポートもそのパスである。RETRO の保存を確認してから cleanup する。削除はそのタイトルのセッションだけである。`retro` が失敗したら cleanup しない。件数は再確認しない。must-fix が残るとき、または regression があるときは cleanup しない。最大3周（回帰の再 fix の1回は数えない） |
 | 仕様だけ先に | 序盤ゲート → `execute`（仕様のみ）→ `review` | 実装の `execute` は同じ ASK を `判断:` に渡す。序盤ゲートはやり直さない。SPEC のパスも引き継ぐ |
 | 解決済みを掃除して | `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 削除件数をユーザに確認してから apply する。PdM が直接削除しない。序盤ゲートは走らない |
 | 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup --apply`（今回 RETRO を作成または追記したタイトルだけ） | 序盤ゲートは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認したら、ユーザに確認せず apply する。ドライランでユーザに戻らない。削除対象は、今回の `retro` が RETRO を作成（created）または追記（appended）したタイトルだけである。そのタイトルが無ければ cleanup しない。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。PdM が直接削除しない |
@@ -576,15 +576,35 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 - `ichy-cleanup` のドライランは PdM が直接叩いてよい（読み取りのみ）。`--apply` は必ずサブエージェントに渡し、タスク文に「ユーザは削除を承認済み」と明記する（子は非対話で確認できないため）。
 - 実装完了を依頼されたときだけ、表の「セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す」に入る。実装完了とは、同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うことである。
 - `実装して`、`レビューして直して`、セッション完了のループ出口の `retro`、`cleanup --apply`、`ichy-adr`、「セッション完了のコミット」は、手順の5に従う。
+- 表の `review` → `fix` → `review` のループで再レビューに regression が出たときは、条件を満たせば「回帰の再 fix」を1回だけ挟む。`指摘に対応して` は対象外である。
 - 表の `execute` は、要件が複雑なとき `spec` → `execute`（実装のみ）になる。`仕様だけ先に` では `execute`（仕様のみ）が `spec` になる。判断と引き継ぎは「仕様の委譲」に従う。
 - 要件をフェーズに分けたときは、`実装して`、セッション完了の依頼、`仕様だけ先に` の行を、フェーズ1だけに適用する。残りのフェーズは ASK として残し、次のセッションで選ぶ（「フェーズへの分割」）。
 - その `cleanup --apply` で同じセッションの ASK も消える。ASK は RETRO に蒸留済みのものだけがセッションと一緒に消える。
+
+## 回帰の再 fix
+
+再レビューで regression が出たとき、止まる前に、直前の `fix` より強いモデルの `fix` を1回だけ試し、フローの完走を目指す。arena より先に行う。全ホスト共通である。
+
+- **対象**: `loop-next.sh` が `next=refix-regression` を返した周だけである。`指摘に対応して` はループを持たないので対象外である。
+- **条件**（すべて満たすときだけ行う。判断は PdM がする。強さの順序表は作らない）:
+  - 直前の `fix` のモデルが分かる。`bash <skill-dir>/scripts/fix-record.sh show --latest <最新 REVIEW>` の `fix_model=` である（stdout は `refix=<available|used>` TAB `refix_report=<パス|->` TAB `fix_model=<モデル|->`）。別のセッションで動いた `fix` でも、この値で比べる。`-`（記録が無いか、モデルが不明）なら比べられないので、行わない。
+  - 一覧（`ichy-models.sh list`）に、そのモデルより強いと判断できる要素がある。一覧が未設定か読めないとき、または強いと判断が付かないときは、行わない。
+  - regression の内容（問題、根拠、前の `fix` の対応ログ）から見て、より強いモデルなら直せる見込みがある。仕様の矛盾や人の判断が要る回帰、環境が原因の回帰は、見込みが無い。
+- **モデル**: 強いと判断した要素の中から、難易度とサブスク優先で1件を選ぶ。この1回に限り `implementer` の幅（上限 `same`）を使わず、`strength-range.sh filter` に通さない。PdM より強い要素も選んでよい。一覧の外は選ばず、`inherit` にもしない。エフォートは手順の3の規則のままで、上限は `high` である。
+- **1回だけ**: 1つのループにつき1回である。使ったことは REVIEW のフロントマター `regression_refix` に残り、`loop-next.sh` が `--start` 以降の REVIEW から読む。同じセッション（同じ slug）でも、新しい `--start` で始めた別のループ（例: 仕様のレビューのあとの、実装後のループ）では、また1回使える。`--request resume` では、前のループの続きかをファイルから区別できないので、`--start` より前の REVIEW の記録も使用済みとする。PdM の記憶で判定しない。
+- **手順**:
+  1. 起動の直前に `bash <skill-dir>/scripts/fix-record.sh refix --report <最新 REVIEW> --model <選んだ要素> --start <loop-next.sh に渡した --start>` を実行する。`--request resume` のループでは `--start` を付けない（`loop-next.sh` と同じく全件を見る）。exit 0 でなければ再 fix をせず、条件を満たさないときと同じに扱う。先に記録するので、子が途中で落ちても使用済みになる。
+  2. `fix` を子として起動する。選んだモデルで動かすための `fix` なので、自分でやらない。`対象` と `入力レポート` は最新 REVIEW である。`今回の範囲` は `回帰の再 fix: <regression の ID をすべて>。同じレポートの open の指摘も直す` と書く。regression の ID は `list-findings.sh <report> --regression` の全行である。`前提` に、直前の `fix` の対応ログがある前回の REVIEW の絶対パスを書く。同じレポートに must-fix の open があれば、この1回でまとめて直し、別の `fix` は起動しない。
+  3. 子が戻ったら、regression を直しきれなかったと返したときも、同じタイトルで `review`（再レビュー）を行い、`loop-next.sh` を実行する。子の失敗（手順の4と「失敗時」）は、通常の `fix` と同じに扱う。
+- **結果**: 再レビューの regression が0件なら、通常のループ（`--must-fix` の規則、retro、cleanup）に戻る。1件以上なら、残った回帰でも新しい回帰でも `next=stop-regression` になり、再 fix は繰り返さず、「回帰の打ち切り」の (2) に進む。
+- **question**: 優先順位は変えない。regression と question が両方あるときは regression を先に見る。再レビューに question が残れば `next=stop-question` で止まる。
+- **利用上限**: 再起動でも、直前の `fix` より強い要素だけを候補にする。`quota-fallback.sh select` に `--strength` を付けず、強いと判断しなかった要素と `inherit` を1つずつ `--exclude` で渡す。再起動の直前に `fix-record.sh refix --replace` で値を書き直す。候補が無ければ、子の失敗として止まる。
 
 ## arena
 
 回帰（`regression`）で周を止める前に、候補を並列に実装させ、1回だけ判定して統合する。参考元は pstack の arena（Frame / Fan out / Cross-judge / Pick / Graft / Verify）。候補と判定者はホストの一覧から取る。arena 専用の設定行は作らない。
 
-- **発動**: `review`（初回または再レビュー）の最新 REVIEW に `--regression` が1件以上ある周。PdM がタスク内容から最初から arena を指示してもよい（その場合は、最初の `execute` のあとの回帰の周で行うのと同じ手順を、新規実装に対して行う）。
+- **発動**: `review`（初回または再レビュー）の最新 REVIEW に `--regression` が1件以上あり、「回帰の再 fix」を使用済みか、その条件を満たさない周。PdM がタスク内容から最初から arena を指示してもよい（その場合は、最初の `execute` のあとの回帰の周で行うのと同じ手順を、新規実装に対して行う）。
 - **不発**（人に返して止める）: `arena.sh pick-judge` が exit 3（reviewer の幅に入った要素が無い、またはその中に親と別 provider が無い）、または `arena.sh prepare` が exit 1（一覧が2件未満、または implementer の幅に入った要素が2件未満）。このときは従来どおり回帰で止める。
 - **手順**（PdM が順に実行する。`<skill-dir>` はこのスキル）:
   0. judge の元を決める。`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range reviewer` が `apply=yes` なら、一覧の各要素にラベルを付けて `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter --role reviewer --entries "<一覧>" --label "<要素>=<ラベル>" ...` を実行する。stderr が `strength-range: mode=in-range` のときだけ、その出力をカンマでつないだ列を `<judge-from>` とする。`mode=nearest`（範囲内が1件も無い）やスクリプトが 0 以外のときは、`<judge-from>` を空にして `--judge-from ""` を渡す（`arena.sh` は空の列を exit 3 にする。一覧全体には戻らない）。`--judge-from` を省いて一覧全体から選ぶのは `apply=no`（基準が無い）ときだけである。`bash <skill-dir>/scripts/arena.sh pick-judge [--judge-from "<judge-from>"]`。exit 3 なら ARENA も worktree も作らず、回帰で人に返して止める。
@@ -603,7 +623,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
   - 再レビューの `--regression` が0件のとき、通常ループに戻る（`--must-fix` の規則と retro / cleanup は従来どおり）。
   - 1件以上残るとき、REVIEW は `partial` のまま、regression は残したまま、regression の ID とタイトルを残に書いて人に返して止める。retro も cleanup も起動しない。ARENA は残る（統合ノートと候補差分の記録）。
 - **コミット**: arena はコミットもプッシュもしない。`pr` と `resolved` のときの扱いは、arena のあとの通常の完了処理に従う。
-- **ループの回数**: arena は1つの周の regression に対して1回だけ行う。arena のあとの再レビューで回帰が残れば、人に返す（同じ周で2回目の arena はしない）。
+- **ループの回数**: arena は1つの周の regression に対して1回だけ行う。arena のあとの再レビューで回帰が残れば、人に返す（同じ周で2回目の arena はしない）。arena のあとの再レビューで `next=refix-regression` が返っても、再 fix はせず、人に返す。
 
 ## サブエージェントへのタスク文（テンプレート）
 
@@ -618,7 +638,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 仕様書: <spec / execute / review で対象にする SPEC の絶対パス。無ければ n/a>
 レビュータイトル: <固定のタイトル。再開でも再レビューでも変えない。振り返りは 振り返り>
 入力レポート: <fix、review-open の再レビュー、またはループ出口の retro で、そのセッションの最新 *-REVIEW.md の絶対パス。それ以外の review / cleanup、および振り返りの retro は n/a>
-今回の範囲: <例: critical と high のみ / 指摘 R-001〜R-004 / 全件。spec は 仕様のみ。ready の SPEC を渡す execute は 実装のみ>
+今回の範囲: <例: critical と high のみ / 指摘 R-001〜R-004 / 全件。回帰の再 fix は 回帰の再 fix: R-002, R-003。同じレポートの open の指摘も直す。spec は 仕様のみ。ready の SPEC を渡す execute は 実装のみ>
 制約: `scripts/commit-mode.sh` が `none` または `resolved` ならコミット・プッシュしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。`pr` なら変更をプルリクエストにする。範囲外を変更しない。<ユーザ指定があれば転記>
 Issue: <execute と fix で、子がコミットし、Issue の番号があるときだけ。例: #65。それ以外は行ごと書かない>
 返すもの: SKILL.md の「要約」形式（12行以内）と、作成/更新したレポートの絶対パス
@@ -627,6 +647,7 @@ Issue: <execute と fix で、子がコミットし、Issue の番号がある�
 - このプロセスは非対話である。`判断:` の行があるとき、子は question で止めない。値が ASK の絶対パスならその回答で閉じる。値が `なし` なら `現状維持` で閉じる。
 - `判断:` の行が無いときだけ、ユーザに聞きたいことを1つにまとめ、実行を止めて最終メッセージに question として返す。
 - 再レビューでは「前回のレポート `<path>` の各 R-### が解消したかを確認し、同タイトルで新しいレポートを `new-review-file.sh --supersede-previous` で作る」と明示する。前回レポートが `superseded` になったかは、`latest-session-file.sh --slug <slug>` が新しいレポートを返すことで確かめる。
+- `今回の範囲` に `回帰の再 fix:` を書くのは「回帰の再 fix」の1回だけである。通常の `fix` には書かない（書かなければ、子は regression を直さない）。
 - `fix` にはレポートのパスを必ず渡す。渡さないと子が別レポートを選ぶことがある。
 - ループ出口の `retro` では、対象と入力レポートに、そのセッションの最新 `*-REVIEW.md` の絶対パスだけを書く。「ユーザは削除を承認済み」とは書かない。`--force` は書かない。
 - `実装して`、`レビューして直して`、およびセッション完了の `cleanup --apply` のタスク文は、手順の5のとおり、「ユーザは削除を承認済み」と明記し、`対象` にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書き、`入力レポート` は n/a とする。`--force` は書かない。
@@ -637,7 +658,7 @@ Issue: <execute と fix で、子がコミットし、Issue の番号がある�
 
 ## 利用上限
 
-子が利用上限で終了したとき、一覧が設定されていれば、PdM が同じ一覧から次の候補を1つ選んで同じ子を再起動する。利用上限とは、終了コードが 5 で、かつ stderr に `dispatch: usage limit` があるときだけである。終了コードが 5 でもその行が無ければ、子の失敗であり、再起動しない。検出、候補、選出は HOSTS.md の「利用上限」を見る。候補は一覧から失敗したモデルを除いたもので、最後は暗黙の inherit（親の継承）である。代替でも、価格で同程度と判定される候補のうちサブスクを先に採る。この判定は選出のスクリプトが行い、PdM は課金種別を自分で判定しない。強さの幅も代替に適用する。そのロールの `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` が `apply=yes` なら、PdM は一覧の各要素（`inherit` を含めてよい）に基準から見たラベルを付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback.sh select ...` を呼び、`select` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける。範囲外の候補はスクリプトが飛ばし、範囲内で採れる候補が無いときは、範囲外の候補を基準点に近い順に試して（距離が同じ候補はまとめ、その中でサブスクを先に採る）、範囲外でも選んで起動を続ける。
+子が利用上限で終了したとき、一覧が設定されていれば、PdM が同じ一覧から次の候補を1つ選んで同じ子を再起動する。利用上限とは、終了コードが 5 で、かつ stderr に `dispatch: usage limit` があるときだけである。終了コードが 5 でもその行が無ければ、子の失敗であり、再起動しない。検出、候補、選出は HOSTS.md の「利用上限」を見る。候補は一覧から失敗したモデルを除いたもので、最後は暗黙の inherit（親の継承）である。代替でも、価格で同程度と判定される候補のうちサブスクを先に採る。この判定は選出のスクリプトが行い、PdM は課金種別を自分で判定しない。強さの幅も代替に適用する。そのロールの `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` が `apply=yes` なら、PdM は一覧の各要素（`inherit` を含めてよい）に基準から見たラベルを付け、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback.sh select ...` を呼び、`select` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける。範囲外の候補はスクリプトが飛ばし、範囲内で採れる候補が無いときは、範囲外の候補を基準点に近い順に試して（距離が同じ候補はまとめ、その中でサブスクを先に採る）、範囲外でも選んで起動を続ける。「回帰の再 fix」の再起動だけは、その節の「利用上限」に従う。
 
 一覧が未設定なら何もしない。終了は通常の子の失敗として扱う。
 
@@ -678,6 +699,7 @@ review と fix の最大3周には数えない。
 - 前提不足で子を起動できないとき（exit 3、ワーカー定義が揃わない）に、このプロセスで代行すること。それは難易度判断ではない。
 - 選択肢付きの質問を、番号付き箇条書き以外の形（ホスト固有のダイアログや、番号の無い文章だけ）で聞くこと。候補が2つ以上あるのに、`次` の行や報告の中で `〜なら A、〜なら B` のように散文で並べること。依頼が無いときに、一覧に出していない依頼を PdM が選ぶこと（ユーザが自由記述で書いた依頼を受けることは含まない）。
 - 序盤ゲート（ユーザにしか分からない製品判断）を、自分でやるかどうかの判断で飛ばすこと。ループの起動条件（must-fix、retro、cleanup）を変えること。
+- 「回帰の再 fix」を1つのループで2回行うこと、`fix-record.sh refix` で記録する前に起動すること、または一覧の外か直前の `fix` より強いと判断できないモデルで行うこと。
 - 「ADR」の節の外で ADR を更新すること。
 - 分割案の確認なしにフェーズの ASK を作ること。1つのセッションで次のフェーズまで進めること。フェーズの ASK や再開したセッションを、さらに分割すること。残りのフェーズの ASK を消すこと、または `pr` でプッシュせずに終えること（「フェーズへの分割」）。
 - ADR との乖離をユーザへの報告で終えること。
@@ -701,7 +723,7 @@ review と fix の最大3周には数えない。
 ## ichy-mode
 - 依頼: <1行>
 - 結果: <各役割1行。must-fix 件数・残 open・question・regression の件数>
-- 実行: review → fix → review
+- 実行: review → fix → review <回帰の再 fix をしたときは → fix（回帰の再 fix）→ review と続ける>
 - モデル: <role>=<provider>/<model> <effort> / <role>=<provider>/<model> <effort>
 - レポート: /abs/path/to/report.md
 - 残: <なし / 項目>

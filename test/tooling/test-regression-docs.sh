@@ -21,6 +21,25 @@ expect_doc skills/ichy-mode/SKILL.md "が空で、かつ \`--regression\` も空
 expect_doc skills/ichy-mode/SKILL.md "regression で止まるとき" "ichy-mode keeps retro and cleanup off on a regression stop"
 expect_doc skills/ichy-mode/SKILL.md "そこで周を止める" "ichy-mode stops the cycle at the regression"
 
+# ichy-mode: 回帰の再 fix（1回だけ、直前の fix より強いモデル、記録はファイル）
+M=skills/ichy-mode/SKILL.md
+expect_doc $M "## 回帰の再 fix" "ichy-mode has the re-fix section"
+expect_doc $M "next=refix-regression" "ichy-mode acts on refix-regression"
+expect_doc $M "fix-record.sh refix --report" "ichy-mode records the re-fix before it starts"
+expect_doc $M "fix-record.sh fix --report" "ichy-mode records the model of each fix"
+expect_doc $M "fix-record.sh show --latest" "ichy-mode reads the last fix model from the file"
+expect_doc $M "PdM より強い要素も選んでよい" "the re-fix may pick a model above the PdM"
+expect_doc $M "一覧が未設定か読めないとき" "no list means no re-fix"
+expect_doc $M "\`今回の範囲\` は \`回帰の再 fix: " "ichy-mode names the regressions in the task"
+expect_doc $M "loop-next.sh --request resume" "a resume decides the re-fix from the files"
+expect_doc $M "または回帰の再 fix を行ってループに入ったあと" "a resume that ran the re-fix owns the loop"
+expect_doc $M "1つのループにつき1回である" "the re-fix is once per loop"
+expect_doc $M "--start <loop-next.sh に渡した --start>" "the record uses the start of the loop"
+expect_doc skills/ichy-fix/SKILL.md "\`回帰の再 fix: <ID>, ...\` があるときだけ" "ichy-fix fixes a regression only when the task names it"
+expect_doc skills/ichy-fix/SKILL.md "\`- 状態: regression\` を \`fixed\` に変えてよい" "ichy-fix may close a named regression"
+expect_doc skills/ichy-review/SKILL.md "前回レポートで回帰だった指摘" "ichy-review keeps a leftover regression a regression"
+expect_doc shared/hosts.md "回帰の再 fix との関係" "hosts.md covers the re-fix"
+
 # ichy-review: 分類と状態
 expect_doc skills/ichy-review/SKILL.md "回帰（fix 由来）" "ichy-review defines the fix-derived class"
 expect_doc skills/ichy-review/SKILL.md "新規（fix と無関係）" "ichy-review defines the new class"

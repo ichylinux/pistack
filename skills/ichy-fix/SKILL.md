@@ -18,7 +18,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    bash <skill-dir>/scripts/list-findings.sh          # 引数なしは <cwd>/.pistack/sessions の最新 *-REVIEW.md
    bash <skill-dir>/scripts/list-findings.sh <report.md> --all
    bash <skill-dir>/scripts/list-findings.sh <report.md> --must-fix # --open のうち重要度が low / info 以外
-   bash <skill-dir>/scripts/list-findings.sh <report.md> --regression # 状態 regression の指摘（fix 由来の回帰。数えない。直さない）
+   bash <skill-dir>/scripts/list-findings.sh <report.md> --regression # 状態 regression の指摘（fix 由来の回帰。数えない。直すのは回帰の再 fix だけ）
    bash <skill-dir>/scripts/list-findings.sh <report.md> --question   # 状態 question の指摘（--open にも --must-fix にも出ない）
    bash <skill-dir>/scripts/list-findings.sh <report.md> --strict   # 場所・問題・状態の欠落/空値を警告。状態値が open/fixed/wontfix/question/regression 以外も警告（exit は通常どおり）
    bash <skill-dir>/scripts/list-findings.sh .pistack --include-closed # superseded も選択対象に含める
@@ -28,7 +28,8 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    - 明示パスは名前検証せず読む（読み取り専用のため）。削除する `cleanup-reviews.sh` は明示パスにも新形式名を要求する。この非対称は意図的。
    - **exit 3** は異常ではなく「レポートに `### R-###` 指摘ブロックが0件」の正常系（未記入テンプレート含む）。このときは対応不要と返してよい。
    - 複数レポートがあり対象が曖昧なとき、`判断:` の行が無いなら、推測せず1問だけ確認する。判断があるときは質問しない。判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。タスクの入力レポートがあればそれを使う。無ければ、list-findings の既定で最新の REVIEW を対象にし、その選択を `現状維持` と対応ログに書く。
-   - `状態` が `fixed` / `wontfix` / `superseded` / `regression` の指摘は触らない。`regression` は fix 由来の回帰の印で、`--open` にも `--must-fix` にも出ない。見つけたら、対応ログに「regression が残っているため人の判断を待つ」と書き、レポートは `partial` のまま返す。直すのは人か、新しいレビューの後である。
+   - `状態` が `fixed` / `wontfix` / `superseded` / `regression` の指摘は触らない。`regression` は fix 由来の回帰の印で、`--open` にも `--must-fix` にも出ない。見つけたら、対応ログに「regression が残っているため人の判断を待つ」と書き、レポートは `partial` のまま返す。直すのは人か、新しいレビューの後である。例外は、次の「回帰の再 fix」だけである。
+   - **回帰の再 fix**: タスクの `今回の範囲` に `回帰の再 fix: <ID>, ...` があるときだけ、挙げられた ID の `状態: regression` の指摘を直す。挙げられていない regression は触らない。同じレポートの `open` の指摘も、通常の規則どおりこの1回でまとめて直す。直す前に、`前提` にある前回の REVIEW の対応ログを読み、前の fix が何を変えて壊したかを確かめる。前の fix が直した指摘を元に戻さない。直して検証まで通した regression は `fixed` にする。直せなかった regression は `wontfix` や `question` にせず `regression` のまま残し、理由を対応ログに書く。
 2. **現物と照合する**
    - レポートは作成時点のスナップショット。各指摘の `場所`（`path:line`）を読み直し、まだ成立しているか確認する。
    - 既に解消済みなら、修正せず `状態: fixed` にし、対応ログに「差分時点で解消済み」と根拠を書く。
@@ -47,7 +48,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
    - 実行できなかった検証は「未確認」と明記する。推測で `fixed` にしない。
 5. **レポートを更新する**
    - 書き換えてよいのは次の3つだけ。**指摘本文（タイトル・問題・根拠・修正案）は編集しない。**
-     - 各ブロックの `- 状態: open` を `fixed`、`wontfix`、`question` のいずれかに変える。判断があるときは question にしない。
+     - 各ブロックの `- 状態: open` を `fixed`、`wontfix`、`question` のいずれかに変える。判断があるときは question にしない。回帰の再 fix で挙げられた ID だけは、`- 状態: regression` を `fixed` に変えてよい。
      - `## 対応ログ` への追記（日付 / ID / 何をしたか / 検証コマンドと結果 / 触ったファイル）
      - フロントマターの `status`（`--sync-frontmatter` が同時に書く `severity` カウントを含む）
    - レポート全体の `status` は **ichy-review の定義に従う**（`open` / `ok` / `partial` / `fixed` / `superseded`）。残 open が 0 なら `fixed`、残れば `partial`、1件も動かせていなければ `open` のまま。regression が1件でもあれば `partial`。`superseded` は変更しない。手で決めず、各ブロックの `状態` を書き換えたあと `bash <skill-dir>/scripts/list-findings.sh <report.md> --sync-frontmatter` を実行して、この規則の `status` と `severity` カウントを書かせる。stdout の `open=` を要約の残 open 件数に使う。
@@ -72,7 +73,7 @@ review レポートを唯一の入力として、`状態: open` の指摘を実�
 | fixed | 修正し、検証まで通した |
 | wontfix | 対応しないと決めた（理由必須） |
 | question | 判断か情報が要る。`判断:` の行が無いときだけ使い、依頼者かレビュアーに返す |
-| regression | fix 由来の回帰（ichy-review が書く）。打ち切りの印。このスキルは状態を変えず、直さない |
+| regression | fix 由来の回帰（ichy-review が書く）。打ち切りの印。このスキルは状態を変えず、直さない。例外は、タスクが `回帰の再 fix:` で挙げた ID で、直したら `fixed` にする |
 
 ## 引き継ぎ
 

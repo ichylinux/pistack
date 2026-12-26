@@ -69,7 +69,8 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 
 判定は、原因が fix の差分にあるかで決める。「fix の後に見つかった」だけでは回帰にしない。迷うときは新規にし、根拠に fix の差分との関係を書く。
 
-- 回帰の指摘は `- 状態: regression` と書く。`regression` は ichy-fix が直さず、ichy-mode が周を止める印になる（数の対象外）。
+- 回帰の指摘は `- 状態: regression` と書く。`regression` は、通常の ichy-fix が直さず、ichy-mode が回帰の再 fix を1回試すか周を止める印になる（数の対象外）。
+- 前回レポートで回帰だった指摘（回帰の再 fix で `fixed` になったものを含む）がまだ成立するときも、回帰と分類し、`- 状態: regression` と `- 前回: R-###` を書く。再 fix の差分が新しく入れた欠陥も回帰である。
 - 新規の指摘は、通常どおり `- 状態: open` と書く。
 - 初回レビューは分類行を書かない。
 
@@ -128,7 +129,7 @@ claim は `<cwd>/.pistack/claims/<slug>.claim` にある。寿命は `heartbeat_
 ## 再レビューと引き継ぎ
 
 - 同じ題材を再レビューするときは `new-review-file.sh "<レビュータイトル>" --supersede-previous` で新しい番号のファイルを作る。旧ファイルの `status` を `superseded`、新ファイルの `supersedes` に旧ファイル名を書くのはスクリプトである。手で書き換えない。フラグを付けないとき、`new-review-file.sh` は `supersedes` を書かず、旧レポートの `status` も変えない。
-- 別エージェントはレポートを読んで対応する。指摘本文は書き換えず、`## 対応ログ` に追記し、該当指摘の `状態` を `open` → `fixed` / `wontfix` / `question` に更新する。`regression` は ichy-fix が状態を変えない。人が判断して新しいレビューを作るまで、そのまま残す。
+- 別エージェントはレポートを読んで対応する。指摘本文は書き換えず、`## 対応ログ` に追記し、該当指摘の `状態` を `open` → `fixed` / `wontfix` / `question` に更新する。`regression` は、ichy-mode が回帰の再 fix で ID を挙げたときだけ ichy-fix が `fixed` に変える。それ以外では、人が判断して新しいレビューを作るまで、そのまま残す。
 - 依頼が「前回のレビューの対応確認」なら、既存レポートを読み、各 `R-###` の状態を検証して新しいレポートに結果を書く。
 - セッション（同じタイトル）の REVIEW がすべて解決済みになったら `ichy-cleanup` で `<cwd>/.pistack/sessions/` を掃除する。REVIEW と SPEC がまとめて削除され、未解決の REVIEW が残るセッションと、`superseded` 以外の SPEC を含むセッション（SPEC のみで未レビューのもの、解決済み REVIEW より後に作られたもの）は削除対象にならない。SPEC がすべて `superseded` の SPEC のみセッションは削除対象になる。
 
