@@ -158,4 +158,30 @@ if check_autonomous_skill "$tmpd/no-reselect.md" "$MODE"; then
   fail "checker accepted SKILL.md missing 別のタスクを選び直す handling"
 fi
 
+# 案内している resolve のコマンドが、実際の request-menu.sh で動くこと
+check_resolve_command() { # <skill_md>
+  local cmd out ask="$tmpd/2026-01-01-alpha-001-ASK.md"
+  cmd="$(grep -o '`bash <ichy-mode-dir>/scripts/request-menu\.sh resolve [^`]*`' "$1")" || return 1
+  cmd="${cmd//\`/}"
+  : >"$tmpd/empty"
+  printf 'no open session\n' >"$tmpd/pick"
+  printf '2026-01-01\tAlpha\t%s\n' "$ask" >"$tmpd/asks"
+  bash "$ROOT/skills/ichy-mode/scripts/request-menu.sh" build --save "$tmpd/menu" \
+    --pick-out "$tmpd/pick" --asks-out "$tmpd/asks" --retro-out "$tmpd/empty" \
+    --retros-out "$tmpd/empty" --cleanup-out "$tmpd/empty" >/dev/null || return 1
+  cmd="${cmd//<ichy-mode-dir>/$ROOT/skills/ichy-mode}"
+  cmd="${cmd//<回答>/1}"
+  cmd="${cmd//<一覧ファイル>/$tmpd/menu}"
+  out="$(bash -c "$cmd" 2>/dev/null)" || return 1
+  [[ "$out" == $'kind=ask\tslug=alpha\tpath='"$ask" ]]
+}
+
+check_resolve_command "$SKILL" || fail "documented resolve command does not run"
+
+# 否定検査11: 存在しないオプションを案内するコピーは落ちる
+sed 's/resolve --answer "<回答>" --from <一覧ファイル>/resolve --menu "<一覧ファイル>" --choice <回答>/' "$SKILL" >"$tmpd/bad-option.md"
+if check_resolve_command "$tmpd/bad-option.md"; then
+  fail "checker accepted a resolve command with nonexistent options"
+fi
+
 echo "test-skill-doc: OK"

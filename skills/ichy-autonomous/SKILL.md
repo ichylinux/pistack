@@ -28,7 +28,7 @@ description: Internal skill started only by bin/ichy-durable, not a direct entry
 
 1. **複数の対象を1回で受ける**
    - 一覧から複数の番号（例: `1,3`）と、自由記述の新しい依頼を複数受け付ける。
-   - 番号は1つずつ `bash <ichy-mode-dir>/scripts/request-menu.sh resolve --menu "<一覧ファイル>" --choice <番号>` で解決する。
+   - 番号は1つずつ `bash <ichy-mode-dir>/scripts/request-menu.sh resolve --answer "<回答>" --from <一覧ファイル>` で解決する。
    - 選べるのは `ask` / `resume` / `session` の行と、自由記述の新しい依頼だけである。その他の種別（`retro` / `cleanup` / `adr` / `handoff` など）が選ばれたら、対象外であることを伝えて選び直してもらう。
 2. **全タスクのセッショントークを続けて完了させる**
    - 受けた順に全タスクのセッショントークを続けて行い、新規・`in-progress` のすべての ASK を `status: ready` にする（すでに SPEC / REVIEW がある再開セッションで、開いている ASK が無いものは除く）。
