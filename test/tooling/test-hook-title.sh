@@ -1238,4 +1238,114 @@ run_hook "$(claude t4 SessionEnd '"reason":"clear"')"
 run_hook '{"conversation_id":"c-two","cwd":"'"$DIR"'","hook_event_name":"sessionEnd"}'
 [[ ! -e "$TITLES/cursor-c-two" ]] || fail "slug: Cursor sessionEnd left its file"
 
+# --- 強制終了で残った段の記録 ---
+reset_out
+tty_id="$(node -e 'const s=require("fs").statSync(process.argv[1]);process.stdout.write(`${s.dev}-${s.ino}`)' "$OUT")"
+PUSH="${ESC}[22t"
+POP="${ESC}[23t"
+( exit 0 ) & dead=$!
+wait "$dead"
+( exit 0 ) & dead2=$!
+wait "$dead2"
+# stack_dir <name> : 記録を分けるための空の TMPDIR
+stack_dir() { export TMPDIR="$tmp/stack-$1"; mkdir -p "$TMPDIR"; reset_out; }
+record() { printf '%s' "$TMPDIR/pistack-title-stack-${2:-$tty_id}-$1"; } # <pid> [dev-ino]
+records() { find "$TMPDIR" -name 'pistack-title-stack-*' | wc -l | tr -d ' '; }
+start() { run_hook "$(claude "$1" SessionStart '"source":"startup"')"; }
+end() { run_hook "$(claude "$1" SessionEnd '"reason":"other"')"; }
+
+# AC-004: 正常終了は記録を残さない。記録は 0600
+stack_dir normal
+start n1
+[[ "$(records)" == 1 ]] || fail "AC-004: no record after SessionStart"
+[[ "$(find "$TMPDIR" -name 'pistack-title-stack-*' -perm 600 | wc -l | tr -d ' ')" == 1 ]] || fail "NFR-003: record mode"
+end n1
+[[ "$(records)" == 0 ]] || fail "AC-004: a record is left after SessionEnd"
+reset_out
+start n2
+expect_out "$PUSH" "AC-004: start after a normal end"
+
+# AC-006: 別の端末の記録
+stack_dir other
+printf '1\n' >"$(record "$dead" 1-1)"
+start o1
+expect_out "$PUSH" "AC-006: another terminal"
+[[ -f "$(record "$dead" 1-1)" ]] || fail "AC-006: record removed"
+
+# AC-007: 死んだ記録が2つ
+stack_dir two
+printf '1\n' >"$(record "$dead")"
+printf '\n' >"$(record "$dead2")"
+start t21
+expect_out "$POP$POP$PUSH" "AC-007: two dead records"
+[[ ! -e "$(record "$dead")" && ! -e "$(record "$dead2")" ]] || fail "AC-007: dead records left"
+
+# AC-008: PID の再利用は起動時刻で見分ける
+stack_dir reuse
+sleep 60 &
+live=$!
+printf '1\n' >"$(record "$live")"
+start r1
+expect_out "$POP$PUSH" "AC-008: reused pid"
+# 起動時刻が空なら PID だけで決める
+reset_out
+printf '\n' >"$(record "$live")"
+start r2
+expect_out "$PUSH" "AC-005: a live owner without a start time"
+[[ -f "$(record "$live")" ]] || fail "AC-005: live record removed"
+kill "$live" 2>/dev/null || true
+wait "$live" 2>/dev/null || true
+
+# AC-009: /clear をはさんでも記録は残らない
+stack_dir clear
+start c1
+run_hook "$(claude c1 SessionEnd '"reason":"clear"')"
+[[ "$(records)" == 1 ]] || fail "AC-009: SessionEnd(clear) removed the record"
+run_hook "$(claude c2 SessionStart '"source":"clear"')"
+run_hook "$(claude c2 SessionEnd '"reason":"prompt_input_exit"')"
+expect_out "$PUSH$POP" "AC-009: output"
+[[ "$(records)" == 0 ]] || fail "AC-009: record left"
+
+# AC-010: 記録を置けなくても今までどおり書く
+export TMPDIR="$tmp/no/such/tmp"
+reset_out
+start w1
+expect_out "$PUSH" "AC-010: start"
+reset_out
+end w1
+expect_out "$POP" "AC-010: end"
+
+# AC-011: symlink と他人のファイルは数えず、消さず、辿らない
+stack_dir link
+printf '1\n' >"$tmp/stack-target"
+ln -s "$tmp/stack-target" "$(record "$dead")"
+start l1
+expect_out "$PUSH" "AC-011: symlink"
+[[ -L "$(record "$dead")" && "$(cat "$tmp/stack-target")" == 1 ]] || fail "AC-011: symlink or target changed"
+if [[ "$(id -u)" == 0 ]]; then
+  printf '1\n' >"$(record "$dead2")"
+  chown 65534 "$(record "$dead2")"
+  reset_out
+  start l2
+  expect_out "$PUSH" "AC-011: a file of another user"
+  [[ -f "$(record "$dead2")" ]] || fail "AC-011: foreign file removed"
+fi
+
+# AC-012: 触らない条件では記録を読み書きしない
+stack_dir quiet
+printf '1\n' >"$(record "$dead")"
+PI_CODING_AGENT=true start q1
+CLAUDE_CODE_ENTRYPOINT=sdk-cli start q2
+run_hook "$(claude q3 SessionStart '"source":"clear"')"
+run_hook "$(claude q3 SessionStart '"source":"compact"')"
+run_hook "$(claude q3 SessionEnd '"reason":"clear"')"
+expect_out "" "AC-012: no output"
+[[ "$(records)" == 1 && -f "$(record "$dead")" ]] || fail "AC-012: records changed"
+
+# AC-013: tmux では POP と PUSH をそれぞれ包む
+stack_dir tmux
+printf '1\n' >"$(record "$dead")"
+TMUX=/tmp/tmux-0/default,1,0 start m1
+expect_out "$POP${ESC}Ptmux;${ESC}$POP${ESC}\\$PUSH${ESC}Ptmux;${ESC}$PUSH${ESC}\\" "AC-013: tmux"
+
 echo "test-hook-title: OK"

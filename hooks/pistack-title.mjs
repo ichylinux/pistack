@@ -28,6 +28,9 @@
  * 祖先プロセスが持つ自分の端末デバイスへ書く。stdout には何も書かない（Claude は
  * SessionStart と UserPromptSubmit の stdout を会話の文脈に入れる）。どの失敗でも exit 0。
  *
+ * SessionStart は CSI 22 t で今のタイトルを積み、SessionEnd は CSI 23 t で戻す。積んだ段は端末とホストのプロセスごとに
+ * 記録する。強制終了で戻せなかった段は、同じ端末の次の起動（hook か pi の拡張）が CSI 23 t で戻してから積む。
+ *
  * 既知の制約:
  *   - Claude Code は自分でもタイトルを書く。hook はイベントのたびに書き直して上書きし返すが、
  *     次の hook までの間は Claude Code のタイトルが見えることがある。
@@ -60,7 +63,7 @@
  *   - Claude Code の非対話の起動（`claude -p` と Agent SDK。`CLAUDE_CODE_ENTRYPOINT` が `sdk-` で始まり、
  *     `CLAUDE_CODE_SESSION_ATTENDED` が `1` でない）でも
  *     何もしない。対話のセッションの中から起動されると、祖先の探索で親の端末に届く。強制終了で pop が
- *     漏れると親のタイトルが積まれたまま残り、親の終了時の pop が起動前のタイトルに戻らない。
+ *     漏れると親のタイトルが積まれたまま残り、親の終了時の pop が起動前のタイトルに戻らない（親が生きている間は記録でも戻せない）。
  *   - slug は、claim の取得の次に来る親の hook で出る。`session-claim.sh` がホストのセッションを1つに
  *     決められないとき（ID が無い、複数のホストの ID がある）は、`CC - <dir>` のままになる。
  *     サブエージェントの中の hook（`agent_id` がある）は slug を読まない。
@@ -815,6 +818,169 @@ function writeTerminal(chunks) {
   }
 }
 
+// --- 積んだ段の記録。hook と pi の拡張で同じ内容に保つ ---
+// `<tmp>/pistack-title-stack-<dev>-<ino>-<pid>` が、端末に積んだまま戻していない1段を表す。<dev> と <ino> は端末、
+// <pid> はホストのプロセスで、中身はその起動時刻（取れなければ空行）。持ち主が死んだ記録は、次の起動が段を戻してから消す。
+
+function stackRecordPath(terminal, pid) {
+  let tmp = process.env.TMPDIR ?? "";
+  while (tmp.endsWith("/")) tmp = tmp.slice(0, -1);
+  return path.join(tmp || "/tmp", `pistack-title-stack-${terminal.dev}-${terminal.ino}-${pid}`);
+}
+
+/** `/proc/<pid>/stat` の状態と起動時刻（22番目の値）。`comm` に空白や `)` が入るので、最後の `)` の後ろを数える。 */
+function procStat(pid) {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return { state: rest[0] ?? "", start: rest[19] ?? "" };
+  } catch {
+    return null;
+  }
+}
+
+/** プロセスの起動時刻。取れなければ空文字。 */
+function startTime(pid) {
+  if (fs.existsSync("/proc/self/stat")) return procStat(pid)?.start ?? "";
+  try {
+    const env = { ...process.env, LC_ALL: "C", TZ: "UTC" };
+    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env, timeout: 500, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+}
+
+/** 記録の持ち主が生きているか。PID の再利用は起動時刻の違いで見分ける。 */
+function ownerAlive(pid, recorded) {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    // EPERM も、自分のホストではないので死んだものとする
+    return false;
+  }
+  if (procStat(pid)?.state === "Z") return false;
+  if (!recorded) return true;
+  const current = startTime(pid);
+  return !current || current === recorded;
+}
+
+/** 自分が所有する通常ファイルか。symlink は辿らない。無ければ投げる。 */
+function isOwnRecord(file) {
+  const stat = fs.lstatSync(file);
+  return stat.isFile() && (typeof process.getuid !== "function" || stat.uid === process.getuid());
+}
+
+/**
+ * 同じ端末の、持ち主の死んだ記録を消し、自分の記録を作る。`dead` は消せた数（同時に起動しても二重に数えない）。
+ * 記録を作れなければ `record` は null。
+ */
+function takeStackRecord(terminal, pid) {
+  const record = stackRecordPath(terminal, pid);
+  const dir = path.dirname(record);
+  const prefix = path.basename(record).slice(0, -String(pid).length);
+  let dead = 0;
+  let names = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    // 読めなければ数えない
+  }
+  for (const name of names) {
+    const owner = name.startsWith(prefix) ? name.slice(prefix.length) : "";
+    if (!/^\d+$/.test(owner)) continue;
+    const file = path.join(dir, name);
+    try {
+      if (!isOwnRecord(file)) continue;
+      if (ownerAlive(Number(owner), fs.readFileSync(file, "utf8").split("\n", 1)[0].trim())) continue;
+      fs.unlinkSync(file);
+      dead += 1;
+    } catch {
+      // 読めない記録と、ほかの起動が先に消した記録は数えない
+    }
+  }
+  try {
+    if (fs.lstatSync(record, { throwIfNoEntry: false })) {
+      // symlink と他人のファイルは消さず、記録を作らない
+      if (!isOwnRecord(record)) return { dead, record: null };
+      fs.unlinkSync(record);
+    }
+    fs.writeFileSync(record, `${startTime(pid)}\n`, { flag: "wx", mode: 0o600 });
+    return { dead, record };
+  } catch {
+    return { dead, record: null };
+  }
+}
+
+function removeStackRecord(file) {
+  try {
+    if (isOwnRecord(file)) fs.unlinkSync(file);
+  } catch {
+    // 無ければそれでよい
+  }
+}
+
+// 持ち主にしないシェル。hook と `sh -c` はすぐ終わる。claim.sh の claim_agent_pid と同じ一覧
+const OWNER_SHELLS = new Set(["bash", "sh", "dash", "ash", "ksh", "zsh", "busybox"]);
+
+/** 祖先のうち、シェルでない最初のプロセス。特定できなければ null。 */
+function hostProcess() {
+  const hasProc = fs.existsSync("/proc/self/stat");
+  const table = new Map();
+  if (!hasProc) {
+    try {
+      for (const line of String(systemDeps().ps(["-A", "-o", "pid=,ppid=,comm="])).split("\n")) {
+        const row = /^\s*(\d+)\s+(\d+)\s+(.+?)\s*$/.exec(line);
+        if (row) table.set(Number(row[1]), { ppid: Number(row[2]), comm: row[3] });
+      }
+    } catch {
+      return null;
+    }
+  }
+  let pid = process.ppid;
+  for (let depth = 0; depth < ANCESTOR_DEPTH && pid > 1; depth += 1) {
+    let comm = "";
+    let next = null;
+    if (hasProc) {
+      try {
+        comm = fs.readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+      } catch {
+        return null;
+      }
+      next = procParent(pid, systemDeps());
+    } else {
+      const row = table.get(pid);
+      comm = row?.comm ?? "";
+      next = row?.ppid ?? null;
+    }
+    if (!comm) return null;
+    if (!OWNER_SHELLS.has(path.basename(comm).replace(/^-/, ""))) return pid;
+    pid = next;
+  }
+  return null;
+}
+
+/** 記録の鍵の端末の stat。`/dev/tty` は端末ごとの値にならないので使わない。 */
+function stackTerminal() {
+  const override = process.env.PISTACK_TITLE_TTY;
+  const candidates = override ? [override] : ancestorTerminals(systemDeps());
+  for (const candidate of candidates) {
+    try {
+      const stat = fs.statSync(candidate);
+      if (override || isOwnTerminal(stat, ownUid())) return stat;
+    } catch {
+      // 消えた端末は飛ばす
+    }
+  }
+  return null;
+}
+
+/** 端末とホストのプロセス。どちらかを特定できなければ null。 */
+function stackOwner() {
+  const terminal = stackTerminal();
+  const pid = terminal ? hostProcess() : null;
+  return pid ? { terminal, pid } : null;
+}
+
 function toolUseKey(input) {
   for (const field of ["tool_use_id", "tool_call_id"]) {
     if (typeof input[field] === "string" && input[field]) return input[field];
@@ -929,6 +1095,7 @@ function update(input, host, event, file, skillsDir, skills) {
   const cwd = workDir(input);
   const chunks = [];
   let writeTitle = true;
+  let popped = false;
 
   if (!WAIT_EVENTS.has(event)) {
     if (typeof input.model === "string" && sanitize(input.model)) state.model = sanitize(input.model);
@@ -941,7 +1108,12 @@ function update(input, host, event, file, skillsDir, skills) {
   switch (event) {
     case "SessionStart": {
       const source = typeof input.source === "string" ? input.source : "";
-      if (source !== "clear" && source !== "compact") chunks.push(TITLE_STACK_PUSH);
+      if (source !== "clear" && source !== "compact") {
+        const owner = stackOwner();
+        const dead = owner ? takeStackRecord(owner.terminal, owner.pid).dead : 0;
+        for (let i = 0; i < dead; i += 1) chunks.push(TITLE_STACK_POP);
+        chunks.push(TITLE_STACK_PUSH);
+      }
       // 自律走行の途中の圧縮では、親がそのまま動き続ける
       if (source !== "compact") state.autonomous = false;
       if (!state.autonomous) state.running = false;
@@ -1110,7 +1282,10 @@ function update(input, host, event, file, skillsDir, skills) {
     case "SessionEnd": {
       writeTitle = false;
       const reason = typeof input.reason === "string" ? input.reason : "";
-      if (reason !== "clear") chunks.push(TITLE_STACK_POP);
+      if (reason !== "clear") {
+        chunks.push(TITLE_STACK_POP);
+        popped = true;
+      }
       break;
     }
     default:
@@ -1133,6 +1308,11 @@ function update(input, host, event, file, skillsDir, skills) {
     writeState(file, state);
   }
   writeTerminal(chunks);
+  // 先に消すと、書く前に打ち切られたときに記録の無い1段が残る
+  if (popped) {
+    const owner = stackOwner();
+    if (owner) removeStackRecord(stackRecordPath(owner.terminal, owner.pid));
+  }
 }
 
 function main() {

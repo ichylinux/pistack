@@ -63,6 +63,8 @@
  *     pi 起動前のタイトルに戻る。対応しない端末はシーケンスを無視するので、既定タイトルが残る。
  *     `/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと
  *     UI が無いときはシーケンスを書かない。
+ *   - 積んだ段は端末と pi のプロセスごとに記録する。強制終了で戻せなかった段は、その場では戻らないが、
+ *     同じ端末の次の起動（pi の拡張か hook）が CSI 23 t で戻してから積む。
  *   - ichy-mode が起動する子 pi は `--mode text`（UI なし）なのでタイトルを触らない。
  *     親は、状態ファイルがある間だけ子のスキル名とモデルを `▶` 付きで出し、ファイルが消えたら
  *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
@@ -79,6 +81,7 @@
  */
 // default のプロパティで呼ぶ。名前付き import も `import * as` も、
 // node:test の mock.method が差し替えた関数を見ない。
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -95,7 +98,7 @@ const TITLE_STACK_POP = "\x1b[23t";
  */
 const TITLE_STACK_KEY = Symbol.for("pistack.terminalTitleStack");
 
-type TitleStackState = { pushed: boolean; popped: boolean };
+type TitleStackState = { pushed: boolean; popped: boolean; record?: string };
 
 function titleStackState(): TitleStackState {
   const bag = globalThis as unknown as Record<symbol, TitleStackState | undefined>;
@@ -110,10 +113,127 @@ function terminalCanTakeTitleStack(ctx: ExtensionContext): boolean {
   return ctx.hasUI && process.stdout.isTTY === true;
 }
 
+// --- 積んだ段の記録。hook と pi の拡張で同じ内容に保つ ---
+// `<tmp>/pistack-title-stack-<dev>-<ino>-<pid>` が、端末に積んだまま戻していない1段を表す。<dev> と <ino> は端末、
+// <pid> はホストのプロセスで、中身はその起動時刻（取れなければ空行）。持ち主が死んだ記録は、次の起動が段を戻してから消す。
+
+function stackRecordPath(terminal: { dev: number; ino: number }, pid: number): string {
+  let tmp = process.env.TMPDIR ?? "";
+  while (tmp.endsWith("/")) tmp = tmp.slice(0, -1);
+  return path.join(tmp || "/tmp", `pistack-title-stack-${terminal.dev}-${terminal.ino}-${pid}`);
+}
+
+/** `/proc/<pid>/stat` の状態と起動時刻（22番目の値）。`comm` に空白や `)` が入るので、最後の `)` の後ろを数える。 */
+function procStat(pid: number): { state: string; start: string } | null {
+  try {
+    const stat = fs.readFileSync(`/proc/${pid}/stat`, "utf8");
+    const rest = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return { state: rest[0] ?? "", start: rest[19] ?? "" };
+  } catch {
+    return null;
+  }
+}
+
+/** プロセスの起動時刻。取れなければ空文字。 */
+function startTime(pid: number): string {
+  if (fs.existsSync("/proc/self/stat")) return procStat(pid)?.start ?? "";
+  try {
+    const env = { ...process.env, LC_ALL: "C", TZ: "UTC" };
+    return execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env, timeout: 500, stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return "";
+  }
+}
+
+/** 記録の持ち主が生きているか。PID の再利用は起動時刻の違いで見分ける。 */
+function ownerAlive(pid: number, recorded: string): boolean {
+  try {
+    process.kill(pid, 0);
+  } catch {
+    // EPERM も、自分のホストではないので死んだものとする
+    return false;
+  }
+  if (procStat(pid)?.state === "Z") return false;
+  if (!recorded) return true;
+  const current = startTime(pid);
+  return !current || current === recorded;
+}
+
+/** 自分が所有する通常ファイルか。symlink は辿らない。無ければ投げる。 */
+function isOwnRecord(file: string): boolean {
+  const stat = fs.lstatSync(file);
+  return stat.isFile() && (typeof process.getuid !== "function" || stat.uid === process.getuid());
+}
+
+/**
+ * 同じ端末の、持ち主の死んだ記録を消し、自分の記録を作る。`dead` は消せた数（同時に起動しても二重に数えない）。
+ * 記録を作れなければ `record` は null。
+ */
+function takeStackRecord(terminal: { dev: number; ino: number }, pid: number): { dead: number; record: string | null } {
+  const record = stackRecordPath(terminal, pid);
+  const dir = path.dirname(record);
+  const prefix = path.basename(record).slice(0, -String(pid).length);
+  let dead = 0;
+  let names: string[] = [];
+  try {
+    names = fs.readdirSync(dir);
+  } catch {
+    // 読めなければ数えない
+  }
+  for (const name of names) {
+    const owner = name.startsWith(prefix) ? name.slice(prefix.length) : "";
+    if (!/^\d+$/.test(owner)) continue;
+    const file = path.join(dir, name);
+    try {
+      if (!isOwnRecord(file)) continue;
+      if (ownerAlive(Number(owner), fs.readFileSync(file, "utf8").split("\n", 1)[0].trim())) continue;
+      fs.unlinkSync(file);
+      dead += 1;
+    } catch {
+      // 読めない記録と、ほかの起動が先に消した記録は数えない
+    }
+  }
+  try {
+    if (fs.lstatSync(record, { throwIfNoEntry: false })) {
+      // symlink と他人のファイルは消さず、記録を作らない
+      if (!isOwnRecord(record)) return { dead, record: null };
+      fs.unlinkSync(record);
+    }
+    fs.writeFileSync(record, `${startTime(pid)}\n`, { flag: "wx", mode: 0o600 });
+    return { dead, record };
+  } catch {
+    return { dead, record: null };
+  }
+}
+
+function removeStackRecord(file: string): void {
+  try {
+    if (isOwnRecord(file)) fs.unlinkSync(file);
+  } catch {
+    // 無ければそれでよい
+  }
+}
+
+/** 記録の鍵の端末。標準出力が文字デバイスのときだけ。 */
+function stackTerminal(): { dev: number; ino: number } | null {
+  try {
+    const stat = fs.fstatSync(1);
+    return stat.isCharacterDevice() ? stat : null;
+  } catch {
+    return null;
+  }
+}
+
 function pushTitleOnce(ctx: ExtensionContext): void {
   const state = titleStackState();
   if (state.pushed || !terminalCanTakeTitleStack(ctx)) return;
   state.pushed = true;
+  const terminal = stackTerminal();
+  if (terminal) {
+    const taken = takeStackRecord(terminal, process.pid);
+    if (taken.record) state.record = taken.record;
+    for (let i = 0; i < taken.dead; i += 1) process.stdout.write(TITLE_STACK_POP);
+  }
   process.stdout.write(TITLE_STACK_PUSH);
 }
 
@@ -127,7 +247,10 @@ function popTitleAtExit(ctx: ExtensionContext): void {
   if (!state.pushed || state.popped || !terminalCanTakeTitleStack(ctx)) return;
   state.popped = true;
   process.once("exit", () => {
-    if (process.stdout.isTTY === true) process.stdout.write(TITLE_STACK_POP);
+    if (process.stdout.isTTY !== true) return;
+    process.stdout.write(TITLE_STACK_POP);
+    // 書いたあとで消す。先に消すと、打ち切られたときに記録の無い1段が残る
+    if (state.record) removeStackRecord(state.record);
   });
 }
 

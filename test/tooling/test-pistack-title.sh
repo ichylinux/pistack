@@ -1970,9 +1970,11 @@ JS
 mkdir "$tmp/harness-tmp"
 
 run_harness() { # <node-args...>
-  local status=0
+  local status=0 dir
+  # 端末で実行すると拡張が記録を残すので、前の harness の分を数えないように毎回分ける
+  dir="$(mktemp -d "$tmp/harness-tmp/run.XXXXXX")"
   set +e
-  TMPDIR="$tmp/harness-tmp" node "$@" "$tmp/harness.mjs" "$EXT" "$ROOT"
+  TMPDIR="$dir" node "$@" "$tmp/harness.mjs" "$EXT" "$ROOT"
   status=$?
   set -e
   if [[ "$status" -eq 0 ]]; then
