@@ -23,6 +23,15 @@ fail() {
 resolved="$(cd "$(dirname "$LINK")/$(dirname "$(readlink "$LINK")")" && pwd -P)/$(basename "$(readlink "$LINK")")"
 [[ "$resolved" == "$DOC" ]] || fail "HOSTS.md resolves to $resolved, expected $DOC"
 
+TRIGGERS=(
+  '夜間実行'
+  '夜間キュー'
+  'まとめてキューに入れて'
+  '寝ている間に進める準備'
+  '複数タスクの仕込み'
+  'ichy-durable の準備'
+)
+
 FORBIDDEN='(\bpi\b|\bcursor\b|\bclaude\b|\bCursor\b|\bClaude\b|\bTask\b|dispatch\.sh|cursor_model|claude_model|/skill:|(^|[[:space:]`])/ichy-[a-z]|run_in_background|subagent_type|ICHY_MODE_CURSOR_MODEL|ICHY_MODE_CLAUDE_MODEL|--cursor-model|--claude-model|--host|\[cursor\]|\[claude\]|ICHY_SETUP_HOST|PI_CODING_AGENT|PI_SESSION_ID|PI_MODEL|CLAUDECODE|TERM_PROGRAM|CURSOR_TRACE_ID|CURSOR_AGENT|CURSOR_SESSION_ID)'
 
 check_autonomous_skill() { # <skill_md> <mode_md>
@@ -47,6 +56,17 @@ check_autonomous_skill() { # <skill_md> <mode_md>
   if grep -E '(^|[^A-Za-z])[QR]-[0-9]{3}' "$skill_file" >/dev/null; then
     return 1
   fi
+
+  # description: チャットのトリガー語を含まず、直接の入口ではないと書く
+  local desc trig
+  desc="$(grep -m1 '^description:' "$skill_file")" || return 1
+  for trig in "${TRIGGERS[@]}"; do
+    if grep -qF -- "$trig" <<<"$desc"; then
+      return 1
+    fi
+  done
+  grep -qF 'not a direct entry point' <<<"$desc" || return 1
+  grep -qF '直接実行の入口ではない' "$skill_file" || return 1
 
   # 参照している `## <節名>` がすべて ichy-mode/SKILL.md に実在すること
   local refs ref count=0
@@ -108,6 +128,26 @@ cp "$SKILL" "$tmpd/with-host-token.md"
 printf '\n起動には dispatch.sh を使う。\n' >>"$tmpd/with-host-token.md"
 if check_autonomous_skill "$tmpd/with-host-token.md" "$MODE"; then
   fail "checker accepted SKILL.md containing host-specific token"
+fi
+
+# 否定検査7: description にチャットのトリガー語を戻したコピーは、6語のどれでも落ちる
+for trig in "${TRIGGERS[@]}"; do
+  sed "/^description:/s/\$/ $trig/" "$SKILL" >"$tmpd/with-trigger.md"
+  if check_autonomous_skill "$tmpd/with-trigger.md" "$MODE"; then
+    fail "checker accepted description containing trigger: $trig"
+  fi
+done
+
+# 否定検査8: description から not a direct entry point を消したコピーは落ちる
+sed '/^description:/s/not a direct entry point/internal skill/' "$SKILL" >"$tmpd/no-entry-note.md"
+if check_autonomous_skill "$tmpd/no-entry-note.md" "$MODE"; then
+  fail "checker accepted description missing not a direct entry point"
+fi
+
+# 否定検査9: 本文から 直接実行の入口ではない を消したコピーは落ちる
+sed 's/直接実行の入口ではない/入口ではない/g' "$SKILL" >"$tmpd/no-body-note.md"
+if check_autonomous_skill "$tmpd/no-body-note.md" "$MODE"; then
+  fail "checker accepted SKILL.md missing 直接実行の入口ではない"
 fi
 
 echo "test-skill-doc: OK"

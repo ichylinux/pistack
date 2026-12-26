@@ -93,7 +93,7 @@ export HOME="$tmp/home"
 mkdir -p "$HOME"
 
 "$ROOT/scripts/link.sh" >/dev/null
-[[ -L "$CLAUDE_SKILLS_DIR/ichy-autonomous" ]] || fail "claude skill ichy-autonomous is not linked"
+[[ ! -e "$CLAUDE_SKILLS_DIR/ichy-autonomous" && ! -L "$CLAUDE_SKILLS_DIR/ichy-autonomous" ]] || fail "claude skill ichy-autonomous must not be linked (internal skill)"
 [[ -L "$CLAUDE_SKILLS_DIR/ichy-mode" ]] || fail "claude skill ichy-mode is not linked"
 [[ -L "$CLAUDE_AGENTS_DIR/ichy-execute.md" ]] || fail "claude agent ichy-execute.md is not linked"
 for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do

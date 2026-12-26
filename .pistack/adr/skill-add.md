@@ -90,10 +90,21 @@ slug: "skill-add"
 ## ADR-008 直接の入口は ichy-mode、ichy-setup、ichy-autonomous の3つにし、入口だけをリンクする
 
 - id: ADR-008
-- status: accepted
+- status: superseded
+- superseded-by: ADR-009
 - source: ichy-modeを唯一の入口にする D-001 ichy-modeを唯一の入口にする D-002 ichy-modeを唯一の入口にする D-003 フェーズ1-ichy-durable最小構成 D-006
 - 背景: 内部スキルの description と README に直接起動のトリガーが残り、`ichy-mode` 以外の入口を選べた。ADR-003 はリンクする入口を2つとしていたが、夜間実行の queue を作る `ichy-autonomous` が加わった。
 - 決定: 依頼の入口は `ichy-mode`、設定の入口は `ichy-setup`、夜間実行の準備の入口は `ichy-autonomous` とし、この3つだけを3ホストのスキルディレクトリへリンクする。ほかは内部スキルとし、description に起動のトリガーを書かず、直接の入口ではないと書く。外したトリガー語は `ichy-mode` の description に集約する。入口の方針は各 SKILL.md と README に書き、`shared/hosts.md` には書かない。
 - 理由: トリガーが残ると別の入口が選ばれる。語がどの description にも無いと、従来の言い方の依頼でスキルが選ばれない。`shared/hosts.md` はホスト差分の正本であり、入口の方針はホストに依存しない。`ichy-autonomous` の配布先を3ホストとすることはユーザが選んだ。
 - 影響: `ichy-ask` は単独の質問を受け付けない。`ichy-ask` の4語と「指摘を全部片付けて」は、廃止した語なので `ichy-mode` に戻さない。`test/tooling/test-entry-points.sh` が語と入口を検査する。内部スキルは、親が渡す SKILL.md の絶対パスで読む。
+
+## ADR-009 配布する入口スキルを ichy-mode と ichy-setup の2つにし、ichy-autonomous は ichy-durable が --skill で読み込む内部スキルにする
+
+- id: ADR-009
+- status: accepted
+- source: ichy-autonomous-を内部スキルにする D-002
+- 背景: `ichy-autonomous` は3ホストのユーザースキルディレクトリへ配布する直接の入口だったが、ユーザが直接呼ぶ場面は無かった。queue が無いとき、`ichy-durable` は `pi "/skill:ichy-autonomous"` を起動していた。
+- 決定: `scripts/link.sh` の配布対象を `ichy-mode` と `ichy-setup` だけにする。対話起動は `pi --skill <repo>/skills/ichy-autonomous "/skill:ichy-autonomous"` にする。
+- 理由: ユーザが直接呼ぶ場面が無い。起動は、タスク実行のループが `ichy-mode` を `--skill` で読むのと同じ形にできる。
+- 影響: 旧版の symlink は、既存の掃除の仕組みにより `scripts/link.sh` の通常実行か `--unlink` で外れる。`skills/ichy-autonomous/scripts/` のパス、queue・待機・退避のロジックは変えていない。
 

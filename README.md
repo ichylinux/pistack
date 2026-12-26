@@ -60,11 +60,11 @@ pistack/
 ```
 
 - コマンド: `~/.local/bin/<name>`（`PISTACK_BIN_DIR` で変更可）へ `bin/ichy-durable` をリンクする
-- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）。配布リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけである。内部スキル7つ（`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストともリンクされず、スラッシュ候補に出ない。旧版が作った古い内部スキルのリンクは `./scripts/link.sh`（または `./scripts/link.sh --unlink`）で外れる。子はリポジトリの `skills/<name>/SKILL.md` を絶対パスで読む
+- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）。配布リンクされるのは `ichy-mode`、`ichy-setup` の2つだけである。内部スキル8つ（`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストともリンクされず、スラッシュ候補に出ない。旧版が作った古い内部スキルのリンクは `./scripts/link.sh`（または `./scripts/link.sh --unlink`）で外れる。子はリポジトリの `skills/<name>/SKILL.md` を絶対パスで読む
 - 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
-- Cursor スキル: `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR` で変更可）。リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、内部スキルは配布されない
+- Cursor スキル: `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR` で変更可）。リンクされるのは `ichy-mode`、`ichy-setup` の2つだけで、内部スキルは配布されない
 - Cursor エージェント: `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
-- Claude Code スキル: `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR` で変更可）→ `/skill-<name>` として解決される。リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、内部スキルは配布されない
+- Claude Code スキル: `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR` で変更可）→ `/skill-<name>` として解決される。リンクされるのは `ichy-mode`、`ichy-setup` の2つだけで、内部スキルは配布されない
 - Claude Code エージェント: `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
 - タイトルの hook（Claude Code）: `~/.claude/hooks/pistack-title.mjs`（`CLAUDE_HOOKS_DIR` で変更可）へリンクし、`~/.claude/settings.json`（`CLAUDE_SETTINGS_FILE` で変更可）の `hooks` に登録する
 - タイトルの hook（Cursor）: `~/.cursor/hooks/pistack-title.mjs`（`CURSOR_HOOKS_DIR` で変更可）へリンクし、`~/.cursor/hooks.json`（`CURSOR_HOOKS_FILE` で変更可）に登録する
@@ -184,11 +184,9 @@ Claude Code 向けの補足:
 
 ## スキル一覧
 
-手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、直接呼べるスキルだけを載せ、何をするかだけを書く。直接の入口は `ichy-autonomous`、`ichy-mode`、`ichy-setup` である。内部スキルは `ichy-mode` が使うもので、直接は呼ばない。ユーザースキルディレクトリへ配布リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、内部スキル7つは3ホストともリンクされずスラッシュ候補に出ない。古いリンクは `./scripts/link.sh`（または `--unlink`）で外れる。
+手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、直接呼べるスキルだけを載せ、何をするかだけを書く。直接の入口は `ichy-mode` と `ichy-setup` である。内部スキルは `ichy-mode` が使うもので、直接は呼ばない。ユーザースキルディレクトリへ配布リンクされるのは `ichy-mode` と `ichy-setup` の2つだけで、内部スキル8つ（`ichy-autonomous` を含む）は3ホストともリンクされずスラッシュ候補に出ない。古いリンクは `./scripts/link.sh`（または `--unlink`）で外れる。
 
-### ichy-autonomous
-
-複数の依頼や未完了タスクの序盤ゲートを対話で先に済ませ、`.pistack/runs/<id>/queue` を作って終わる。子も実装も起動せず、取得した claim をすべて解放する。作った queue は `ichy-durable` がタスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら無人で進める（`ichy-durable` を queue なしで端末から起動すると、先にこの対話が開く）。Pi は `/skill:ichy-autonomous`、Cursor は `/ichy-autonomous`、Claude Code は `/skill-ichy-autonomous`。
+夜間実行の queue（`.pistack/runs/<id>/queue`）は内部スキル `ichy-autonomous` が作る。チャットからは起動しない。端末で `ichy-durable` を実行すると（queue が無ければ）先にこの対話が開く。対話では複数の依頼や未完了タスクの序盤ゲートを済ませ、queue を作って終わる。子も実装も起動せず、取得した claim をすべて解放する。作った queue は `ichy-durable` がタスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら無人で進める。
 
 `ichy-durable` の運用オプション（全体は `ichy-durable --help`）:
 

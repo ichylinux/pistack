@@ -3,6 +3,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# ichy-durable は pwd -P で解決したパスを --skill に渡すので、期待値も物理パスにする（symlink 経由の実行でも一致させる）
+ROOT_P="$(cd -P "$ROOT" && pwd -P)"
 DURABLE="$ROOT/bin/ichy-durable"
 RQ="$ROOT/skills/ichy-autonomous/scripts/run-queue.sh"
 NEW_ASK="$ROOT/skills/ichy-ask/scripts/new-ask-file.sh"
@@ -194,13 +196,15 @@ tty_cancel_log="$tmpd/tty-cancel.log"
 tty_cancel_pi="$tmpd/tty-cancel-pi.sh"
 cat >"$tty_cancel_pi" <<EOF
 #!/usr/bin/env bash
-printf 'arg=%s run_id=%s\n' "\${1:-}" "\${ICHY_DURABLE_RUN_ID:-}" >>"$tty_cancel_log"
+printf 'arg=%s run_id=%s args=%s\n' "\${@: -1}" "\${ICHY_DURABLE_RUN_ID:-}" "\$*" >>"$tty_cancel_log"
 exit 0
 EOF
 chmod +x "$tty_cancel_pi"
 
 run_in_pty 0 "$proj_tty_cancel" "$tty_cancel_pi" "$tmpd/tty-cancel.err" || fail "AC-003: interactive cancel failed"
 grep -qF 'arg=/skill:ichy-autonomous' "$tty_cancel_log" || fail "AC-003: interactive pi did not receive /skill:ichy-autonomous"
+grep -qF "args=--skill $ROOT_P/skills/ichy-autonomous /skill:ichy-autonomous" "$tty_cancel_log" ||
+  fail "AC-004: interactive pi was not started with --skill <repo>/skills/ichy-autonomous"
 grep -qF 'queue が作られなかった' "$tmpd/tty-cancel.err" || fail "AC-003: missing no-queue message"
 
 # 統合テスト(pty): 対話の偽 pi が queue を作れば同じプロセスでループに入って完走し exit 0
@@ -211,7 +215,7 @@ tty_run_pi="$tmpd/tty-run-pi.sh"
 cat >"$tty_run_pi" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "\${1:-}" == "/skill:ichy-autonomous" ]]; then
+if [[ "\${@: -1}" == "/skill:ichy-autonomous" ]]; then
   printf 'interactive:%s\n' "\${ICHY_DURABLE_RUN_ID}" >>"$tty_run_log"
   ask="\$(ASK_DIR='' bash "$NEW_ASK" "対話から作ったタスク")"
   sed -i.bak 's/^status: in-progress$/status: ready/' "\$ask" && rm -f "\$ask.bak"
@@ -242,7 +246,7 @@ tty_dl_pi="$tmpd/tty-dl-pi.sh"
 cat >"$tty_dl_pi" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-if [[ "\${1:-}" == "/skill:ichy-autonomous" ]]; then
+if [[ "\${@: -1}" == "/skill:ichy-autonomous" ]]; then
   printf 'interactive:%s\n' "\${ICHY_DURABLE_RUN_ID}" >>"$tty_dl_log"
   ask="\$(ASK_DIR='' bash "$NEW_ASK" "対話中デッドライン超過タスク")"
   sed -i.bak 's/^status: in-progress$/status: ready/' "\$ask" && rm -f "\$ask.bak"

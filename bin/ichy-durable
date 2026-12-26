@@ -1311,7 +1311,7 @@ main() {
       fi
       run_id="$(date +%Y%m%d-%H%M%S)-$$"
       set +e
-      ICHY_DURABLE_RUN_ID="$run_id" "$pi_bin" "/skill:ichy-autonomous"
+      ICHY_DURABLE_RUN_ID="$run_id" "$pi_bin" --skill "$repo_root/skills/ichy-autonomous" "/skill:ichy-autonomous"
       set -e
       local created_dir="$runs_dir/$run_id"
       local created_queue="$created_dir/queue"

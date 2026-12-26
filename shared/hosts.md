@@ -219,19 +219,19 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 ## リンク先と配布
 
-`scripts/link.sh` が次へリンクする。ユーザースキルディレクトリへリンクするスキルは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけで、3ホストとも同じ規則である。内部スキル7つ（`ichy-adr` / `ichy-ask` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストとも配布しない（ユーザースキルディレクトリへリンクせず、スラッシュ候補に出ない）。`--dry-run` は何も作らず削除もしない（削除対象があれば `would unlink <path>`、リンク対象なら `would link <path> -> <src>` を出す）。`--unlink` は symlink だけを外す。
+`scripts/link.sh` が次へリンクする。ユーザースキルディレクトリへリンクするスキルは `ichy-mode`、`ichy-setup` の2つだけで、3ホストとも同じ規則である。内部スキル8つ（`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストとも配布しない（ユーザースキルディレクトリへリンクせず、スラッシュ候補に出ない）。`--dry-run` は何も作らず削除もしない（削除対象があれば `would unlink <path>`、リンク対象なら `would link <path> -> <src>` を出す）。`--unlink` は symlink だけを外す。
 
 | 種類 | pi | Cursor | Claude Code |
 | --- | --- | --- | --- |
 | bin | `~/.local/bin/<name>`（`PISTACK_BIN_DIR`） | — | — |
-| skills | `~/.agents/skills/<name>`（`ichy-autonomous` / `ichy-mode` / `ichy-setup` のみ） | `~/.cursor/skills/<name>`（`ichy-autonomous` / `ichy-mode` / `ichy-setup` のみ） | `~/.claude/skills/<name>`（`ichy-autonomous` / `ichy-mode` / `ichy-setup` のみ） |
+| skills | `~/.agents/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.cursor/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.claude/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） |
 | agents | — | `~/.cursor/agents/<stem>.md` | `~/.claude/agents/<stem>.md` |
 | extensions | `~/.pi/agent/extensions/<file>` | — | — |
 | hooks | — | `~/.cursor/hooks/pistack-title.mjs`（`~/.cursor/hooks.json` に登録） | `~/.claude/hooks/pistack-title.mjs`（`~/.claude/settings.json` の `hooks` に登録） |
 
 - 旧版の `link.sh` が作った古い内部スキルのリンクは、通常のリンク実行と `--unlink` が3つのユーザースキルディレクトリから掃除する。対象は、内部スキル名の位置にある symlink で、リンク先をリンクの置かれたディレクトリ基準で絶対パスにし `.` / `..` を字句的に畳んだときにリポジトリの `skills/<name>` と一致するものだけである（リンク先の実在は問わない）。
 - 内部スキル名の位置に、symlink でない実体や別の場所を指す symlink があるときは削除・上書きしない。通常実行は `skip:` を stderr に出して exit 1、`--unlink` はそれを残して exit 0 にする。`--dry-run` は衝突があれば `skip:` を出して exit 1 になり、何も変更しない。
-- `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（10スキルすべて）。配布リンクされる `ichy-autonomous` / `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
+- `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（10スキルすべて）。配布リンクされる `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
 - 子は3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む（「子の起動方法」の絶対パス指定）。
 
 ## サブエージェントのモデル表示
@@ -374,8 +374,8 @@ v1 では検出しない。終了コードも子の再起動も変えない。sl
 
 ## 夜間実行
 
-- 対話で queue（`.pistack/runs/<id>/queue`）を作る `ichy-autonomous` は3ホストすべてに配布され、どのホストからでも queue を作れる。
-- 無人ループのランナー `bin/ichy-durable`（`~/.local/bin/ichy-durable`）は、queue が無い対話の起動（`pi "/skill:ichy-autonomous"`）も、queue の各タスクの実行（`pi -p --no-skills --skill <repo>/skills/ichy-mode "<プロンプト>"`）も、常に `pi` を起動する。Cursor や Claude Code の CLI は起動しない。
+- 対話で queue（`.pistack/runs/<id>/queue`）を作る `ichy-autonomous` は内部スキルで、ユーザースキルディレクトリへ配布しない。起動は `bin/ichy-durable` だけが行い、チャットからは起動しない。
+- 無人ループのランナー `bin/ichy-durable`（`~/.local/bin/ichy-durable`）は、queue が無い対話の起動（`pi --skill <repo>/skills/ichy-autonomous "/skill:ichy-autonomous"`）も、queue の各タスクの実行（`pi -p --no-skills --skill <repo>/skills/ichy-mode "<プロンプト>"`）も、常に `pi` を起動する。Cursor や Claude Code の CLI は起動しない。
 - `dispatch.sh` は、`ICHY_USAGE_LIMIT_LOG` が空でなく、`dispatch: usage limit` を出すときだけ、そのファイルに `<epoch>` TAB `<role>` TAB `<provider。空なら ->` TAB `<terminal|subscription_rate>` を追記する。書き込めないときは stderr に警告だけ出して終了コード 5 を保つ。`ICHY_USAGE_LIMIT_LOG` が未設定または空のときの出力と終了コードは変えず、起動する子プロセスには引き継がない。
 - `ichy-durable --on-question park` は、質問などで止まったタスクの変更を `skills/ichy-autonomous/scripts/park-worktree.sh` で1つの stash entry に退避し、作業ツリーが綺麗なことを確かめてから次のタスクへ進む。entry のメッセージは `ichy-durable-parked:<run_id>/<nn> <slug>`（`<nn>` は queue の行番号）で、これが唯一の記録である。`.pistack/sessions`、`.pistack/claims`、`.pistack/runs` と、無視されたファイルは退避しない。この3つのディレクトリは、無視されていても追跡されていてもよい。次の起動では、そのタスクの最初の試行の前に戻し、成功した entry だけを消す。ステージ済みのセッションファイルがあっても戻し、そのステージは変えない。
 - 次のときは park せず、`stopped`・exit 1 で全体を止める: git の作業ツリーでない、タスクを始める時点で変更があった、HEAD が origin の既定ブランチの外へ動いた、ブランチが変わった、rebase・merge・cherry-pick の途中、上の3つのディレクトリにステージ済みの変更がある、退避に失敗したか退避しても変更が残る、残プロセスを走査できない（`/proc` の無い macOS で、`pi` を起動したあと）。完了のコミットを確認できない停止と再開回数の超過も park しない。

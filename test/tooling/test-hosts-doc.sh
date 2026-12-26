@@ -42,8 +42,8 @@ need 'dispatch.sh' 'the pi child spawn'
 need 'Agent' 'the claude child tool'
 need '子のツール集合' 'the child tool set row'
 need '--tools' 'the pi child tool policy'
-need 'ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけ' 'the limited skill distribution'
-need '内部スキル7つ' 'the internal skills that are not distributed'
+need '`ichy-mode`、`ichy-setup` の2つだけ' 'the limited skill distribution'
+need '内部スキル8つ' 'the internal skills that are not distributed'
 need 'スラッシュ候補に出ない' 'the slash candidate exclusion'
 need 'would unlink <path>' 'the dry-run prediction for old links'
 need 'リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む' 'children reading repository SKILL.md by absolute path'
@@ -217,8 +217,8 @@ export HOME="$tmp/home"
 mkdir -p "$HOME"
 
 "$ROOT/scripts/link.sh" >/dev/null
-distributed_skills=(ichy-autonomous ichy-mode ichy-setup)
-internal_skills=(ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
+distributed_skills=(ichy-mode ichy-setup)
+internal_skills=(ichy-adr ichy-ask ichy-autonomous ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
 for dir in "$PI_SKILLS_DIR" "$CURSOR_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
   for name in "${distributed_skills[@]}"; do
     [[ -L "$dir/$name" ]] || fail "$name is not linked in $dir"

@@ -244,7 +244,8 @@
 | スキルの追加 | [ADR-005](skill-add.md#adr-005-readme-のスキル一覧には直接の入口だけを載せ、verifysh-もそれだけを突き合わせる) | README のスキル一覧には直接の入口だけを載せ、verify.sh もそれだけを突き合わせる | accepted | skill-add.md |
 | スキルの追加 | [ADR-006](skill-add.md#adr-006-応答の言語は配布スキルに書かず、このリポジトリの-agentsmd-にだけ書く) | 応答の言語は配布スキルに書かず、このリポジトリの AGENTS.md にだけ書く | accepted | skill-add.md |
 | スキルの追加 | [ADR-007](skill-add.md#adr-007-利用者向け-readme-のセットアップ節に開発者向けの手順を置かない) | 利用者向け README のセットアップ節に開発者向けの手順を置かない | accepted | skill-add.md |
-| スキルの追加 | [ADR-008](skill-add.md#adr-008-直接の入口は-ichy-mode、ichy-setup、ichy-autonomous-の3つにし、入口だけをリンクする) | 直接の入口は ichy-mode、ichy-setup、ichy-autonomous の3つにし、入口だけをリンクする | accepted | skill-add.md |
+| スキルの追加 | [ADR-008](skill-add.md#adr-008-直接の入口は-ichy-mode、ichy-setup、ichy-autonomous-の3つにし、入口だけをリンクする) | 直接の入口は ichy-mode、ichy-setup、ichy-autonomous の3つにし、入口だけをリンクする | superseded | skill-add.md |
+| スキルの追加 | [ADR-009](skill-add.md#adr-009-配布する入口スキルを-ichy-mode-と-ichy-setup-の2つにし、ichy-autonomous-は-ichy-durable-が---skill-で読み込む内部スキルにする) | 配布する入口スキルを ichy-mode と ichy-setup の2つにし、ichy-autonomous は ichy-durable が --skill で読み込む内部スキルにする | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |

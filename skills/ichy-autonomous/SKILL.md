@@ -1,11 +1,13 @@
 ---
 name: ichy-autonomous
-description: Prepare a durable task queue through an interactive intake gate. Accept multiple items from the open-work menu and new free-form requests, finish every early-gate ASK to ready, release all session claims, and write .pistack/runs/<id>/queue without starting workers or implementation. Direct entry point paired with ichy-durable. Use when asked to queue tasks for an unattended or overnight run (夜間実行, 夜間キュー, まとめてキューに入れて, 寝ている間に進める準備, 複数タスクの仕込み, ichy-durable の準備).
+description: Internal skill started only by bin/ichy-durable, not a direct entry point, to prepare a durable task queue through an interactive intake gate. Accept multiple items from the open-work menu and new free-form requests, finish every early-gate ASK to ready, release all session claims, and write .pistack/runs/<id>/queue without starting workers or implementation. Not distributed to user skill directories and not started from chat; overnight queues are prepared by running ichy-durable in a terminal.
 ---
 
 # ichy-autonomous
 
-複数の依頼や未完了タスクの判断を対話で先に固め、無人ランナー `ichy-durable` が順に実行するための **queue**（`<cwd>/.pistack/runs/<id>/queue`）を作る直接実行の入口スキルである。
+複数の依頼や未完了タスクの判断を対話で先に固め、無人ランナー `ichy-durable` が順に実行するための **queue**（`<cwd>/.pistack/runs/<id>/queue`）を作る内部スキルである。
+
+このスキルは直接実行の入口ではない。ユーザースキルディレクトリへ配布されない。起動は `bin/ichy-durable` だけが行い、`--skill` でリポジトリの `skills/ichy-autonomous` を読み込ませる。チャットの依頼からは起動しない。夜間実行の準備は、端末で `ichy-durable` を実行して行う。
 
 ホスト差分（呼び出し記法、リンク先、夜間実行のランナー）は同じディレクトリの `HOSTS.md` を先に読む。`<skill-dir>` はこのスキルのディレクトリ、`<ichy-mode-dir>` は `../ichy-mode` の絶対パスである。
 

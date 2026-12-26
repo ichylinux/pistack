@@ -89,33 +89,33 @@ check_readme() { # <readme> <heading-regex> <lang>
   local file="$1" re="$2" lang="$3" section
   section="$(readme_section "$file" "$re")"
   case "$section" in
-    *'ichy-autonomous'*'ichy-mode'*'ichy-setup'*) ;;
-    *) fail "$file skill list must name ichy-autonomous, ichy-mode, and ichy-setup as the entry points" ;;
+    *'ichy-mode'*'ichy-setup'*) ;;
+    *) fail "$file skill list must name ichy-mode and ichy-setup as the entry points" ;;
   esac
   if [[ "$lang" == ja ]]; then
     case "$section" in
-      *'直接の入口は `ichy-autonomous`、`ichy-mode`、`ichy-setup` である'*) ;;
+      *'直接の入口は `ichy-mode` と `ichy-setup` である'*) ;;
       *) fail "$file skill list must state the direct entry points" ;;
     esac
     case "$section" in
-      *'配布リンクされるのは `ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけ'*) ;;
-      *) fail "$file skill list must say only ichy-autonomous, ichy-mode, and ichy-setup are distributed" ;;
+      *'配布リンクされるのは `ichy-mode` と `ichy-setup` の2つだけ'*) ;;
+      *) fail "$file skill list must say only ichy-mode and ichy-setup are distributed" ;;
     esac
     case "$section" in
-      *'内部スキル7つは3ホストともリンクされずスラッシュ候補に出ない'*) ;;
+      *'内部スキル8つ（`ichy-autonomous` を含む）は3ホストともリンクされずスラッシュ候補に出ない'*) ;;
       *) fail "$file skill list must say internal skills are not linked or slash candidates" ;;
     esac
   else
     case "$section" in
-      *'The direct entry points are `ichy-autonomous`, `ichy-mode`, and `ichy-setup`'*) ;;
+      *'The direct entry points are `ichy-mode` and `ichy-setup`'*) ;;
       *) fail "$file skill list must state the direct entry points" ;;
     esac
     case "$section" in
-      *'Only `ichy-autonomous`, `ichy-mode`, and `ichy-setup` are distributed as links'*) ;;
-      *) fail "$file skill list must say only ichy-autonomous, ichy-mode, and ichy-setup are distributed" ;;
+      *'Only `ichy-mode` and `ichy-setup` are distributed as links'*) ;;
+      *) fail "$file skill list must say only ichy-mode and ichy-setup are distributed" ;;
     esac
     case "$section" in
-      *'seven internal skills'*'slash candidates'*) ;;
+      *'eight internal skills'*'slash candidates'*) ;;
       *) fail "$file skill list must say internal skills are not linked or slash candidates" ;;
     esac
   fi
@@ -126,12 +126,10 @@ check_readme() { # <readme> <heading-regex> <lang>
     fi
   done
   local body want
-  for skill in ichy-autonomous ichy-mode ichy-setup; do
+  for skill in ichy-mode ichy-setup; do
     case "$file:$lang:$skill" in
-      README.md:ja:ichy-autonomous) want='/skill:ichy-autonomous' ;;
       README.md:ja:ichy-mode) want='/skill:ichy-mode' ;;
       README.md:ja:ichy-setup) want='/skill:ichy-setup' ;;
-      README.en.md:en:ichy-autonomous) want='/skill:ichy-autonomous' ;;
       README.en.md:en:ichy-mode) want='/skill:ichy-mode' ;;
       README.en.md:en:ichy-setup) want='/skill:ichy-setup' ;;
     esac
@@ -154,8 +152,8 @@ check_setup() { # <readme> <heading-regex> <lang>
   if [[ "$lang" == ja ]]; then
     local needle
     for needle in \
-      '`ichy-autonomous`、`ichy-mode`、`ichy-setup` の3つだけ' \
-      '内部スキル7つ' \
+      '`ichy-mode`、`ichy-setup` の2つだけ' \
+      '内部スキル8つ' \
       'リンクされず' \
       'スラッシュ候補に出ない' \
       '古い内部スキルのリンク' \
@@ -167,8 +165,8 @@ check_setup() { # <readme> <heading-regex> <lang>
   else
     local needle
     for needle in \
-      'Only `ichy-autonomous`, `ichy-mode`, and `ichy-setup` are distributed as links' \
-      'seven internal skills' \
+      'Only `ichy-mode` and `ichy-setup` are distributed as links' \
+      'eight internal skills' \
       'not linked' \
       'slash candidates' \
       'Old internal skill links' \

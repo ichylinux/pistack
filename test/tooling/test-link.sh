@@ -55,8 +55,8 @@ bin_link="$PISTACK_BIN_DIR/ichy-durable"
 [[ "$(readlink "$bin_link")" == "$bin_src" ]] || fail "unexpected bin target: $(readlink "$bin_link")"
 "$bin_link" --help >/dev/null || fail "linked ichy-durable --help failed"
 
-distributed_skills=(ichy-autonomous ichy-mode ichy-setup)
-internal_skills=(ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
+distributed_skills=(ichy-mode ichy-setup)
+internal_skills=(ichy-adr ichy-ask ichy-autonomous ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
 assert_only_distributed_skills() { # <base-dir> [allowed-extra-ichy-entries]
   local base="$1" extra="${2:-0}" dir skill
   for dir in pi-skills cursor-skills claude-skills; do
@@ -339,6 +339,25 @@ for dir in pi-skills cursor-skills claude-skills; do
   [[ ! -e "$base/$dir/ichy-mode" && ! -L "$base/$dir/ichy-mode" ]] || fail "AC-003: dry-run created ichy-mode in $dir"
 done
 [[ ! -e "$base/extensions" ]] || fail "AC-003: dry-run created extensions dir"
+
+# AC-003（旧 ichy-autonomous）: リポジトリの skills/ichy-autonomous を指す旧 symlink を3ホストで掃除し、--dry-run は残す
+base="$tmp/ac003-autonomous"
+mkdir -p "$base/home"
+for dir in pi-skills cursor-skills claude-skills; do
+  mkdir -p "$base/$dir"
+  ln -s "$ROOT/skills/ichy-autonomous" "$base/$dir/ichy-autonomous"
+done
+out="$(run_link_base "--dry-run" "$base")" || fail "AC-003 ichy-autonomous: --dry-run should exit 0"
+for dir in pi-skills cursor-skills claude-skills; do
+  grep -qF "would unlink $base/$dir/ichy-autonomous" <<<"$out" || fail "AC-003 ichy-autonomous: missing would unlink in $dir: $out"
+  [[ -L "$base/$dir/ichy-autonomous" ]] || fail "AC-003 ichy-autonomous: dry-run removed old symlink in $dir"
+done
+run_link_base "" "$base" >/dev/null || fail "AC-003 ichy-autonomous: link.sh should exit 0"
+for dir in pi-skills cursor-skills claude-skills; do
+  [[ ! -e "$base/$dir/ichy-autonomous" && ! -L "$base/$dir/ichy-autonomous" ]] ||
+    fail "AC-003 ichy-autonomous: old symlink was not removed in $dir"
+done
+assert_only_distributed_skills "$base"
 
 # AC-004: 衝突は skip + exit 1、--unlink は所有 symlink だけ外す
 base="$tmp/ac004"

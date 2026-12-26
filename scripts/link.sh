@@ -50,9 +50,10 @@ done
 status=0
 
 # ユーザが直接呼ぶ入口のスキル。これ以外は内部スキルで、リンクしない。
+# ichy-autonomous は内部スキル（bin/ichy-durable が --skill で読む）。
 is_distributed_skill() { # <skill-name>
   case "$1" in
-    ichy-autonomous | ichy-mode | ichy-setup) return 0 ;;
+    ichy-mode | ichy-setup) return 0 ;;
     *) return 1 ;;
   esac
 }
