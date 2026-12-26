@@ -132,6 +132,14 @@ Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、�
 
 書式の互換性: `version=1` が無い既存ファイルは旧形式（暗黙の v0）で、v0 は互換なしである。v1 は v0 の内容（旧版のロール別の設定行、`pdm_*` の行、設定ディレクトリの旧い分割設定ファイル `models-pi.conf` / `models-cursor.conf`）を一覧として読まず、移行も変換も削除もせず、検査・報告もしない。`version=1` があるときだけ一覧を返す。v0 の扱いは次のとおり。設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの新しい v1 ファイルで置き換え、`unset` は v0 のファイルを書き換えない。未知のバージョン（v0 でも `version=1` でもない）は未対応で、読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 である。`ichy-models.sh migrate` は廃止したままで、実行すると exit 2 で何も変えない。一覧は ichy-setup で v1 として作り直す。`set` は一時ファイルからの1回の `mv` で全部の一覧を置き換え、v1 のコメント・`version=1`・一覧以外の行は残す。読み込みは全体を読み切って I/O の成否を判定し、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（`validate` は `ok:` を出さない）、`set` / `unset` は exit 2 で何も書かず、`mv` を呼ばず一時ファイルも残さない。ロックは取らない。
 
+### Cursor Cloud Agent と models.conf
+
+Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザストアの `/cursor/stores/user/pistack/models.conf` を正本とする。同期は pistack リポジトリの `scripts/cloud-models-conf.sh` が行う。
+
+- `ichy-models.sh` が自動で同期する。`show` / `list` / `get` / `set` / `unset` の前にユーザストアから取り込み、`set` / `unset` の後に書き戻す。手作業の同期は要らない。
+- 設定ファイルを直接編集すると、次の取り込みで上書きされて消える。変更には `set` / `unset` を使う。
+- `ICHY_SETUP_CONFIG` を指定したとき、または `scripts/cloud-models-conf.sh` が無いときは同期しない。ユーザストアが無い環境（手元、Claude Code on the web など）では何も起きない。
+
 ## 難易度で一覧から選ぶ
 
 子を起動するたびに、ホストの一覧から難易度で1件を選ぶ。PdM は対象外（実行中に替えられない）。
