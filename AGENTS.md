@@ -8,16 +8,28 @@
 
 ### クラウド環境
 
-- クラウド環境（Claude Code on the web などのリモートのコンテナ）では、環境が指定した作業ブランチで作業し、コミットもそのブランチに積む。`main` には積まない。
-- 作業が終わったら、指示を待たずにその作業ブランチへプッシュし、`main` 向けの PR が開いていなければ作る。コンテナは回収されると消えるため、プッシュしない変更は失われる。
+クラウド環境とは、Cursor Cloud Agent や Claude Code on the web などの、リモートのコンテナや VM を指す。
+
+- 環境が指定した作業ブランチで作業し、コミットもそのブランチに積む。`main` には積まない。
+- 作業が終わったら、指示を待たずにその作業ブランチへプッシュし、`main` 向けの PR が開いていなければ作る。実行環境は回収されると消えるため、プッシュしない変更は失われる。
 
 #### `models.conf`（ichy-setup / ichy-mode）
 
-- **永続の正本**はユーザストアの `/cursor/stores/user/pistack/models.conf` である。VM のディスクは回収されるので、ここに無い変更は次の Agent 起動で消える。
-- **実行時に `ichy-models.sh` が読むファイル**は、通常どおり `~/.config/pistack/models.conf`（`ICHY_SETUP_CONFIG` で上書き可）である。
-- Cloud Agent 環境の **`start` スクリプト**は起動のたびに `bash <repo>/scripts/cloud-models-conf.sh pull` を実行し、ユーザストアから `~/.config` へコピーする（`start` はバックグラウンドのため、エージェントは `ichy-models.sh` の先頭でもう一度 `pull` する）。
-- **`ichy-models.sh` の `set` / `unset`** は書き込み後に `cloud-models-conf.sh push` を呼び、ユーザストアへ反映する。`show` / `list` / `get` / `set` / `unset` の前には `pull` する。
-- 手元の Cursor ではユーザストアは無いので、`cloud-models-conf.sh` はスキップされ、従来どおり `~/.config` だけが使われる。
+`ichy-models.sh` が読み書きするのは、どの環境でも `~/.config/pistack/models.conf` である。クラウド環境ではこのファイルも回収時に消える。残せるかどうかは環境で異なる。
+
+| 環境 | 永続化 |
+|---|---|
+| Cursor Cloud Agent | ユーザストアの `/cursor/stores/user/pistack/models.conf` を正本とし、`scripts/cloud-models-conf.sh` で同期する |
+| Claude Code on the web | ユーザストアが無いので同期はしない。環境設定（セットアップスクリプトなど）で `~/.config/pistack/models.conf` を用意すれば維持できる。セッション中の `set` / `unset` は環境設定に反映されないので、残す変更は環境設定にも書く |
+| 手元（Cursor、Claude Code、pi） | 同期は不要。`~/.config` のファイルがそのまま残る |
+
+Cursor Cloud Agent での同期は次のとおり。ユーザストアが無い他の環境では、`pull` も `push` も何もせずに終わる。
+
+- **起動時**: Cursor の環境設定にある `start` スクリプト（Claude Code on the web のものではない）が `bash <repo>/scripts/cloud-models-conf.sh pull` を実行し、ユーザストアから `~/.config` へコピーする。
+- **読み書きの前**: `ichy-models.sh` の `show` / `list` / `get` / `set` / `unset` が、先に `pull` する。`start` はバックグラウンドで動き、完了前にエージェントが読むことがあるためである。
+- **書き込みの後**: `ichy-models.sh` の `set` / `unset` が `push` し、ユーザストアへ反映する。
+- `~/.config` のファイルを直接編集しても、次の `pull` で上書きされて消える。変更には `set` / `unset` を使う。
+- `ICHY_SETUP_CONFIG` で別のファイルを指定したときは、`ichy-models.sh` は同期しない。
 
 ## テスト
 
