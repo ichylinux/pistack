@@ -93,6 +93,9 @@
 | 子の起動と利用上限時の代替モデル | [ADR-012](dispatch.md#adr-012-agentsmd-は内部ワーカーとし、skillmd-は親が渡すリポジトリ内の絶対パスだけを読む) | agents/*.md は内部ワーカーとし、SKILL.md は親が渡すリポジトリ内の絶対パスだけを読む | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-013](dispatch.md#adr-013-利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する) | 利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する | accepted | dispatch.md |
 | 子の起動と利用上限時の代替モデル | [ADR-014](dispatch.md#adr-014-利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す) | 利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す | accepted | dispatch.md |
+| 子の起動と利用上限時の代替モデル | [ADR-015](dispatch.md#adr-015-接続の中断と一時的なレート制限を-exit-6-で返し、他のプロバイダで続行する) | 接続の中断と一時的なレート制限を exit 6 で返し、他のプロバイダで続行する | accepted | dispatch.md |
+| 子の起動と利用上限時の代替モデル | [ADR-016](dispatch.md#adr-016-中断後の選出は、失敗したプロバイダを外し、価格を比べない) | 中断後の選出は、失敗したプロバイダを外し、価格を比べない | accepted | dispatch.md |
+| 子の起動と利用上限時の代替モデル | [ADR-017](dispatch.md#adr-017-途中の変更は取り消さず、次の子が続きから進める) | 途中の変更は取り消さず、次の子が続きから進める | accepted | dispatch.md |
 | 子起動時のエフォート | [ADR-001](effort.md#adr-001-保存されたエフォートは子起動の既定であり、固定ではない) | 保存されたエフォートは子起動の既定であり、固定ではない | superseded | effort.md |
 | 子起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
 | 子起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
@@ -177,6 +180,7 @@
 | セッション進行と retro / cleanup | [ADR-061](ichy-mode.md#adr-061-タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す) | タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-062](ichy-mode.md#adr-062-完了コミットに自動で入れる-claim-の変更は削除だけにする) | 完了コミットに自動で入れる claim の変更は削除だけにする | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-063](ichy-mode.md#adr-063-完了報告のコミットの有無を独立した-コミット-の行にし、報告テンプレートを10行で固定する) | 完了報告のコミットの有無を独立した `コミット` の行にし、報告テンプレートを10行で固定する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-064](ichy-mode.md#adr-064-書き終えていない-review-を未完了として扱い、再開は既存の規則に合流させる) | 書き終えていない REVIEW を未完了として扱い、再開は既存の規則に合流させる | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |

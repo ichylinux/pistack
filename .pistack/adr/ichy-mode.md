@@ -647,3 +647,13 @@ slug: "ichy-mode"
 - 理由: 結論と並べて先に読めるようにするためである。末尾に置く案は、`次` の一覧や質問に埋もれるので採らなかった。行を省けると、書き忘れとコミットなしを見分けられない。
 - 影響: 報告テンプレートの行数と接頭辞を固定するテストの期待値が、9行から10行に変わる。コミットする条件と対象は変わらない。
 
+## ADR-064 書き終えていない REVIEW を未完了として扱い、再開は既存の規則に合流させる
+
+- id: ADR-064
+- status: accepted
+- source: 子の接続中断時に他のプロバイダで続行する D-004
+- 背景: review の子は、レビューの前に REVIEW の雛形を作る。中断して候補が無いと、指摘0件の雛形が解決済みと判定され、再開できず、retro と cleanup に進めた。
+- 決定: `status: open`、指摘0件で、雛形の記入欄が残る REVIEW を書きかけとする。判定は `session-classify.sh` の1か所に置き、再開、cleanup、retro の対象、`review-state.sh`（`state=unfinished`）、`loop-next.sh`（`next=stop-unfinished`）が使う。再開には独自の続き方を作らず、`review-open` と `spec-pending` の規則を使う。`loop-next.sh` には `--request resume` を渡し、`retro` の前に最新の SPEC の `status` を見る。
+- 理由: 指摘0件の `open` をすべて未完了にすると、解決済みと判定していた既存の REVIEW の扱いまで変わる。独自の続き方では、未実装の SPEC が実装されずに削除対象になり、回帰の再 fix が1つのループで2回できた。
+- 影響: ichy-review は、雛形を作った直後に `target` と `scope` を書く。再開の対象は SPEC、`target` / `scope`、前回の REVIEW の順で決め、どれも無ければレビューせずに止まる。
+
