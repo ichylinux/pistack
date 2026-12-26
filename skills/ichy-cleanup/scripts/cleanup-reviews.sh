@@ -22,6 +22,9 @@
 # SPEC / REVIEW のあるセッションでも、同じ slug の ASK が1件でも done でなければ、
 # そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す（ASK not done）。
 # --keep-latest / --keep-superseded でも、そのセッションのファイルは消さない。
+# REVIEW がすべて解決済みでも、最新の SPEC（superseded を除く）が ready なら、まだ実装して
+# いないので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す
+# （SPEC not implemented）。解決判定とは別に残す条件で、ASK not done より前に見る。
 # --slug <slug>（繰り返し可）は、ディレクトリ実行の対象をその slug だけに絞る。
 # 指定外の slug のファイルは出力にも出さない。明示パスとは併用できない。
 # SPEC / REVIEW が1件も無い slug（ASK だけ）も、すべての ASK が done ならセッションとして
@@ -123,6 +126,8 @@ usage: cleanup-reviews.sh [dir|report.md|spec.md] [--apply] [--keep-superseded]
 ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
 ARENA files (YYYY-MM-DD-<slug>-<NNN>-ARENA.md) follow the same rule when the slug has a SPEC, REVIEW, or ASK; a lone ARENA is left alone.
 --keep-latest / --keep-superseded do not keep ASK files.
+A session is kept whole while its newest SPEC (superseded ones aside) is
+status: ready, even when every REVIEW is resolved (not implemented yet).
 A session is kept whole while any ASK of its slug is not status: done
 (status: ready, an interview waiting for implementation, is not done).
 Exception: a slug with no SPEC and no REVIEW whose ASKs are all done or
@@ -490,6 +495,11 @@ retro_keep_reason="no RETRO for this session; run ichy-retrospective first"
 
 # SPEC / REVIEW のある slug を残す理由。list-retro-targets.sh が
 # `ASK not done (status=...)` の形を読むので、前後の形は変えない。
+# 未実装（最新の SPEC が ready）の slug を残す理由
+unimplemented_reason() { # <spec path>
+  printf 'SPEC not implemented (status=ready; see %s)' "${1##*/}"
+}
+
 ask_not_done_reason() { # <status>
   if [[ "$1" == "abandoned" ]]; then
     printf 'ASK not done (status=abandoned; the slug has a SPEC or REVIEW)'
@@ -679,12 +689,14 @@ retro_gate() { # <slug>
 # SESSION_SPEC_ONLY: REVIEW が無く、superseded でない SPEC が残る
 # SESSION_PENDING: 最新ファイルが superseded でない SPEC（未レビュー）
 # SESSION_ASK_NOT_DONE: 同じ slug の done でない ASK の status（空なら unknown）
+# SESSION_UNIMPLEMENTED: 解決済みで未実装の、status: ready の最新 SPEC のパス
 session_block() { # <slug>
-  local target_slug="$1" j has_review=0 newest_i="" all_sup=1
+  local target_slug="$1" j has_review=0 newest_i="" spec_i="" all_sup=1
   SESSION_BLOCKER=""
   SESSION_SPEC_ONLY=""
   SESSION_PENDING=""
   SESSION_ASK_NOT_DONE=""
+  SESSION_UNIMPLEMENTED=""
   j=0
   while ((j < ${#asks[@]})); do
     if [[ "${ask_slugs[j]}" == "$target_slug" ]] && [[ "$(kind_tag "${asks[j]}")" == "ASK" ]] &&
@@ -713,6 +725,9 @@ session_block() { # <slug>
       fi
       if [[ "${kinds[j]}" == "SPEC" ]] && [[ "${statuses[j]}" != "superseded" ]]; then
         all_sup=0
+        if [[ -z "$spec_i" ]] || is_newer "${files[j]}" "${files[spec_i]}"; then
+          spec_i=$j
+        fi
       fi
     fi
     j=$((j + 1))
@@ -726,6 +741,10 @@ session_block() { # <slug>
   if [[ -n "$newest_i" ]] && [[ "${kinds[newest_i]}" == "SPEC" ]] &&
     [[ "${statuses[newest_i]}" != "superseded" ]]; then
     SESSION_PENDING="${files[newest_i]}"
+  fi
+  # 未レビューの SPEC があるときは入れない（--keep-latest の動作を変えない）
+  if [[ -z "$SESSION_PENDING" && -n "$spec_i" ]] && [[ "${statuses[spec_i]}" == "ready" ]]; then
+    SESSION_UNIMPLEMENTED="${files[spec_i]}"
   fi
   return 0
 }
@@ -776,6 +795,8 @@ while ((i < count)); do
     else
       reason="session has newer SPEC pending review (see ${pending_spec##*/})"
     fi
+  elif [[ -n "$SESSION_UNIMPLEMENTED" ]]; then
+    reason="$(unimplemented_reason "$SESSION_UNIMPLEMENTED")"
   elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
     # 対話が未完了の ASK があるセッションは、履歴のフラグに関係なく丸ごと残す
     reason="$(ask_not_done_reason "$SESSION_ASK_NOT_DONE")"
@@ -826,6 +847,8 @@ while ((i < ${#asks[@]})); do
     reason="spec only; no REVIEW in session"
   elif [[ -n "$SESSION_PENDING" ]]; then
     reason="session has newer SPEC pending review (see ${SESSION_PENDING##*/})"
+  elif [[ -n "$SESSION_UNIMPLEMENTED" ]]; then
+    reason="$(unimplemented_reason "$SESSION_UNIMPLEMENTED")"
   elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
     reason="$(ask_not_done_reason "$SESSION_ASK_NOT_DONE")"
   else

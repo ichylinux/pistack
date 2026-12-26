@@ -2062,4 +2062,82 @@ grep -qF '`abandoned`（セッショントークを打ち切った ASK）も `in
 grep -qF '解除するには、`finalize-ask.sh <ask> --status in-progress` で開き直してタスクメモから回答を終える' "$skill_doc" ||
   fail "SKILL.md must describe how to release a session kept by an unfinished ASK"
 
+# --- 未実装のセッション: 最新の SPEC が ready なら丸ごと残す ---
+mk_fm_file() { printf '%s\n' '---' "status: $2" '---' >"$1"; }
+mk_unimpl() { # <dir> <spec status>
+  rm -rf "$1"
+  mkdir -p "$1/.pistack/sessions" "$1/.pistack/retrospecives"
+  mk_fm_file "$1/.pistack/sessions/2025-01-01-un-001-SPEC.md" "$2"
+  mk_fm_file "$1/.pistack/sessions/2025-01-01-un-002-REVIEW.md" ok
+  mk_fm_file "$1/.pistack/sessions/2025-01-01-un-003-ASK.md" done
+  mk_fm_file "$1/.pistack/sessions/2025-01-01-un-004-ARENA.md" done
+  printf '%s\n' '---' 'slug: "un"' 'session_date: 2025-01-01' '---' >"$1/.pistack/retrospecives/2025-01-01-un-RETRO.md"
+}
+count_files() { find "$1/.pistack/sessions" -type f | wc -l | tr -d ' '; }
+why='SPEC not implemented (status=ready; see 2025-01-01-un-001-SPEC.md)'
+d="$tmpd/unimpl"
+mk_unimpl "$d" ready
+out="$(cd "$d" && "$CR" --apply)"
+assert_not_contains "$out" 'DELETE' "an unimplemented session has no DELETE row"
+assert_contains "$out" 'nothing to delete' "an unimplemented session deletes nothing"
+[[ "$(grep -cF -- "<- $why" <<<"$out")" == 4 ]] || fail "every file of an unimplemented session is kept for the SPEC: $out"
+[[ "$(count_files "$d")" == 4 ]] || fail "unimplemented session files must survive"
+for args in '--slug un' '.pistack/sessions/2025-01-01-un-001-SPEC.md' \
+  '.pistack/sessions/2025-01-01-un-002-REVIEW.md' '--keep-latest --keep-superseded'; do
+  # shellcheck disable=SC2086
+  out="$(cd "$d" && "$CR" $args --apply)"
+  assert_not_contains "$out" 'DELETE' "an unimplemented session is kept with $args"
+  [[ "$(count_files "$d")" == 4 ]] || fail "unimplemented session files must survive $args"
+done
+for args in --keep-latest --keep-superseded; do
+  out="$(cd "$d" && "$CR" "$args" --apply)"
+  [[ "$(count_files "$d")" == 4 ]] || fail "unimplemented session files must survive $args"
+done
+out="$(cd "$d" && "$CR" --porcelain 2>/dev/null)"
+[[ "$(awk -F'\t' -v w="$why" '$1 == "KEEP" && $5 == w' <<<"$out" | wc -l | tr -d ' ')" == 4 ]] ||
+  fail "porcelain must keep all four rows with the reason: $out"
+
+# 最新の SPEC の status に従う
+d="$tmpd/unimpl-newer"
+mk_unimpl "$d" ready
+rm "$d/.pistack/sessions/"*-00[234]-*
+mk_fm_file "$d/.pistack/sessions/2025-01-01-un-002-SPEC.md" implemented
+mk_fm_file "$d/.pistack/sessions/2025-01-01-un-003-REVIEW.md" ok
+out="$(cd "$d" && "$CR" --apply)"
+assert_contains "$out" 'deleted 3 file(s)' "a newer implemented SPEC releases the session"
+d="$tmpd/unimpl-superseded"
+mk_unimpl "$d" ready
+rm "$d/.pistack/sessions/"*-00[234]-*
+mk_fm_file "$d/.pistack/sessions/2025-01-01-un-002-SPEC.md" superseded
+mk_fm_file "$d/.pistack/sessions/2025-01-01-un-003-REVIEW.md" ok
+out="$(cd "$d" && "$CR" --apply)"
+[[ "$(grep -cF -- "<- $why" <<<"$out")" == 3 ]] || fail "a superseded SPEC does not hide the ready one: $out"
+[[ "$(count_files "$d")" == 3 ]] || fail "all three files must survive"
+
+# 先に見る理由は変えない
+d="$tmpd/unimpl-open"
+mk_unimpl "$d" ready
+printf '%s\n' '---' 'status: open' '---' '' '### R-001 [high] x' '- 状態: open' >"$d/.pistack/sessions/2025-01-01-un-002-REVIEW.md"
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'unresolved (status=open' "an open REVIEW keeps its reason"
+assert_contains "$out" 'session unresolved (see' "the other files keep the unresolved reason"
+assert_not_contains "$out" 'SPEC not implemented' "unresolved comes first"
+rm "$d/.pistack/sessions/2025-01-01-un-002-REVIEW.md"
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'spec only; no REVIEW in session' "spec only comes first"
+assert_not_contains "$out" 'SPEC not implemented' "spec only comes first (all rows)"
+mk_fm_file "$d/.pistack/sessions/2025-01-01-un-002-REVIEW.md" ok
+mk_fm_file "$d/.pistack/sessions/2025-01-01-un-005-SPEC.md" ready
+out="$(cd "$d" && "$CR")"
+assert_contains "$out" 'newer SPEC pending review' "a pending SPEC comes first"
+assert_not_contains "$out" 'SPEC not implemented' "pending comes first (all rows)"
+out="$(cd "$d" && "$CR" --keep-latest --apply)"
+[[ -f "$d/.pistack/sessions/2025-01-01-un-005-SPEC.md" && ! -e "$d/.pistack/sessions/2025-01-01-un-001-SPEC.md" &&
+  ! -e "$d/.pistack/sessions/2025-01-01-un-002-REVIEW.md" ]] || fail "--keep-latest keeps only the pending SPEC: $out"
+
+grep -qF '`SPEC not implemented (status=ready; see <spec>)`' "$skill_doc" ||
+  fail "SKILL.md must describe the unimplemented reason"
+grep -qF '| セッションが解決済みで、最新の SPEC が `ready` | 残す |' "$skill_doc" ||
+  fail "SKILL.md must list the unimplemented row"
+
 echo "test-cleanup-reviews: OK"

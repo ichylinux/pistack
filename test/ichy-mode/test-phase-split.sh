@@ -61,7 +61,10 @@ has_text "$(section "$mode" '## 手順')" '（フェーズの ASK を持つセ�
 has_text "$(section "$mode" '## 未完了セッション')" '最新の SPEC が `implemented` でなければ、ループ出口に進まない' '未完了セッション'
 has_text "$(section "$mode" '## 未完了セッション')" '- `draft`、`implementing`、`blocked` は、その SPEC で `execute` を続ける。' '未完了セッション'
 has_text "$rule" '`--request implement` と、実装後の初回 `review` が作った REVIEW を `--start` として渡す' 'フェーズへの分割'
-has_text "$rule" 'フェーズの ASK が無いセッションでは、この規則を使わない。' 'フェーズへの分割'
+has_text "$rule" 'フェーズの ASK が無いセッションでは、最新の SPEC が `ready` のときだけ、この規則を使う。ほかの `status` のとき、または SPEC が無いときは、通常のループ出口に進む。' 'フェーズへの分割'
+! grep -qF 'フェーズの ASK が無いセッションでは、この規則を使わない。' "$mode" || fail "the old phase-only rule must be gone"
+has_text "$(section "$mode" '## 手順')" '書きかけの REVIEW から再開したときと、最新の SPEC が `ready` のときも同じである）' '手順'
+has_text "$(section "$mode" '## 未完了セッション')" 'フェーズの ASK が無いセッションでも、最新の SPEC が `ready` なら進まない。' '未完了セッション'
 for s in '## 手順' '## 未完了セッション'; do
   has_text "$(section "$mode" "$s")" '「フェーズへの分割」の「仕様のレビューの続き」' "$s"
 done
@@ -238,5 +241,24 @@ printf 'in\tsrc/a.ts\nout\t%s\n' ".pistack/sessions/${asks[3]##*/}" >"$tmpd/scop
   --subject 'feat: 次' --add "${asks[3]}") >"$tmpd/commit2"
 git -C "$w" show "HEAD:.pistack/sessions/${asks[3]##*/}" | grep -xF 'status: abandoned' >/dev/null ||
   fail "an abandoned tracked ASK must be committed: $(cat "$tmpd/commit2")"
+
+# フェーズに分けていないセッション: 解決済みの ready の SPEC は一覧に出ないが、題名から引ける
+title="仕様だけ先に止めた作業"
+tslug="$(slug "$title")"
+n="$tmpd/no-phase"
+mkdir -p "$n/.pistack/sessions"
+nask="$n/.pistack/sessions/2026-01-01-$tslug-001-ASK.md"
+nspec="$n/.pistack/sessions/2026-01-01-$tslug-002-SPEC.md"
+printf -- '---\ntitle: "%s"\nstatus: done\n---\n' "$title" >"$nask"
+printf -- '---\nstatus: ready\n---\n' >"$nspec"
+printf -- '---\nstatus: ok\n---\n\n# レビュー\n' >"$n/.pistack/sessions/2026-01-01-$tslug-003-REVIEW.md"
+got="$(cd "$n" && bash "$ROOT/skills/ichy-cleanup/scripts/pick-resume-session.sh")"
+[[ "$got" == "no open session" ]] || fail "a reviewed spec without phases must not be open: [$got]"
+got="$(cd "$n" && bash "$ROOT/skills/ichy-cleanup/scripts/list-open-sessions.sh")"
+[[ "$got" != *"$tslug"* ]] || fail "a reviewed spec must not be listed: [$got]"
+got="$(cd "$n" && bash "$ROOT/skills/ichy-cleanup/scripts/latest-session-file.sh" --slug "$tslug" --kind SPEC)"
+[[ "$got" -ef "$nspec" ]] || fail "the ready SPEC must be found by title: [$got]"
+got="$(cd "$n" && bash "$ROOT/skills/ichy-ask/scripts/find-ask.sh" --title "$title" --status done,ready)"
+[[ "$got" == *"${nask##*/}"* ]] || fail "the ASK must be found by title: [$got]"
 
 echo "test-phase-split: OK"

@@ -27,6 +27,8 @@
 # An ASK-only session whose ASK is not done never appears (its KEEP rows are ASK
 # rows, not SPEC / REVIEW rows). status: ready (an interview waiting for
 # implementation) is not done, so an ASK-only ready session never appears either.
+# A session kept for "SPEC not implemented" (the newest SPEC is still ready) never
+# appears, with or without a RETRO, whatever its ASK status.
 # Git tracking is not a deletion condition, so it is not a KEEP reason.
 # No argument, and .pistack / .pistack/ / ./.pistack, mean <cwd>/.pistack/sessions.
 # The directory is not created.

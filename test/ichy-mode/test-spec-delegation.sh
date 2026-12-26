@@ -49,4 +49,13 @@ has_text "$(section "$execute" '## 入力')" '`今回の範囲: 実装のみ` �
 
 has_text "$(cat "$hosts")" '| `spec` | `techlead` | `ichy-execute`' 'hosts.md'
 
+# 題名指定の再開: 正本は仕様の委譲で、手順とセッショントークはそこを指す
+has_text "$rule" '- 題名指定の再開: `実装して` とセッション完了の依頼では、' '仕様の委譲'
+has_text "$rule" '`latest-session-file.sh --slug <slug> --kind SPEC`' '仕様の委譲'
+has_text "$rule" '`find-ask.sh --title "<レビュータイトル>" --status done,ready`' '仕様の委譲'
+has_text "$rule" '`spec` は起動せず、新しい SPEC も作らない。' '仕様の委譲'
+for s in '## 手順' '## セッショントーク'; do
+  has_text "$(section "$mode" "$s")" '「仕様の委譲」の「題名指定の再開」' "$s"
+done
+
 echo "test-spec-delegation: OK"

@@ -413,4 +413,40 @@ mm_out="$("$LST" "$ms")"
 [[ "$mm_out" == "$(printf 'TARGET\tnr\t%s' "$ms/2025-01-01-nr-001-SPEC.md")" ]] ||
   fail "a date-mismatch slug is not a TARGET and a no-RETRO slug is (got [$mm_out])"
 
+# 最新の SPEC が ready の未実装のセッションは、TARGET も ASK も出さない
+ud="$tmpd/unimpl"
+us="$ud/.pistack/sessions"
+mkdir -p "$us"
+mk_simple "$us/2025-01-01-un-001-SPEC.md" ready
+mk_review "$us/2025-01-01-un-002-REVIEW.md" ok
+mk_simple "$us/2025-01-01-un-003-ASK.md" done
+mk_simple "$us/2025-01-01-un-004-ARENA.md" done
+no_un() { # <msg>
+  local got path
+  got="$("$LST" "$us")"
+  [[ -z "$got" ]] || fail "$1: [$got]"
+  for path in "$us/2025-01-01-un-001-SPEC.md" "$us/2025-01-01-un-002-REVIEW.md"; do
+    got="$("$LST" "$path")"
+    [[ -z "$got" ]] || fail "$1 ($path): [$got]"
+  done
+}
+for ask in done in-progress; do
+  mk_simple "$us/2025-01-01-un-003-ASK.md" "$ask"
+  rm -rf "$ud/.pistack/retrospecives"
+  no_un "an unimplemented session without a RETRO (ASK $ask)"
+  write_matching_retro "$us" 2025-01-01 un
+  no_un "an unimplemented session with a RETRO (ASK $ask)"
+done
+got="$(cd "$ud" && "$CR")"
+[[ "$got" == *'SPEC not implemented'* && "$got" != *'ASK not done'* ]] ||
+  fail "the SPEC reason comes before ASK not done: $got"
+# implemented にすると対象に出て、cleanup で消える
+mk_simple "$us/2025-01-01-un-001-SPEC.md" implemented
+mk_simple "$us/2025-01-01-un-003-ASK.md" done
+got="$("$LST" "$us")"
+[[ "$got" == *"$(printf 'TARGET\tun\t')"* && "$got" == *"$(printf 'ASK\tun\t')"* ]] ||
+  fail "an implemented session is a target: [$got]"
+(cd "$ud" && "$CR" --apply >/dev/null)
+[[ -z "$(ls "$us")" ]] || fail "an implemented session must be deleted: $(ls "$us")"
+
 echo "test-list-retro-targets: OK"

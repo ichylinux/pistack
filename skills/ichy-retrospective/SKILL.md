@@ -26,7 +26,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 ## 入力
 
-- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッション、および解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない。SPEC / REVIEW が解決済みで `done` でない ASK が残るため KEEP になるセッションも対象である（ASK は削除だけを止める）。SPEC / REVIEW が1件も無い slug は、すべての ASK が `status: done` のときだけセッションとして対象になる。`ready`（ヒアリングを終え、実装を待つ ASK）は `done` ではないので、`ready` の ASK だけの slug は対象にならない。
+- 対象のセッション。単独起動で名指しが無ければ、`ichy-cleanup` が DELETE と判定するセッション、および解決済みだが RETRO がまだ無いため KEEP になるセッション。未保存の RETRO は削除を止めるだけで、蒸留は止めない。SPEC / REVIEW が解決済みで `done` でない ASK が残るため KEEP になるセッションも対象である（ASK は削除だけを止める）。ただし、最新の SPEC が `ready` のセッションは、まだ実装していないので、ASK の `status` を問わず対象外である（cleanup は `SPEC not implemented` で KEEP）。SPEC / REVIEW が1件も無い slug は、すべての ASK が `status: done` のときだけセッションとして対象になる。`ready`（ヒアリングを終え、実装を待つ ASK）は `done` ではないので、`ready` の ASK だけの slug は対象にならない。
 - 作業ディレクトリ（既定はカレント）。
 - `--force`（同じセッションの RETRO の作り直し。別セッションの RETRO には効かない）。
 - 判断があるときの ASK。回答を要件・受け入れ基準に反映済みなら、その範囲で蒸留する。
@@ -34,7 +34,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 ## 手順
 
 1. **対象を確定する**
-   - 引数にセッションのファイル（`YYYY-MM-DD-<slug>-<NNN>-SPEC.md` または `-REVIEW.md`、SPEC / REVIEW が無いセッションでは `-ASK.md`）があれば、そのセッションだけを対象にする。
+   - 引数にセッションのファイル（`YYYY-MM-DD-<slug>-<NNN>-SPEC.md` または `-REVIEW.md`、SPEC / REVIEW が無いセッションでは `-ASK.md`）があれば、そのセッションだけを対象にする。名指しでも、最新の SPEC（`superseded` を除く）が `ready` なら RETRO を作らず、`0 sessions` と未実装であることを報告して終わる。
    - 名指しが無ければ次を実行し、`TARGET` 行のセッションを対象にする。TARGET は slug ごとに1行で、その直後の ASK 行（その slug の ASK すべて）を読む。
      ```bash
      bash <skill-dir>/scripts/list-retro-targets.sh
@@ -91,7 +91,8 @@ description: Distill a finished ichy session into a retrospective — decisions 
 | REVIEW が無く SPEC だけ | 対象外 | 仕様が未確定で、片付ける段階ではない |
 | SPEC / REVIEW が無く、すべての ASK が `status: done` | 対象 | PdM がインラインで終えた小さな依頼も蒸留する。開始日は最古の ASK ファイル名日付 |
 | SPEC / REVIEW が無く、`done` でない ASK が残る（`ready` を含む） | 対象外 | 未完了の対話を蒸留すると古くなる。`ready` の ASK はまだ実装していない |
-| SPEC / REVIEW が解決済みで、`done` でない ASK が残る（cleanup は `ASK not done` で KEEP） | 対象 | 削除を止めるのは ASK だけで、蒸留は止めない。ASK は確度を書いて材料に含める |
+| SPEC / REVIEW が解決済みで、最新の SPEC が `ready`（cleanup は `SPEC not implemented` で KEEP。ASK の `status` は問わない） | 対象外 | まだ実装していない。決定は実装で変わりうる |
+| SPEC / REVIEW が解決済みで、最新の SPEC が `ready` でなく、`done` でない ASK が残る（cleanup は `ASK not done` で KEEP） | 対象 | 削除を止めるのは ASK だけで、蒸留は止めない。ASK は確度を書いて材料に含める |
 | 解決済み REVIEW の後に未レビュー SPEC がある | 対象外 | 仕様がまだ動く |
 | 同じタイトルの既存 RETRO がこのセッションを記録している（`sessions` / `session_id` が一致する、同じ開始日で記録済みの開始 SPEC / REVIEW が残っている、または旧 RETRO の `sources` が交差する） | スキップ（1セッションだけの RETRO は `--force` で作り直す。2セッション以上は `--force` でも作り直さない） | 過去の蒸留を黙って失わない |
 | 同じタイトルの既存 RETRO があり、このセッションを記録していない | 追記 | 同じタイトルの決定と学びを1本に集める。前のセッションの分は消さない |
