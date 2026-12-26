@@ -67,6 +67,7 @@ if grep -qE '(^|[^A-Za-z])(Q|R)-[0-9]{3}' "$DOC"; then
   fail "shared/hosts.md must not hold a session-local question or finding id"
 fi
 need '.pistack/tmp/runs/<id>/queue' 'the new queue path'
+need '.pistack/tmp/titles/' 'the title slug file path'
 need '.pistack/tmp/runs/<id>/summary.txt' 'the new summary path'
 need '.pistack/tmp/state/fallback-<slug>-<ステップ>.state' 'the new state path'
 if grep -qF -- 'claims/fallback-' "$DOC"; then

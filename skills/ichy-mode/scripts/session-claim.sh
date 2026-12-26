@@ -10,6 +10,12 @@
 # A held claim prints busy lines and exits non-zero unless --steal or
 # ICHY_SESSION_STEAL=1. run releases on exit, INT, and TERM, also while it is
 # still acquiring.
+#
+# A successful acquire, run, or heartbeat also writes the slug to
+# <cwd>/.pistack/tmp/titles/<host>-<session id>, which the terminal title reads
+# (hooks/pistack-title.mjs, extensions/pistack-title.ts). It is skipped when the
+# session of the host is unclear, and a failure never fails the claim. release
+# keeps the file; the title side removes it when the session ends.
 set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/claim.sh"
@@ -204,6 +210,64 @@ refresh_own_claim() {
   claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$started" "$now" "0"
 }
 
+# Prints <host>-<session id> of the session whose title shows this claim. Fails
+# when the environment does not name exactly one session: writing for the wrong
+# one would change the title of another terminal.
+title_session_key() {
+  local cursor="${CURSOR_SESSION_ID:-}" pi="${PI_SESSION_ID:-}" claude="${CLAUDE_CODE_SESSION_ID:-}"
+  local host="" id=""
+  [[ "${ICHY_MODE_SUBAGENT:-}" != "1" ]] || return 1
+  if [[ -n "$cursor" ]]; then
+    [[ -z "$pi" && -z "$claude" ]] || return 1
+    host="cursor"
+    id="$cursor"
+  else
+    case "${AI_AGENT:-}" in
+      pi) host="pi" ;;
+      claude-code*) host="claude" ;;
+      *)
+        [[ -z "$pi" || -z "$claude" ]] || return 1
+        if [[ -n "$pi" ]]; then host="pi"; else host="claude"; fi
+        ;;
+    esac
+    if [[ "$host" == "pi" ]]; then id="$pi"; else id="$claude"; fi
+  fi
+  [[ -n "$id" ]] || return 1
+  # The title hook does not run in a non-interactive Claude Code, so nothing
+  # would remove the file.
+  if [[ "$host" == "claude" && "${CLAUDE_CODE_ENTRYPOINT:-}" == sdk-* &&
+    "${CLAUDE_CODE_SESSION_ATTENDED:-}" != "1" ]]; then
+    return 1
+  fi
+  case "$id" in
+    *[[:cntrl:]]*) return 1 ;;
+  esac
+  id="${id//\//_}"
+  id="${id//:/_}"
+  printf '%s-%s\n' "$host" "$id"
+}
+
+# Writes the slug for the terminal title. Always succeeds: the title must not
+# affect the claim.
+publish_title_slug() {
+  local key dir target tmp
+  key="$(title_session_key)" || return 0
+  claim_ensure_tmp_dir "$PWD/.pistack" "titles" "session-claim" || return 0
+  dir="$PWD/.pistack/tmp/titles"
+  target="$dir/$key"
+  tmp="$dir/.$key.$$"
+  # mv would move the file into a directory, also through a symlink.
+  if [[ ! -d "$target" ]] &&
+    rm -f -- "$tmp" 2>/dev/null &&
+    ( umask 077; set -C; printf '%s\n' "$SLUG" >"$tmp" ) 2>/dev/null &&
+    mv -f -- "$tmp" "$target" 2>/dev/null; then
+    return 0
+  fi
+  rm -f -- "$tmp" 2>/dev/null || true
+  printf 'session-claim: warning: cannot write title slug (continuing without it)\n' >&2
+  return 0
+}
+
 with_lock() {
   local timeout lock
   timeout="$(lock_timeout)" || return 1
@@ -251,6 +315,7 @@ do_acquire() {
   set -e
   [[ "$rc" -eq 0 ]] || CLAIM_ACQUIRED=0
   claim_mutex_release || true
+  [[ "$rc" -ne 0 ]] || publish_title_slug
   return "$rc"
 }
 
@@ -286,6 +351,7 @@ do_heartbeat() {
   fi
   set -e
   claim_mutex_release || true
+  [[ "$rc" -ne 0 ]] || publish_title_slug
   return "$rc"
 }
 

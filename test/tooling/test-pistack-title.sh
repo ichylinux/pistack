@@ -29,6 +29,11 @@ readme_en_section="$(awk '
 ' "$ROOT/README.en.md")"
 [[ "$readme_en_section" == *"? π - pistack"* ]] || fail "README.en question mark example (pi) missing"
 [[ "$readme_en_section" == *"? CC - pistack"* ]] || fail "README.en question mark example (CC) missing"
+for section in "$readme_section" "$readme_en_section"; do
+  [[ "$section" == *'▶ login-review · ichy-review opus'* ]] || fail "README slug example (CC) missing"
+  [[ "$section" == *'▶ login-review · ichy-execute cursor/grok-4.7@500k high'* ]] || fail "README slug example (pi) missing"
+  [[ "$section" == *'.pistack/tmp/titles/'* ]] || fail "README slug file path missing"
+done
 idle_line_en="$(printf '%s\n' "$readme_en_section" | grep -F 'no skill run yet' || true)"
 [[ -n "$idle_line_en" ]] || fail "README.en idle title line missing"
 [[ "$idle_line_en" != *"●"* && "$idle_line_en" != *"✓"* && "$idle_line_en" != "?"* ]] ||
@@ -1649,6 +1654,161 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   } finally {
     try { unlinkSync(state); } catch {}
     process.env.ICHY_MODE_TITLE_STATE = saved;
+  }
+}
+
+// セッションの slug（session-claim.sh が書くファイル）
+{
+  const root = mkdtempSync(path.join(os.tmpdir(), "pistack-title-slug-"));
+  const dir = path.join(root, "proj");
+  const titlesDir = path.join(dir, ".pistack", "tmp", "titles");
+  fs.mkdirSync(titlesDir, { recursive: true });
+  const slugFile = path.join(titlesDir, "pi-s_1");
+  const state = path.join(root, "state");
+  const savedState = process.env.ICHY_MODE_TITLE_STATE;
+  const savedSession = process.env.PI_SESSION_ID;
+  process.env.ICHY_MODE_TITLE_STATE = state;
+  // 拡張の env の ID ではなく、ctx の ID を使う
+  process.env.PI_SESSION_ID = "other";
+  writeFileSync(path.join(titlesDir, "pi-other"), "other\n");
+  const slugBase = "π - proj";
+  const model = { provider: "anthropic", id: "opus" };
+  const label = "anthropic/opus high";
+  const bash = { toolName: "bash", isError: false, input: { command: "x" } };
+  let lstatCalls = 0;
+  const lstatOriginal = fs.lstatSync;
+  const lstat = mock.method(fs, "lstatSync", function (...args) {
+    if (String(args[0]).startsWith(titlesDir)) lstatCalls += 1;
+    return lstatOriginal.apply(this, args);
+  });
+  const all = [];
+  const setup = async (options = {}) => {
+    const made = makeCtx({ cwd: dir, sessionId: "s:1", model, thinkingLevel: "high", ...options });
+    const h = makeExt();
+    all.push([h, made.ctx]);
+    await h.session_start({}, made.ctx);
+    await loaded(h, made.ctx, [MODE, REVIEW]);
+    return { h, ...made };
+  };
+  const run = async (h, ctx) => {
+    await h.input({ text: "/skill:ichy-mode", source: "interactive" }, ctx);
+    await h.agent_start({}, ctx);
+  };
+  try {
+    const { h, ctx, titles } = await setup({ session: "named" });
+    await run(h, ctx);
+    eq(titles.at(-1), runningTitle(`π - named - proj · ichy-mode ${label}`), "slug: undecided keeps the prefix");
+    await h.tool_result(bash, ctx);
+    eq(titles.length, 1, "slug: a bash result without a slug file does not rewrite the title");
+
+    // 失敗した結果でも、ファイルがあれば反映する
+    writeFileSync(slugFile, "login-review\n");
+    await h.tool_result({ ...bash, isError: true }, ctx);
+    eq(titles.at(-1), runningTitle(`login-review · ichy-mode ${label}`), "slug: a failed bash result shows the slug");
+    const count = titles.length;
+    await h.tool_result(bash, ctx);
+    eq(titles.length, count, "slug: an unchanged slug does not rewrite the title");
+
+    // 親の表示が続く間の tick では探さない
+    lstatCalls = 0;
+    await sleep(250);
+    eq(lstatCalls, 0, "slug: ticks do not look for the slug file");
+
+    // 子の状態ファイルの直前に slug が替わり、bash の結果がまだ来ていない
+    writeFileSync(slugFile, "fix-cache\n");
+    writeFileSync(state, "ichy-execute\ncursor/x high\n");
+    eq(await waitUntil(() => titles.length > count), true, "slug: the child appears");
+    eq(titles[count], autonomousTitle("fix-cache · ichy-execute cursor/x high"), "slug: the first child title has the slug");
+    lstatCalls = 0;
+    await sleep(250);
+    eq(lstatCalls, 0, "slug: ticks during a child do not look for the slug file");
+    writeFileSync(slugFile, "third\n");
+    await h.tool_result(bash, ctx);
+    eq(titles.at(-1), autonomousTitle("third · ichy-execute cursor/x high"), "slug: a new slug during a child");
+    unlinkSync(state);
+    const back = autonomousTitle(`third · ichy-mode ${label}`);
+    eq(await waitUntil(() => titles.at(-1) === back), true, "slug: the parent title after the child");
+
+    // 使えない値と、読まないファイルでは今の slug を保つ
+    for (const bad of ["", "\n", "a b\n", "a\tb\n", "a/b\n", "a\\b\n", ".\n", "..\n", "\x1b\x07\n"]) {
+      writeFileSync(slugFile, bad);
+      await h.model_select({}, ctx);
+      eq(titles.at(-1), back, `slug: bad value ${JSON.stringify(bad)}`);
+    }
+    unlinkSync(slugFile);
+    writeFileSync(path.join(root, "linked"), "linked\n");
+    fs.symlinkSync(path.join(root, "linked"), slugFile);
+    await h.model_select({}, ctx);
+    eq(titles.at(-1), back, "slug: a symlink is not read");
+    unlinkSync(slugFile);
+    fs.mkdirSync(slugFile);
+    await h.model_select({}, ctx);
+    eq(titles.at(-1), back, "slug: a directory is not read");
+    fs.rmdirSync(slugFile);
+    writeFileSync(slugFile, "foreign\n");
+    const realGetuid = process.getuid;
+    process.getuid = () => realGetuid() + 1;
+    await h.model_select({}, ctx);
+    process.getuid = realGetuid;
+    eq(titles.at(-1), back, "slug: a file owned by another uid is not read");
+    writeFileSync(slugFile, "cl\x1bea\x07n\x7f\nsecond\n");
+    await h.model_select({}, ctx);
+    eq(titles.at(-1), autonomousTitle(`clean · ichy-mode ${label}`), "slug: control characters are removed");
+
+    await h.agent_settled({}, ctx);
+    eq(titles.at(-1), waitingTitle(`clean · ichy-mode ${label}`), "slug: the slug stays after agent_settled");
+
+    // スキル未実行では書かない。スキルが出たら slug を付ける。取得したディレクトリの下位でも見つける
+    fs.mkdirSync(path.join(dir, "a", "b"), { recursive: true });
+    const idle = await setup({ cwd: path.join(dir, "a", "b"), thinkingLevel: undefined, model: undefined });
+    await idle.h.tool_result(bash, idle.ctx);
+    eq(idle.titles, [], "slug: no title without a skill");
+    await run(idle.h, idle.ctx);
+    eq(idle.titles.at(-1), runningTitle("clean · ichy-mode"), "slug: no trailing space without a model");
+
+    // 別の ID と、ID の無いセッションでは使わない
+    for (const sessionId of ["s:2", ""]) {
+      const none = await setup({ sessionId });
+      await run(none.h, none.ctx);
+      await none.h.tool_result(bash, none.ctx);
+      eq(none.titles.at(-1), runningTitle(`${slugBase} · ichy-mode ${label}`), `slug: session id ${JSON.stringify(sessionId)}`);
+    }
+
+    // 下位で起動し、下位と上位の両方で claim を取ったら、位置に関係なく新しいほうを出し、quit で両方消す
+    const lowerDir = path.join(dir, "a", "b", ".pistack", "tmp", "titles");
+    fs.mkdirSync(lowerDir, { recursive: true });
+    const upperFile = path.join(titlesDir, "pi-s_3");
+    const lowerFile = path.join(lowerDir, "pi-s_3");
+    const two = await setup({ cwd: path.join(dir, "a", "b"), sessionId: "s:3" });
+    await run(two.h, two.ctx);
+    writeFileSync(lowerFile, "lower\n");
+    fs.utimesSync(lowerFile, 1000, 1000);
+    await two.h.tool_result(bash, two.ctx);
+    eq(two.titles.at(-1), runningTitle(`lower · ichy-mode ${label}`), "slug: the directory pi started in");
+    writeFileSync(upperFile, "upper\n");
+    fs.utimesSync(upperFile, 2000, 2000);
+    await two.h.tool_result(bash, two.ctx);
+    eq(two.titles.at(-1), runningTitle(`upper · ichy-mode ${label}`), "slug: a newer file above");
+    fs.utimesSync(lowerFile, 3000, 3000);
+    await two.h.tool_result(bash, two.ctx);
+    eq(two.titles.at(-1), runningTitle(`lower · ichy-mode ${label}`), "slug: a newer file below");
+    await two.h.session_shutdown({ reason: "quit" }, two.ctx);
+    eq([fs.existsSync(lowerFile), fs.existsSync(upperFile)], [false, false], "slug: quit removes the files of every directory");
+
+    // reload では残し、quit では自分のファイルだけを消す
+    await h.session_shutdown({ reason: "reload" }, ctx);
+    eq(fs.existsSync(slugFile), true, "slug: reload keeps the file");
+    const headless = await setup({ hasUI: false });
+    await headless.h.session_shutdown({ reason: "quit" }, headless.ctx);
+    eq(fs.existsSync(slugFile), false, "slug: quit removes the file, also without a UI");
+    eq(fs.existsSync(path.join(titlesDir, "pi-other")), true, "slug: quit keeps the file of another session");
+  } finally {
+    for (const [h, ctx] of all) await h.session_shutdown({ reason: "reload" }, ctx);
+    lstat.mock.restore();
+    process.env.ICHY_MODE_TITLE_STATE = savedState;
+    if (savedSession === undefined) delete process.env.PI_SESSION_ID;
+    else process.env.PI_SESSION_ID = savedSession;
+    rmSync(root, { recursive: true, force: true });
   }
 }
 

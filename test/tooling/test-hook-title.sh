@@ -26,6 +26,8 @@ export PISTACK_TITLE_TTY="$OUT"
 unset PI_CODING_AGENT AI_AGENT || true
 # claude -p の中で試験を走らせても、対話のセッションとして試験する
 unset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ATTENDED || true
+# slug は CLAUDE_PROJECT_DIR からも探し、session-claim.sh は実行者のセッション ID を読む
+unset CURSOR_SESSION_ID PI_SESSION_ID CLAUDE_CODE_SESSION_ID CLAUDE_PROJECT_DIR ICHY_MODE_SUBAGENT || true
 unset TMUX STY CLAUDE_EFFORT CLAUDE_CODE_EFFORT_LEVEL ANTHROPIC_MODEL CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX || true
 
 ESC=$'\033'
@@ -1070,5 +1072,170 @@ reset_out
 printf '%s' "$(claude spi-other UserPromptSubmit '"prompt":"/skill-ichy-review x"')" |
   env PI_CODING_AGENT=0 AI_AGENT=claude node "$HOOK" >/dev/null || fail "hook with non-pi markers exited non-zero"
 expect_out "$(title "● CC - proj · ichy-review")" "non-pi markers keep the title"
+
+# --- セッションの slug ---
+SC="$ROOT/skills/ichy-mode/scripts/session-claim.sh"
+LS_TOOL='"tool_name":"Bash","tool_input":{"command":"ls"}'
+OPUS='anthropic/claude-opus-4-5 high'
+
+slug_step() { # <session> <event> <extra json fields> <expected title> <label>
+  reset_out
+  run_hook "$(claude "$1" "$2" "$3")"
+  expect_out "$(title "$4")" "slug: $5"
+}
+slug_mode() { # <session> : ichy-mode を実行中にする
+  run_hook "$(claude "$1" SessionStart '"source":"startup","model":"claude-opus-4-5","effort":{"level":"high"}')"
+  run_hook "$(claude "$1" UserPromptSubmit '"prompt":"/ichy-mode 実装して"')"
+}
+claim_in() { # <dir> <session> <args...>
+  ( cd "$1" && shift && id="$1" && shift && CLAUDE_CODE_SESSION_ID="$id" bash "$SC" "$@" >/dev/null 2>&1 )
+}
+
+# 取得の前は今の形式、取得のあとは slug。コマンドの書き方に左右されない
+slug_mode t1
+slug_step t1 PostToolUse "$LS_TOOL" "● CC - proj · ichy-mode $OPUS" "before the claim"
+( cd "$DIR" && CLAUDE_CODE_SESSION_ID=t1 bash -c \
+  'T="Login review"; true && bash "$0" acquire --title "$T" && true' "$SC" >/dev/null ) || fail "slug: acquire"
+slug_step t1 PostToolUse "$LS_TOOL" "● login-review · ichy-mode $OPUS" "after the claim"
+AGENT_REVIEW='"tool_name":"Agent","tool_use_id":"g1","tool_input":{"subagent_type":"ichy-review","model":"opus"}'
+slug_step t1 PreToolUse "$AGENT_REVIEW" "▶ login-review · ichy-review opus" "child"
+slug_step t1 PostToolUse "$AGENT_REVIEW" "▶ login-review · ichy-mode $OPUS" "after the child"
+
+# 同じディレクトリの別セッションは、自分の slug だけを出す
+slug_mode t2
+slug_mode t3
+claim_in "$DIR" t2 acquire --slug beta || fail "slug: acquire beta"
+[[ -z "$(sed -n 's/^owner=//p' "$DIR/.pistack/claims/beta.claim")" ]] || fail "slug: the claim owner should be empty"
+slug_step t2 PostToolUse "$LS_TOOL" "● beta · ichy-mode $OPUS" "another session"
+slug_step t1 PostToolUse "$LS_TOOL" "▶ login-review · ichy-mode $OPUS" "the first session keeps its slug"
+slug_step t3 PostToolUse "$LS_TOOL" "● CC - proj · ichy-mode $OPUS" "a session without a claim"
+
+# 解放と完了のあとも残し、別の slug の取得で替える。busy では替えない
+claim_in "$DIR" t1 release --slug login-review || fail "slug: release"
+slug_step t1 Stop '' "✓ login-review · ichy-mode $OPUS" "Stop after the release"
+slug_step t1 SessionStart '"source":"compact"' "✓ login-review · ichy-mode $OPUS" "compaction"
+claim_in "$DIR" t1 acquire --slug gamma || fail "slug: acquire gamma"
+slug_step t1 UserPromptSubmit '"prompt":"1"' "● gamma · ichy-mode $OPUS" "the next claim"
+printf 'host=%s\nowner=other\npid=%s\nstarted_at=%s\nheartbeat_at=%s\nchild_running=0\n' \
+  "$(sed -n 's/^host=//p' "$DIR/.pistack/claims/gamma.claim")" "$$" "$(date +%s)" "$(date +%s)" \
+  >"$DIR/.pistack/claims/held.claim"
+if claim_in "$DIR" t1 acquire --slug held; then fail "slug: a held claim should be busy"; fi
+slug_step t1 PostToolUse "$LS_TOOL" "● gamma · ichy-mode $OPUS" "a busy claim"
+( cd "$DIR" && CURSOR_SESSION_ID=c-two bash "$SC" acquire --slug one >/dev/null &&
+  CURSOR_SESSION_ID=c-two bash "$SC" acquire --slug two >/dev/null &&
+  CURSOR_SESSION_ID=c-two bash "$SC" heartbeat --slug one --child-running 0 ) || fail "slug: two claims"
+
+# Cursor
+cursor_slug() { # <event> <extra json fields>
+  printf '{"conversation_id":"c-two","cwd":"%s","hook_event_name":"%s","model":"gpt-5",%s}' "$DIR" "$1" "$2"
+}
+reset_out
+run_hook "$(cursor_slug beforeSubmitPrompt '"prompt":"/ichy-review"')"
+expect_out "$(title "● one · ichy-review cursor/gpt-5")" "slug: Cursor shows the last heartbeat of two claims"
+
+# slug ファイルを直接置く
+TITLES="$DIR/.pistack/tmp/titles"
+put_slug() { printf '%b' "$2" >"$TITLES/claude-$1"; } # <session> <content>
+
+# サブエージェントの中の hook は読まない
+slug_mode t4
+put_slug t4 'early\n'
+slug_step t4 PreToolUse "$LS_TOOL,\"agent_id\":\"A\"" "● CC - proj · ichy-mode $OPUS" "subagent before the parent reads"
+slug_step t4 PreToolUse "$LS_TOOL" "● early · ichy-mode $OPUS" "parent"
+put_slug t4 'late\n'
+for event in PreToolUse PostToolUse SubagentStop; do
+  slug_step t4 "$event" "$LS_TOOL,\"agent_id\":\"A\",\"agent_type\":\"ichy-review\"" "● early · ichy-mode $OPUS" "subagent $event"
+  grep -qF '"slug":"early"' "$TMPDIR/pistack-hook-title-claude-t4" || fail "slug: $event changed the state"
+done
+slug_step t4 PreToolUse "$LS_TOOL" "● late · ichy-mode $OPUS" "parent after the subagent"
+
+# 使えない値では今の slug を保つ
+for bad in '' '\n' 'a b\n' 'a\tb\n' 'a/b\n' 'a\\\\b\n' '.\n' '..\n' '\033\007\n'; do
+  put_slug t4 "$bad"
+  slug_step t4 PreToolUse "$LS_TOOL" "● late · ichy-mode $OPUS" "bad value $(printf '%q' "$bad")"
+done
+put_slug t4 'cl\033ea\007n\177\nsecond\n'
+slug_step t4 PreToolUse "$LS_TOOL" "● clean · ichy-mode $OPUS" "control characters"
+printf 'linked\n' >"$tmp/linked"
+rm -f "$TITLES/claude-t4"
+ln -s "$tmp/linked" "$TITLES/claude-t4"
+slug_step t4 PreToolUse "$LS_TOOL" "● clean · ichy-mode $OPUS" "symlink"
+rm -f "$TITLES/claude-t4"
+mkdir "$TITLES/claude-t4"
+slug_step t4 PreToolUse "$LS_TOOL" "● clean · ichy-mode $OPUS" "not a regular file"
+rmdir "$TITLES/claude-t4"
+# 所有者だけを変える（chown には root が要るので uid 比較の入力を差し替える）
+put_slug t4 'foreign\n'
+cat >"$tmp/uid.mjs" <<'JS'
+import fs from "node:fs";
+const lstat = fs.lstatSync;
+fs.lstatSync = (file, ...rest) => {
+  const stat = lstat(file, ...rest);
+  if (String(file).includes("/titles/")) stat.uid += 1;
+  return stat;
+};
+JS
+reset_out
+printf '%s' "$(claude t4 PreToolUse "$LS_TOOL")" | node --import "$tmp/uid.mjs" "$HOOK" || fail "slug: uid hook"
+expect_out "$(title "● clean · ichy-mode $OPUS")" "slug: a file owned by another uid"
+
+# 下位のディレクトリと CLAUDE_PROJECT_DIR から見つける。どちらにも無ければ記録済みの slug を保つ
+slug_mode t5
+put_slug t5 'deep\n'
+mkdir -p "$DIR/a/b" "$tmp/outside"
+at_dir() { # <cwd>
+  printf '{"session_id":"t5","cwd":"%s","hook_event_name":"PreToolUse",%s}' "$1" "$LS_TOOL"
+}
+reset_out
+run_hook "$(at_dir "$tmp/outside")"
+expect_out "$(title "● CC - outside · ichy-mode $OPUS")" "slug: outside without a record"
+reset_out
+CLAUDE_PROJECT_DIR="$DIR" run_hook "$(at_dir "$tmp/outside")"
+expect_out "$(title "● deep · ichy-mode $OPUS")" "slug: CLAUDE_PROJECT_DIR"
+put_slug t5 'deeper\n'
+reset_out
+run_hook "$(at_dir "$DIR/a/b")"
+expect_out "$(title "● deeper · ichy-mode $OPUS")" "slug: a directory below"
+reset_out
+run_hook "$(at_dir "$tmp/outside")"
+expect_out "$(title "● deeper · ichy-mode $OPUS")" "slug: the recorded slug stays"
+
+# 2つのディレクトリで claim を取ったら、作業ディレクトリに関係なく最後に取得か heartbeat した slug を出す
+in_dir() { # <cwd> <expected title> <label>
+  reset_out
+  run_hook "$(printf '{"session_id":"t8","cwd":"%s","hook_event_name":"PostToolUse",%s}' "$1" "$LS_TOOL")"
+  expect_out "$(title "$2")" "slug: $3"
+}
+mkdir -p "$DIR/sub" "$tmp/other"
+slug_mode t8
+claim_in "$DIR" t8 acquire --slug first || fail "slug: acquire first"
+in_dir "$DIR" "● first · ichy-mode $OPUS" "the first directory"
+claim_in "$tmp/other" t8 acquire --slug second || fail "slug: acquire second"
+in_dir "$tmp/other" "● second · ichy-mode $OPUS" "the second directory"
+in_dir "$DIR" "● second · ichy-mode $OPUS" "back in the first directory"
+claim_in "$DIR" t8 heartbeat --slug first --child-running 0 || fail "slug: heartbeat first"
+in_dir "$DIR" "● first · ichy-mode $OPUS" "a heartbeat in the first directory"
+claim_in "$DIR/sub" t8 acquire --slug nested || fail "slug: acquire nested"
+claim_in "$DIR" t8 heartbeat --slug first --child-running 0 || fail "slug: heartbeat above"
+in_dir "$DIR/sub" "● first · ichy-mode $OPUS" "a newer file above an older one"
+
+# スキルがまだ出ていないセッションでは書かない
+put_slug t6 'quiet\n'
+reset_out
+run_hook "$(claude t6 PreToolUse "$LS_TOOL")"
+expect_out "" "slug: no skill"
+
+# slug の欄が無い旧い状態ファイル
+printf '{"active":"ichy-fix","running":true,"model":"","effort":"","overlays":[]}' >"$TMPDIR/pistack-hook-title-claude-t7"
+slug_step t7 PreToolUse "$LS_TOOL" "● CC - proj · ichy-fix" "a state file without the field"
+
+# SessionEnd は自分のファイルだけを消す
+put_slug t4 'mine\n'
+run_hook "$(claude t4 SessionEnd '"reason":"clear"')"
+[[ ! -e "$TITLES/claude-t4" ]] || fail "slug: SessionEnd left its file"
+[[ -f "$TITLES/claude-t5" && -f "$TITLES/claude-t1" && -f "$TITLES/cursor-c-two" ]] ||
+  fail "slug: SessionEnd removed the file of another session"
+run_hook '{"conversation_id":"c-two","cwd":"'"$DIR"'","hook_event_name":"sessionEnd"}'
+[[ ! -e "$TITLES/cursor-c-two" ]] || fail "slug: Cursor sessionEnd left its file"
 
 echo "test-hook-title: OK"

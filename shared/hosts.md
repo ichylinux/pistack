@@ -33,6 +33,8 @@ PdM が子の起動先を決めるときは、検出したホストで分岐す�
 
 origin 取得の初回判定に使うエージェントセッション ID は、`CURSOR_SESSION_ID`、次に `PI_SESSION_ID` の順に読む。どちらも無いときは ID なしとして扱い、毎回取得する。claim の `owner` も同じ順で読む。どちらも無いときは空である。
 
+ターミナルタイトルの slug を書くときのセッション ID は、これとは別の規則で `session-claim.sh` が決める。`CURSOR_SESSION_ID`、`PI_SESSION_ID`、`CLAUDE_CODE_SESSION_ID` のうち1つだけがあればそれを使う。pi と Claude Code の両方があるときは `AI_AGENT`（`pi` か、`claude-code` で始まる値）のホストの ID を使う。1つに決められないとき、`ICHY_MODE_SUBAGENT=1` のとき、非対話の Claude Code のときは書かない。別の端末のタイトルを替えないためである。
+
 ## 一覧
 
 | 項目 | pi | Cursor | Claude Code |
@@ -263,13 +265,17 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 `extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。コマンドは、自分でやるステップの開始の合図（下の「自分でやるステップの開始の合図」）の実行だけを見る。ファイルがある間、タイトルは子の skill と label になり、先頭の記号は `▶` になる。ダイアログの表示中は `?`、中断の前から残っているファイルの子は、次の run でも `●` である（新しい子が起動すれば `▶`）。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
 
+セッションの slug が決まると、親と子のどちらの表示でも、`π - <dir>` の代わりに slug を出す。`session-claim.sh` は、`acquire` と `run` の取得、`heartbeat` が成功したとき、実行したディレクトリの `.pistack/tmp/titles/pi-<id>` に slug を1行で書く。`<id>` はセッション ID の `/` と `:` を `_` にしたもの。書けないときは警告を1行出して続行する。`release` では触らない。拡張は `ctx.cwd` から上へ、自分のセッション ID のファイルだけを探し、複数見つかれば一番新しいものを使う。通常ファイルで所有者が自分のものだけを読み、使えない値のときは今の slug を保つ。読むのは、タイトルを書き直すとき、子の表示を始めるとき、bash の結果が来たときだけである。`session_shutdown` の reason が `quit` なら、見つかった自分のファイルをすべて消す。
+
 `--verbose` の argv はこの行とは別である。子の stderr を tail するのは `--verbose` か子の失敗のときだけである。
 
 ### Cursor / Claude Code
 
-`dispatch.sh` と状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。一覧の slug そのものではない。
+`dispatch.sh` と、`dispatch.sh` が書く状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。一覧の slug そのものではない。
 
 ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致する子を消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
+
+セッションの slug が決まると、親と子のどちらの表示でも、`CC - <dir>` の代わりにセッションの slug を出す。書く側は pi と同じ `session-claim.sh` で、ファイルは `.pistack/tmp/titles/claude-<id>` か `.pistack/tmp/titles/cursor-<id>` である。hook は入力の `session_id`（Cursor は `conversation_id`）のファイルだけを、入力の作業ディレクトリ、次に `CLAUDE_PROJECT_DIR` から上へ探す。読む条件は pi と同じである。取り込み済みのものより古いファイルは使わない。`agent_id` がある hook は読まない。読んだ slug は hook の状態ファイルに残すので、見つからないときも前の slug を出す。`SessionEnd` で自分のファイルを消す。
 
 先頭の記号は、実行中が `●`、最初の子の起動か、PdM が自分でやるステップの開始の合図からターンが完了、質問、中断、API エラーのどれかで終わるまで（自律走行）が `▶`、完了が `✓` である。質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。Claude Code で API エラーにより終わったターンも、`StopFailure` で `?` になる（裏の子が残る間は、その表示の記号が先である。実機では未確認）。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は実行中の記号（自律走行中なら `▶`）である。裏の子が終わったあとの自動の再開では `▶` を続け、`UserPromptSubmit` の `prompt` の先頭（`<task-notification>` か `<agent-message>`）でユーザの入力と見分ける。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。API エラーには `StopFailure` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は README の「記号の決まり方」にある。
 

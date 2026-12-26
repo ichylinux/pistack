@@ -15,6 +15,17 @@
  *   ▶ π - pistack · ichy-execute cursor/grok-4.7@500k high
  *                                     （自律走行中。ichy-mode の子の実行中と、子と子の間や自分でやるステップで親が動いている間）
  *
+ * セッションの slug が決まると（`session-claim.sh` が claim を取ると）、`π - <dir>`（`/name` を付けた
+ * `π - <session> - <dir>` も）が slug に替わる。
+ *
+ *   ▶ login-review · ichy-review cursor/grok-4.7@500k high
+ *                                     （自律走行中。子の実行中）
+ *   ✓ login-review · ichy-mode anthropic/claude-sonnet-4-5 high
+ *                                     （完了。slug は残し、別の slug の claim で差し替える）
+ *
+ * slug は `session-claim.sh` が `<cwd>/.pistack/tmp/titles/pi-<session id>` に書き、拡張は自分の ID の
+ * ファイルだけを読む。bash の出力とコマンドからは決めない。`quit` で自分のファイルを消す。
+ *
  * 自律走行は、子の状態ファイルか、自分でやるステップの開始の合図（`self-step-start.sh` の実行）を run 中に見つけてから、run が落ち着くまでである。
  *
  * 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。次のどちらかで
@@ -57,6 +68,8 @@
  *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
  *     親がまだ run 中なら `▶`、落ち着いたあとなら `✓` か `?`。子の名前は残さない。
  *     中断の前から残っている子の表示は、次の run でも `●` にする。新しい子が起動すれば `▶` になる。
+ *   - slug を読むのは、タイトルを書き直すとき、子の表示を始めるとき、bash の結果が来たときだけで、
+ *     50 ms ごとの確認では読まない。`PI_SESSION_ID` を bash ツールの子に渡さない構成では slug は出ない。
  *   - 子は 50 ms ごとの確認で見つける。起動してすぐ失敗した子は見落とし、`●` のままになりうる。
  *   - ただし子 pi が cursor / claude-code provider を使うと、その provider が起動する
  *     ローカルのエージェント実行環境で hooks が走り、`hooks/pistack-title.mjs` が
@@ -335,6 +348,48 @@ function sanitize(value: string): string {
   return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 
+/** slug として使える値だけを返す。使えなければ空文字。hooks/pistack-title.mjs と同じ内容に保つ。 */
+function cleanSlug(value: string): string {
+  const line = value.split("\n", 1)[0] ?? "";
+  if (/[ \t\v\f\r/\\]/.test(line)) return "";
+  const slug = sanitize(line);
+  return slug === "." || slug === ".." ? "" : slug;
+}
+
+/**
+ * `session-claim.sh` が書いた、このセッションの slug ファイルを ctx.cwd から上へすべて探し、新しい順に返す。
+ * ファイルは claim を取ったディレクトリごとに残るので、最後に取得か heartbeat したものが先頭になる。
+ * ほかの端末の slug を拾わないよう、セッション id が取れないときは探さない。
+ */
+function findSlugFiles(ctx: ExtensionContext): string[] {
+  let id = "";
+  try {
+    id = ctx.sessionManager.getSessionId();
+  } catch {
+    return [];
+  }
+  if (!id || !ctx.cwd) return [];
+  const key = `pi-${id}`.replace(/[/:]/g, "_");
+  const found: { file: string; mtime: number }[] = [];
+  let dir = path.resolve(ctx.cwd);
+  for (;;) {
+    const file = path.join(dir, ".pistack", "tmp", "titles", key);
+    try {
+      const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+      // 他人が用意したファイルと symlink をタイトルに使わない
+      if (stat?.isFile() && (typeof process.getuid !== "function" || stat.uid === process.getuid())) {
+        found.push({ file, mtime: stat.mtimeMs });
+      }
+    } catch {
+      // 読めなければ上を探す
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return found.sort((a, b) => b.mtime - a.mtime).map((f) => f.file);
+}
+
 // 監視イベントを取りこぼしても、これ以上は同じディレクトリを再列挙しない。
 const STATE_DIR_RESCAN_MS = 1000;
 
@@ -525,6 +580,8 @@ export default function (pi: ExtensionAPI) {
   // タイトルに出している pistack スキル。agent_settled でも消さず、次に別の
   // pistack スキルが始まるまで残す。
   let active: string | null = null;
+  // claim を取ったセッションの slug。解放や完了のあとも、別の slug の claim を取るまで残す。
+  let slug = "";
   // agent_start から agent_settled まで真。
   let agentRunning = false;
   // run 中に子か、自分でやるステップの開始の合図を見つけてから agent_settled まで真。agent_start は再試行でも来るので、そこでは消さない。
@@ -578,6 +635,26 @@ export default function (pi: ExtensionAPI) {
     return session ? `${APP_TITLE} - ${session} - ${cwd}` : `${APP_TITLE} - ${cwd}`;
   }
 
+  /** slug ファイルを読み直す。読めないときは今の slug を残す。変わったら true。 */
+  function refreshSlug(ctx: ExtensionContext): boolean {
+    const [file] = findSlugFiles(ctx);
+    if (!file) return false;
+    let next = "";
+    try {
+      next = cleanSlug(fs.readFileSync(file, "utf8"));
+    } catch {
+      return false;
+    }
+    if (!next || next === slug) return false;
+    slug = next;
+    return true;
+  }
+
+  /** スキル名の前に置く部分。slug が決まるまでは pi の既定タイトルと同じ。 */
+  function titleHead(ctx: ExtensionContext): string {
+    return slug || baseTitle(ctx);
+  }
+
   /** 親タイトル用。子の状態ファイルのラベルとは別で、model が無いときは inherit にしない。 */
   function parentModelLabel(ctx: ExtensionContext): string {
     const model = ctx.model;
@@ -611,7 +688,7 @@ export default function (pi: ExtensionAPI) {
 
   function skillTitle(ctx: ExtensionContext, skill: string): string {
     const label = parentModelLabel(ctx);
-    const base = baseTitle(ctx);
+    const base = titleHead(ctx);
     const body = label ? `${base} · ${skill} ${label}` : `${base} · ${skill}`;
     return statusTitle(body, parentMark());
   }
@@ -621,8 +698,10 @@ export default function (pi: ExtensionAPI) {
     if (!overlaying) {
       overlaying = true;
       returnActive = active;
+      // `session-claim.sh run -- dispatch.sh` では、bash の結果より先に子が現れる
+      refreshSlug(ctx);
     }
-    const title = statusTitle(`${baseTitle(ctx)} · ${skill} ${model}`, overlayMark());
+    const title = statusTitle(`${titleHead(ctx)} · ${skill} ${model}`, overlayMark());
     if (!force && title === overlayShown) return;
     overlayShown = title;
     if (ctx.hasUI) ctx.ui.setTitle(title);
@@ -641,6 +720,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   function apply(ctx: ExtensionContext) {
+    refreshSlug(ctx);
     // tick 以外の明示的な更新では、監視イベントの到着を待たずに列挙する。
     const overlay = currentOverlay(ctx, true);
     if (overlay) {
@@ -732,6 +812,11 @@ export default function (pi: ExtensionAPI) {
   // 暗黙起動: モデルが SKILL.md を読み終えたら実行中とみなす（失敗した read は除く）
   pi.on("tool_result", async (event, ctx) => {
     remember(ctx);
+    if (event.toolName === "bash") {
+      // claim を取った直後に反映する。後ろのコマンドが失敗した結果でも、claim は取れていることがある
+      if (refreshSlug(ctx) && (active || overlaying)) apply(ctx);
+      return;
+    }
     if (event.toolName !== "read" || event.isError) return;
     const input = event.input as { path?: unknown } | undefined;
     if (typeof input?.path !== "string") return;
@@ -831,6 +916,7 @@ export default function (pi: ExtensionAPI) {
     asked = false;
     prompting = false;
     active = null;
+    slug = "";
     pending = null;
     agentRunning = false;
     autonomous = false;
@@ -839,6 +925,14 @@ export default function (pi: ExtensionAPI) {
     overlayShown = null;
     returnActive = null;
     if (ctx.hasUI) ctx.ui.setTitle(baseTitle(ctx));
-    if (event.reason === "quit") popTitleAtExit(ctx);
+    if (event.reason !== "quit") return;
+    popTitleAtExit(ctx);
+    for (const slugFile of findSlugFiles(ctx)) {
+      try {
+        fs.unlinkSync(slugFile);
+      } catch {
+        // 消せなくても、名前がセッションごとに違うので、ほかの端末には影響しない
+      }
+    }
   });
 }

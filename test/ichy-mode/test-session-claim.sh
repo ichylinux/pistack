@@ -6,6 +6,9 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CLAIM_SH="$ROOT/skills/ichy-cleanup/scripts/claim.sh"
 SC="$ROOT/skills/ichy-mode/scripts/session-claim.sh"
 NS="$ROOT/skills/ichy-execute/scripts/new-spec-file.sh"
+# 実行者のセッションの env を引き継がない。要るものだけをケースごとに渡す
+unset CURSOR_SESSION_ID PI_SESSION_ID CLAUDE_CODE_SESSION_ID AI_AGENT PI_CODING_AGENT || true
+unset CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ATTENDED CLAUDE_PROJECT_DIR ICHY_MODE_SUBAGENT || true
 tmpd="$(mktemp -d)"
 SLEEP_PIDS=""
 
@@ -689,5 +692,93 @@ while IFS= read -r recorded; do
     fail "claim_write temp file was not under .pistack/tmp/locks/: $recorded"
   [[ ! -e "$recorded" ]] || fail "claim_write temp file remained: $recorded"
 done <"$tmpd/mktemp.log"
+
+# --- 端末のタイトル用の slug ファイル ---
+titles_case() { # <label> <expected file name or ""> <env...>
+  local label="$1" want="$2" dir got
+  shift 2
+  TITLES_N=$((${TITLES_N:-0} + 1))
+  dir="$tmpd/titles-$TITLES_N"
+  mkdir -p "$dir"
+  ( cd "$dir" && env "$@" bash "$SC" acquire --slug alpha >"$dir/out" 2>"$dir/err" ) ||
+    fail "titles ($label): acquire failed: $(cat "$dir/err")"
+  [[ "$(cat "$dir/out")" == "$(cd "$dir" && pwd)/.pistack/claims/alpha.claim" ]] || fail "titles ($label): stdout $(cat "$dir/out")"
+  [[ ! -s "$dir/err" ]] || fail "titles ($label): stderr $(cat "$dir/err")"
+  got=""
+  [[ ! -d "$dir/.pistack/tmp/titles" ]] || got="$(ls -A "$dir/.pistack/tmp/titles")"
+  [[ "$got" == "$want" ]] || fail "titles ($label): files '$got', expected '$want'"
+  [[ -z "$want" || "$(cat "$dir/.pistack/tmp/titles/$want")" == "alpha" ]] || fail "titles ($label): content"
+}
+titles_case "claude only" claude-s1 CLAUDE_CODE_SESSION_ID=s1
+titles_case "pi only" pi-p1 PI_SESSION_ID=p1
+titles_case "cursor only" cursor-c1 CURSOR_SESSION_ID=c1
+titles_case "slash and colon in the id" pi-a_b_c PI_SESSION_ID=a/b:c
+titles_case "pi inside claude" pi-p1 CLAUDE_CODE_SESSION_ID=s1 PI_SESSION_ID=p1 AI_AGENT=pi
+titles_case "claude inside pi" claude-s1 CLAUDE_CODE_SESSION_ID=s1 PI_SESSION_ID=p1 AI_AGENT=claude-code_2-1-358_agent
+titles_case "two ids, no agent" "" CLAUDE_CODE_SESSION_ID=s1 PI_SESSION_ID=p1
+titles_case "two ids, unknown agent" "" CLAUDE_CODE_SESSION_ID=s1 PI_SESSION_ID=p1 AI_AGENT=other
+titles_case "agent without its own id" "" CLAUDE_CODE_SESSION_ID=s1 AI_AGENT=pi
+titles_case "cursor and claude" "" CURSOR_SESSION_ID=c1 CLAUDE_CODE_SESSION_ID=s1 AI_AGENT=claude-code
+titles_case "cursor and pi" "" CURSOR_SESSION_ID=c1 PI_SESSION_ID=p1
+titles_case "no id" "" AI_AGENT=pi
+titles_case "child of ichy-mode" "" PI_SESSION_ID=p1 ICHY_MODE_SUBAGENT=1
+titles_case "headless claude" "" CLAUDE_CODE_SESSION_ID=s1 CLAUDE_CODE_ENTRYPOINT=sdk-cli
+titles_case "attended claude under sdk" claude-s1 CLAUDE_CODE_SESSION_ID=s1 CLAUDE_CODE_ENTRYPOINT=sdk-cli CLAUDE_CODE_SESSION_ATTENDED=1
+titles_case "control character in the id" "" PI_SESSION_ID=$'p\t1'
+
+d="$tmpd/titles-flow"
+mkdir -p "$d"
+title_file="$d/.pistack/tmp/titles/pi-p1"
+claim_as() { # <session id> <args...>
+  local id="$1"
+  shift
+  ( cd "$d" && env PI_SESSION_ID="$id" bash "$SC" "$@" )
+}
+claim_as p1 acquire --slug alpha >/dev/null
+[[ "$(stat -c '%a' "$title_file")" == "600" ]] || fail "title file mode"
+[[ "$(stat -c '%a' "$d/.pistack/tmp/titles")" == "700" ]] || fail "titles mode"
+claim_as p1 acquire --title "Login review" >/dev/null
+[[ "$(cat "$title_file")" == "login-review" ]] || fail "a later acquire should replace the title slug"
+claim_as p1 heartbeat --slug alpha --child-running 0
+[[ "$(cat "$title_file")" == "alpha" ]] || fail "heartbeat should replace the title slug"
+start_sleep
+write_claim "$d" held "$HOST" other "$LAST_SLEEP" "$(date +%s)" 0
+if claim_as p1 acquire --slug held >/dev/null 2>&1; then fail "a held claim should be busy"; fi
+[[ "$(cat "$title_file")" == "alpha" ]] || fail "a busy acquire must not change the title slug"
+if claim_as p1 heartbeat --slug held --child-running 0 2>/dev/null; then fail "heartbeat of another owner"; fi
+[[ "$(cat "$title_file")" == "alpha" ]] || fail "a failed heartbeat must not change the title slug"
+claim_as p1 release --slug alpha
+[[ "$(cat "$title_file")" == "alpha" ]] || fail "release must keep the title slug"
+[[ "$(claim_as p1 run --slug beta -- cat "$title_file")" == "beta" ]] ||
+  fail "run should write the title slug before the command starts"
+[[ "$(cat "$title_file")" == "beta" ]] || fail "run must keep the title slug"
+[[ "$(ls -A "$d/.pistack/tmp/titles")" == "pi-p1" ]] || fail "titles/ must have no leftover temp file"
+
+# 書けなくても claim は取れ、stderr は1行だけ
+titles_blocked() { # <label> <dir>
+  ( cd "$2" && PI_SESSION_ID=p1 bash "$SC" acquire --slug alpha >"$2/out" 2>"$2/err" ) || fail "$1: acquire failed"
+  [[ "$(cat "$2/out")" == "$(cd "$2" && pwd)/.pistack/claims/alpha.claim" ]] || fail "$1: stdout $(cat "$2/out")"
+  [[ "$(wc -l <"$2/err")" -eq 1 ]] || fail "$1: stderr should be one line: $(cat "$2/err")"
+}
+for kind in symlink file target-dir; do
+  d="$tmpd/titles-blocked-$kind"
+  mkdir -p "$d/.pistack/tmp" "$d/elsewhere"
+  case "$kind" in
+    symlink) ln -s "$d/elsewhere" "$d/.pistack/tmp/titles" ;;
+    file) : >"$d/.pistack/tmp/titles" ;;
+    target-dir) mkdir -p "$d/.pistack/tmp/titles/pi-p1" ;;
+  esac
+  titles_blocked "titles $kind" "$d"
+  [[ -z "$(ls -A "$d/elsewhere")" ]] || fail "titles $kind: wrote through the symlink"
+done
+[[ "$(ls -A "$d/.pistack/tmp/titles")" == "pi-p1" && -z "$(ls -A "$d/.pistack/tmp/titles/pi-p1")" ]] ||
+  fail "a directory at the target must stay empty, without a temp file"
+# 置き換え先が symlink なら、リンク先ではなくリンク自体を置き換える
+d="$tmpd/titles-link"
+mkdir -p "$d/.pistack/tmp/titles"
+echo keep >"$d/victim"
+ln -s "$d/victim" "$d/.pistack/tmp/titles/pi-p1"
+( cd "$d" && PI_SESSION_ID=p1 bash "$SC" acquire --slug alpha >/dev/null ) || fail "acquire over a symlink"
+[[ "$(cat "$d/victim")" == "keep" && ! -L "$d/.pistack/tmp/titles/pi-p1" ]] || fail "the symlink target was written"
 
 echo "test-session-claim: OK"

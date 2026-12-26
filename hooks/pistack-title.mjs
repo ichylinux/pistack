@@ -10,12 +10,20 @@
  *   ▶ CC - pistack · ichy-execute sonnet                           （自律走行中。ichy-mode の子の実行中）
  *   ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high      （自律走行中。子と子の間と、自分でやるステップで親が動いている間）
  *
+ * セッションの slug が決まると（`session-claim.sh` が claim を取ると）、`CC - <dir>` が slug に替わる。
+ *
+ *   ▶ login-review · ichy-review opus                              （自律走行中。子の実行中）
+ *   ✓ login-review · ichy-mode anthropic/claude-opus-4-5 high      （完了。slug は残し、別の slug の claim で差し替える）
+ *
+ * slug は `session-claim.sh` が `<cwd>/.pistack/tmp/titles/<host>-<session id>` に書き、hook は自分の ID の
+ * ファイルだけを読む。コマンドと claim の一覧からは決めない。SessionEnd で自分のファイルを消す。
+ *
  * 自律走行は、pistack の子の起動か、自分でやるステップの開始の合図（`self-step-start.sh` の実行）から、ターンが完了、質問、中断、API エラーのどれかで終わるまでである。
  *
  * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
  *
  * 1回の hook 呼び出しは1イベントで、stdin に JSON が来る。イベントをまたぐ値
- * （直近のスキル、run 状態、自律走行か、親のモデル、子の一覧、答え待ちの一覧）はセッションごとの状態ファイルに置く。
+ * （直近のスキル、slug、run 状態、自律走行か、親のモデル、子の一覧、答え待ちの一覧）はセッションごとの状態ファイルに置く。
  * タイトルは `/dev/tty` に OSC 0 で書く。`/dev/tty` を開けないとき（Claude Code の hook は制御端末を持たない）は、
  * 祖先プロセスが持つ自分の端末デバイスへ書く。stdout には何も書かない（Claude は
  * SessionStart と UserPromptSubmit の stdout を会話の文脈に入れる）。どの失敗でも exit 0。
@@ -53,6 +61,9 @@
  *     `CLAUDE_CODE_SESSION_ATTENDED` が `1` でない）でも
  *     何もしない。対話のセッションの中から起動されると、祖先の探索で親の端末に届く。強制終了で pop が
  *     漏れると親のタイトルが積まれたまま残り、親の終了時の pop が起動前のタイトルに戻らない。
+ *   - slug は、claim の取得の次に来る親の hook で出る。`session-claim.sh` がホストのセッションを1つに
+ *     決められないとき（ID が無い、複数のホストの ID がある）は、`CC - <dir>` のままになる。
+ *     サブエージェントの中の hook（`agent_id` がある）は slug を読まない。
  *   - IDE を端末から起動し、IDE がその端末を制御端末か標準入出力として持ち続けると、IDE の中の hook が
  *     起動元の端末のタイトルを書き換える。端末で動く CLI と区別できないので防がない。避け方は README にある。
  */
@@ -165,6 +176,14 @@ function sanitize(value) {
   return typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]/g, "").trim() : "";
 }
 
+/** slug として使える値だけを返す。使えなければ空文字。pi の拡張の cleanSlug と同じ内容に保つ。 */
+function cleanSlug(value) {
+  const line = typeof value === "string" ? value.split("\n", 1)[0] : "";
+  if (/[ \t\v\f\r/\\]/.test(line)) return "";
+  const slug = sanitize(line);
+  return slug === "." || slug === ".." ? "" : slug;
+}
+
 function realpathOrNull(target) {
   try {
     return fs.realpathSync(target);
@@ -256,8 +275,61 @@ function stateFile(host, input) {
   return path.join(tmp, `pistack-hook-title-${key}`);
 }
 
+/** slug ファイルの名前。`session-claim.sh` の title_session_key と同じ規則。セッション ID が無ければ null。 */
+function slugKey(host, input) {
+  let id = "";
+  if (host === "cursor" && typeof input.conversation_id === "string") id = input.conversation_id;
+  if (!id && typeof input.session_id === "string") id = input.session_id;
+  return id ? `${host}-${id}`.replace(/[/:]/g, "_") : null;
+}
+
+/**
+ * 自分の slug ファイルを、作業ディレクトリと CLAUDE_PROJECT_DIR から上へすべて探す。
+ * claim を取ったディレクトリの下位に移ったあとの hook でも見つけるためである。
+ */
+function findSlugFiles(key, input) {
+  const found = new Map();
+  if (!key) return [];
+  for (const start of [workDir(input), process.env.CLAUDE_PROJECT_DIR]) {
+    if (!start) continue;
+    let dir = path.resolve(start);
+    for (;;) {
+      const file = path.join(dir, ".pistack", "tmp", "titles", key);
+      try {
+        const stat = fs.lstatSync(file);
+        const uid = ownUid();
+        // 他人が用意したファイルと symlink をタイトルに使わない
+        if (stat.isFile() && (uid === null || stat.uid === uid)) found.set(file, stat.mtimeMs);
+      } catch {
+        // 無ければ上を探す
+      }
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+  return [...found].map(([file, mtime]) => ({ file, mtime }));
+}
+
+/**
+ * 一番新しい slug ファイルを状態に取り込む。slug ファイルは claim を取ったディレクトリごとに残るので、
+ * 取り込み済みのものより古いファイルは使わない（作業ディレクトリが戻っても、前の slug に戻さない）。
+ */
+function refreshSlug(state, key, input) {
+  const [latest] = findSlugFiles(key, input).sort((a, b) => b.mtime - a.mtime);
+  if (!latest || latest.mtime < state.slugMtime) return;
+  try {
+    const slug = cleanSlug(fs.readFileSync(latest.file, "utf8"));
+    if (!slug) return;
+    state.slug = slug;
+    state.slugMtime = latest.mtime;
+  } catch {
+    // 読めなければ今の slug を残す
+  }
+}
+
 function emptyState() {
-  return { active: null, running: false, autonomous: false, model: "", effort: "", overlays: [], asked: false, waits: [] };
+  return { active: null, slug: "", slugMtime: 0, running: false, autonomous: false, model: "", effort: "", overlays: [], asked: false, waits: [] };
 }
 
 function readState(file) {
@@ -273,6 +345,8 @@ function readState(file) {
     const parsed = JSON.parse(fs.readFileSync(file, "utf8"));
     const state = emptyState();
     if (typeof parsed.active === "string") state.active = parsed.active;
+    state.slug = cleanSlug(parsed.slug);
+    if (typeof parsed.slugMtime === "number") state.slugMtime = parsed.slugMtime;
     state.running = parsed.running === true;
     state.autonomous = parsed.autonomous === true;
     if (typeof parsed.model === "string") state.model = parsed.model;
@@ -538,7 +612,7 @@ function markFor(state) {
 
 function titleFor(host, input, state) {
   const prefix = "CC";
-  const base = `${prefix} - ${sanitize(path.basename(workDir(input)))}`;
+  const base = state.slug || `${prefix} - ${sanitize(path.basename(workDir(input)))}`;
   const overlay = state.overlays[state.overlays.length - 1];
   if (overlay) return `${markFor(state)} ${base} · ${overlay.skill} ${overlay.model}`;
   if (!state.active) return null;
@@ -830,6 +904,10 @@ function handle(input) {
 
 function update(input, host, event, file, skillsDir, skills) {
   const state = readState(file);
+  // サブエージェントの中の hook は、親の直近スキルと slug を変えない
+  const inSubagent = typeof input.agent_id === "string" && input.agent_id !== "";
+  const titleKey = slugKey(host, input);
+  if (!inSubagent && event !== "SessionEnd") refreshSlug(state, titleKey, input);
   const now = Date.now();
   state.overlays = state.overlays.filter((o) => typeof o.expires === "number" && o.expires > now);
   state.waits = state.waits.filter((w) => w.expires > now);
@@ -848,8 +926,6 @@ function update(input, host, event, file, skillsDir, skills) {
     state.waits = withoutNotice(state.waits);
     state.waits.push({ agent, kind, name, input: digest, expires: now + OVERLAY_MAX_AGE_MS });
   };
-  // サブエージェントの中の hook は、親の直近スキルを変えない
-  const inSubagent = typeof input.agent_id === "string" && input.agent_id !== "";
   const cwd = workDir(input);
   const chunks = [];
   let writeTitle = true;
@@ -1046,10 +1122,12 @@ function update(input, host, event, file, skillsDir, skills) {
     if (title) chunks.push(`\x1b]0;${title}\x07`);
   }
   if (event === "SessionEnd") {
-    try {
-      fs.unlinkSync(file);
-    } catch {
-      // 無ければそれでよい
+    for (const target of [file, ...findSlugFiles(titleKey, input).map((f) => f.file)]) {
+      try {
+        fs.unlinkSync(target);
+      } catch {
+        // 無ければそれでよい
+      }
     }
   } else {
     writeState(file, state);

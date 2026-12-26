@@ -41,7 +41,7 @@ pistack/
 │   ├── .gitignore              # ignores tmp/ (created automatically when ichy-mode starts)
 │   ├── sessions/               # REVIEW / SPEC / ASK
 │   ├── claims/                 # owners of running sessions
-│   ├── tmp/                    # runtime data not committed to the repository (runs / db / locks / state)
+│   ├── tmp/                    # runtime data not committed to the repository (runs / db / locks / state / titles)
 │   └── retrospecives/          # RETRO (ichy-retrospective)
 └── skills/
     └── <skill-name>/
@@ -50,7 +50,7 @@ pistack/
         └── scripts/            # optional (tests go under test/)
 ```
 
-Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, and runtime data that does not go into the repository (`tmp/runs/` for queues and logs of unattended runs, `tmp/db/` for the test resource lock DB, `tmp/locks/` for locks, and `tmp/state/` for usage-limit state) goes under `tmp/` beneath the same root. When `ichy-mode` starts, if `.pistack/.gitignore` (containing `tmp/`) is missing, it creates the file and, unless ignored, commits that file alone. Users who do not want `.pistack/` in Git at all should add `.pistack/` to their root `.gitignore` themselves. Do not share the namespace root with other pistack directories.
+Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, and runtime data that does not go into the repository (`tmp/runs/` for queues and logs of unattended runs, `tmp/db/` for the test resource lock DB, `tmp/locks/` for locks, `tmp/state/` for usage-limit state, and `tmp/titles/` for the slugs shown in the terminal title) goes under `tmp/` beneath the same root. When `ichy-mode` starts, if `.pistack/.gitignore` (containing `tmp/`) is missing, it creates the file and, unless ignored, commits that file alone. Users who do not want `.pistack/` in Git at all should add `.pistack/` to their root `.gitignore` themselves. Do not share the namespace root with other pistack directories.
 
 ## Setup
 
@@ -103,6 +103,22 @@ The mark at the front of the terminal title tells you the current state and whet
 
 A title without a mark means that no pistack skill has run yet. Some hosts cannot detect every kind of wait, so also see the table in "How the mark is chosen".
 
+What follows the mark depends on whether the session's slug is decided. It is decided when `ichy-mode` takes the first claim of the session.
+
+| When | Format |
+| --- | --- |
+| Until the slug is decided | `<mark> <prefix> - <dir> · <skill> <model>` |
+| After the slug is decided | `<mark> <slug> · <skill> <model>` |
+
+- The slug stays after the claim is released, after the run finishes, and after compaction. It is replaced when the same session takes a claim for another slug or refreshes that claim (heartbeat). A claim that fails because another session is running does not change it
+- `session-claim.sh` writes the slug to `.pistack/tmp/titles/<host>-<session id>` under the directory it runs in. The title side reads only the file for its own session id. Files not owned by the user and symlinks are not read, and control characters are removed. Each session removes its own file when it ends. A forced kill leaves the file behind, but the name differs per session, so other terminals are not affected
+- When one session takes claims in several directories, the title shows the slug acquired or heartbeated last. Only the working directory (for pi, the directory it was started in) and its parents are searched, so a slug taken elsewhere without moving there, as in `(cd <elsewhere> && session-claim.sh ...)`, is not shown
+- In these cases no slug is shown and the title keeps the format used until it is decided
+  - Requests that take no claim, such as a retrospective
+  - When the environment does not identify exactly one host session: a Pi setup whose tools do not pass `PI_SESSION_ID`, a Claude Code without `CLAUDE_CODE_SESSION_ID`, or an environment holding session ids of several hosts with no way to tell which applies
+- On Claude Code and Cursor, the title changes to the slug at the parent's next hook after the claim, normally right after the tool that took it
+- A terminal whose session was taken over with `--steal` keeps showing the same slug until its next claim
+
 ### Pi
 
 `extensions/pistack-title.ts` shows the most recently run pistack skill and that session's model in the terminal window title. The skill name and model are not reset after the run ends. The exception is only while ichy-mode is running a child: during that time the title switches to the child's skill name and model, and when the child finishes it goes back to the parent's most recent skill and model.
@@ -114,6 +130,8 @@ A title without a mark means that no pistack skill has run yet. Some hosts canno
 ? π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # waiting for you (the run ended with a question, or an extension dialog is open)
 ▶ π - pistack · ichy-execute cursor/grok-4.7@500k high  # on its own: a child of ichy-mode is running (the overlay takes priority)
 ▶ π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # on its own: the parent is working between children or on a step it does itself
+▶ login-review · ichy-execute cursor/grok-4.7@500k high  # slug decided: a child is running
+✓ login-review · ichy-mode anthropic/claude-sonnet-4-5 high  # slug decided: finished
 ```
 
 - Only skills loaded from `skills/` in this repository are covered. Sessions where the skill is not linked show nothing
@@ -122,7 +140,7 @@ A title without a mark means that no pistack skill has run yet. Some hosts canno
 - When the agent settles (`agent_settled`), the title is not reset: the most recent skill name and model stay, and only the leading mark changes to `✓` (`?` if the run ended with a question). Even when tmux's `rename-window` or another external tool changes the title, the title is restored on the next run. Each time a run starts, the most recent skill name and model are rewritten with `●` (a retry while running on its own keeps `▶`). The title remains until another pistack skill starts or the extension is recreated by `/reload` / session switch. When the UI is present and stdout is a TTY, the extension writes `CSI 22 t` once to the title stack at the first `session_start` in the process, and at exit (when the `session_shutdown` reason is `quit`) it writes Pi's default title, and then writes `CSI 23 t` once on the process `exit` event (Pi writes its default title again after `session_shutdown`). On terminals that support it, the title returns to what it was before Pi started. It is not restored after an abnormal exit. On terminals that do not support it, the sequences are ignored and the default title written at exit remains. `/reload` and session switches do not push again, and the title is not restored for anything other than `quit`. No sequences are written when stdout is not a TTY or when there is no UI
 - `/name` is applied immediately (`session_info_changed`). Session switches and `/reload` create a new extension instance, so no reapplication is needed
 - "Running" is an approximation based on `/skill:` invocations and reads of `SKILL.md`. So if the model reads `SKILL.md` only for an explanation, it still shows and stays
-- The title prefix copies Pi's default title (`π - <session> - <dir>`). With a rebranded distribution (where `piConfig.name` is set) the prefix differs from Pi's, and only the title during a skill run becomes `π - ...`
+- The prefix used until the slug is decided copies Pi's default title (`π - <session> - <dir>`). Once the slug is decided, it replaces the whole prefix, including the `/name` name. With a rebranded distribution (where `piConfig.name` is set) the prefix differs from Pi's, and only the title during a skill run becomes `π - ...`
 - The child Pi processes that `ichy-mode` starts run with `--mode text` (no UI), and they do not touch the title. Only while a child runs, the parent replaces the title with the child's skill name and model, and the leading mark is `▶` (`?` while a dialog is open, `●` for a child left from before an interrupt, also in the next run). When the child finishes, control returns to ichy-mode. The title it returns to includes the parent's model at that point. The mark on return is `▶` if the parent is still running, or `✓` or `?` after `agent_settled`. If another pistack skill became active during the overlay, the return target is that skill. The child's values go through a state file, which is deleted when the child exits. A file left behind by a forced termination is ignored after the deadline written by dispatch (`--timeout` + 60 seconds). A file without a deadline is ignored 6 hours after its last update. The policy of keeping the most recent skill name and model is not used for this replacement. The format and mechanism are unchanged
 - To disable it, remove the link at `~/.pi/agent/extensions/pistack-title.ts` (`./scripts/link.sh --unlink` also removes the skills, so use `rm ~/.pi/agent/extensions/pistack-title.ts`)
 
@@ -161,7 +179,7 @@ The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` r
 
 ### Claude Code / Cursor
 
-`hooks/pistack-title.mjs` writes a title in the same format from hooks, as OSC 0 to `/dev/tty`. The prefix is `CC` for both Claude Code and Cursor.
+`hooks/pistack-title.mjs` writes a title in the same format from hooks, as OSC 0 to `/dev/tty`. Until the slug is decided, the prefix is `CC` for both Claude Code and Cursor; after that, the slug replaces `CC - <dir>`.
 
 ```text
 ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # running
@@ -170,13 +188,15 @@ The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` r
 ▶ CC - pistack · ichy-execute sonnet                         # on its own: an ichy-mode child (Agent) is running
 ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # on its own: the parent is working between children or on a step it does itself
 ● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
+▶ login-review · ichy-review opus                            # slug decided: a child is running
+✓ login-review · ichy-mode anthropic/claude-opus-4-5 high    # slug decided: finished
 ```
 
-- The skill name comes from sending `/skill-<name>` or `/<name>`, the `Skill` tool, or a read of `skills/<name>/SKILL.md`. Only skills under this repository's `skills/` count. Hooks inside a subagent (input with `agent_id`) do not change the skill name. Until a pistack skill has appeared in the session, the hook writes no title
+- The skill name comes from sending `/skill-<name>` or `/<name>`, the `Skill` tool, or a read of `skills/<name>/SKILL.md`. Only skills under this repository's `skills/` count. Hooks inside a subagent (input with `agent_id`) do not change the skill name or the slug. Until a pistack skill has appeared in the session, the hook writes no title
 - In Claude Code the model is `anthropic/<model> <effort>`. The model is the hook input's `model`, else `ANTHROPIC_MODEL`. The effort is the hook input's `effort.level`, else `CLAUDE_EFFORT`, then `CLAUDE_CODE_EFFORT_LEVEL`. With `CLAUDE_CODE_USE_BEDROCK` / `CLAUDE_CODE_USE_VERTEX` the provider is `bedrock` / `vertex`. In Cursor it is `cursor/<model>` without an effort. If the model is unknown, only the skill name is shown. Control characters are removed first
 - Claude Code also writes the title itself and would overwrite the hook's. So `scripts/link.sh` (`hook-config.mjs install --host claude`) puts `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` into the `env` of `~/.claude/settings.json` together with the hook registration, which stops Claude Code from writing the title. Other `env` keys are kept, and running it twice changes nothing. Cursor's hooks.json is not touched
 - Because `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` goes into the user settings, Claude Code sessions that use no pistack skill get no title: Claude Code does not write one, and the hook writes none until a pistack skill has appeared
-- Before an `Agent` (`Task`) call whose `subagent_type` is a pistack skill, the title becomes `▶ <prefix> - <dir> · <subagent_type> <model>` until that call ends. The model is the slug passed to `Agent`, or `inherit` when omitted. Afterwards it returns to the parent's most recent skill and model. Synchronous calls are cleared on PostToolUse. For a background launch (in Claude Code, when the PostToolUse `tool_response` has `isAsync: true` or `status: async_launched`, or when `tool_input.run_in_background: true`), PostToolUse keeps it and `SubagentStop` removes the child whose `agent_id` matches. `scripts/link.sh` (`hook-config.mjs install --host claude`) registers `SubagentStop` too. A pending launch with no recorded `agent_id` is cleared by matching `agent_type`. Stop and the next prompt submit clear only synchronous leftovers; a background child stays until `SubagentStop`. Entries older than 6 hours are ignored
+- Before an `Agent` (`Task`) call whose `subagent_type` is a pistack skill, the title becomes `▶ <prefix> - <dir> · <subagent_type> <model>` (`▶ <slug> · <subagent_type> <model>` once the slug is decided) until that call ends. The model is the slug passed to `Agent`, or `inherit` when omitted. Afterwards it returns to the parent's most recent skill and model. Synchronous calls are cleared on PostToolUse. For a background launch (in Claude Code, when the PostToolUse `tool_response` has `isAsync: true` or `status: async_launched`, or when `tool_input.run_in_background: true`), PostToolUse keeps it and `SubagentStop` removes the child whose `agent_id` matches. `scripts/link.sh` (`hook-config.mjs install --host claude`) registers `SubagentStop` too. A pending launch with no recorded `agent_id` is cleared by matching `agent_type`. Stop and the next prompt submit clear only synchronous leftovers; a background child stays until `SubagentStop`. Entries older than 6 hours are ignored
 - When a turn ends while a background shell or other task is still running (Claude Code's Stop input has a non-empty `background_tasks`), the running mark (`▶` when running on its own, otherwise `●`) stays. The exception is a turn that ended with a question while only shells are left, which shows `?`. When the task finishes, Claude Code resumes by itself and that turn's Stop changes it to `✓` (`?` if it ends with a question). If you stop the task by hand and no turn follows, that mark stays until the next hook. Something that keeps running, such as a dev server, also keeps it unless the turn ended with a question. Cursor's input has no such field, so Stop shows `✓` or `?` even while background tasks remain
 - SessionStart (`source` other than `clear` / `compact`) writes `CSI 22 t`, and SessionEnd (`reason` other than `clear`) writes `CSI 23 t`. Terminals that support it return to the title from before startup. Claude Code cuts SessionEnd hooks off after a short time, so that registration carries a `timeout` (5 seconds). A forced kill (SIGKILL) does not restore the title
 - Non-interactive Claude Code (`claude -p` and the Agent SDK, where `CLAUDE_CODE_ENTRYPOINT` starts with `sdk-` and `CLAUDE_CODE_SESSION_ATTENDED` is not `1`) does not touch the title, because a run started inside an interactive session would upset the title of the parent's terminal
