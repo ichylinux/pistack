@@ -123,7 +123,7 @@
 | セッション進行と retro / cleanup | [ADR-006](ichy-mode.md#adr-006-席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する) | 席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-007](ichy-mode.md#adr-007-席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初の子より後に限る) | 席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初の子より後に限る | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-008](ichy-mode.md#adr-008-席を外せる一言の条件の正は専用の節だけにし、ほかの箇所は節を指す) | 席を外せる一言の条件の正は専用の節だけにし、ほかの箇所は節を指す | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-009](ichy-mode.md#adr-009-席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する) | 席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-009](ichy-mode.md#adr-009-席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する) | 席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-010](ichy-mode.md#adr-010-起動直前のそのステップは、効率的なら確認せず-pdm-が自分でやってよい) | 起動直前のそのステップは、効率的なら確認せず PdM が自分でやってよい | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-011](ichy-mode.md#adr-011-自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない) | 自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-012](ichy-mode.md#adr-012-自分でやるときも子の成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない) | 自分でやるときも子の成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない | accepted | ichy-mode.md |
@@ -176,6 +176,7 @@
 | セッション進行と retro / cleanup | [ADR-060](ichy-mode.md#adr-060-再-fix-の1回はループごとに数え、fix-の最大3周には数えない) | 再 fix の1回はループごとに数え、fix の最大3周には数えない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-061](ichy-mode.md#adr-061-タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す) | タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-062](ichy-mode.md#adr-062-完了コミットに自動で入れる-claim-の変更は削除だけにする) | 完了コミットに自動で入れる claim の変更は削除だけにする | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-063](ichy-mode.md#adr-063-完了報告のコミットの有無を独立した-コミット-の行にし、報告テンプレートを10行で固定する) | 完了報告のコミットの有無を独立した `コミット` の行にし、報告テンプレートを10行で固定する | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
