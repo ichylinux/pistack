@@ -924,4 +924,117 @@ EOS
 case_signal_after_insert TERM 143
 case_signal_after_insert INT 130
 
+# --- AC-001: WAL を使わず、付随ファイルを作らない ---
+new_project ac018-journal
+p="$WORK"
+rl "$p" acquire --resource db
+[[ "$CODE" -eq 0 ]] || fail "AC-001 acquire exited $CODE: $ERR"
+mode="$(dbq "$p/.pistack/db/locks.db" "PRAGMA journal_mode;")"
+[[ "$mode" == "delete" ]] || fail "AC-001 journal_mode=$mode"
+[[ ! -e "$p/.pistack/db/locks.db-wal" ]] || fail "AC-001 created locks.db-wal"
+[[ ! -e "$p/.pistack/db/locks.db-shm" ]] || fail "AC-001 created locks.db-shm"
+
+# --- AC-002: sqlite3 呼び出しのロック待ち ---
+new_project ac018-timeout
+p="$WORK"
+wbin="$WORK/bin"
+log="$WORK/timeout.log"
+mkdir -p "$wbin"
+cat >"$wbin/sqlite3" <<EOS
+#!/bin/sh
+if [ "\$1" = "--version" ]; then
+  exec "$SQLITE3_BIN" "\$@"
+fi
+tmp="\$(mktemp "$WORK/sql.XXXXXX")" || exit 1
+cat >"\$tmp"
+tmo="\$(head -n 1 "\$tmp" | awk '{print \$2}')"
+printf '%s\n' "\$tmo" >> "$log"
+"$SQLITE3_BIN" "\$@" <"\$tmp"
+rc=\$?
+rm -f "\$tmp"
+exit "\$rc"
+EOS
+chmod +x "$wbin/sqlite3"
+rl_env "$p" "PATH=$wbin:$PATH" -- acquire --resource db
+[[ "$CODE" -eq 0 ]] || fail "AC-002 acquire exited $CODE: $ERR"
+tok="$OUT"
+token_ok "$tok" || fail "AC-002 acquire token: $tok"
+{ read -r tmo_token; read -r tmo_acquire; } <"$log"
+[[ "$tmo_token" == "5000" ]] || fail "AC-002 token generation timeout=$tmo_token"
+[[ "$tmo_acquire" == "200" ]] || fail "AC-002 acquire timeout=$tmo_acquire"
+: >"$log"
+rl_env "$p" "PATH=$wbin:$PATH" -- heartbeat --token "$tok"
+[[ "$CODE" -eq 0 ]] || fail "AC-002 heartbeat exited $CODE: $ERR"
+[[ "$(cat "$log")" == "5000" ]] || fail "AC-002 heartbeat timeout=$(cat "$log")"
+: >"$log"
+rl_env "$p" "PATH=$wbin:$PATH" -- release --token "$tok"
+[[ "$CODE" -eq 0 ]] || fail "AC-002 release exited $CODE: $ERR"
+[[ "$(cat "$log")" == "5000" ]] || fail "AC-002 release timeout=$(cat "$log")"
+: >"$log"
+rl_env "$p" "PATH=$wbin:$PATH" -- acquire --resource db
+[[ "$CODE" -eq 0 ]] || fail "AC-002 existing-db acquire exited $CODE: $ERR"
+tok2="$OUT"
+token_ok "$tok2" || fail "AC-002 existing-db acquire token: $tok2"
+[[ "$(wc -l <"$log")" -eq 3 ]] || fail "AC-002 existing-db acquire log lines=$(wc -l <"$log")"
+{ read -r tmo_token; read -r tmo_select; read -r tmo_insert; } <"$log"
+[[ "$tmo_token" == "5000" ]] || fail "AC-002 existing-db token generation timeout=$tmo_token"
+[[ "$tmo_select" == "200" ]] || fail "AC-002 existing-db select timeout=$tmo_select"
+[[ "$tmo_insert" == "200" ]] || fail "AC-002 existing-db insert timeout=$tmo_insert"
+rl_env "$p" "PATH=$wbin:$PATH" -- release --token "$tok2"
+[[ "$CODE" -eq 0 ]] || fail "AC-002 existing-db release exited $CODE: $ERR"
+
+new_project ac018-delete
+p="$WORK"
+wbin="$WORK/bin"
+log="$WORK/timeout.log"
+marker="$WORK/marker"
+mkdir -p "$wbin"
+cat >"$wbin/sqlite3" <<EOS
+#!/bin/sh
+if [ "\$1" = "--version" ]; then
+  exec "$SQLITE3_BIN" "\$@"
+fi
+tmp="\$(mktemp "$WORK/sql.XXXXXX")" || exit 1
+cat >"\$tmp"
+tmo="\$(head -n 1 "\$tmp" | awk '{print \$2}')"
+printf '%s\n' "\$tmo" >> "$log"
+if grep -q 'INSERT INTO locks' "\$tmp"; then
+  "$SQLITE3_BIN" "\$@" <"\$tmp"
+  rc=\$?
+  rm -f "\$tmp"
+  if [ "\$rc" -eq 0 ]; then
+    : >"$marker"
+    sleep 1
+  fi
+  exit "\$rc"
+fi
+"$SQLITE3_BIN" "\$@" <"\$tmp"
+rc=\$?
+rm -f "\$tmp"
+exit "\$rc"
+EOS
+chmod +x "$wbin/sqlite3"
+set -m
+(
+  cd "$p" && exec env PATH="$wbin:$PATH" "$BASH_BIN" "$RL" acquire --resource db --pid "$$" \
+    >"$WORK/o" 2>"$WORK/e"
+) &
+pid=$!
+set +m
+i=0
+while [[ "$i" -lt 200 ]]; do
+  if [[ -e "$marker" ]]; then
+    break
+  fi
+  kill -0 "$pid" 2>/dev/null || fail "AC-002 delete acquire exited early: $(cat "$WORK/e")"
+  sleep 0.05
+  i=$((i + 1))
+done
+[[ -e "$marker" ]] || fail "AC-002 delete marker not created"
+kill -TERM "$pid"
+rc=0
+wait "$pid" || rc=$?
+[[ "$rc" -eq 143 ]] || fail "AC-002 delete TERM exited $rc: $(cat "$WORK/e")"
+[[ "$(tail -n 1 "$log")" == "1000" ]] || fail "AC-002 token delete timeout=$(tail -n 1 "$log")"
+
 echo "test-resource-lock: OK"
