@@ -29,7 +29,7 @@ hosts="shared/hosts.md"
 rule="$(section "$mode" '## 仕様の委譲')"
 [[ -n "$rule" ]] || fail "SKILL.md lacks ## 仕様の委譲"
 # 判断するのは PdM で、ユーザに聞かない。迷ったら従来の execute 1回にする
-has_text "$rule" 'PdM が、序盤ゲートのあと、最初の子を起動する前に1回だけ行う。ユーザに確認しない。' '仕様の委譲'
+has_text "$rule" 'PdM が、セッショントークのあと、最初の子を起動する前に1回だけ行う。ユーザに確認しない。' '仕様の委譲'
 has_text "$rule" '判断が付かないときは複雑としない。' '仕様の委譲'
 has_text "$rule" '複雑でないときは、これまでどおり `execute` が1回で SPEC と実装の両方を行う。' '仕様の委譲'
 # 書く側と受け取る側の範囲

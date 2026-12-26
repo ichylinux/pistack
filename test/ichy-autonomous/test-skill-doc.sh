@@ -94,7 +94,7 @@ check_autonomous_skill() { # <skill_md> <mode_md>
 check_autonomous_skill "$SKILL" "$MODE" || fail "production SKILL.md failed contract check"
 
 # 否定検査1: 参照する ichy-mode の節名が実在しないコピーは落ちる
-sed 's/`## 序盤ゲート`/`## 存在しない序盤ゲート`/' "$SKILL" >"$tmpd/bad-heading.md"
+sed 's/`## セッショントーク`/`## 存在しないセッショントーク`/' "$SKILL" >"$tmpd/bad-heading.md"
 if check_autonomous_skill "$tmpd/bad-heading.md" "$MODE"; then
   fail "checker accepted a nonexistent ichy-mode section heading"
 fi

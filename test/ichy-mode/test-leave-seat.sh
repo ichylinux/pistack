@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 序盤ゲートのあと、最初に自律走行に入る直前（子の起動か、自分でやるステップ）に出す一文の契約テスト。
+# セッショントークのあと、最初に自律走行に入る直前（子の起動か、自分でやるステップ）に出す一文の契約テスト。
 # スキルに書くのは意味と出す条件だけである。文言は固定しない。
 set -euo pipefail
 
@@ -103,7 +103,7 @@ ${prefixes}
 want:
 ${want_prefixes}"
   next_line="$(printf '%s\n' "$bullets" | grep '^- 次:' || true)"
-  want_next='- 次: <実装して、仕様だけ先に、レビューして直して、指摘に対応して、はなし。序盤ゲートを打ち切ったとき、または同じ子が2回止まったときだけ、その内容。候補が2つ以上あるときは、この行に候補を書かず、何を決めるかだけを1行で書いて、下に番号付きの一覧を置く。無ければなし>'
+  want_next='- 次: <実装して、仕様だけ先に、レビューして直して、指摘に対応して、はなし。セッショントークを打ち切ったとき、または同じ子が2回止まったときだけ、その内容。候補が2つ以上あるときは、この行に候補を書かず、何を決めるかだけを1行で書いて、下に番号付きの一覧を置く。無ければなし>'
   [[ "$next_line" == "$want_next" ]] || fail "報告テンプレートの - 次: 行が全文一致しない
 got:
 ${next_line}"
@@ -142,12 +142,12 @@ skill="skills/ichy-mode/SKILL.md"
 seat="$(section "$skill" '## 席を外せる一言')"
 steps="$(section "$skill" '## 手順')"
 report="$(section "$skill" '## 報告フォーマット')"
-gate="$(section "$skill" '## 序盤ゲート')"
+gate="$(section "$skill" '## セッショントーク')"
 sessions="$(section "$skill" '## 未完了セッション')"
 [[ -n "$seat" ]] || fail "missing ## 席を外せる一言"
 [[ -n "$steps" ]] || fail "missing ## 手順"
 [[ -n "$report" ]] || fail "missing ## 報告フォーマット"
-[[ -n "$gate" ]] || fail "missing ## 序盤ゲート"
+[[ -n "$gate" ]] || fail "missing ## セッショントーク"
 [[ -n "$sessions" ]] || fail "missing ## 未完了セッション"
 
 has_text "$seat" '判定は、そのセッションで最初に自律走行に入る直前の1回かどうかである。' '席を外せる一言'
@@ -163,15 +163,15 @@ has_text "$seat" '文言は固定しない。PdM がその場で1文にする。
 has_text "$seat" '最終の12行報告とは別である。' '席を外せる一言'
 has_text "$seat" '12行の報告にこの一文を足さない。' '席を外せる一言'
 
-has_text "$seat" '出す依頼の例は、ゲートのあと自律走行に入る依頼である。' '席を外せる一言'
+has_text "$seat" '出す依頼の例は、セッショントークのあと自律走行に入る依頼である。' '席を外せる一言'
 has_text "$seat" '`実装して`、`レビューして直して`、`指摘に対応して`、`仕様だけ先に`、セッション完了まで進めて SPEC / REVIEW / ASK を消す依頼である。' '席を外せる一言'
-lacks_text "$seat" '出す依頼は、ゲートのあと子を起動する全部である。' '席を外せる一言'
-lacks_text "$seat" '序盤ゲートが終わり、最初の子を起動する直前に、PdM はユーザへ一文を出す。' '席を外せる一言'
+lacks_text "$seat" '出す依頼は、セッショントークのあと子を起動する全部である。' '席を外せる一言'
+lacks_text "$seat" 'セッショントークが終わり、最初の子を起動する直前に、PdM はユーザへ一文を出す。' '席を外せる一言'
 
 has_text "$seat" '質問一覧が空で ASK ファイルを作らないときも出す。' '席を外せる一言'
 has_text "$seat" 'そのときの `判断:` は `なし` である。' '席を外せる一言'
-has_text "$seat" '同じタイトルの ASK が既に `status: done` または `status: ready` で、序盤ゲートをやり直さない再開でも、そのセッションで最初に自律走行に入る直前なら出す。' '席を外せる一言'
-lacks_text "$seat" '同じタイトルの ASK が既に `status: done` で、序盤ゲートをやり直さない再開でも出す。' '席を外せる一言'
+has_text "$seat" '同じタイトルの ASK が既に `status: done` または `status: ready` で、セッショントークをやり直さない再開でも、そのセッションで最初に自律走行に入る直前なら出す。' '席を外せる一言'
+lacks_text "$seat" '同じタイトルの ASK が既に `status: done` で、セッショントークをやり直さない再開でも出す。' '席を外せる一言'
 
 has_text "$seat" '例外が止めるのはこの一文だけで、自分でやるステップの開始の合図は実行する。' '席を外せる一言'
 has_text "$seat" '`レビューして` 単独では出さない。' '席を外せる一言'
@@ -179,7 +179,7 @@ lacks_text "$seat" '`レビューして` 単独では出す。' '席を外せる
 lacks_text "$seat" '`レビューして` 単独でも出す。' '席を外せる一言'
 has_text "$seat" '`解決済みを掃除して` では出さない。' '席を外せる一言'
 has_text "$seat" '`振り返り` では出さない。' '席を外せる一言'
-has_text "$seat" '序盤ゲートの打ち切り（`abandoned`）では出さない。' '席を外せる一言'
+has_text "$seat" 'セッショントークの打ち切り（`abandoned`）では出さない。' '席を外せる一言'
 has_text "$seat" '`choose` の停止そのものでは出さない。' '席を外せる一言'
 lacks_text "$seat" '`choose` で子を起動しないときも出さない。' '席を外せる一言'
 has_text "$seat" '子を起動せず、自分でやるステップも始めずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。' '席を外せる一言'
@@ -196,11 +196,11 @@ has_text "$sessions" 'この停止そのものでは席を外せる一言も出�
 has_text "$sessions" 'その続きで最初に自律走行に入る直前の一文は「席を外せる一言」に従う。' '未完了セッション'
 has_text "$sessions" 'この再開でも、最初に自律走行に入る直前の一文は「席を外せる一言」に従う。' '未完了セッション'
 
-require_count "$gate" 'この段では出さない' 2 '序盤ゲート'
-require_count "$gate" '一文は手順で最初に自律走行に入る直前の1回に出す。' 2 '序盤ゲート'
-lacks_text "$gate" '最初の子を起動する直前の1回に出す' '序盤ゲート'
-has_text "$gate" '席を外せる一言も出さない。未回答の項目を報告する。' '序盤ゲート'
-has_text "$gate" 'この再起動では「席を外せる一言」を出さない。' '序盤ゲート'
+require_count "$gate" 'この段では出さない' 2 'セッショントーク'
+require_count "$gate" '一文は手順で最初に自律走行に入る直前の1回に出す。' 2 'セッショントーク'
+lacks_text "$gate" '最初の子を起動する直前の1回に出す' 'セッショントーク'
+has_text "$gate" '席を外せる一言も出さない。未回答の項目を報告する。' 'セッショントーク'
+has_text "$gate" 'この再起動では「席を外せる一言」を出さない。' 'セッショントーク'
 
 expect_drop_fails '席を外せる一言' "$seat" 'ASK が無い resume、題名の無い `続き`、`choose` の選択後の resume でも、そのセッションで最初に自律走行に入る直前なら出す。'
 expect_drop_fails '席を外せる一言' "$seat" 'この判定より優先する明示の例外である。'
@@ -209,9 +209,9 @@ expect_drop_fails '席を外せる一言' "$seat" 'そのあとの最初の子�
 qualified='最初の子より後に起動する `review` / `fix` / `retro` / `cleanup` の子の直前'
 expect_scope_mutation_fails '無限定の例外' "${seat/"$qualified"/'`review` / `fix` / `retro` / `cleanup` の各子の直前'}"
 expect_scope_mutation_fails '最初の子に出す行の欠落' "${seat/'`レビューして直して` の最初のステップ（`review`）と、`指摘に対応して` の最初のステップ（`fix`）の直前には、子に渡すときも自分でやるときも出す。'/}"
-expect_count_drop_fails "$gate" 'この段では出さない' 2 '序盤ゲート'
-expect_drop_fails '序盤ゲート' "$gate" '席を外せる一言も出さない。未回答の項目を報告する。'
-expect_drop_fails '序盤ゲート' "$gate" 'この再起動では「席を外せる一言」を出さない。'
+expect_count_drop_fails "$gate" 'この段では出さない' 2 'セッショントーク'
+expect_drop_fails 'セッショントーク' "$gate" '席を外せる一言も出さない。未回答の項目を報告する。'
+expect_drop_fails 'セッショントーク' "$gate" 'この再起動では「席を外せる一言」を出さない。'
 expect_drop_fails '未完了セッション' "$sessions" 'この停止そのものでは席を外せる一言も出さない。'
 expect_drop_fails '未完了セッション' "$sessions" 'この再開でも、最初に自律走行に入る直前の一文は「席を外せる一言」に従う。'
 

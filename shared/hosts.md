@@ -53,7 +53,7 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 
 ### pi
 
-`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` / `spec` で必須（無ければ exit 2）。`spec` は `ichy-execute` を techlead として起動し、子の指示に `今回の範囲: 仕様のみ` を足す。`ask` は渡さない（序盤ゲートは PdM がインラインで実行する）。
+`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` / `spec` で必須（無ければ exit 2）。`spec` は `ichy-execute` を techlead として起動し、子の指示に `今回の範囲: 仕様のみ` を足す。`ask` は渡さない（セッショントークは PdM がインラインで実行する）。
 
 `--async` を付けると、子を裏で起動して `dispatch-async: <out_dir>` を1行出して戻る（exit 0）。子の stdout / stderr は `<out_dir>/stdout` / `<out_dir>/stderr`、終了コードは `<out_dir>/status` に書く。完了は `dispatch-await.sh <out_dir>...` で待つ（`<out_dir> status=<n>` を出す。待ち時間の上限は `ICHY_AWAIT_TIMEOUT`、超えたら exit 124）。`--label <text>` は stderr の `dispatch: model` 行と title 表示に、モデル表示の代わりに使う（並列候補は `<pool名> #<n>`）。`--async` の title state は `<base>-<run id>` に書き、同時に動く子が衝突しない。`arena.sh` は `--async` を候補の並列起動だけに使う。
 
@@ -224,7 +224,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 ## 子の質問
 
-3ホストとも子はユーザに質問できない。`ichy-ask` は対話専用で、サブエージェントから起動しない。序盤ゲートは PdM がインラインで実行し、ASK ファイルだけを PdM が書く。`判断:` の行が無いときだけ、子は確認事項を最終メッセージに question として1つ返す。
+3ホストとも子はユーザに質問できない。`ichy-ask` は対話専用で、サブエージェントから起動しない。セッショントークは PdM がインラインで実行し、ASK ファイルだけを PdM が書く。`判断:` の行が無いときだけ、子は確認事項を最終メッセージに question として1つ返す。
 
 ## リンク先と配布
 
@@ -333,7 +333,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 ## 利用上限
 
-再起動の回数、序盤ゲートの1回との分離、最大3周に数えないこと、席を外せる一言を出さないこと、モデル行は実際に渡した値であること、`残` の1行は ichy-mode の SKILL.md が正。ここは検出と、候補の渡し方だけを書く。
+再起動の回数、セッショントークの1回との分離、最大3周に数えないこと、席を外せる一言を出さないこと、モデル行は実際に渡した値であること、`残` の1行は ichy-mode の SKILL.md が正。ここは検出と、候補の渡し方だけを書く。
 
 ### pi
 

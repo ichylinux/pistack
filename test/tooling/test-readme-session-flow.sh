@@ -75,7 +75,7 @@ got_s="$(awk '
 ' "$readme")"
 [[ "$got_s" == "$expected_s" ]] || fail "skill headings differ"
 
-expected_lead='入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。RETRO は cleanup のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。'
+expected_lead='入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、セッショントークの ASK だけは `ichy-mode` が書く。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。RETRO は cleanup のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。'
 
 lead_of() {
   awk '
@@ -135,7 +135,7 @@ got_lines="$(awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' <<<"$block" | sort)
 expected_lines="$(sort <<'EOF'
 stateDiagram-v2
 state "ichy-mode（PdM）" as mode
-state "序盤ゲート（PdM が ASK を書く）" as gate
+state "セッショントーク（PdM が ASK を書く）" as gate
 state "ichy-execute" as execute
 state "ichy-review" as review1
 state "ichy-fix" as fix

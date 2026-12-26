@@ -36,14 +36,14 @@ steps="$(section "$skill" '## 手順')"
 avoid="$(section "$skill" '## やらないこと')"
 seat="$(section "$skill" '## 席を外せる一言')"
 failsec="$(section "$skill" '## 失敗時')"
-gate="$(section "$skill" '## 序盤ゲート')"
+gate="$(section "$skill" '## セッショントーク')"
 
 [[ -n "$principles" ]] || fail "missing ## 原則"
 [[ -n "$steps" ]] || fail "missing ## 手順"
 [[ -n "$avoid" ]] || fail "missing ## やらないこと"
 [[ -n "$seat" ]] || fail "missing ## 席を外せる一言"
 [[ -n "$failsec" ]] || fail "missing ## 失敗時"
-[[ -n "$gate" ]] || fail "missing ## 序盤ゲート"
+[[ -n "$gate" ]] || fail "missing ## セッショントーク"
 
 has_text "$principles" '依頼は、そのステップを自分でやる権限であり、必ず自分でやる義務ではない。' '原則'
 # 原則は手順の3を指すだけにする（判断の正本は手順の3）。
@@ -77,7 +77,7 @@ has_text "$avoid" '「席を外せる一言」の節に反して出すこと。'
 has_text "$avoid" '起動直前に自分でやるかの判断（手順の3）に反すること。' 'やらないこと'
 has_text "$avoid" 'ドライランだけの cleanup を、`cleanup --apply` を自分で行うことに読み替えること。' 'やらないこと'
 has_text "$avoid" '前提不足で子を起動できないとき（exit 3、ワーカー定義が揃わない）に、このプロセスで代行すること。それは難易度判断ではない。' 'やらないこと'
-has_text "$avoid" '序盤ゲート（ユーザにしか分からない製品判断）を、自分でやるかどうかの判断で飛ばすこと。' 'やらないこと'
+has_text "$avoid" 'セッショントーク（ユーザにしか分からない製品判断）を、自分でやるかどうかの判断で飛ばすこと。' 'やらないこと'
 has_text "$avoid" 'ループの起動条件（must-fix、retro、cleanup）を変えること。' 'やらないこと'
 has_text "$avoid" 'PdM が直接削除すること。' 'やらないこと'
 
@@ -85,9 +85,9 @@ has_text "$principles" '自分でやると決めたら、作業の前に開始�
 has_text "$steps" 'そのステップの作業の前に、開始の合図 `bash <skill-dir>/scripts/self-step-start.sh` を実行する。' '手順'
 has_text "$steps" 'このコマンドだけを1回のシェル呼び出しで実行する。' '手順'
 has_text "$steps" '自分でやるステップごとに実行してよい。' '手順'
-has_text "$steps" '序盤ゲート中、読むだけの確認、子に渡すステップ、`choose` / `busy` の停止では実行しない。' '手順'
+has_text "$steps" 'セッショントーク中、読むだけの確認、子に渡すステップ、`choose` / `busy` の停止では実行しない。' '手順'
 has_text "$avoid" '自分でやるステップの前に開始の合図を省くこと。' 'やらないこと'
-has_text "$avoid" '序盤ゲート中、読むだけの確認、子に渡すステップ、`choose` / `busy` の停止で開始の合図を実行すること。' 'やらないこと'
+has_text "$avoid" 'セッショントーク中、読むだけの確認、子に渡すステップ、`choose` / `busy` の停止で開始の合図を実行すること。' 'やらないこと'
 # ADR のまとめ（ichy-adr のインライン実行）も、どの経路でも合図から始める。
 adr="$(section "$skill" '## ADR')"
 [[ -n "$adr" ]] || fail "missing ## ADR"
@@ -104,14 +104,14 @@ lacks_text "$seat" '席を外せる一言は、子を起動するときだけで
 has_text "$failsec" '**PdM がこのプロセスで代行しない**。' '失敗時'
 has_text "$failsec" '前提不足（exit 3、ワーカー定義が揃わない）で子を起動できないときの代行禁止は、起動直前の難易度判断ではない。軽いステップでも、子を起動できないときは自分でやらない。' '失敗時'
 
-has_text "$gate" '序盤ゲート（ユーザにしか分からない製品判断）は残す。自分でやるかどうかの難易度判断ではない。' '序盤ゲート'
-has_text "$gate" '画面に出す文言、互換を壊すかどうか、セキュリティ上の選び方' '序盤ゲート'
-has_text "$gate" '判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。' '序盤ゲート'
+has_text "$gate" 'セッショントーク（ユーザにしか分からない製品判断）は残す。自分でやるかどうかの難易度判断ではない。' 'セッショントーク'
+has_text "$gate" '画面に出す文言、互換を壊すかどうか、セキュリティ上の選び方' 'セッショントーク'
+has_text "$gate" '判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。' 'セッショントーク'
 
 lacks_text "$principles" 'その ASK ファイルだけは PdM が書く。' '原則'
-has_text "$principles" '序盤ゲートの ASK ファイルは PdM が書く。' '原則'
-has_text "$gate" '次の2文は、序盤ゲートのあいだだけに掛かる。ゲートを出たあとの、起動直前の自分実行には掛からない。' '序盤ゲート'
-has_text "$gate" 'PdM はコードを編集しない。REVIEW と SPEC は書かない。' '序盤ゲート'
+has_text "$principles" 'セッショントークの ASK ファイルは PdM が書く。' '原則'
+has_text "$gate" '次の2文は、セッショントークのあいだだけに掛かる。セッショントークを出たあとの、起動直前の自分実行には掛からない。' 'セッショントーク'
+has_text "$gate" 'PdM はコードを編集しない。REVIEW と SPEC は書かない。' 'セッショントーク'
 has_text "$principles" '自分でやるときも、コミットとプッシュはしない。`commit-mode.sh` が `pr` で、そのステップの完了にコミットまたはプルリクエストが含まれるときは、そのステップは子に渡す。' '原則'
 has_text "$principles" 'この1コミットを除き、PdM 自身はコミットしない。' '原則'
 has_text "$principles" '`resolved` のときも、子にはコミットもプッシュもさせない。残0件でセッションを完了したときだけ、PdM がそのセッションの変更を1コミットにする（「セッション完了のコミット」）。' '原則'
@@ -119,7 +119,7 @@ has_text "$avoid" '自分でやるときにコミットまたはプッシュを�
 
 # 逆の文が残るフィクスチャは、同じ断言で exit 1 になる。
 old_ask='その ASK ファイルだけは PdM が書く。'
-new_ask='序盤ゲートの ASK ファイルは PdM が書く。'
+new_ask='セッショントークの ASK ファイルは PdM が書く。'
 bad_principles="${principles/$new_ask/$old_ask}"
 grep -qF -- "$old_ask" <<<"$bad_principles" || fail "fixture should contain the old ASK sentence"
 if grep -qF -- "$new_ask" <<<"$bad_principles"; then

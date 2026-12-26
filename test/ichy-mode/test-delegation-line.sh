@@ -44,7 +44,7 @@ trap 'rm -rf "$tmpd"' EXIT
 delegation="$(section "$skill" '## 委譲の一言')"
 [[ -n "$delegation" ]] || fail "SKILL.md lacks ## 委譲の一言"
 has_text "$delegation" '子を起動するたびに、その直前に PdM はユーザへ1文を出す。' '委譲の一言'
-has_text "$delegation" '対象は `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` の各子の起動、序盤ゲートの1回の再起動、利用上限の再起動である。' '委譲の一言'
+has_text "$delegation" '対象は `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` の各子の起動、セッショントークの1回の再起動、利用上限の再起動である。' '委譲の一言'
 has_text "$delegation" '再起動の直前にも出す。' '委譲の一言'
 has_text "$delegation" '担当ロール名（`implementer` / `reviewer` / `techlead` / `staff`）' '委譲の一言'
 has_text "$delegation" 'ステップ名（`spec` / `execute` / `review` / `fix` / `retro` / `cleanup`）' '委譲の一言'
@@ -76,12 +76,12 @@ sess_line="$(line_of '## 未完了セッション')"
 # --- AC-002: 各起動箇所が委譲の一言を参照する -------------------------------
 steps="$(section "$skill" '## 手順')"
 has_text "$steps" '子を起動する直前ごとに、下の「委譲の一言」を1文ユーザへ出す。' '手順3'
-gate="$(section "$skill" '## 序盤ゲート')"
-has_text "$gate" '再起動の直前には「委譲の一言」を出す。' '序盤ゲートの再起動'
+gate="$(section "$skill" '## セッショントーク')"
+has_text "$gate" '再起動の直前には「委譲の一言」を出す。' 'セッショントークの再起動'
 limit="$(section "$skill" '## 利用上限')"
 has_text "$limit" '再起動の直前には「委譲の一言」を出す。' '利用上限の再起動'
 has_text "$limit" 'その一文の値は、再起動に実際に渡した値である。' '利用上限の再起動'
-# 序盤ゲートのあとの自分実行（子を起動しない）には出さない旨が、やらないこと側にもある
+# セッショントークのあとの自分実行（子を起動しない）には出さない旨が、やらないこと側にもある
 avoid="$(section "$skill" '## やらないこと')"
 has_text "$avoid" '子を起動する直前の「委譲の一言」を省くこと。' 'やらないこと'
 has_text "$avoid" '子を起動しないステップで「委譲の一言」を出すこと。' 'やらないこと'

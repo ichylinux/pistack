@@ -11,7 +11,7 @@ slug: "diagram"
 - status: accepted
 - source: readmeセッションワークフロー図 D-001 readmeセッションワークフロー図 D-002 readme図を遷移図にする D-001 図にプロンプトを入れない D-003 readmeのセッションの流れをゴールデンルートに D-001 readmeのセッションの流れをゴールデンルートに D-002
 - 背景: README は各スキルの役割を分けて書くが、1つのセッションが依頼から ASK / SPEC / REVIEW / RETRO を経て終わる流れを1枚で示していなかった。`## セッションの流れ` は `flowchart TD` で、ノードに手順の長文があり、依頼種別の例外枝まで含んでいた。読む範囲は、各サブエージェントの間の遷移で足りる。
-- 決定: その節に mermaid の図を1枚置き、図種を `stateDiagram-v2` とする。リードは3文の1段落にする。述べる順は、入口は `ichy-mode` で図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり序盤ゲートの ASK だけは `ichy-mode` が書くこと、例外は `skills/ichy-mode/SKILL.md` にあること、RETRO は cleanup のあとも残り `ADRにまとめる` の依頼で横断的な決定だけが `.pistack/adr` にまとまること、である。`ichy-adr` は毎回は通らないので、図の状態と遷移には入れない。図が説明であり手順の正本が `skills/ichy-mode/SKILL.md` であるという文、依頼の種類が入口で一度決まるという文、利用者は個々のワーカーを直接呼ばないという文は置かない。状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup` の8つである。
+- 決定: その節に mermaid の図を1枚置き、図種を `stateDiagram-v2` とする。リードは3文の1段落にする。述べる順は、入口は `ichy-mode` で図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントでありセッショントークの ASK だけは `ichy-mode` が書くこと、例外は `skills/ichy-mode/SKILL.md` にあること、RETRO は cleanup のあとも残り `ADRにまとめる` の依頼で横断的な決定だけが `.pistack/adr` にまとまること、である。`ichy-adr` は毎回は通らないので、図の状態と遷移には入れない。図が説明であり手順の正本が `skills/ichy-mode/SKILL.md` であるという文、依頼の種類が入口で一度決まるという文、利用者は個々のワーカーを直接呼ばないという文は置かない。状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup` の8つである。
 - 理由: 手順の正本を図へ移さない。読者は図で流れを追い、詳細は正本を見る。flowchart のままノード文言だけ短くする案は、図種を `stateDiagram-v2` にする依頼に合わない。
 - 影響: `scripts/verify.sh` の相対リンク検査は、図がコードフェンス内なのでリード文のリンクだけを見る。
 
@@ -25,7 +25,7 @@ slug: "diagram"
 - status: accepted
 - source: readme図を遷移図にする D-002 図にプロンプトを入れない D-003 readmeのセッションの流れをゴールデンルートに D-001
 - 背景: 列挙された遷移では `ichy-review` が2回到達し、1回目の出口と2回目の出口が違う。サブエージェントを1状態ずつにまとめると、1回目から `ichy-retrospective` へ直行する辺が列挙に無い。
-- 決定: 状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup`。表示名は `ichy-mode（PdM）`、`序盤ゲート（PdM が ASK を書く）`、`ichy-execute`、`ichy-review`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup`。id は表示名ではない。`review1` が1回目、`review2` が2回目。ほかの id は1状態である。
+- 決定: 状態 id は `mode`、`gate`、`execute`、`review1`、`review2`、`fix`、`retro`、`cleanup`。表示名は `ichy-mode（PdM）`、`セッショントーク（PdM が ASK を書く）`、`ichy-execute`、`ichy-review`、`ichy-review`、`ichy-fix`、`ichy-retrospective`、`ichy-cleanup`。id は表示名ではない。`review1` が1回目、`review2` が2回目。ほかの id は1状態である。
 - 理由: 1回目と2回目で出口が違うため、`ichy-review` を1状態にまとめない。表示名の種類は7つで、`ichy-review` の表示名はどちらも `ichy-review` である。
 - 影響: 状態は8つ。状態宣言は遷移より前、字下げは2スペース。
 
@@ -35,7 +35,7 @@ slug: "diagram"
 - status: accepted
 - source: readme図を遷移図にする D-004 readmeのセッションの流れをゴールデンルートに D-006
 - 背景: 標準パターンの動かす順序は fix を含む1列である。初回レビューの must-fix が空で fix を0回にして retro へ進む成功経路は `skills/ichy-mode/SKILL.md` の手順にある。
-- 決定: 序盤ゲートの中身、must-fix が残った打切、RETRO の保存失敗、ドライランと承認、最大3周は図に書かない。must-fix が空で fix を0回にして retro へ進む成功経路も図に書かない。仕様だけ先にの終端は、別依頼への ASK と SPEC のパスの引き継ぎをノードにしない。
+- 決定: セッショントークの中身、must-fix が残った打切、RETRO の保存失敗、ドライランと承認、最大3周は図に書かない。must-fix が空で fix を0回にして retro へ進む成功経路も図に書かない。仕様だけ先にの終端は、別依頼への ASK と SPEC のパスの引き継ぎをノードにしない。
 - 理由: 図は説明であり、例外は正本にある。省略しても手順は変えない。
 - 影響: 図はゴールデンルートの9本の辺だけを示し、例外枝は正本にある。
 

@@ -1,6 +1,6 @@
 ---
 name: ichy-autonomous
-description: Internal skill started only by bin/ichy-durable, not a direct entry point, to prepare a durable task queue through an interactive intake gate. Accept multiple items from the open-work menu and new free-form requests, finish every early-gate ASK to ready, release all session claims, and write .pistack/runs/<id>/queue without starting workers or implementation. Not distributed to user skill directories and not started from chat; overnight queues are prepared by running ichy-durable in a terminal.
+description: Internal skill started only by bin/ichy-durable, not a direct entry point, to prepare a durable task queue through an interactive session talk. Accept multiple items from the open-work menu and new free-form requests, finish every session-talk ASK to ready, release all session claims, and write .pistack/runs/<id>/queue without starting workers or implementation. Not distributed to user skill directories and not started from chat; overnight queues are prepared by running ichy-durable in a terminal.
 ---
 
 # ichy-autonomous
@@ -17,7 +17,7 @@ description: Internal skill started only by bin/ichy-durable, not a direct entry
 
 - `## origin の取得`: 起動直後の同期と停止条件
 - `## 選択肢の提示`: 一覧の組み立てと番号の解決（`request-menu.sh`）
-- `## 序盤ゲート`: 判断が要る論点の聞き方、ASK の作成・追記・確定
+- `## セッショントーク`: 判断が要る論点の聞き方、ASK の作成・追記・確定
 - `## フェーズへの分割`: 1セッションに収まらない依頼の分割とフェーズごとの ASK 作成
 - `## Issue の番号`: 番号の確認と、質問が空の依頼でも ASK を作って記録する手順
 - `## 未完了セッション`: セッション単位の claim の取得と解放（`session-claim.sh`）
@@ -30,8 +30,8 @@ description: Internal skill started only by bin/ichy-durable, not a direct entry
    - 一覧から複数の番号（例: `1,3`）と、自由記述の新しい依頼を複数受け付ける。
    - 番号は1つずつ `bash <ichy-mode-dir>/scripts/request-menu.sh resolve --menu "<一覧ファイル>" --choice <番号>` で解決する。
    - 選べるのは `ask` / `resume` / `session` の行と、自由記述の新しい依頼だけである。その他の種別（`retro` / `cleanup` / `adr` / `handoff` など）が選ばれたら、対象外であることを伝えて選び直してもらう。
-2. **全タスクの序盤ゲートを続けて完了させる**
-   - 受けた順に全タスクの序盤ゲートを続けて行い、新規・`in-progress` のすべての ASK を `status: ready` にする（すでに SPEC / REVIEW がある再開セッションで、開いている ASK が無いものは除く）。
+2. **全タスクのセッショントークを続けて完了させる**
+   - 受けた順に全タスクのセッショントークを続けて行い、新規・`in-progress` のすべての ASK を `status: ready` にする（すでに SPEC / REVIEW がある再開セッションで、開いている ASK が無いものは除く）。
    - 質問が空の新しい依頼でも省略せず ASK を作る（`../ichy-mode/SKILL.md` の `## Issue の番号` と同じ作り方で、依頼文を回答として1問記録し、`status: ready` で閉じる）。
 3. **フェーズ分割の順序を保つ**
    - `## フェーズへの分割` に従ってフェーズに分けたときは、今回進めるものとして選んだフェーズを番号順に queue へ入れる（選ばなかった残りのフェーズの ASK は `in-progress` または `ready` のまま残し、queue には入れない）。

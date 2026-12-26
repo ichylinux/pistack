@@ -166,7 +166,7 @@ slug: "cleanup"
 - status: superseded
 - superseded-by: ADR-020
 - source: 振り返りの自動クリーンアップ D-006
-- 背景: 序盤ゲートを打ち切ると ASK は `abandoned` になり、同じタイトルで依頼し直すと新しい ASK でそのまま SPEC / REVIEW まで進む。そのセッションは D-003 でどの cleanup でも消えず、タスクメモにも未完了セッションにも出なかった。`finalize-ask.sh --status done` は未回答があると拒否する。
+- 背景: セッショントークを打ち切ると ASK は `abandoned` になり、同じタイトルで依頼し直すと新しい ASK でそのまま SPEC / REVIEW まで進む。そのセッションは D-003 でどの cleanup でも消えず、タスクメモにも未完了セッションにも出なかった。`finalize-ask.sh --status done` は未回答があると拒否する。
 - 決定: 削除しない振る舞いは変えない。`abandoned` / `in-progress` / status なしはどれも done ではないこと、解除は `finalize-ask.sh <ask> --status in-progress` で開き直して回答を終えるか、人が ASK を整理することを書く。
 - 理由: ユーザ判断（done でない ASK のセッションは消さない）を保ったまま、どの一覧にも出ず永久に残る状態に出口を示すため。
 - 影響: 文書と、abandoned のケースの振る舞いテスト・文書契約が増えた。

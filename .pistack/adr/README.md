@@ -118,8 +118,8 @@
 | セッション進行と retro / cleanup | [ADR-009](ichy-mode.md#adr-009-席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する) | 席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-010](ichy-mode.md#adr-010-起動直前のそのステップは、効率的なら確認せず-pdm-が自分でやってよい) | 起動直前のそのステップは、効率的なら確認せず PdM が自分でやってよい | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-011](ichy-mode.md#adr-011-自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない) | 自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-012](ichy-mode.md#adr-012-自分でやるときも子の成果物と完了条件に従い、序盤ゲート・代行禁止・ループ条件は動かさない) | 自分でやるときも子の成果物と完了条件に従い、序盤ゲート・代行禁止・ループ条件は動かさない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-013](ichy-mode.md#adr-013-成果物を書かない禁止は、序盤ゲートのあいだだけに掛ける) | 成果物を書かない禁止は、序盤ゲートのあいだだけに掛ける | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-012](ichy-mode.md#adr-012-自分でやるときも子の成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない) | 自分でやるときも子の成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-013](ichy-mode.md#adr-013-成果物を書かない禁止は、セッショントークのあいだだけに掛ける) | 成果物を書かない禁止は、セッショントークのあいだだけに掛ける | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-014](ichy-mode.md#adr-014-自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す) | 自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-016](ichy-mode.md#adr-016-cleanup-の削除コミットは-commit-modesh-が-none-でも行い、子への制約に例外として明記する) | cleanup の削除コミットは commit-mode.sh が none でも行い、子への制約に例外として明記する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-017](ichy-mode.md#adr-017-別セッションの未コミット差分は範囲外とし、変更も評価もしない) | 別セッションの未コミット差分は範囲外とし、変更も評価もしない | accepted | ichy-mode.md |

@@ -37,13 +37,13 @@ one_row() {
 
 patterns="$(section skills/ichy-mode/SKILL.md '## 標準パターン')"
 avoid="$(section skills/ichy-mode/SKILL.md '## やらないこと')"
-gate="$(section skills/ichy-mode/SKILL.md '## 序盤ゲート')"
+gate="$(section skills/ichy-mode/SKILL.md '## セッショントーク')"
 steps="$(section skills/ichy-mode/SKILL.md '## 手順')"
 resume="$(section skills/ichy-mode/SKILL.md '## 未完了セッション')"
 task="$(section skills/ichy-mode/SKILL.md '## サブエージェントへのタスク文（テンプレート）')"
 [[ -n "$patterns" ]] || fail "missing ## 標準パターン"
 [[ -n "$avoid" ]] || fail "missing ## やらないこと"
-[[ -n "$gate" ]] || fail "missing ## 序盤ゲート"
+[[ -n "$gate" ]] || fail "missing ## セッショントーク"
 [[ -n "$steps" ]] || fail "missing ## 手順"
 [[ -n "$resume" ]] || fail "missing ## 未完了セッション"
 [[ -n "$task" ]] || fail "missing ## サブエージェントへのタスク文（テンプレート）"
@@ -103,12 +103,12 @@ lacks_text "$patterns" '`review-open` でファイルを残し cleanup しない
 lacks_text "$patterns" 'および `review-open` の再開でループに入ったあとは、cleanup は起動しない' '標準パターン'
 has_text "$patterns" 'PdM が直接削除しない' '標準パターン'
 
-kept='| 解決済みを掃除して | `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 削除件数をユーザに確認してから apply する。PdM が直接削除しない。序盤ゲートは走らない |'
+kept='| 解決済みを掃除して | `cleanup`（ドライラン）→ ユーザ確認 → `cleanup --apply` | 削除件数をユーザに確認してから apply する。PdM が直接削除しない。セッショントークは走らない |'
 got="$(one_row "$patterns" '| 解決済みを掃除して |')"
 [[ "$got" == "$kept" ]] || fail "解決済みを掃除しての行が変わった: $got"
 
 # 振り返りは RETRO の保存を確認したら、ユーザ確認なしで、今回 RETRO を作成または追記したタイトルだけ apply する
-retro_kept='| 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup --apply`（今回 RETRO を作成または追記したタイトルだけ） | 序盤ゲートは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認したら、ユーザに確認せず apply する。ドライランでユーザに戻らない。削除対象は、今回の `retro` が RETRO を作成（created）または追記（appended）したタイトルだけである。そのタイトルが無ければ cleanup しない。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。PdM が直接削除しない |'
+retro_kept='| 振り返り | `retro`（名指しなし、タイトルは `振り返り`、slug は取得しない）→ `cleanup --apply`（今回 RETRO を作成または追記したタイトルだけ） | セッショントークは走らない。対象が0件なら `0 sessions` を報告し cleanup しない。`retro` が失敗したとき、または RETRO が保存されていないときは cleanup しない。保存を確認したら、ユーザに確認せず apply する。ドライランでユーザに戻らない。削除対象は、今回の `retro` が RETRO を作成（created）または追記（appended）したタイトルだけである。そのタイトルが無ければ cleanup しない。skipped と failed のタイトル、他タイトル、未解決セッション、`done` でない ASK が残るセッションは消さない。RETRO は残す。PdM が直接削除しない |'
 got_retro="$(one_row "$patterns" '| 振り返り |')"
 [[ "$got_retro" == "$retro_kept" ]] || fail "振り返りの行が変わった: $got_retro"
 lacks_text "$got_retro" '`cleanup`（ドライラン）' '振り返りの行'
@@ -116,7 +116,7 @@ lacks_text "$got_retro" 'ユーザ確認 →' '振り返りの行'
 lacks_text "$got_retro" '削除件数をユーザに確認' '振り返りの行'
 lacks_text "$got_retro" '完了済みの全タイトル' '振り返りの行'
 has_text "$got_retro" 'ドライランでユーザに戻らない' '振り返りの行'
-has_text "$got_retro" '序盤ゲートは走らない' '振り返りの行'
+has_text "$got_retro" 'セッショントークは走らない' '振り返りの行'
 has_text "$got_retro" '`0 sessions`' '振り返りの行'
 has_text "$got_retro" 'タイトルは `振り返り`' '振り返りの行'
 has_text "$got_retro" 'slug は取得しない' '振り返りの行'
@@ -124,17 +124,17 @@ has_text "$got_retro" '保存を確認したら、ユーザに確認せず apply
 has_text "$got_retro" '削除対象は、今回の `retro` が RETRO を作成（created）または追記（appended）したタイトルだけである。' '振り返りの行'
 has_text "$got_retro" '`done` でない ASK が残るセッションは消さない' '振り返りの行'
 
-review_only='| レビューして | `review` | 終了する。残件と重要度を返す。序盤ゲートは走らない |'
+review_only='| レビューして | `review` | 終了する。残件と重要度を返す。セッショントークは走らない |'
 got_review="$(one_row "$patterns" '| レビューして |')"
 [[ "$got_review" == "$review_only" ]] || fail "レビューしての行が変わった: $got_review"
 lacks_text "$got_review" 'retro' 'レビューしての行'
 
-respond_only='| 指摘に対応して（既存レポート） | 序盤ゲート → レポート特定 → `fix` | `fix` が返ったら終了する。周回しない。question で止めない |'
+respond_only='| 指摘に対応して（既存レポート） | セッショントーク → レポート特定 → `fix` | `fix` が返ったら終了する。周回しない。question で止めない |'
 got_respond="$(one_row "$patterns" '| 指摘に対応して（既存レポート） |')"
 [[ "$got_respond" == "$respond_only" ]] || fail "指摘に対応しての行が変わった: $got_respond"
 lacks_text "$got_respond" 'retro' '指摘に対応しての行'
 
-spec_only='| 仕様だけ先に | 序盤ゲート → `execute`（仕様のみ）→ `review` | 実装の `execute` は同じ ASK を `判断:` に渡す。序盤ゲートはやり直さない。SPEC のパスも引き継ぐ |'
+spec_only='| 仕様だけ先に | セッショントーク → `execute`（仕様のみ）→ `review` | 実装の `execute` は同じ ASK を `判断:` に渡す。セッショントークはやり直さない。SPEC のパスも引き継ぐ |'
 got_spec="$(one_row "$patterns" '| 仕様だけ先に |')"
 [[ "$got_spec" == "$spec_only" ]] || fail "仕様だけ先にの行が変わった: $got_spec"
 lacks_text "$got_spec" 'retro' '仕様だけ先にの行'
@@ -163,7 +163,7 @@ has_text "$steps" '`retro` を2回起動しない' '手順'
 has_text "$steps" 'must-fix が残ったまま抜けるとき（`loop-next.sh` が `stop-max-rounds` または `stop-no-progress` を返す）、または regression で止まるときは retro を起動せず cleanup しない' '手順'
 has_text "$steps" '`ichy-retrospective` は must-fix、question、または regression が残るセッションを対象外としている' '手順'
 has_text "$steps" '理由は、決定が変わりうるので、蒸留が古くなる。' '手順'
-has_text "$steps" 'question が残って止まるときは、序盤ゲートの1回再起動のあとでも retro も cleanup もしない' '手順'
+has_text "$steps" 'question が残って止まるときは、セッショントークの1回再起動のあとでも retro も cleanup もしない' '手順'
 has_text "$steps" '`レビューして` 単独と `仕様だけ先に` は cleanup も足さない' '手順'
 has_text "$steps" 'retro を起動しない。cleanup も足さない。' '手順'
 has_text "$steps" 'PdM は `--force` を新たに要求しない' '手順'
@@ -255,9 +255,9 @@ has_text "$avoid" 'PdM が直接削除すること' 'やらないこと'
 has_text "$avoid" '依頼なしの `git commit` / `git push`' 'やらないこと'
 lacks_text "$avoid" 'ユーザ確認なしの `cleanup --apply`、依頼なしの `git commit` / `git push`。' 'やらないこと'
 
-has_text "$gate" '判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。' '序盤ゲート'
-lacks_text "$gate" '実装完了を依頼されたときだけ' '序盤ゲート'
-lacks_text "$gate" 'セッション完了まで進めることと' '序盤ゲート'
+has_text "$gate" '判断があるとは、タスクに `判断:` の行があることである。値は ASK の絶対パスか `なし` である。' 'セッショントーク'
+lacks_text "$gate" '実装完了を依頼されたときだけ' 'セッショントーク'
+lacks_text "$gate" 'セッション完了まで進めることと' 'セッショントーク'
 lacks_text "$(cat skills/ichy-cleanup/scripts/cleanup-reviews.sh)" '実装完了を依頼されたときだけ' 'cleanup-reviews.sh'
 lacks_text "$(cat skills/ichy-mode/scripts/dispatch.sh)" '実装完了を依頼されたときだけ' 'dispatch.sh'
 

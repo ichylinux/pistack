@@ -52,7 +52,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `session unresolved (see <report>)` は「同じセッションの REVIEW が未解決」の意味。SPEC / ASK も一緒に残る。そのセッションは `ichy-fix` で片付けるまで一切触らない。
    - `spec only; no REVIEW in session` は「SPEC だけでレビューされていないセッション」。未レビューの仕様を守るため残す。
    - `ASK not done (status=<status>)` は「`done` でない ASK が残るセッション」。SPEC / REVIEW があってもなくても同じ。対話が未完了なので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す。
-     - `abandoned`（序盤ゲートを打ち切った ASK）も `in-progress` も `ready`（ヒアリングを終え、実装を待つ ASK）も、status の無い ASK も `done` ではない。このセッションは cleanup のどの実行でも消えず、フラグでも消せない。例外は、上の条件を満たす、SPEC も REVIEW も無い取りやめた ASK だけである。SPEC か REVIEW がある slug の `abandoned` は、理由が `ASK not done (status=abandoned; the slug has a SPEC or REVIEW)` になる。`abandoned` はタスクメモ（`list-in-progress-asks.sh`）にも出ない。SPEC の無い `ready` はタスクメモに出る。
+     - `abandoned`（セッショントークを打ち切った ASK）も `in-progress` も `ready`（ヒアリングを終え、実装を待つ ASK）も、status の無い ASK も `done` ではない。このセッションは cleanup のどの実行でも消えず、フラグでも消せない。例外は、上の条件を満たす、SPEC も REVIEW も無い取りやめた ASK だけである。SPEC か REVIEW がある slug の `abandoned` は、理由が `ASK not done (status=abandoned; the slug has a SPEC or REVIEW)` になる。`abandoned` はタスクメモ（`list-in-progress-asks.sh`）にも出ない。SPEC の無い `ready` はタスクメモに出る。
      - `ready` の ASK は、`ichy-execute` がその ASK から SPEC を作ったときに `done` になる。
      - 同じ slug の SPEC がある `ready` の ASK は、その ASK から SPEC を作った `ichy-execute`、または利用者が `finalize-ask.sh <ask> --status done` で `done` にする（開き直してタスクメモから進めない）。閉じる前に、その SPEC がこの ASK から作られたものかを確かめる。
      - 解除するには、`finalize-ask.sh <ask> --status in-progress` で開き直してタスクメモから回答を終える（`--status done` は未回答の `Q-###` が残る間は拒否される）か、人が ASK を整理する（回答を記録して `done` にする、不要な ASK を消す）。cleanup は ASK の status を書き換えない。

@@ -186,7 +186,7 @@ The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` r
 
 Procedures are written in each `skills/<name>/SKILL.md`. This list covers only the skills you call directly, and only states what each one does. The direct entry points are `ichy-mode` and `ichy-setup`. The internal skills are used by `ichy-mode` and are not called directly. Only `ichy-mode` and `ichy-setup` are distributed as links to the user skill directories; the eight internal skills (including `ichy-autonomous`) are not linked on any of the three hosts and do not appear as slash candidates. Old links are removed by `./scripts/link.sh` (or `--unlink`).
 
-The overnight queue (`.pistack/runs/<id>/queue`) is written by the internal skill `ichy-autonomous`. It is never started from chat: run `ichy-durable` in a terminal, and when no queue exists it opens this interactive session first. In the session, complete the early gate for multiple requests and unfinished items, write the queue, and exit. It starts neither workers nor implementation and releases every acquired claim before returning. `ichy-durable` then executes the queued tasks unattended, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits.
+The overnight queue (`.pistack/runs/<id>/queue`) is written by the internal skill `ichy-autonomous`. It is never started from chat: run `ichy-durable` in a terminal, and when no queue exists it opens this interactive session first. In the session, complete the session talk for multiple requests and unfinished items, write the queue, and exit. It starts neither workers nor implementation and releases every acquired claim before returning. `ichy-durable` then executes the queued tasks unattended, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits.
 
 Operating options of `ichy-durable` (see `ichy-durable --help` for all of them):
 
@@ -212,12 +212,12 @@ Sets one list of models the children may use, per host. There are no per-role se
 
 ## Session flow
 
-The entry point is `ichy-mode`. The workers in the diagram are subagents that `ichy-mode` starts one level down, and only the ASK written at the early gate is written by `ichy-mode` itself. Exceptions are described in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md). RETROs remain after cleanup, and when you request `ADRにまとめる`, only the cross-cutting decisions are consolidated into `.pistack/adr`.
+The entry point is `ichy-mode`. The workers in the diagram are subagents that `ichy-mode` starts one level down, and only the ASK written during the session talk is written by `ichy-mode` itself. Exceptions are described in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md). RETROs remain after cleanup, and when you request `ADRにまとめる`, only the cross-cutting decisions are consolidated into `.pistack/adr`.
 
 ```mermaid
 stateDiagram-v2
   state "ichy-mode (PdM)" as mode
-  state "Early gate (PdM writes the ASK)" as gate
+  state "Session talk (PdM writes the ASK)" as gate
   state "ichy-execute" as execute
   state "ichy-review" as review1
   state "ichy-fix" as fix

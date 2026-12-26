@@ -186,7 +186,7 @@ Claude Code 向けの補足:
 
 手順は各 `skills/<name>/SKILL.md` に書く。この一覧には、直接呼べるスキルだけを載せ、何をするかだけを書く。直接の入口は `ichy-mode` と `ichy-setup` である。内部スキルは `ichy-mode` が使うもので、直接は呼ばない。ユーザースキルディレクトリへ配布リンクされるのは `ichy-mode` と `ichy-setup` の2つだけで、内部スキル8つ（`ichy-autonomous` を含む）は3ホストともリンクされずスラッシュ候補に出ない。古いリンクは `./scripts/link.sh`（または `--unlink`）で外れる。
 
-夜間実行の queue（`.pistack/runs/<id>/queue`）は内部スキル `ichy-autonomous` が作る。チャットからは起動しない。端末で `ichy-durable` を実行すると（queue が無ければ）先にこの対話が開く。対話では複数の依頼や未完了タスクの序盤ゲートを済ませ、queue を作って終わる。子も実装も起動せず、取得した claim をすべて解放する。作った queue は `ichy-durable` がタスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら無人で進める。
+夜間実行の queue（`.pistack/runs/<id>/queue`）は内部スキル `ichy-autonomous` が作る。チャットからは起動しない。端末で `ichy-durable` を実行すると（queue が無ければ）先にこの対話が開く。対話では複数の依頼や未完了タスクのセッショントークを済ませ、queue を作って終わる。子も実装も起動せず、取得した claim をすべて解放する。作った queue は `ichy-durable` がタスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら無人で進める。
 
 `ichy-durable` の運用オプション（全体は `ichy-durable --help`）:
 
@@ -213,12 +213,12 @@ Claude Code 向けの補足:
 
 ## セッションの流れ
 
-入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、序盤ゲートの ASK だけは `ichy-mode` が書く。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。RETRO は cleanup のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。
+入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、セッショントークの ASK だけは `ichy-mode` が書く。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。RETRO は cleanup のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。
 
 ```mermaid
 stateDiagram-v2
   state "ichy-mode（PdM）" as mode
-  state "序盤ゲート（PdM が ASK を書く）" as gate
+  state "セッショントーク（PdM が ASK を書く）" as gate
   state "ichy-execute" as execute
   state "ichy-review" as review1
   state "ichy-fix" as fix

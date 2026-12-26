@@ -1,6 +1,6 @@
 ---
 name: ichy-ask
-description: Interview the user to collect answers — ask questions only, save the Q&A to a dated ASK markdown report, and show only a short summary in chat. Internal skill that the PdM runs inline in ichy-mode's early gate and through task memos; it is not a direct entry point and does not accept standalone question requests. It never implements, reviews, or fixes code.
+description: Interview the user to collect answers — ask questions only, save the Q&A to a dated ASK markdown report, and show only a short summary in chat. Internal skill that the PdM runs inline in ichy-mode's session talk and through task memos; it is not a direct entry point and does not accept standalone question requests. It never implements, reviews, or fixes code.
 ---
 
 # ichy-ask
@@ -9,7 +9,7 @@ description: Interview the user to collect answers — ask questions only, save 
 
 ホスト差分（呼び出し記法、子から起動されるか、子がユーザに質問できるか、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
-このスキルは単独実行の入口ではない。`ichy-mode` の序盤ゲートでは PdM がインラインで実行し、タスクメモ経由でも `ichy-mode` から使う。単独の質問依頼は受け付けない。
+このスキルは単独実行の入口ではない。`ichy-mode` のセッショントークでは PdM がインラインで実行し、タスクメモ経由でも `ichy-mode` から使う。単独の質問依頼は受け付けない。
 
 ## 原則
 
@@ -19,7 +19,7 @@ description: Interview the user to collect answers — ask questions only, save 
 - **同じ質問を繰り返して催促しない。** 1問は1回だけ聞き、答えが来るまで待つ。答えが曖昧なときは、その1問だけを短く聞き直す。
 - **答えを代弁しない。** 選択肢を出すのはよいが、「たぶんこうだろう」で埋めない。
 - **対話専用。** サブエージェント（`ichy-mode` の子や同種のタスク起動）から起動しない。子はユーザに質問できない。子はこのスキルを実行しない。依頼がサブエージェント経由なら、質問を返して親にユーザへ聞かせる。
-- **序盤ゲートは PdM がインラインで実行する。** `ichy-mode` の序盤ゲートは、このスキルを PdM が実行する。質問の一覧は、最初の質問より前に閉じる。
+- **セッショントークは PdM がインラインで実行する。** `ichy-mode` のセッショントークは、このスキルを PdM が実行する。質問の一覧は、最初の質問より前に閉じる。
 - **記録はその場でファイルに書く。** 回答はチャットに置いたままにせず、受け取ったターンで `append-ask-answer.sh` により ASK ファイルへ追記する。追記できていない回答は「記録済み」と言わない。
 - 読めば分かることは聞かない。README / AGENTS.md / 既存コード / 既存 SPEC を先に読み、**ユーザにしか分からないこと**だけを聞く。
 

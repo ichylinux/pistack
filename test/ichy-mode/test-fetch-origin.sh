@@ -106,7 +106,7 @@ branch_of() {
 # --- 手順の文言 -------------------------------------------------------------
 
 has skills/ichy-mode/SKILL.md '## origin の取得'
-has skills/ichy-mode/SKILL.md '起動直後に行う。再開でも新規でも `fetch-origin.sh` は毎回実行する。未完了セッションの判定、序盤ゲート、子の起動より前である。'
+has skills/ichy-mode/SKILL.md '起動直後に行う。再開でも新規でも `fetch-origin.sh` は毎回実行する。未完了セッションの判定、セッショントーク、子の起動より前である。'
 has skills/ichy-mode/SKILL.md 'fetch-origin.sh'
 has skills/ichy-mode/SKILL.md 'git fetch origin'
 has shared/hosts.md 'CURSOR_SESSION_ID'
