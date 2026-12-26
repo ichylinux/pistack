@@ -142,7 +142,7 @@ cat "$work_dir/memo" >"$memo" || die "cannot write the memo"
 bash "$ask_scripts/append-ask-answer.sh" "$memo" \
   --question "前提の「作業」に書いた範囲で進めてよいか" --answer "" \
   --why "振り返りの申し送りから自動で起こしたメモで、範囲をユーザが確かめていないため" \
-  --options "この範囲で進める / 範囲を変える / 行わない" \
+  --options "この範囲で進める / 範囲を変える / 行わない / 別のタスクを選び直す" \
   --target "SPEC" >/dev/null || die "cannot write the question"
 
 saved=1

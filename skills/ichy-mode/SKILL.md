@@ -345,6 +345,12 @@ ASK の行も振り返り対象も0件の `no open session` で、残ってい�
    - `振り返り` の報告では、`retro` が skipped にしたタイトル（既存 RETRO が記録済みのため、今回は cleanup しない）と、cleanup が `ASK not done` で残したタイトルを残タスクに挙げる。skipped のタイトルは `RETRO:` 行の `status=skipped` の `slug=` から取る。`ASK not done` のタイトルは、cleanup 子に `cleanup-reviews.sh --porcelain` の `KEEP` 行（`KEEP` TAB `<slug>` TAB `<kind>` TAB `<絶対パス>` TAB `<理由>`）を返させ、理由が `ASK not done` の行の slug 列から取る。ファイル名から slug を切り出さない。skipped のタイトルは選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。`ASK not done` のタイトルは、ASK を `done` にするか整理するまで消えないと書く。
    - パッチ・指摘本文・子の要約の丸写しはしない。
 
+## テストリソースのロック
+
+テストが同じホストのほかの実行と共有するもの（DB、固定ポート、共有の一時ファイルなど）を使うときは、`skills/ichy-mode/scripts/resource-lock.sh` で `.pistack/db/locks.db` のロックを取る。取るのはテストを実行する者（子。PdM が自分でテストを実行するときは PdM）であり、子の起動時に PdM が代わりに取らない。
+
+名前付きリソースのロックと、プロジェクト全体のロック（`--project`。同じホストの名前付きロックすべてと排他）がある。同じ名前は同時に1つだけで、取れないときは待ち、上限を超えたら exit 124 になる。持ち主の pid が死んでいれば失効し、pid が無いときは heartbeat と TTL で失効する。別ホストの行は競合とみなさない。claim とは別物で、claim の代わりにならない。手順は `ichy-execute` の SKILL.md にある。
+
 ## セッショントーク
 
 セッショントークは、子を起動する前に、ユーザへ聞く質問を閉じる。
@@ -404,6 +410,7 @@ PdM はコードを編集しない。REVIEW と SPEC は書かない。
 
 ASK の行（タスクメモ）を選んだとき（「選択肢の提示」）は、一覧が空かどうかにかかわらず、その ASK に続きを書く。同じ slug の `status: in-progress` の ASK を使い、新しいファイルは作らない。未回答の項目があるときは、その項目だけを一覧にして1問ずつ聞く（手順5）。全項目が回答済みのときは、手順6に従って回答の内容で `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready` か `--status done` を実行し（通常 `ready`）、exit 0 を確かめ、`判断:` にその ASK の絶対パスを渡して子を起動する（手順6と8）。どちらの場合も、セッショントークはやり直さない。
 例外は、`ichy-adr` が作ったタスクメモ（`## 前提` に `- 申し送り元:` の行がある）の質問に `行わない` と答えられたときである。全項目が回答済みでも `ready` や `done` にせず、打ち切り（手順6）と同じに扱う。回答を記録し、`bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status abandoned` を実行して exit 0 を確かめ、子を起動せず、claim を解放して、行わないと決めたことを報告して終える。題名で依頼されたときも同じである。
+同じ質問（申し送り元のタスクメモの質問）に `別のタスクを選び直す` と答えられたときは、回答を記録せず、ASK を `in-progress` のまま残す（打ち切りにしない）。子を起動せず、claim を `session-claim.sh release --slug <slug>` で解放し、依頼が無いときの一覧（「依頼が無いときの一覧」の `request-menu.sh build`。保存先を作り直す）を出し直して、ユーザの答えを待つ。打ち切りの報告はしない。
 `status: ready` の ASK の行を選んだときは、続きを書かず、質問もしない。`finalize-ask.sh` も実行しない。その ASK の絶対パスを `判断:` に渡して `execute` を起動する（手順8）。例外は、前のフェーズの確認（「フェーズへの分割」）だけである。
 
 セッショントークのあと、PdM はその質問を自分で決めない。

@@ -33,6 +33,7 @@ description: Internal skill started only by bin/ichy-durable, not a direct entry
 2. **全タスクのセッショントークを続けて完了させる**
    - 受けた順に全タスクのセッショントークを続けて行い、新規・`in-progress` のすべての ASK を `status: ready` にする（すでに SPEC / REVIEW がある再開セッションで、開いている ASK が無いものは除く）。
    - 質問が空の新しい依頼でも省略せず ASK を作る（`../ichy-mode/SKILL.md` の `## Issue の番号` と同じ作り方で、依頼文を回答として1問記録し、`status: ready` で閉じる）。
+   - 質問の答えが `別のタスクを選び直す` のときは、そのタスクだけを対象から外す。ASK は `in-progress` のまま残し、claim は解放する。確定済みと未着手のタスクはそのまま残す。出し直した一覧で選んだタスクは、差し替えとして同じ手順で続ける。外した slug は `run-queue.sh create` に渡さない。
 3. **フェーズ分割の順序を保つ**
    - `## フェーズへの分割` に従ってフェーズに分けたときは、今回進めるものとして選んだフェーズを番号順に queue へ入れる（選ばなかった残りのフェーズの ASK は `in-progress` または `ready` のまま残し、queue には入れない）。
 4. **子も実装も動かさず、claim を手放す**

@@ -131,9 +131,16 @@ run bash "$S/delete-retro.sh" --docs "$docs" --skipped D-001 "$e"
 
 # 「行わない」と答えて打ち切ったメモは、一覧に残らない
 grep -qF '/ 行わない' "$m" || fail "memo does not offer to decline"
+grep -qF '/ 別のタスクを選び直す' "$m" || fail "memo does not offer to pick another task"
 bash "$ASK/append-ask-answer.sh" "$m" --question '前提の「作業」に書いた範囲で進めてよいか' --answer '行わない' >/dev/null || fail "cannot record the refusal"
 bash "$ASK/finalize-ask.sh" "$m" --status abandoned >/dev/null || fail "cannot close a declined memo"
 listed="$(bash "$LIST" || true)"
 [[ "$listed" != *"$m"* ]] || fail "a declined memo is still listed"
+
+# 「別のタスクを選び直す」は打ち切らず、メモを in-progress のまま一覧に残す
+m2="$(memo '選び直すメモ' --source "$a" H-001)"
+grep -qxF -- 'status: in-progress' "$m2" || fail "a new memo should be in-progress"
+listed="$(bash "$LIST")"
+[[ "$listed" == *"$m2"* ]] || fail "a re-pick memo should stay listed"
 
 echo "test-handoff-memo: OK"

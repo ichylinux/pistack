@@ -44,6 +44,8 @@ check_autonomous_skill() { # <skill_md> <mode_md>
   grep -qF 'claim を解放する' "$skill_file" || return 1
   grep -qF 'run-queue.sh create' "$skill_file" || return 1
   grep -qF 'request-menu.sh resolve' "$skill_file" || return 1
+  grep -qF '別のタスクを選び直す' "$skill_file" || return 1
+  grep -qF '外した slug は `run-queue.sh create` に渡さない' "$skill_file" || return 1
 
   # ホスト固有語を含まない（HOSTS.md 参照行は除外して検査）
   local stripped
@@ -148,6 +150,12 @@ fi
 sed 's/直接実行の入口ではない/入口ではない/g' "$SKILL" >"$tmpd/no-body-note.md"
 if check_autonomous_skill "$tmpd/no-body-note.md" "$MODE"; then
   fail "checker accepted SKILL.md missing 直接実行の入口ではない"
+fi
+
+# 否定検査10: 選び直しの扱いを消したコピーは落ちる
+sed 's/別のタスクを選び直す/別の候補を選ぶ/g' "$SKILL" >"$tmpd/no-reselect.md"
+if check_autonomous_skill "$tmpd/no-reselect.md" "$MODE"; then
+  fail "checker accepted SKILL.md missing 別のタスクを選び直す handling"
 fi
 
 echo "test-skill-doc: OK"

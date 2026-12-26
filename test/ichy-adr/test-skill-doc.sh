@@ -194,4 +194,12 @@ for want in '- 申し送り元:' '`ready` や `done` にせず' '--status abando
   grep -qF -- "$want" <<<"$decline" || fail "declined memo rule is missing: $want"
 done
 
+# 「別のタスクを選び直す」は打ち切らず、一覧を出し直す
+repick="$(grep -F '`別のタスクを選び直す` と答えられたとき' "$MODE" || true)"
+for want in 'ASK を `in-progress` のまま残す' '回答を記録せず' 'session-claim.sh release' 'request-menu.sh build' '打ち切りの報告はしない' '子を起動せず'; do
+  grep -qF -- "$want" <<<"$repick" || fail "re-pick rule is missing: $want"
+done
+grep -qF '`別のタスクを選び直す` と答えられたとき' "$ROOT/skills/ichy-ask/SKILL.md" || fail "ichy-ask does not describe the re-pick answer"
+grep -qF -- '--options "この範囲で進める / 範囲を変える / 行わない / 別のタスクを選び直す"' "$ROOT/skills/ichy-adr/scripts/new-handoff-memo.sh" || fail "memo template lacks the re-pick option"
+
 echo "test-skill-doc: OK"
