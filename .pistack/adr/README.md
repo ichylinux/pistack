@@ -31,6 +31,7 @@
 | ADR の運用 | [ADR-027](adr.md#adr-027-retro-を消す前に、申し送りの未対応の作業をタスクメモへ移す) | RETRO を消す前に、申し送りの未対応の作業をタスクメモへ移す | accepted | adr.md |
 | ADR の運用 | [ADR-028](adr.md#adr-028-申し送りの扱いがすべて決まるまで、削除スクリプトが-retro-を残す) | 申し送りの扱いがすべて決まるまで、削除スクリプトが RETRO を残す | accepted | adr.md |
 | ADR の運用 | [ADR-029](adr.md#adr-029-pr-では、retro-を消す前にタスクメモだけをコミットしてプッシュする) | `pr` では、RETRO を消す前にタスクメモだけをコミットしてプッシュする | accepted | adr.md |
+| ADR の運用 | [ADR-030](adr.md#adr-030-用語を改称しても-adr-の---source-行は変えない) | 用語を改称しても ADR の - source: 行は変えない | accepted | adr.md |
 | arena | [ADR-001](arena.md#adr-001-統合役（graft）は主作業ツリーで動かし、候補の-worktree-とブランチは常に消す) | 統合役（graft）は主作業ツリーで動かし、候補の worktree とブランチは常に消す | accepted | arena.md |
 | arena | [ADR-002](arena.md#adr-002-arena-の-judge-は親と別ベンダーに限り、満たせないホスト（claude-code）では-arena-を起動しない) | arena の judge は親と別ベンダーに限り、満たせないホスト（Claude Code）では arena を起動しない | accepted | arena.md |
 | arena | [ADR-003](arena.md#adr-003-frame（ルーブリック作成）を候補の実装より前に置く) | Frame（ルーブリック作成）を候補の実装より前に置く | accepted | arena.md |
@@ -47,6 +48,12 @@
 | 夜間の無人実行（ichy-durable） | [ADR-007](autonomous.md#adr-007-退避した変更は、一時ディレクトリの試しが通ったときだけ戻し、失敗しても戻す処理をしない) | 退避した変更は、一時ディレクトリの試しが通ったときだけ戻し、失敗しても戻す処理をしない | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-008](autonomous.md#adr-008-起動し直したときは、最後に作業ツリーを使ったタスクを-runnerlog-から決め、別のタスクなら始めない) | 起動し直したときは、最後に作業ツリーを使ったタスクを runner.log から決め、別のタスクなら始めない | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-009](autonomous.md#adr-009-前のフェーズが-park-されたら後のフェーズを保留にし、park-か保留が残ったランは-exit-8-で終える) | 前のフェーズが park されたら後のフェーズを保留にし、park か保留が残ったランは exit 8 で終える | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-010](autonomous.md#adr-010-進捗はイベント行と実行中の1行更新の両方で見せる) | 進捗はイベント行と実行中の1行更新の両方で見せる | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-011](autonomous.md#adr-011-進捗は既定で表示し、--no-progress-で止める) | 進捗は既定で表示し、--no-progress で止める | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-012](autonomous.md#adr-012-表示の失敗ではランナーを止めない) | 表示の失敗ではランナーを止めない | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-013](autonomous.md#adr-013-状態行は題名だけを表示幅で切り、端末幅に収める) | 状態行は題名だけを表示幅で切り、端末幅に収める | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-014](autonomous.md#adr-014-総経過時間は進捗の各行・終了行・summarytxt-の-elapsed-行に出す) | 総経過時間は進捗の各行・終了行・summary.txt の elapsed: 行に出す | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-015](autonomous.md#adr-015-ichy-autonomous-で選び直したときは、そのタスクだけを対象から外す) | ichy-autonomous で選び直したときは、そのタスクだけを対象から外す | accepted | autonomous.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
@@ -167,6 +174,7 @@
 | セッション進行と retro / cleanup | [ADR-058](ichy-mode.md#adr-058-fix-由来の回帰では、直前の-fix-より強いモデルの再-fix-を1回試し、残れば-arena、それでも残れば人へ返す) | fix 由来の回帰では、直前の fix より強いモデルの再 fix を1回試し、残れば arena、それでも残れば人へ返す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-059](ichy-mode.md#adr-059-fix-のモデルと再-fix-の使用済みは-review-のフロントマターに残し、再-fix-は起動前に記録する) | fix のモデルと再 fix の使用済みは REVIEW のフロントマターに残し、再 fix は起動前に記録する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-060](ichy-mode.md#adr-060-再-fix-の1回はループごとに数え、fix-の最大3周には数えない) | 再 fix の1回はループごとに数え、fix の最大3周には数えない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-061](ichy-mode.md#adr-061-タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す) | タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -185,6 +193,12 @@
 | 起動時の origin 同期 | [ADR-010](origin-sync.md#adr-010-クラウド環境では作業ブランチに留まり、既定ブランチを取り込む) | クラウド環境では作業ブランチに留まり、既定ブランチを取り込む | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-011](origin-sync.md#adr-011-dirty-判定から外すのは、未追跡の-pistack-と、resolved-での追跡された-ask-の未ステージの変更だけにする) | dirty 判定から外すのは、未追跡の .pistack/ と、`resolved` での追跡された ASK の未ステージの変更だけにする | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-012](origin-sync.md#adr-012-originhead-が欠落しているときだけ-git-remote-set-head-origin--a-で設定して続ける) | origin/HEAD が欠落しているときだけ `git remote set-head origin -a` で設定して続ける | accepted | origin-sync.md |
+| テストリソースのロック | [ADR-001](resource-lock.md#adr-001-テストリソースのロックは再入させず、取得ごとのトークンで持つ) | テストリソースのロックは再入させず、取得ごとのトークンで持つ | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-002](resource-lock.md#adr-002-ロックの持ち主は---pid-で手順のシェルにできるようにする) | ロックの持ち主は --pid で手順のシェルにできるようにする | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-003](resource-lock.md#adr-003-db-全体を握らず、短いトランザクションで行を管理する) | DB 全体を握らず、短いトランザクションで行を管理する | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-004](resource-lock.md#adr-004-linked-worktree-は主作業ツリーの-db-を共有する) | linked worktree は主作業ツリーの DB を共有する | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-005](resource-lock.md#adr-005-主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の-umask-で作る) | 主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の umask で作る | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-006](resource-lock.md#adr-006-db-はプロジェクトごとに置き、pistackdb-にまとめる) | DB はプロジェクトごとに置き、.pistack/db/ にまとめる | accepted | resource-lock.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は背景と理由が書けるものだけを-d-にする) | 残す内容は5分類。決定は背景と理由が書けるものだけを D にする | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-同じタイトル（同じ-slug）の-retro-は1本。後続セッションは既存-retro-に追記する) | 同じタイトル（同じ slug）の RETRO は1本。後続セッションは既存 RETRO に追記する | accepted | retrospective.md |
@@ -289,6 +303,8 @@
 | pistack タイトル拡張 | [ADR-044](title.md#adr-044-claude-code-の-api-エラーで終わったターンは、stopfailure-の-hook-で--にする) | Claude Code の API エラーで終わったターンは、StopFailure の hook で `?` にする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-045](title.md#adr-045-claude-code-の親のターンの状態は、親の-hook-だけが書く) | Claude Code の親のターンの状態は、親の hook だけが書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-046](title.md#adr-046-非対話の-claude-code-の-hook-は端末に触らず、sessionend-の-hook-には-timeout-を付ける) | 非対話の Claude Code の hook は端末に触らず、SessionEnd の hook には timeout を付ける | accepted | title.md |
+| pistack タイトル拡張 | [ADR-047](title.md#adr-047-一時ディレクトリの候補探索に-fswatch-とキャッシュと1000msの定期再列挙を採用する) | 一時ディレクトリの候補探索に fs.watch とキャッシュと1000msの定期再列挙を採用する | accepted | title.md |
+| pistack タイトル拡張 | [ADR-048](title.md#adr-048-明示的な-apply-ではキャッシュを使わず即座にディレクトリを再列挙する) | 明示的な apply ではキャッシュを使わず即座にディレクトリを再列挙する | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
@@ -312,3 +328,6 @@
 | 検証と文書契約 | [ADR-028](verify.md#adr-028-手元の作業は関連テストだけで確認し、全件は-ci-に任せる) | 手元の作業は関連テストだけで確認し、全件は CI に任せる | accepted | verify.md |
 | 検証と文書契約 | [ADR-029](verify.md#adr-029-awk-の正規表現では、マルチバイト文字を角括弧に入れず、選択で書く) | awk の正規表現では、マルチバイト文字を角括弧に入れず、選択で書く | accepted | verify.md |
 | 検証と文書契約 | [ADR-030](verify.md#adr-030-ロックの待ちの合否は、実時間ではなく-sleep-で要求した秒数の合計で決める) | ロックの待ちの合否は、実時間ではなく `sleep` で要求した秒数の合計で決める | accepted | verify.md |
+| 検証と文書契約 | [ADR-031](verify.md#adr-031-検査の失敗確認は、実データの写しではなくテスト内で作る固定の-adr-で行う) | 検査の失敗確認は、実データの写しではなくテスト内で作る固定の ADR で行う | accepted | verify.md |
+| 検証と文書契約 | [ADR-032](verify.md#adr-032-採番ロックのまれな失敗は、追加修正もテストの再試行も入れず、既存の回帰テストで検出する) | 採番ロックのまれな失敗は、追加修正もテストの再試行も入れず、既存の回帰テストで検出する | accepted | verify.md |
+| 検証と文書契約 | [ADR-033](verify.md#adr-033-改称するのは当該の段を指す表示だけにする) | 改称するのは当該の段を指す表示だけにする | accepted | verify.md |

@@ -53,8 +53,9 @@ slug: "diagram"
 
 - id: ADR-008
 - status: accepted
-- source: readmeのセッションの流れ図の見切れを直す Q-001
+- source: readme-のセッションの流れ図の見切れを直す D-001 readme-のセッションの流れ図の見切れを直す D-002
 - 背景: markdown-folder-viewer は state ラベルを textWidth（全角14・ASCII7、+8）が190を超えると `…` で切る。`セッショントーク（PdM が ASK を書く）` は267、`Session talk (PdM writes the ASK)` は239 で、どちらも閲覧時に切れていた。
 - 決定: 図の状態の表示名は textWidth が190以下になる長さにする。gate の表示名は日本語版を `セッショントーク（PdM）`、英語版を `Session talk (PdM)` とする。
 - 理由: 閲覧側の描画を変えずに、ラベルを省略なしで読めるようにするため。
-- 影響: 表示名を変えるときは README の図、テスト、この ADR と索引を同じ依頼で揃える。状態 id と遷移は変えない。
+- 影響: 表示名を変えるときは README の図、テスト、この ADR と索引を同じ依頼で揃える。`test-readme-session-flow.sh` が全 state の表示名を検査し、gate の旧長ラベルを負例で拒否する。状態 id と遷移は変えない。
+
