@@ -285,7 +285,7 @@
 | pistack タイトル拡張 | [ADR-020](title.md#adr-020-終了時は「pi-起動前のタイトル」へ戻す（端末のタイトルスタックを-push--pop-する）) | 終了時は「pi 起動前のタイトル」へ戻す（端末のタイトルスタックを push / pop する） | accepted | title.md |
 | pistack タイトル拡張 | [ADR-021](title.md#adr-021-タイトルスタック非対応の端末では何もしない) | タイトルスタック非対応の端末では何もしない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-022](title.md#adr-022-制御シーケンスは-settitle-に混ぜず-processstdoutwrite-へ単独で書く) | 制御シーケンスは `setTitle` に混ぜず `process.stdout.write` へ単独で書く | accepted | title.md |
-| pistack タイトル拡張 | [ADR-024](title.md#adr-024-pop-は-reason-が-quit-のときだけ、既定タイトルの-settitle-のあとに1回) | pop は reason が `quit` のときだけ、既定タイトルの `setTitle` のあとに1回 | accepted | title.md |
+| pistack タイトル拡張 | [ADR-024](title.md#adr-024-pop-は-reason-が-quit-のときだけ、既定タイトルの-settitle-のあとに1回) | pop は reason が `quit` のときだけ、既定タイトルの `setTitle` のあとに1回 | superseded | title.md |
 | pistack タイトル拡張 | [ADR-025](title.md#adr-025-ui-があり-stdout-が-tty-のときだけシーケンスを書く) | UI があり stdout が TTY のときだけシーケンスを書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-026](title.md#adr-026-claude-code--cursor-のタイトルは-hooks-から-devtty-へ-osc-0-で書く) | Claude Code / Cursor のタイトルは hooks から /dev/tty へ OSC 0 で書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-027](title.md#adr-027-接頭辞はホストを問わず-cc、形式は-pi-と同じ) | 接頭辞はホストを問わず `CC`、形式は pi と同じ | accepted | title.md |
@@ -310,6 +310,7 @@
 | pistack タイトル拡張 | [ADR-046](title.md#adr-046-非対話の-claude-code-の-hook-は端末に触らず、sessionend-の-hook-には-timeout-を付ける) | 非対話の Claude Code の hook は端末に触らず、SessionEnd の hook には timeout を付ける | accepted | title.md |
 | pistack タイトル拡張 | [ADR-047](title.md#adr-047-一時ディレクトリの候補探索に-fswatch-とキャッシュと1000msの定期再列挙を採用する) | 一時ディレクトリの候補探索に fs.watch とキャッシュと1000msの定期再列挙を採用する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-048](title.md#adr-048-明示的な-apply-ではキャッシュを使わず即座にディレクトリを再列挙する) | 明示的な apply ではキャッシュを使わず即座にディレクトリを再列挙する | accepted | title.md |
+| pistack タイトル拡張 | [ADR-049](title.md#adr-049-pop-は-reason-が-quit-のときだけ予約し、プロセスの-exit-で1回書く) | pop は reason が `quit` のときだけ予約し、プロセスの `exit` で1回書く | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |

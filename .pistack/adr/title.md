@@ -159,7 +159,8 @@ slug: "title"
 ## ADR-024 pop は reason が `quit` のときだけ、既定タイトルの `setTitle` のあとに1回
 
 - id: ADR-024
-- status: accepted
+- status: superseded
+- superseded-by: ADR-049
 - source: pi終了時のタイトル復元 D-005
 - 背景: `session_shutdown` の reason は `quit` | `reload` | `new` | `resume` | `fork`。
 - 決定: `quit` 以外では pop しない。`quit` でもプロセス内で1回まで。`setTitle(既定タイトル)` を先に行い、そのあとに pop する。
@@ -407,4 +408,14 @@ slug: "title"
 - 決定: tick（`refreshOverlay`）はキャッシュを使う一方、`apply` からの参照は `fresh` として `fs.watch` の非同期イベント到着を待たずに `fs.readdirSync` で再列挙する。
 - 理由: 監視イベントの非同期到着を待つと、状態ファイルを書いた直後に `agent_settled` が来る既存の即時反映動作が壊れるため。
 - 影響: 既存の即時反映動作を保ったまま、通常時の tick 費用だけを削減できる。
+
+## ADR-049 pop は reason が `quit` のときだけ予約し、プロセスの `exit` で1回書く
+
+- id: ADR-049
+- status: accepted
+- source: pi-を-ctrl+d-で終了したときに端末タイトルを戻す D-001
+- 背景: pi 1.11.0 / 1.12.0 の `dispose()` は `session_shutdown` のあとに `resetExtensionUI()` から既定タイトルを書き直す。`session_shutdown` の中で書いた `CSI 23 t` はこれに打ち消され、終了後も `π - <dir>` が残っていた（擬似端末で実測）。
+- 決定: `quit` の `session_shutdown` では既定タイトルの `setTitle` と予約だけを行い、`process.once("exit")` で `CSI 23 t` をプロセス内で1回だけ書く。`reload` / `new` / `resume` / `fork`、TTY でないとき、UI が無いときは予約しない。`exit` では無効になった ctx に触らず、`process.stdout` だけを見る。
+- 理由: pop は pi の最後のタイトル書き込みより後でなければならない。pi は対話終了でもシグナル終了でも `dispose()` のあとに `process.exit` を呼ぶので、`exit` が最後になる。`setTimeout` / `setImmediate` で遅らせる案は順序が保証されないので採らない。`quit` 以外ではプロセスが続くので、pop すると push との 1 対 1 が崩れる。
+- 影響: SIGKILL などの異常終了では戻らず、残ったタイトルを次の起動が元のタイトルとして積む。テストはハンドラのあとの既定タイトルの書き込みと ctx の無効化を模して、pop が最後になることを確かめる。実物の pi の終了順は CI では確かめない。
 
