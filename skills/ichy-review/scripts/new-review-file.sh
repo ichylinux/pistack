@@ -189,6 +189,8 @@ fi
 
 reviewer="$(fold_ws "${REVIEWER:-${PI_AGENT_NAME:-agent}}")"
 
+# target / scope の TBD と要約の案内文は、session-classify.sh の
+# has_review_placeholder が書きかけの印として読む。変えるときは両方を合わせる。
 number_lock_confirm || {
   echo "new-review-file: numbering lock lost" >&2
   exit 1

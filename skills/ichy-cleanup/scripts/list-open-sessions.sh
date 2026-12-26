@@ -14,6 +14,7 @@
 # 未解決の古い REVIEW があってもこちらが勝つ。
 # それ以外で未解決の REVIEW があるなら review-open。再開パスは未解決 REVIEW の最新。
 # 未解決は must-fix の open、question、または regression（fix 由来の回帰）。low と info だけの open は解決済み。
+# 書き終えていない REVIEW（status: open で指摘が0件、雛形の記入欄が残る最新の REVIEW）も未解決。
 # それ以外（すべて superseded の SPEC のみを含む）は完了で、出さない。
 #
 # stdout はヘッダなし。1セッション1行、新しい順:

@@ -51,6 +51,57 @@ printf -- '---\nstatus: ok\n---\n\n## 指摘事項\n\nなし\n' >"$tmpd/none.md"
 out="$(bash "$RS" "$tmpd/none.md")"
 [[ "$out" == $'state=resolved\tmust_fix=0\tquestion=0\tregression=0' ]] || fail "no findings is resolved ($out)"
 
+# 書き終えていない REVIEW（雛形の記入欄が残り、指摘0件）は出口にも、解決済みにもしない
+NR="$ROOT/skills/ichy-review/scripts/new-review-file.sh"
+PICK="$ROOT/skills/ichy-cleanup/scripts/pick-resume-session.sh"
+CLEAN="$ROOT/skills/ichy-cleanup/scripts/cleanup-reviews.sh"
+TARGETS="$ROOT/skills/ichy-retrospective/scripts/list-retro-targets.sh"
+LN="$ROOT/skills/ichy-mode/scripts/loop-next.sh"
+expect_unfinished() { # <project dir> <stub> <message>
+  local got req
+  got="$(bash "$RS" "$2")"
+  [[ "$got" == $'state=unfinished\tmust_fix=0\tquestion=0\tregression=0' ]] || fail "$3: state ($got)"
+  got="$(cd "$1" && bash "$PICK")"
+  [[ "$got" == $'resume\treview-open\tfoo\t'"$2" ]] || fail "$3: resume ($got)"
+  for req in implement review-fix session-complete resume; do
+    got="$(bash "$LN" --request "$req" --start "$2" --latest "$2")"
+    [[ "$got" == next=stop-unfinished$'\t'* ]] || fail "$3: loop-next $req ($got)"
+  done
+  got="$(cd "$1" && bash "$CLEAN")"
+  [[ "$got" != *"DELETE ["* && "$got" == *"unresolved (status=open, open 0/0)"* ]] || fail "$3: cleanup ($got)"
+  got="$(cd "$1" && bash "$TARGETS")"
+  [[ -z "$got" ]] || fail "$3: retro targets ($got)"
+}
+p="$(cd "$tmpd" && pwd -P)/first"
+mkdir -p "$p/.pistack/sessions"
+printf -- '---\ntitle: "foo"\nstatus: implemented\n---\n' >"$p/.pistack/sessions/2026-12-01-foo-001-SPEC.md"
+stub="$(cd "$p" && bash "$NR" foo)"
+expect_unfinished "$p" "$stub" "implemented SPEC and a template"
+# 対象と範囲を先に埋めても、要約が案内文のままなら書きかけである
+sed -i.bak -e 's/^target: TBD$/target: a.sh/' -e 's/^scope: TBD$/scope: all/' "$stub" && rm -f "$stub.bak"
+expect_unfinished "$p" "$stub" "target and scope filled, summary not"
+# 記入欄が残らない指摘なしの REVIEW は、status が open でも従来どおり解決済み
+cp "$stub" "$tmpd/keep.md"
+sed -i.bak 's/^（3行以内。.*$/判定: OK/' "$stub" && rm -f "$stub.bak"
+[[ "$(bash "$RS" "$stub")" == state=resolved$'\t'* ]] || fail "a written report without findings is resolved even when open"
+cp "$tmpd/keep.md" "$stub"
+# 指摘なしで書き終えると ok になり、解決済みになる
+bash "$LF" "$stub" --sync-frontmatter >/dev/null
+[[ "$(bash "$RS" "$stub")" == state=resolved$'\t'* ]] || fail "a finished report without findings is resolved"
+[[ "$(cd "$p" && bash "$PICK")" == "no open session" ]] || fail "a finished report closes the session"
+[[ "$(bash "$LN" --request implement --start "$stub" --latest "$stub")" == next=retro$'\t'* ]] || fail "a finished report goes to retro"
+
+p="$(cd "$tmpd" && pwd -P)/again"
+mkdir -p "$p/.pistack/sessions"
+report "$p/.pistack/sessions/2026-12-01-foo-001-REVIEW.md" "R-001 high open"
+stub="$(cd "$p" && bash "$NR" foo --supersede-previous 2>/dev/null)"
+expect_unfinished "$p" "$stub" "superseded REVIEW and a template"
+
+# より新しい REVIEW が書き終わっていれば、残った雛形はセッションを開いたままにしない
+newer="$(cd "$p" && bash "$NR" foo)"
+bash "$LF" "$newer" --sync-frontmatter >/dev/null
+[[ "$(cd "$p" && bash "$PICK")" == "no open session" ]] || fail "a template with a newer finished REVIEW is closed"
+
 report "$tmpd/u.md" "R-001 high fixed"
 printf '<!-- open comment\n' >>"$tmpd/u.md"
 out="$(bash "$RS" "$tmpd/u.md")"

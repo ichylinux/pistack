@@ -49,13 +49,20 @@
 # stderr is tailed only with --verbose or when the child fails.
 #
 # Exit: 0 ok / 2 usage / 3 prerequisite missing (pi or the target SKILL.md) /
-#       4 nested dispatch / 5 usage limit / 124 timeout / otherwise the child.
+#       4 nested dispatch / 5 usage limit / 6 provider interrupted / 124 timeout /
+#       otherwise the child.
 # Usage limit is exit 5 only when the [pi] model list (pool) is set and
 # readable and the child stderr matches a terminal pattern. stderr then gains
 # `dispatch: usage limit`. An unset or unreadable list keeps the child
 # status. 0 and 124 stay even when the pattern matches. Any other child
 # status, including 2, 3, 4, and 5, can become 5. Exit 5 without that line
 # is the child's own failure.
+# Provider interrupted is exit 6 under the same conditions, when the stderr is
+# not a usage limit and its end is a dropped provider connection or temporary
+# throttling (`quota-fallback.sh interrupted`). stderr then gains
+# `dispatch: provider interrupted (connection)` or `(rate_limit)`. Exit 6
+# without that line is the child's own failure. It is never logged to
+# ICHY_USAGE_LIMIT_LOG.
 # When ICHY_USAGE_LIMIT_LOG is non-empty and dispatch prints `dispatch: usage limit`,
 # it appends `<epoch>\t<role>\t<provider or ->\t<terminal|subscription_rate>` to
 # that file (warning on stderr if unwritable while keeping exit status 5).
@@ -644,7 +651,10 @@ fi
 # keeps the child status. 0 and 124 are never rewritten. Any other child
 # status, including 2, 3, 4, and 5, can become 5. Exit 5 without the line
 # is the child's own failure, not a usage limit.
+# A usage limit wins over an interruption, which is exit 6 plus the stderr line
+# `dispatch: provider interrupted (<kind>)` under the same conditions.
 usage_limit=0
+interrupted_kind=""
 subscription_rate_limit=0
 if [[ "$status" -ne 0 && "$status" -ne 124 && -s "$stderr_file" ]]; then
   quota_sh="$script_dir/quota-fallback.sh"
@@ -663,6 +673,10 @@ if [[ "$status" -ne 0 && "$status" -ne 124 && -s "$stderr_file" ]]; then
         if [[ "$match_kind" == "subscription_rate" ]]; then
           subscription_rate_limit=1
         fi
+      elif interrupted_kind="$(bash "$quota_sh" interrupted --file "$stderr_file" 2>/dev/null)"; then
+        status=6
+      else
+        interrupted_kind=""
       fi
     fi
   fi
@@ -689,6 +703,9 @@ if [[ "$usage_limit" -eq 1 ]]; then
 fi
 if [[ "$subscription_rate_limit" -eq 1 ]]; then
   echo "dispatch: subscription-rate-limit" >&2
+fi
+if [[ -n "$interrupted_kind" ]]; then
+  printf 'dispatch: provider interrupted (%s)\n' "$interrupted_kind" >&2
 fi
 
 exit "$status"

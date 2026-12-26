@@ -191,6 +191,47 @@ ryr 005 "R-001 high open"
 out="$(bash "$LN" --request resume --start "$(ry 002)" --latest "$(ry 005)")"
 [[ "$out" == next=stop-max-rounds$'\t'round=4$'\t'* ]] || fail "no fourth normal fix after a crashed re-fix ($out)"
 
+# 書きかけの再レビューを書き上げてから再開しても（--request resume）、前に使った再 fix は使用済み
+NR="$ROOT/skills/ichy-review/scripts/new-review-file.sh"
+RS="$ROOT/skills/ichy-cleanup/scripts/review-state.sh"
+w="$tmpd/w"
+mkdir -p "$w/.pistack/sessions"
+prev="$w/.pistack/sessions/2026-12-05-rz-001-REVIEW.md"
+printf -- '---\nstatus: open\n---\n\n### R-001 [high] t\n- 状態: regression\n' >"$prev"
+bash "$FR" refix --report "$prev" --model p/strong
+stub="$(cd "$w" && bash "$NR" rz --supersede-previous 2>/dev/null)"
+[[ "$(bash "$RS" "$stub")" == state=unfinished$'\t'* ]] || fail "the interrupted re-review is unfinished"
+cp "$stub" "$tmpd/stub.md"
+awk '{ print } /^なし$/ { print "\n### R-001 [high] t\n- 状態: regression" }' "$tmpd/stub.md" >"$stub"
+out="$(next_of --request resume --start "$stub" --latest "$stub")"
+[[ "$out" == next=stop-regression ]] || fail "a resumed re-review does not get a second re-fix ($out)"
+if bash "$FR" refix --report "$stub" --model p/strong 2>/dev/null; then
+  fail "fix-record refuses a second re-fix without --start"
+fi
+# 指摘なしで書き上げたら stop-not-in-loop。SKILL.md はこれを next=retro と読み替える
+sed 's/^status: open/status: ok/' "$tmpd/stub.md" >"$stub"
+out="$(next_of --request resume --start "$stub" --latest "$stub")"
+[[ "$out" == next=stop-not-in-loop ]] || fail "a finished resumed review without findings ($out)"
+
+# 書きかけの再開の規則（SKILL.md）
+part() { # <file> <start text> <end text>
+  awk -v a="$2" -v b="$3" 'index($0, a) == 1 { f = 1 } f && index($0, b) == 1 { exit } f' "$1"
+}
+resume_rule="$(part "$MODE" '`resume` が `review-open` のときは、先に' 'それ以外の `review-open` では')"
+for needle in '`state=unfinished`' '`loop-next.sh --request resume` に、再開ファイルを `--start` として渡し' \
+  '`next=stop-not-in-loop` は、このレビューが今終わったので、`next=retro` と読み替える' \
+  'フェーズの ASK が無くても、`retro` の前に「フェーズへの分割」の「仕様のレビューの続き」で最新の SPEC の `status` を見る' \
+  '`implemented` でない SPEC を残したまま `retro` にも `cleanup` にも進まない' \
+  '`レビューして` と `仕様だけ先に` は、レビューだけで止まる' \
+  'どれも無ければ `review` を起動せず' '再開ファイル自身は `対象` にしない'; do
+  grep -qF -- "$needle" <<<"$resume_rule" || fail "the unfinished resume rule misses: $needle"
+done
+grep -qF '例外は、書きかけの REVIEW から再開したとき' "$MODE" || fail "the SPEC status rule must cover an unfinished resume"
+grep -qF '作った直後、レビューを始める前に、フロントマターの `target` と `scope` を' "$REVIEW_SKILL" ||
+  fail "ichy-review must record the target before reviewing"
+grep -qF 'どれも無ければレビューせず、ファイルも書き換えずに、対象が分からないことを返して終わる' "$REVIEW_SKILL" ||
+  fail "ichy-review must stop when an unfinished report has no target"
+
 set +e
 bash "$LN" --request nope --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md" >/dev/null 2>&1
 ec1=$?

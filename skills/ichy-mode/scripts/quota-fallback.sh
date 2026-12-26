@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Detect a terminal usage-limit failure and choose the next model from the list.
+# Detect a terminal usage-limit failure or an interrupted provider connection,
+# and choose the next model from the list.
 #
 #   quota-fallback.sh match [--file <path>] [--failed-provider <p>]
 #       [--auth <path>] [--emit-kind | --emit-window]
+#   quota-fallback.sh interrupted [--file <path>]
 #   quota-fallback.sh select --role <implementer|reviewer|techlead|staff>
 #       [--failed-provider <p>] [--failed-model <m>] [--subscription-rate-limit]
+#       [--other-provider]
 #       [--resolved-provider <p>] [--resolved-model <m>]
 #       [--effort <level>]
 #       [--exclude <provider/model|inherit>]... [--state <file>]
@@ -18,7 +21,8 @@
 # it exits 0, and excludes everything the file already holds. With --state,
 # an exit 0 prints one more line, attempt=<n>, the number of fallbacks chosen
 # in that file so far. The file and its directory are created when missing.
-# Lines are "failed" or "chosen", a tab, and provider/model or inherit.
+# Lines are "failed" or "chosen", a tab, and provider/model or inherit, or
+# "blocked", a tab, and a provider (written by --other-provider).
 # --exclude still works and adds to the file's list.
 # clear removes that file so the next launch sequence starts with no exclusion
 # and attempt counts from 0. It prints state=cleared (also when the file was
@@ -33,6 +37,16 @@
 # or subscription_rate. --emit-window prints one line to stdout on exit 0:
 # seven_day when the text names the weekly limit, else unknown. The two
 # --emit options together exit 2. --auth is passed to model-billing.sh.
+#
+# interrupted reads stdin when --file is omitted. Exit 0 and one line,
+# connection or rate_limit, when the child ended on a dropped provider
+# connection or on temporary throttling; else exit 1. The caller runs match
+# first: a usage limit wins. These patterns are case-insensitive regular
+# expressions. Only the last 20 lines are read, after dropping the lines that
+# are not the final error of the child: timestamped SDK log lines (the Cursor
+# SDK logs a failed background sync as a closed stream while the run goes on),
+# extension errors, warnings, and SDK debug lines. A cancellation or an abort
+# (Cancelled: / ... aborted) is never an interruption.
 #
 # select reads the [pi] model list (`ichy-models.sh get pool`,
 # ICHY_SETUP_CONFIG) and treats it as the candidates, with an implicit
@@ -86,6 +100,16 @@
 # pair). Without --strength, or when the role range does not apply (no
 # baseline), selection is unchanged.
 #
+# --other-provider is for an interrupted child: the next model has to come from
+# a provider that has not failed in this launch sequence. The failed provider
+# and the providers of every failed line of the state are blocked, and with
+# --state they are recorded, so a later select in the same sequence (with or
+# without this option) does not return to them. No price is compared: a missing
+# or distant price skips nothing. The other rules stay (exclusions,
+# pi --list-models, subscription first, the --strength tiers). inherit is
+# adopted only when its resolved provider is known and not blocked. When the
+# failed provider is not known, or nothing remains, exit 4.
+#
 # Exit: 0 chosen / 1 unset / 2 usage / 3 prerequisite / 4 stop.
 set -euo pipefail
 
@@ -98,7 +122,7 @@ die() {
   exit 2
 }
 
-# Literal substrings. Do not add throttling text here.
+# Literal substrings. Do not add throttling text here (rate_limit_patterns).
 terminal_patterns() {
   printf '%s\n' \
     'GoUsageLimitError' \
@@ -132,6 +156,110 @@ subscription_rate_patterns() {
 # The subscription pattern above that names the 7-day window.
 seven_day_patterns() {
   printf '%s\n' 'hit your weekly limit'
+}
+
+# Extended regular expressions, case-insensitive. A dropped connection to the
+# provider, whatever the provider. Server errors (5xx) and overload are not here.
+# A bare "timeout" is not here either: a bad setting also names it.
+connection_patterns() {
+  printf '%s\n' \
+    'cursor sdk run interrupted' \
+    'network.?error' \
+    'connection.?error' \
+    '(connection|socket).{0,24} (refused|lost|closed|reset|stalled|timed out)' \
+    '(^|[^a-z0-9_])(ECONNRESET|ECONNABORTED|ECONNREFUSED|ETIMEDOUT|ENETUNREACH|ENOTFOUND|EAI_AGAIN|EPIPE)([^a-z0-9_]|$)' \
+    '(^|[^a-z0-9_])(NGHTTP2_[A-Z_]+|ERR_HTTP2_(STREAM|SESSION)_[A-Z_]+)' \
+    '(stream|session) closed with error code' \
+    'other side closed' \
+    'socket hang up' \
+    'fetch failed' \
+    '(stream|operation|request|connect|headers|body)[a-z ]{0,24} timed out' \
+    '(stream|operation|request|connection|connect|headers|body|socket)[ _-]?timeout( ?error|[^a-z0-9_: ]|$)' \
+    'request to [^ ]+ failed, reason:' \
+    'reset before headers' \
+    'websocket.?(closed|error)' \
+    'http/?2 stream failed' \
+    'http2 request did not get a response' \
+    'pending stream has been canceled' \
+    'stream was interrupted' \
+    'stream (ended|disconnected) (before|without)' \
+    'cut short after the reply had begun' \
+    '^(error: )?terminated$'
+}
+
+# Extended regular expressions, case-insensitive. Temporary throttling. A bare
+# 429 counts only as a status: at the start of the line, or after status, code,
+# http, or error.
+rate_limit_patterns() {
+  printf '%s\n' \
+    'rate.?limit' \
+    'too many requests' \
+    'throttling ?(error|exception)' \
+    'rate increased too quickly' \
+    'resource.?exhausted' \
+    '^(error: ?)?429([^0-9a-z]|$)' \
+    '(status|code|http|error)[^a-z0-9]{1,4}429([^0-9a-z]|$)'
+}
+
+# Lines of the child stderr that are not its final error.
+noise_patterns() {
+  printf '%s\n' \
+    '^[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]+)? +(TRACE|DEBUG|INFO|WARN|ERROR) ' \
+    '^Extension error \(' \
+    '^Warning: ' \
+    '^\[pi-cursor-sdk:' \
+    '^[[:space:]]*$'
+}
+
+cancel_patterns() {
+  printf '%s\n' \
+    '^(error: )?cancelled: ' \
+    '^(error: )?(this |the )?(operation|request) (was )?aborted'
+}
+
+cmd_interrupted() {
+  local file="" text esc
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --file)
+        [[ $# -ge 2 && -n "$2" ]] || die "--file needs a value"
+        file="$2"
+        shift 2
+        ;;
+      --file=*)
+        file="${1#*=}"
+        [[ -n "$file" ]] || die "--file needs a value"
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        die "unknown option: $1"
+        ;;
+    esac
+  done
+  if [[ -n "$file" ]]; then
+    [[ -r "$file" ]] || die "cannot read --file: $file"
+  else
+    file="/dev/stdin"
+  fi
+  esc="$(printf '\033')"
+  text="$(LC_ALL=C sed -e "s/${esc}\\[[0-9;]*m//g" -e 's/\r$//' "$file" \
+    | LC_ALL=C grep -aEv -e "$(noise_patterns)" | tail -n 20)" || true
+  [[ -n "$text" ]] || exit 1
+  if LC_ALL=C grep -aEiq -e "$(cancel_patterns)" <<<"$text"; then
+    exit 1
+  fi
+  if LC_ALL=C grep -aEiq -e "$(connection_patterns)" <<<"$text"; then
+    printf 'connection\n'
+  elif LC_ALL=C grep -aEiq -e "$(rate_limit_patterns)" <<<"$text"; then
+    printf 'rate_limit\n'
+  else
+    exit 1
+  fi
+  exit 0
 }
 
 text_matches_patterns() { # <patterns newline-separated> <file-or-empty for stdin>
@@ -277,9 +405,10 @@ index_of() {
   return 1
 }
 
+# The same characters as check_token in ichy-models.sh: ~ is in real model ids.
 check_token() {
   case "$1" in
-    '' | -* | *[!A-Za-z0-9._:/@+-]*) return 1 ;;
+    '' | -* | *[!A-Za-z0-9._:/@+~-]*) return 1 ;;
   esac
   return 0
 }
@@ -466,7 +595,8 @@ cmd_select() {
   local script_dir models_sh fallback rest entry prov model ex
   local facts failed_price="" cand_price cand_levels thinking tmp_dir=""
   local list_ready=0 have_failed_price=0 get_ec
-  local subscription_rate_limit=0
+  local subscription_rate_limit=0 other_provider=0
+  local -a blocked=()
   local -a strength_labels=()
   local strength_allowed="" strength_on=0
 
@@ -474,6 +604,10 @@ cmd_select() {
     case "$1" in
       --subscription-rate-limit)
         subscription_rate_limit=1
+        shift
+        ;;
+      --other-provider)
+        other_provider=1
         shift
         ;;
       --strength)
@@ -637,11 +771,19 @@ cmd_select() {
       while IFS=$'\t' read -r st_kind st_item || [[ -n "$st_kind" ]]; do
         [[ -n "$st_kind" ]] || continue
         case "$st_kind" in
-          failed | chosen) ;;
+          failed | chosen | blocked) ;;
           *) die "invalid state line in $state_file" ;;
         esac
         [[ -n "$st_item" ]] || die "invalid state line in $state_file"
+        if [[ "$st_kind" == "blocked" ]]; then
+          check_token "$st_item" || die "invalid state line in $state_file"
+          blocked+=("$st_item")
+          continue
+        fi
         excludes+=("$st_item")
+        if [[ "$st_kind" == "failed" && "$other_provider" -eq 1 ]]; then
+          blocked+=("${st_item%%/*}")
+        fi
       done <"$state_file"
     fi
   fi
@@ -725,6 +867,17 @@ cmd_select() {
   if [[ -z "$failed_model" ]]; then
     failed_model="$resolved_model"
   fi
+  if [[ "$other_provider" -eq 1 && -n "$failed_provider" ]]; then
+    blocked+=("$failed_provider")
+  fi
+
+  is_blocked() { # <provider>
+    local one
+    for one in ${blocked[@]+"${blocked[@]}"}; do
+      [[ "$one" == "$1" ]] && return 0
+    done
+    return 1
+  }
 
   state_add() { # <failed|chosen> <item>
     [[ -n "$state_file" ]] || return 0
@@ -759,11 +912,16 @@ cmd_select() {
   # would rerun the failed pair, when inherit is excluded, or when the parent
   # pair it resolves to already failed or was chosen in this sequence. Its
   # strength label plays no part.
+  # A blocked parent provider stops it too, and --other-provider needs to know
+  # which provider the parent is.
   finish_inherit() {
     if same_resolved_failed || is_excluded "inherit"; then
       stop_select
     fi
     if [[ -n "$resolved_provider" && -n "$resolved_model" ]] && is_excluded "$resolved_provider/$resolved_model"; then
+      stop_select
+    fi
+    if [[ "$other_provider" -eq 1 && -z "$resolved_provider" ]] || is_blocked "$resolved_provider"; then
       stop_select
     fi
     state_add chosen inherit
@@ -792,6 +950,12 @@ cmd_select() {
     if [[ -n "$failed_provider" && -n "$failed_model" ]]; then
       sr_args+=(--exclude "$failed_provider/$failed_model")
     fi
+    # Entries of a blocked provider must not hold a place in the range.
+    while IFS= read -r one; do
+      if [[ -n "$one" ]] && is_blocked "${one%%/*}"; then
+        sr_args+=(--exclude "$one")
+      fi
+    done < <(printf '%s\n' "$sr_entries" | tr ',' '\n')
     if [[ -z "$sr_entries" ]]; then
       strength_allowed=""
       sr_ec=1
@@ -816,6 +980,18 @@ cmd_select() {
     excludes+=("$failed_provider/$failed_model")
     if ! grep -qxF "failed"$'\t'"$failed_provider/$failed_model" "$state_file" 2>/dev/null; then
       state_add failed "$failed_provider/$failed_model"
+    fi
+  fi
+  if [[ "$other_provider" -eq 1 ]]; then
+    local bl
+    for bl in ${blocked[@]+"${blocked[@]}"}; do
+      if [[ -n "$state_file" ]] && ! grep -qxF "blocked"$'\t'"$bl" "$state_file" 2>/dev/null; then
+        state_add blocked "$bl"
+      fi
+    done
+    if [[ -z "$failed_provider" ]]; then
+      printf 'quota-fallback: the failed provider is unknown\n' >&2
+      stop_select
     fi
   fi
 
@@ -930,11 +1106,14 @@ cmd_select() {
     if is_excluded "$prov/$model" || ! strength_ok "$prov/$model" || ! in_list "$prov" "$model" || is_same_variant "$prov" "$model"; then
       continue
     fi
+    ! is_blocked "$prov" || continue
     # Same provider shares the usage limit that just hit; leave it to list order.
     [[ "$prov" != "$failed_provider" ]] || continue
-    load_failed_price
-    if price_undecidable "$failed_price"; then
-      break
+    if [[ "$other_provider" -eq 0 ]]; then
+      load_failed_price
+      if price_undecidable "$failed_price"; then
+        break
+      fi
     fi
     is_subscription "$prov" || continue
     if ! facts="$(read_facts "$prov" "$model")"; then
@@ -943,7 +1122,7 @@ cmd_select() {
     fi
     cand_price="$(printf '%s\n' "$facts" | sed -n '1p')"
     cand_levels="$(printf '%s\n' "$facts" | sed -n '2p')"
-    if price_undecidable "$cand_price" || price_too_far "$cand_price" "$failed_price"; then
+    if [[ "$other_provider" -eq 0 ]] && { price_undecidable "$cand_price" || price_too_far "$cand_price" "$failed_price"; }; then
       continue
     fi
     thinking="$(round_effort "$effort" "$cand_levels")"
@@ -981,14 +1160,16 @@ cmd_select() {
         :
       elif ! in_list "$prov" "$model"; then
         :
-      elif is_same_variant "$prov" "$model"; then
+      elif is_same_variant "$prov" "$model" || is_blocked "$prov"; then
         :
       elif [[ "$subscription_rate_limit" -eq 1 && "$prov" == "$failed_provider" ]]; then
         :
       else
-        load_failed_price
-        if price_undecidable "$failed_price"; then
-          finish_inherit
+        if [[ "$other_provider" -eq 0 ]]; then
+          load_failed_price
+          if price_undecidable "$failed_price"; then
+            finish_inherit
+          fi
         fi
         if ! facts="$(read_facts "$prov" "$model")"; then
           printf 'quota-fallback: cannot read model facts\n' >&2
@@ -996,9 +1177,9 @@ cmd_select() {
         fi
         cand_price="$(printf '%s\n' "$facts" | sed -n '1p')"
         cand_levels="$(printf '%s\n' "$facts" | sed -n '2p')"
-        if price_undecidable "$cand_price"; then
+        if [[ "$other_provider" -eq 0 ]] && price_undecidable "$cand_price"; then
           :
-        elif price_too_far "$cand_price" "$failed_price"; then
+        elif [[ "$other_provider" -eq 0 ]] && price_too_far "$cand_price" "$failed_price"; then
           :
         else
           thinking="$(round_effort "$effort" "$cand_levels")"
@@ -1083,6 +1264,7 @@ if [[ $# -gt 0 ]]; then
 fi
 case "$cmd" in
   match) cmd_match "$@" ;;
+  interrupted) cmd_interrupted "$@" ;;
   select) cmd_select "$@" ;;
   clear) cmd_clear "$@" ;;
   -h | --help | help)

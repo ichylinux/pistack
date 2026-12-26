@@ -76,7 +76,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 ## 判定
 
-「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。low と info は旧レポートにだけ現れる重要度で（ichy-review は今は critical / high / medium だけを書く）、この読み取りは後方互換のために残す。`question` と `regression` は重要度に関係なく未解決。`regression` は fix 由来の回帰の印で、open の件数には入らないが、解決済みを妨げる。
+「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。ただし、`status: open` で指摘が0件、かつ雛形の記入欄（`target` / `scope` の `TBD`、または要約の案内文）が残る REVIEW は、書き終えていないので未解決とする（同じ slug のより新しい REVIEW があるときは、この理由では未解決にしない）。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。low と info は旧レポートにだけ現れる重要度で（ichy-review は今は critical / high / medium だけを書く）、この読み取りは後方互換のために残す。`question` と `regression` は重要度に関係なく未解決。`regression` は fix 由来の回帰の印で、open の件数には入らないが、解決済みを妨げる。
 
 下表の『削除』は、いずれも slug が一致し、`session_date` または `sessions` の開始日が最古日付と一致する RETRO があることが前提（取りやめた ASK だけの slug を除く）。
 

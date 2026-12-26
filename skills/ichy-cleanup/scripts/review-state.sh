@@ -4,14 +4,17 @@
 #   review-state.sh <report.md>
 #
 # stdout is one line of tab-separated fields:
-#   state=<resolved|must-fix|question|regression|unclosed>  must_fix=<n>  question=<n>  regression=<n>
+#   state=<resolved|must-fix|question|regression|unclosed|unfinished>  must_fix=<n>  question=<n>  regression=<n>
 # The counts come from list-findings.sh --must-fix, --question, and
 # --regression. state is the first that applies, in this order:
 #   unclosed    an HTML comment or code fence is left open (counts are unsafe)
 #   regression  at least one finding is in state regression
 #   question    at least one finding is in state question
 #   must-fix    at least one open finding whose severity is not low or info
-#   resolved    none of the above; a report with no findings is resolved
+#   unfinished  the report is not written yet: status open, no findings, a
+#               placeholder of the template is left, and no newer REVIEW of the
+#               same slug (is_review_unfinished)
+#   resolved    none of the above; a written report with no findings is resolved
 # Only resolved lets the loop exit to retro and cleanup.
 # Exit 0 whenever the line is printed, 1 when the report is missing, 2 on a
 # usage error.
@@ -64,6 +67,8 @@ elif ((question > 0)); then
   state="question"
 elif ((must_fix > 0)); then
   state="must-fix"
+elif is_review_unfinished "$report"; then
+  state="unfinished"
 else
   state="resolved"
 fi

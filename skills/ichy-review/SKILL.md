@@ -26,6 +26,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    ```
    - 再レビュー（同タイトルの前回レポートがある）では `--supersede-previous` を付ける。スクリプトが前回レポート（同じ slug の superseded でない最新 REVIEW。NNN の順）を `superseded` にし、新しいレポートの `supersedes` に書く。stderr の `supersede: <前回の絶対パス>` が前回レポートであり、「再レビューの分類」で読む `## 対応ログ` もそのファイルである。`fix-log: yes` なら対応ログに記入がある。前回に `status:` 行が無いと exit 1 で何も作らない。
    - レビュー対象のプロジェクトルートで実行する（`cd` でスキルディレクトリへ移動しない）。
+   - 作った直後、レビューを始める前に、フロントマターの `target` と `scope` を実際の対象と範囲に書き換える（PR 番号、パス、コミットなど、これだけで対象が分かる値にする）。途中で止まっても、再開した実行が対象を読めるようにするためである。要約の案内文はレビューを書き終えるまで残す。
    - 出力されたパスを控える。保存先は `<cwd>/.pistack/sessions/`。ディレクトリは書き込み側が自動作成する。`.pistack/.gitignore` は ichy-mode の起動時にだけ作る。ほかでは git add も .gitignore も書かない。cleanup は git 管理下かどうかを削除条件にしない。
    - 形式: `YYYY-MM-DD-<slug>-<NNN>-REVIEW.md`。`slug` はタイトルの正規化で**最大40文字（超過分は切り捨て）**。`NNN` は**同タイトル（同 slug）の SPEC と REVIEW を合わせた最大 NNN + 1**（保存先の `.pistack/sessions/` 内だけで数える）。連番は SPEC と共有するので、`001-SPEC` の後の REVIEW は `002-REVIEW` になる。別タイトルは別セッションとして 001 から。
    - 旧形式 `YYYY-MM-DD-REVIEW-<slug>-<NNN>.md` は**探索されない**（後方互換なし）。
@@ -39,7 +40,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
    - 文書・設計なら: 目的との整合、抜け、矛盾、曖昧さ、実現可能性、影響範囲。
    - テストは「あるか」ではなく「足りるか」を見る。人による UAT を既定の検証手段にしない（下記「テストと UAT」）。
 4. **レポートを埋める**
-   - フロントマターの `target`, `scope` を更新する。`severity` カウントと `status` は手で数えない。指摘を書き終えたら `bash <ichy-fix-dir>/scripts/list-findings.sh <report> --sync-frontmatter` を実行し、ブロックの見出しと状態から計算した値を書かせる（`<ichy-fix-dir>` は `skills/ichy-fix` の絶対パス）。stdout の `critical=` / `high=` / `medium=` と `status=` を要約の件数と判定に使う。下の `status` の規則は、このコマンドが計算する規則である。
+   - フロントマターの `target`, `scope` を、実際に見た範囲に合わせて直す。`severity` カウントと `status` は手で数えない。指摘を書き終えたら `bash <ichy-fix-dir>/scripts/list-findings.sh <report> --sync-frontmatter` を実行し、ブロックの見出しと状態から計算した値を書かせる（`<ichy-fix-dir>` は `skills/ichy-fix` の絶対パス）。stdout の `critical=` / `high=` / `medium=` と `status=` を要約の件数と判定に使う。下の `status` の規則は、このコマンドが計算する規則である。
    - 指摘は `### R-001 [high] タイトル` 形式で1件1ブロック、`R-001` から連番。重要度順に並べる。各ブロックに `- 観点:` / `- 場所:` / `- 問題:` / `- 失敗シナリオ:` / `- 根拠:` / `- 修正案:` / `- 確認方法:` / `- 状態:` を置く。`- 失敗シナリオ:` は必須で、空にしない（雛形は `new-review-file.sh` の HTML コメント内）。再レビュー（同タイトルの前回レポートがあり、その間に fix が入った）では、さらに `- 分類:` を置く（下の「再レビューの分類」）。
    - 指摘がなければ「指摘事項: なし」と明記し、`status: ok` にする。
    - フロントマターの `status`（レポート全体）: `open`＝指摘の未対応あり / `ok`＝指摘なし / `partial`＝ichy-fix 対応途中 / `fixed`＝open 指摘なし（対応完了）/ `superseded`＝新レポートに置換。各指摘の `状態`（open / fixed / wontfix / question / regression）とは別。回帰（fix 由来）の指摘が1件でもあれば、レポート全体の `status` は `partial` にする。
@@ -132,7 +133,9 @@ stdout は `no open session`、`resume` の1行、`choose` と続く行、また
 
 `choose` は止まる。未コミットの差分がどのセッションにも無いとき、または2件以上のセッションにあるときである。レビューを始めない。最新の行を選ばない。`clean` を既定にしない。続く各行は状態、slug、`dirty` または `clean`、絶対パスである。タスクに `判断:` の行が無いときだけ、その行を選択肢にした質問を1つ出す。ユーザの答えがパスを選ぶ。選んだ行は、その状態の `resume` と同じ続きに入る。`判断:` の行があるときは、尋ねず、推測せず、その行を返して終わる。
 
-`resume` が `review-open` のときは再レビューする。新しいレポートを作り、フロントマターの `title` は再開ファイルと同じにする。各 `R-###` を確認する。対象は、そのレポートと、それが引用するパスである。作業ツリーが綺麗でも、その対象は残る。
+`resume` が `review-open` で、`bash <ichy-cleanup-dir>/scripts/review-state.sh <再開ファイル>` が `state=unfinished` のときは、書きかけのレポートである。新しいレポートを作らず、そのファイルを書き上げる。対象は、同じ slug の最新の SPEC があれば、下の `spec-pending` と同じく SPEC の `status` で決める。無ければ、そのファイルの `target` と `scope`（`target` が `TBD` でないとき）、それも無ければ `supersedes` の前回のレポートと、それが引用するパスである。どれも無ければレビューせず、ファイルも書き換えずに、対象が分からないことを返して終わる。未コミットの変更や題名から対象を推測しない。`supersedes` に前回のレポートがあれば、再レビューとして前回の各 `R-###` も確認する。
+
+それ以外で `resume` が `review-open` のときは再レビューする。新しいレポートを作り、フロントマターの `title` は再開ファイルと同じにする。各 `R-###` を確認する。対象は、そのレポートと、それが引用するパスである。作業ツリーが綺麗でも、その対象は残る。
 
 `resume` が `spec-pending` のときは、SPEC の `status` を読む。
 

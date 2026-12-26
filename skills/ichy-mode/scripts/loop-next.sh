@@ -44,6 +44,7 @@
 #                          used (arena rules apply)
 #   next=stop-question     a finding is in state question
 #   next=stop-unclosed     a comment or code fence in --latest is left open
+#   next=stop-unfinished   --latest is not written yet (review-state.sh unfinished)
 #   next=stop-no-progress  must-fix did not shrink, or a carried finding is still must-fix
 #   next=stop-max-rounds   round 4 or later still has must-fix
 #   next=stop-not-in-loop  fix-once, or a resume whose first review has no must-fix
@@ -172,6 +173,7 @@ must_fix="$(printf '%s\n' "$state_line" | tr '\t' '\n' | sed -n 's/^must_fix=//p
 
 case "$state" in
   unclosed) emit stop-unclosed "an HTML comment or code fence is left open in the latest REVIEW" ;;
+  unfinished) emit stop-unfinished "the latest REVIEW is not finished (no findings and template placeholders left)" ;;
   regression)
     if [[ -n "$used" ]]; then
       emit stop-regression "the latest REVIEW has a regression finding and the re-fix was already used"

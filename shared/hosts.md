@@ -59,7 +59,7 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 
 `--async` を付けると、子を裏で起動して `dispatch-async: <out_dir>` を1行出して戻る（exit 0）。子の stdout / stderr は `<out_dir>/stdout` / `<out_dir>/stderr`、終了コードは `<out_dir>/status` に書く。完了は `dispatch-await.sh <out_dir>...` で待つ（`<out_dir> status=<n>` を出す。待ち時間の上限は `ICHY_AWAIT_TIMEOUT`、超えたら exit 124）。`--label <text>` は stderr の `dispatch: model` 行と title 表示に、モデル表示の代わりに使う（並列候補は `<pool名> #<n>`）。`--async` の title state は `<base>-<run id>` に書き、同時に動く子が衝突しない。`arena.sh` は `--async` を候補の並列起動だけに使う。
 
-終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `5` 利用上限（`[pi] pool` が設定されていて、子の stderr が終端パターンに一致したときだけ。stderr に `dispatch: usage limit` を出す。行が無い exit 5 は子の失敗。未設定なら終了コードは変えない。`0` と `124` はパターンがあっても変えない）/ `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
+終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `5` 利用上限（`[pi] pool` が設定されていて、子の stderr が終端パターンに一致したときだけ。stderr に `dispatch: usage limit` を出す。行が無い exit 5 は子の失敗。未設定なら終了コードは変えない。`0` と `124` はパターンがあっても変えない）/ `6` 接続の中断（同じ条件で、利用上限ではなく、stderr の末尾が接続の中断か一時的なレート制限のとき。stderr に `dispatch: provider interrupted (<connection|rate_limit>)` を出す。行が無い exit 6 は子の失敗）/ `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
 
 `dispatch.sh` は子に `--tools read,bash,edit,write,grep,find,ls` を渡す。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする。この固定リストは子の能力の差（一覧の「子のツール集合」）でもある。
 
@@ -345,7 +345,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 `dispatch.sh` は、`[pi]` の `pool`（一覧）が設定されていて、子の終了が 0 でも 124 でもなく、子の stderr が終端パターンに一致するときだけ exit 5 を返し、stderr に `dispatch: usage limit` を出す。未設定、または値が読めないときは終了コードを変えない。dispatch 自身の 2 / 3 / 4 の意味は変えない。子の終了コードは 0 と 124 以外なら 5 にし得る。`0` と `124` はパターンがあっても変えない。利用上限は exit 5 かつ stderr に `dispatch: usage limit` があるときだけである。行が無い exit 5 は子の失敗であり、再起動しない。
 
-終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's` / `hit your 5-hour limit` / `hit your session limit` / `hit your weekly limit`）も終端とする。rate limit / too many requests / 429 単体は含めない。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
+終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's` / `hit your 5-hour limit` / `hit your session limit` / `hit your weekly limit`）も終端とする。rate limit / too many requests / 429 単体は含めない（「接続の中断」で扱う）。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
 
 代替の候補は同じ一覧（`[pi]` の `pool`）で、末尾に暗黙の `inherit` がある。並びが探索順。ロール別の代替列は無い。`--role` は強さの幅を選ぶだけで、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`。一覧が未設定なら再起動は起きない。失敗したモデルは除く。代替でも、サブスクを先に採る（「難易度で一覧から選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
@@ -386,6 +386,27 @@ output 単価は `~/.pi/agent/models-store.json` の provider → models[].cost.
 ### Cursor / Claude Code
 
 v1 では検出しない。終了コードも子の再起動も変えない。slug に provider が無く、価格と一覧の照合ができない。
+
+## 接続の中断
+
+続け方、タスク文に足す行、止まり方は ichy-mode の SKILL.md の「接続の中断」が正。ここは検出と、候補の渡し方だけを書く。
+
+### pi
+
+`dispatch.sh` は、利用上限と同じ条件（一覧が読める、子の終了が 0 でも 124 でもない）で、利用上限に一致しなかった stderr を `quota-fallback.sh interrupted` に渡す。一致したら exit 6 を返し、stderr に `dispatch: provider interrupted (connection)`（接続の中断）か `dispatch: provider interrupted (rate_limit)`（一時的なレート制限）を出す。利用上限の文言が両方にあるときは利用上限を優先する。`ICHY_USAGE_LIMIT_LOG` には書かないので、夜間実行の利用上限の待機は起きない。
+
+パターンは `quota-fallback.sh` だけが持つ。pi は一時的な失敗を自分で再試行し、直らなかった最後のエラーを stderr の最後に出す。そのため、次の行を除いた末尾 20 行だけを見る: 時刻付きの SDK のログ行（Cursor SDK は、実行に影響しない同期の失敗も `NGHTTP2_INTERNAL_ERROR` として WARN で出す）、`Extension error (`、`Warning: `、`[pi-cursor-sdk:`。`Cancelled: ...` と `... aborted` があるときは中断としない。接続と関係のないサーバエラー（`500` / `503` / overloaded）は対象外である。
+
+選出は「利用上限」の `select` に `--other-provider` を足す。ほかの引数と `--state` のファイルは同じである。違いは次だけである。
+
+- 失敗した provider と、state に失敗として残る provider の候補をすべて外す。外した provider は state に `blocked` として残り、同じ起動列の後の `select` は `--other-provider` が無くても戻らない。
+- 価格を比べない。失敗モデルや候補の価格が無くても、離れていても選ぶ。強さの幅（`--strength`）とサブスクの先取りは使う。
+- `inherit` は、親の provider が分かっていて、外した provider でないときだけ、具体候補をすべて試したあとに採る。
+- 失敗した provider が分からないとき、または候補が無いときは exit 4 で止まる。
+
+### Cursor / Claude Code
+
+検出しない。「利用上限」と同じ理由である。
 
 ## 夜間実行
 

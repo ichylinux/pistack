@@ -128,6 +128,39 @@ findings_summary() {
     }
   ' "$1"
 }
+# 雛形（new-review-file.sh）の記入欄が残っているか: フロントマターの target / scope の TBD、
+# または要約の案内文。雛形の文言を変えるときは、ここも合わせる。
+has_review_placeholder() {
+  awk '
+    { sub(/\r$/, "") }
+    NR == 1 && /^---$/ { fm = 1; next }
+    fm && /^---$/ { fm = 0; next }
+    fm && /^(target|scope):[ \t]*TBD[ \t]*$/ { found = 1; exit }
+    !fm && index($0, "（3行以内。判定: OK / 要修正 / 要相談）") == 1 { found = 1; exit }
+    END { exit(found ? 0 : 1) }
+  ' "$1"
+}
+
+# 書き終えていない REVIEW か: status: open で指摘が0件、かつ雛形の記入欄が残っている。
+# 書き終えた指摘なしの REVIEW（ok、または記入欄の残らない open）は当たらない。
+# 同じ slug のより新しい REVIEW があれば、それが置き換えているので、書きかけとは見ない。
+# サブシェルで動かし、呼び出し側の SESSION_* を変えない。
+is_review_unfinished() (
+  f="$1"
+  [[ "$(report_status "$f")" == "open" ]] || exit 1
+  read -r total _open unclosed _blocking <<<"$(findings_summary "$f")"
+  [[ "${unclosed:-0}" == "0" && "${total:-0}" == "0" ]] || exit 1
+  has_review_placeholder "$f" || exit 1
+  slug="$(slug_of "$f")" || exit 0
+  for other in "$(dirname "$f")"/*-REVIEW.md; do
+    parse_session "$other" || continue
+    [[ "$SESSION_SLUG" == "$slug" ]] || continue
+    if is_newer "$other" "$f"; then
+      exit 1
+    fi
+  done
+  exit 0
+)
 is_review_resolved() {
   local f="$1" st total open unclosed blocking
   st="$(report_status "$f")"
@@ -136,8 +169,11 @@ is_review_resolved() {
   case "$st" in
     superseded) return 0 ;;
     ok | fixed | open | partial)
-      (( ${blocking:-0} == 0 )) && return 0
-      return 1
+      (( ${blocking:-0} == 0 )) || return 1
+      if is_review_unfinished "$f"; then
+        return 1
+      fi
+      return 0
       ;;
     *) return 1 ;;
   esac

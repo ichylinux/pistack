@@ -1104,7 +1104,8 @@ FAKE_PI_EXIT=8 FAKE_PI_STDERR=$'429\ntoo many requests\nrate limit' \
   bash "$D" review --title t --task "x" >"$tmpd/q4.out" 2>"$tmpd/q4.err"
 ec=$?
 set -e
-assert_status 8 "$ec" "rate limit is not a usage limit"
+assert_status 6 "$ec" "temporary throttling is a provider interruption"
+assert_contains "$(cat "$tmpd/q4.err")" "dispatch: provider interrupted (rate_limit)" "throttling prints the interrupted line"
 assert_not_contains "$(cat "$tmpd/q4.err")" "dispatch: usage limit" "rate limit prints no usage-limit line"
 
 sub_rate_stderr=$'Incomplete Claude Code upstream response (status 429, upstream said: This request would exceed your account'\''s rate limit. Please try again later.)'
@@ -1353,5 +1354,44 @@ ec=$?
 set -e
 assert_status 5 "$ec" "symlink ICHY_USAGE_LIMIT_LOG keeps exit 5"
 [[ ! -e "$tmpd/ul-sym-target" ]] || fail "symlink ICHY_USAGE_LIMIT_LOG should not be written"
+
+# --- provider interrupted: exit 6 and its own line, never the usage-limit log ---
+interrupted_msg='Cursor SDK run interrupted. Cursor may already have received the prompt or performed work. Check the run before resending.'
+sync_warn='16:28:00.522 WARN  Failed to sync managed skills from source meta={error: ConnectError: [internal] Stream closed with error code NGHTTP2_INTERNAL_ERROR}'
+pi_log="$tmpd/pi-limit.log"
+run_interrupted() { # <child exit> <stderr> <conf>
+  set +e
+  ICHY_USAGE_LIMIT_LOG="$pi_log" FAKE_PI_EXIT="$1" FAKE_PI_STDERR="$2" \
+    ICHY_MODE_PROVIDER=cursor ICHY_MODE_MODEL=m ICHY_SETUP_CONFIG="$3" \
+    bash "$D" "${pi_role:-review}" --title t --task "x" >"$tmpd/pi.out" 2>"$tmpd/pi.err"
+  ec=$?
+  set -e
+}
+for pi_role in spec execute review fix retro cleanup; do
+  run_interrupted 1 "$sync_warn"$'\n'"$interrupted_msg" "$tmpd/quota.conf"
+  assert_status 6 "$ec" "$pi_role: an interrupted child is exit 6"
+  assert_contains "$(cat "$tmpd/pi.err")" "dispatch: provider interrupted (connection)" "$pi_role: interrupted line"
+  assert_not_contains "$(cat "$tmpd/pi.err")" "dispatch: usage limit" "$pi_role: an interruption is not a usage limit"
+done
+unset pi_role
+[[ ! -e "$pi_log" ]] || fail "an interruption must not be written to ICHY_USAGE_LIMIT_LOG"
+
+run_interrupted 7 "$interrupted_msg" "$tmpd/no-quota.conf"
+assert_status 7 "$ec" "an unset list keeps the status of an interrupted child"
+assert_not_contains "$(cat "$tmpd/pi.err")" "dispatch: provider interrupted" "an unset list prints no interrupted line"
+run_interrupted 0 "$interrupted_msg" "$tmpd/quota.conf"
+assert_status 0 "$ec" "success stays 0 with an interruption text"
+assert_not_contains "$(cat "$tmpd/pi.err")" "dispatch: provider interrupted" "success prints no interrupted line"
+run_interrupted 6 "child failed for another reason" "$tmpd/quota.conf"
+assert_status 6 "$ec" "child exit 6 without a pattern stays 6"
+assert_not_contains "$(cat "$tmpd/pi.err")" "dispatch: provider interrupted" "plain exit 6 is not an interruption"
+run_interrupted 1 "$sync_warn"$'\n''Cancelled: prompt interrupted.' "$tmpd/quota.conf"
+assert_status 1 "$ec" "a cancellation is not an interruption"
+[[ ! -e "$pi_log" ]] || fail "none of these runs is a usage limit"
+
+run_interrupted 1 "GoUsageLimitError"$'\n'"$interrupted_msg" "$tmpd/quota.conf"
+assert_status 5 "$ec" "a usage limit wins over an interruption"
+assert_contains "$(cat "$tmpd/pi.err")" "dispatch: usage limit" "the usage-limit line wins"
+assert_not_contains "$(cat "$tmpd/pi.err")" "dispatch: provider interrupted" "no interrupted line with a usage limit"
 
 echo "test-dispatch: OK"
