@@ -197,7 +197,7 @@ has_text "$task" '手順の5のとおり、「ユーザは削除を承認済み�
 has_text "$task" '`scripts/commit-mode.sh` が `none` または `resolved` ならコミット・プッシュしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。' 'タスク文'
 has_text "$task" '`resolved` のとき、子のタスク文に「セッション完了のコミット」を書かない。子にそのコミットをさせない。' 'タスク文'
 lacks_text "$task" '`scripts/commit-mode.sh` が `none` ならコミット・プッシュしない。' 'タスク文'
-has_text "$avoid" '`commit-mode.sh` が `none` または `resolved` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットと、`resolved` の「セッション完了のコミット」は除く）。' 'やらないこと'
+has_text "$avoid" '`commit-mode.sh` が `none` または `resolved` のときの依頼なしの `git commit` / `git push`（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットと、`resolved` の「セッション完了のコミット」、`ichy-adr` 自身の変更のコミットは除く）。' 'やらないこと'
 has_text "$avoid" '「セッション完了のコミット」の条件を満たさないときにコミットすること。セッションに関係しないと判断した `out` 行のパスや他タイトルの変更をそのコミットに含めること（「セッション完了のコミット」の対象に挙げた ASK は除く）。`--no-verify` を使うこと。`resolved` でプッシュやプルリクエストをすること。そのコミットを子にさせること。' 'やらないこと'
 
 # resolved のときだけ、PdM がセッション完了の最後に1コミットする。
@@ -206,7 +206,8 @@ report="$(sed -n '/^## 報告フォーマット$/,$p' skills/ichy-mode/SKILL.md)
 [[ -n "$commit_sec" ]] || fail "missing ## セッション完了のコミット"
 [[ -n "$report" ]] || fail "missing ## 報告フォーマット"
 has_text "$commit_sec" '`scripts/commit-mode.sh` が `resolved` のときだけ、PdM はセッション完了の最後に、そのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。' 'セッション完了のコミット'
-has_text "$commit_sec" '`none` ではこの節を使わず、誰もコミットしない。`pr` の扱いは変えない' 'セッション完了のコミット'
+has_text "$commit_sec" '`none` ではこの節を使わず、PdM はコミットしない（`ichy-adr` 自身のコミットは「ADR」に従う）。`pr` の扱いは変えない' 'セッション完了のコミット'
+has_text "$commit_sec" '`ichy-adr` の手順10を除き、PdM のコミットは、1依頼につきこの1つだけである。' 'セッション完了のコミット'
 has_text "$commit_sec" '子は `resolved` でもコミットもプッシュもしない（cleanup 子が ichy-cleanup の仕様どおり行う削除コミットは除く）。' 'セッション完了のコミット'
 has_text "$commit_sec" '最新 REVIEW の `review-state.sh` が `state=resolved`（must-fix / question / regression がすべて0）でループを抜け、ループ出口の `retro` の RETRO の保存を確認し、そのタイトルの `cleanup --apply` が成功した。' 'セッション完了のコミット'
 has_text "$commit_sec" '`振り返り`: `retro` が作成または追記したタイトルの `cleanup --apply` が成功した。`振り返り` が消せたタイトルは解決済み（残0件）とみなす。' 'セッション完了のコミット'
@@ -214,8 +215,11 @@ has_text "$commit_sec" '`state=must-fix` / `question` / `regression` / `unclosed
 has_text "$commit_sec" '`cleanup --apply` を子に渡す直前に、プロジェクトルートで `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` を実行し、`in` 行と `out` 行を控える。' 'セッション完了のコミット'
 has_text "$commit_sec" '`out` 行のうちセッションに関係しないと判断したパスはコミットせず、報告の `範囲外` に書く' 'セッション完了のコミット'
 has_text "$commit_sec" '関係するかの判断は、そのセッションの SPEC / REVIEW、依頼、RETRO、差分のコンテキストから行い、引用の有無やファイル名の一致だけでは決めない。' 'セッション完了のコミット'
-has_text "$commit_sec" '同じセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイル' 'セッション完了のコミット'
-has_text "$commit_sec" '`bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス> [--add <.pistack/adr のファイル> ...] [--add <タスクメモか残りのフェーズの ASK> ...] [--add <セッションに関係すると判断したパス> ...]` を1回実行する。' 'セッション完了のコミット'
+has_text "$commit_sec" '`ichy-adr` が更新した `.pistack/adr` のファイルと `ichy-adr` が作ったタスクメモは、`ichy-adr` 自身が1コミットにするので対象に入れない（「ADR」）。' 'セッション完了のコミット'
+lacks_text "$commit_sec" '同じセッションで PdM が実行した `ichy-adr` が更新した `.pistack/adr` のファイル' 'セッション完了のコミット'
+has_text "$commit_sec" '`bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス> [--add <残りのフェーズの ASK> ...] [--add <セッションに関係すると判断したパス> ...]` を1回実行する。' 'セッション完了のコミット'
+lacks_text "$commit_sec" '--add <.pistack/adr のファイル>' 'セッション完了のコミット'
+lacks_text "$commit_sec" '--add <タスクメモか残りのフェーズの ASK>' 'セッション完了のコミット'
 has_text "$commit_sec" '`git --literal-pathspecs add -A -- <作業ツリーか index にある対象>` を実行する（1件も無ければ実行しない）。' 'セッション完了のコミット'
 has_text "$commit_sec" '削除がステージ済みで、作業ツリーにも index にも無い対象は `git add` に渡さず、そのまま削除としてコミットに入れる。' 'セッション完了のコミット'
 has_text "$commit_sec" '消した対象の場所に別のディレクトリがあるとき（index にその下のファイルだけがあるときを含む）、または親ディレクトリが symlink に置き換わったときは、その対象を `git add` に渡さず、`git update-index --force-remove -- <対象>` でそのパスの削除だけをステージする。今そこにあるものはステージもコミットもしない。' 'セッション完了のコミット'

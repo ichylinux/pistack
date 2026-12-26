@@ -74,7 +74,7 @@ grep -qF 'CLAUDE_CODE_REMOTE' "$ROOT/shared/hosts.md" ||
   fail "hosts doc should name the Claude Code web signal"
 grep -qF '| それ以外（pi、手元の Cursor、手元の Claude Code） | `resolved` |' "$ROOT/shared/hosts.md" ||
   fail "hosts doc should make resolved the local default"
-grep -qF '`none`: コミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。' "$ROOT/shared/hosts.md" ||
+grep -qF '`none`: PdM と子はコミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。' "$ROOT/shared/hosts.md" ||
   fail "hosts doc should keep none only for an explicit override"
 grep -qF '`ichy-mode` 自身は、`resolved` のときのセッション完了の1コミットだけを行い、それ以外はコミットしない。' "$ROOT/shared/hosts.md" ||
   fail "hosts doc should limit ichy-mode to the session completion commit"
