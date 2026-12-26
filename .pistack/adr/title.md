@@ -190,7 +190,8 @@ slug: "title"
 ## ADR-027 接頭辞はホストを問わず `CC`、形式は pi と同じ
 
 - id: ADR-027
-- status: accepted
+- status: superseded
+- superseded-by: ADR-050
 - source: claude-codeのターミナルタイトル D-002
 - 背景: タイトルの形式と、pi の `π` に当たる接頭辞を決める必要があった。初回実装は Cursor のとき接頭辞を `Cursor` にしていた。
 - 決定: `<mark> CC - <dir> · <skill> <label>`。`<mark>` は実行中 `●`、入力待ち `✓`。Cursor でも `CC`。Claude の label は `anthropic|bedrock|vertex/<model> <effort>`、Cursor は `cursor/<model>`（effort は slug に含まれるので付けない）。model が空なら label を付けない。
@@ -418,4 +419,64 @@ slug: "title"
 - 決定: `quit` の `session_shutdown` では既定タイトルの `setTitle` と予約だけを行い、`process.once("exit")` で `CSI 23 t` をプロセス内で1回だけ書く。`reload` / `new` / `resume` / `fork`、TTY でないとき、UI が無いときは予約しない。`exit` では無効になった ctx に触らず、`process.stdout` だけを見る。
 - 理由: pop は pi の最後のタイトル書き込みより後でなければならない。pi は対話終了でもシグナル終了でも `dispose()` のあとに `process.exit` を呼ぶので、`exit` が最後になる。`setTimeout` / `setImmediate` で遅らせる案は順序が保証されないので採らない。`quit` 以外ではプロセスが続くので、pop すると push との 1 対 1 が崩れる。
 - 影響: SIGKILL などの異常終了では戻らず、残ったタイトルを次の起動が元のタイトルとして積む。テストはハンドラのあとの既定タイトルの書き込みと ctx の無効化を模して、pop が最後になることを確かめる。実物の pi の終了順は CI では確かめない。
+
+## ADR-050 slug が決まったら、タイトルの接頭辞と dir を slug に替える
+
+- id: ADR-050
+- status: accepted
+- source: ターミナルタイトルにセッションの-slug-を出す D-001
+- 背景: 同じリポジトリの複数の端末で並列に動かすと、`<接頭辞> - <dir>` がどれも同じになり、どの端末がどのセッションを進めているか見分けられない。
+- 決定: pi、Claude Code、Cursor とも、slug が決まったあとは `<記号> <slug> · <skill> <model>` にする（例: `▶ login-review · ichy-review opus`）。外すのは接頭辞と dir だけで、pi の `/name` の名前も一緒に外れる。slug が決まるまで（最初の claim の取得まで）と、slug を持たない依頼では、これまでの形式 `<記号> <接頭辞> - <dir> · <skill> <model>` のままにする。このときの接頭辞は、これまでどおり pi が `π`、Claude Code と Cursor が `CC` である。記号、スキル名、モデルの表記は変えない。Claude の model は `anthropic|bedrock|vertex/<model> <effort>`、Cursor は `cursor/<model>` で、空なら付けない。
+- 理由: 端末のタブは後ろから切れやすいので、残す項目と位置で見分けやすさが変わる。ユーザは、slug だけ、slug とスキル、今の項目をすべて残す、の3案ではなく、slug、スキル、モデルを残して接頭辞と dir だけを外す形を選んだ。
+- 影響: ADR-008、ADR-009、ADR-012 の `<base> · <skill>` は、slug が決まったあとは `<base>` が slug に替わる。モデルの組み立てと、欠けたときの扱いは変わらない。README（日英）、`shared/hosts.md`、冒頭コメント、テストに両方の形式を書いた。
+
+## ADR-051 slug は完了後も残し、別の claim の取得か heartbeat で差し替える
+
+- id: ADR-051
+- status: accepted
+- source: ターミナルタイトルにセッションの-slug-を出す D-002
+- 背景: claim はセッションの終わりに解放される。完了した端末に戻ったとき、どのセッションの完了かも分かる必要がある。
+- 決定: 決まった slug は、claim の解放、ターンの完了、圧縮のあとも残す。同じセッションで別の slug の claim を取るか heartbeat したら差し替える。取得に失敗した slug（`busy`）には替えない。
+- 理由: 完了した端末がどのセッションのものかを見分けるためで、直近の値を完了後も残す ADR-010 と同じ考え方である。前提として示し、ユーザに異論は無かった。
+- 影響: ADR-010 の対象が slug に広がる。`acquire --steal` で引き継がれた元の端末は、次の claim まで同じ slug を出し続ける。
+
+## ADR-052 slug は session-claim.sh がセッション ID ごとのファイルに書き、表示側は自分の ID の分だけを読む
+
+- id: ADR-052
+- status: accepted
+- source: ターミナルタイトルにセッションの-slug-を出す D-003
+- 背景: slug を知っているのは `session-claim.sh` で、表示するのは hook（Claude Code / Cursor）と pi の拡張である。Claude Code の claim は `owner` が空なので、claim の一覧から自分の分を選べない。
+- 決定: `acquire`、`run` の取得、`heartbeat` が成功したとき、`session-claim.sh` が slug を `<host>-<id>` のファイルに書く。hook と拡張は、自分のセッション ID のファイルだけを読む。`agent_id` のある hook は読まず、記録済みの親の slug を使う。終了時（`SessionEnd`、pi の `quit`）に消す。書けなくても claim の終了コードと stdout は変えない。
+- 理由: シェルが展開を終えた値を書くので、変数、連結、`--title` のどれでも結果が同じになる。コマンドの解析は、展開と slug への変換を再現できない。claim の stdout はリダイレクトで消え、pi の出力を解析しない ADR-003 にも反する。`claim_self_owner` に Claude Code の ID を足すと、claim の保持の判定が変わる。hook の状態ファイルへ直接書くと、hook のロックと JSON の形式を bash でも守る必要がある。
+- 影響: claim の形式、`owner`、保持の判定は変わらない。Claude Code と Cursor では、取得の次に来る親の hook で表示が替わる。サブエージェントは親と同じ ID なので、同じ作業ディレクトリで claim を取ると親の slug が替わる（claim を取るのは PdM だけという規則が前提）。強制終了ではファイルが残るが、ほかの端末には影響しない。
+
+## ADR-053 slug ファイルは一時ディレクトリでなく、claim を取った $PWD の .pistack/tmp/titles/ に置く
+
+- id: ADR-053
+- status: accepted
+- source: ターミナルタイトルにセッションの-slug-を出す D-004
+- 背景: 書く側（ツールの中のシェル）と読む側（hook、拡張）は別のプロセスで、同じ場所を見つける必要がある。
+- 決定: `<$PWD>/.pistack/tmp/titles/<host>-<id>` に置く。読む側は作業ディレクトリから上へ探し、hook は `CLAUDE_PROJECT_DIR` からも探す。
+- 理由: `${TMPDIR:-/tmp}` では、ツールと hook の `TMPDIR` が違うと見つからない。また `CLAUDE_CODE_SESSION_ID` はテストにも引き継がれるので、一時ディレクトリで `session-claim.sh` を動かすテストが、実行者のタイトルを替えてしまう。
+- 影響: `.pistack/tmp/` は無視済みなので git には出ない。探索で通らないディレクトリで取った claim の slug は出ない（README に制約として記載）。
+
+## ADR-054 ホストのセッションを1つに決められないときは、slug を書かない
+
+- id: ADR-054
+- status: accepted
+- source: ターミナルタイトルにセッションの-slug-を出す D-005
+- 背景: tmux などが別のセッションの ID を引き継ぎ、env に複数のホストの ID が並ぶことがある。
+- 決定: `AI_AGENT` などで1つに決められなければ slug ファイルを書かず、タイトルは slug が決まるまでの形式のままにする。子の起動（`ICHY_MODE_SUBAGENT=1`）と非対話の Claude Code でも書かない。claim の取得は成功させる。
+- 理由: env にある ID のすべてに書くと、ほかの端末の slug を替えてしまう。間違えるより、出さないほうを選んだ。非対話の Claude Code では hook が動かず、ファイルを消せない（ADR-046 と同じ条件）。
+- 影響: ID を渡さない構成では slug が出ない。タイトル用の ID の決め方は、claim の `owner` とは別の規則になる。
+
+## ADR-055 slug ファイルが複数見つかったら、mtime が一番新しいものを使う
+
+- id: ADR-055
+- status: accepted
+- source: ターミナルタイトルにセッションの-slug-を出す D-006
+- 背景: slug ファイルは claim を取ったディレクトリごとに残る。最初に見つかったものを使う初回の実装では、2つのディレクトリで claim を取ると、hook が古い slug に戻り、pi では上位で取り直した slug が出なかった。
+- 決定: hook も pi の拡張も上位まですべて探し、mtime が一番新しいものを使う。hook は採用した mtime を状態の `slugMtime` に残し、それより古いファイルは使わない。終了時は、見つかった自分のファイルをすべて消す。
+- 理由: 最後に取得か heartbeat した slug を出すためである。hook は作業ディレクトリが移ると探す範囲も変わるので、mtime の記録が要る。pi は探す起点が固定なので要らない。
+- 影響: 無関係な2つのディレクトリで claim を取ると、終了時に片方のファイルが残りうる。
 

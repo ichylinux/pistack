@@ -288,7 +288,7 @@
 | pistack タイトル拡張 | [ADR-024](title.md#adr-024-pop-は-reason-が-quit-のときだけ、既定タイトルの-settitle-のあとに1回) | pop は reason が `quit` のときだけ、既定タイトルの `setTitle` のあとに1回 | superseded | title.md |
 | pistack タイトル拡張 | [ADR-025](title.md#adr-025-ui-があり-stdout-が-tty-のときだけシーケンスを書く) | UI があり stdout が TTY のときだけシーケンスを書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-026](title.md#adr-026-claude-code--cursor-のタイトルは-hooks-から-devtty-へ-osc-0-で書く) | Claude Code / Cursor のタイトルは hooks から /dev/tty へ OSC 0 で書く | accepted | title.md |
-| pistack タイトル拡張 | [ADR-027](title.md#adr-027-接頭辞はホストを問わず-cc、形式は-pi-と同じ) | 接頭辞はホストを問わず `CC`、形式は pi と同じ | accepted | title.md |
+| pistack タイトル拡張 | [ADR-027](title.md#adr-027-接頭辞はホストを問わず-cc、形式は-pi-と同じ) | 接頭辞はホストを問わず `CC`、形式は pi と同じ | superseded | title.md |
 | pistack タイトル拡張 | [ADR-028](title.md#adr-028-サブエージェント実行中は、そのスキル名とモデルを-overlay-で出す) | サブエージェント実行中は、そのスキル名とモデルを overlay で出す | accepted | title.md |
 | pistack タイトル拡張 | [ADR-029](title.md#adr-029-依存は-node-だけにし、配布は-linksh-の経路に乗せる) | 依存は node だけにし、配布は link.sh の経路に乗せる | accepted | title.md |
 | pistack タイトル拡張 | [ADR-030](title.md#adr-030-質問待ちは-、完了は-✓-と分ける) | 質問待ちは `?`、完了は `✓` と分ける | accepted | title.md |
@@ -311,6 +311,12 @@
 | pistack タイトル拡張 | [ADR-047](title.md#adr-047-一時ディレクトリの候補探索に-fswatch-とキャッシュと1000msの定期再列挙を採用する) | 一時ディレクトリの候補探索に fs.watch とキャッシュと1000msの定期再列挙を採用する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-048](title.md#adr-048-明示的な-apply-ではキャッシュを使わず即座にディレクトリを再列挙する) | 明示的な apply ではキャッシュを使わず即座にディレクトリを再列挙する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-049](title.md#adr-049-pop-は-reason-が-quit-のときだけ予約し、プロセスの-exit-で1回書く) | pop は reason が `quit` のときだけ予約し、プロセスの `exit` で1回書く | accepted | title.md |
+| pistack タイトル拡張 | [ADR-050](title.md#adr-050-slug-が決まったら、タイトルの接頭辞と-dir-を-slug-に替える) | slug が決まったら、タイトルの接頭辞と dir を slug に替える | accepted | title.md |
+| pistack タイトル拡張 | [ADR-051](title.md#adr-051-slug-は完了後も残し、別の-claim-の取得か-heartbeat-で差し替える) | slug は完了後も残し、別の claim の取得か heartbeat で差し替える | accepted | title.md |
+| pistack タイトル拡張 | [ADR-052](title.md#adr-052-slug-は-session-claimsh-がセッション-id-ごとのファイルに書き、表示側は自分の-id-の分だけを読む) | slug は session-claim.sh がセッション ID ごとのファイルに書き、表示側は自分の ID の分だけを読む | accepted | title.md |
+| pistack タイトル拡張 | [ADR-053](title.md#adr-053-slug-ファイルは一時ディレクトリでなく、claim-を取った-pwd-の-pistacktmptitles-に置く) | slug ファイルは一時ディレクトリでなく、claim を取った $PWD の .pistack/tmp/titles/ に置く | accepted | title.md |
+| pistack タイトル拡張 | [ADR-054](title.md#adr-054-ホストのセッションを1つに決められないときは、slug-を書かない) | ホストのセッションを1つに決められないときは、slug を書かない | accepted | title.md |
+| pistack タイトル拡張 | [ADR-055](title.md#adr-055-slug-ファイルが複数見つかったら、mtime-が一番新しいものを使う) | slug ファイルが複数見つかったら、mtime が一番新しいものを使う | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
