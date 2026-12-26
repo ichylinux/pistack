@@ -317,6 +317,9 @@
 | pistack タイトル拡張 | [ADR-053](title.md#adr-053-slug-ファイルは一時ディレクトリでなく、claim-を取った-pwd-の-pistacktmptitles-に置く) | slug ファイルは一時ディレクトリでなく、claim を取った $PWD の .pistack/tmp/titles/ に置く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-054](title.md#adr-054-ホストのセッションを1つに決められないときは、slug-を書かない) | ホストのセッションを1つに決められないときは、slug を書かない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-055](title.md#adr-055-slug-ファイルが複数見つかったら、mtime-が一番新しいものを使う) | slug ファイルが複数見つかったら、mtime が一番新しいものを使う | accepted | title.md |
+| pistack タイトル拡張 | [ADR-056](title.md#adr-056-強制終了で残ったタイトルを、持ち主の死んだ-push-の記録の数だけ-pop-してから-push-する) | 強制終了で残ったタイトルを、持ち主の死んだ push の記録の数だけ pop してから push する | accepted | title.md |
+| pistack タイトル拡張 | [ADR-057](title.md#adr-057-端末へのタイトル問い合わせ、無条件の-pop、見張りプロセスは採らない) | 端末へのタイトル問い合わせ、無条件の pop、見張りプロセスは採らない | accepted | title.md |
+| pistack タイトル拡張 | [ADR-058](title.md#adr-058-記録の鍵は端末デバイスとホストのプロセスにし、session-id-と-devtty-を使わない) | 記録の鍵は端末デバイスとホストのプロセスにし、session id と /dev/tty を使わない | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
