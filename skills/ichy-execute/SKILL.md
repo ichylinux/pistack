@@ -81,6 +81,25 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
    - リポジトリが定める検証を実行する（例: `./scripts/verify.sh`、`npm test`、`pytest`、`go test ./...`）。複数あるなら主要なものをすべて。
    - CI が全件のテストを実行するリポジトリでは、テストは変更に関連するものだけでよい。関連テストは、変更したファイルの名前で grep するなどして、おおまかに選ぶ。CI が無いとき、または CI が全件を実行するか分からないときは全件を実行する。実行した範囲を SPEC の「実装メモ」に書く。
    - 実行できなかった検証は「未確認」と明記する。推測で「通った」と書かない。
+**テストリソースのロック**
+
+テストが、同じホストのほかの実行と共有するもの（DB、固定ポート、共有の一時ファイルなど）を使うときは、テストの前にロックを取り、あとで解放する。使わないテストでは取らない。名前は対象のプロジェクトの文書にあればそれに従い、無ければ DB は `db-<データベース名>`、ポートは `port-<番号>` にする。特定できないとき、または2つ以上要るときは `--project` を使う（1つずつ取ると互いに待ち合うため）。
+
+作業ディレクトリで、取得、テスト、解放を1回のシェル呼び出しにまとめる。`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パスに置き換える。
+
+```bash
+bash <<'EOF'
+lock="$(bash <ichy-mode-dir>/scripts/resource-lock.sh acquire --resource <名前> --pid "$$")" || exit
+trap 'bash <ichy-mode-dir>/scripts/resource-lock.sh release --token "$lock"' EXIT
+<テストコマンド> </dev/null
+EOF
+```
+
+- `--pid "$$"` で持ち主をこのシェルにする。シェルが強制終了してもロックは失効する。`</dev/null` は、テストが残りのスクリプトを stdin として読まないために付ける。
+- 待ちは既定で最大 300 秒。`ICHY_TEST_LOCK_TIMEOUT` で変えられる。ツールの制限時間は、待ちとテストの合計より長くする。
+- exit 124（待ちの上限）と exit 3（sqlite3 が無いか古い）では、ロックなしでテストを実行しない。そのテストを「未確認」とし、stderr の理由を書く。
+- 例はテストの終了コードを返し、成功でも失敗でもロックを残さない。
+
 5. **SPEC を更新する**
    - `status` を `implemented` にする。
    - 「実装メモ」に変更ファイル・検証コマンドと結果・残課題を書く。

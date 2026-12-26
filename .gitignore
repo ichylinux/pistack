@@ -5,3 +5,5 @@
 /.pistack/claims/
 # 夜間実行の queue とログ。リポジトリには入れない
 /.pistack/runs/
+# テストリソースのロックなどの DB。リポジトリには入れない
+/.pistack/db/

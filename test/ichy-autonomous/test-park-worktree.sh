@@ -835,6 +835,29 @@ save 0
 run_park 0 restore --key "$KEY"
 [[ "$out" == restored=* && "$(cat src)" == f && "$(stash_count)" == 0 ]] || fail "$label: $out"
 
+# --- テストリソースのロック DB は退避にも汚れにも含めない ---
+new_repo "test lock db is left alone"
+mkdir -p .pistack/db
+printf 'lock-db\n' >.pistack/db/locks.db
+baseline
+[[ "$base_clean" == 1 ]] || fail "$label: .pistack/db must not count as a change"
+save 0
+[[ "$out" == "stash=none" ]] || fail "$label: only .pistack/db must not be saved: $out"
+[[ "$(cat .pistack/db/locks.db)" == "lock-db" ]] || fail "$label: lock db changed"
+make_changes
+printf 'lock-db-2\n' >.pistack/db/locks.db
+save 0
+sha="$(value stash)"
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "$label: save printed $out"
+[[ "$(cat .pistack/db/locks.db)" == "lock-db-2" ]] || fail "$label: lock db changed during save"
+if git cat-file -e "$sha^3:.pistack/db/locks.db" 2>/dev/null; then
+  fail "$label: lock db was saved in the stash entry"
+fi
+run_park 0 restore --key "$KEY"
+[[ "$out" == "restored=$sha" && "$(cat .pistack/db/locks.db)" == "lock-db-2" ]] || fail "$label: $out"
+changes_are_back
+sessions_intact
+
 # --- 使い方の誤り ---
 label="usage"
 run_park 2

@@ -17,8 +17,9 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 
 # コンテナ内は root なので、マウントした repo の所有権差を safe.directory で許可する。
-# quota-fallback のテストは python3 を要求する。nodejs には含まれない。
+# quota-fallback のテストは python3 を、テストリソースのロックのテストは sqlite を要求する。
+# どちらも nodejs には含まれない。
 exec docker run --rm -v "$ROOT":/repo -w /repo "$IMAGE" sh -c '
-  apk add --no-cache git nodejs python3 >/dev/null &&
+  apk add --no-cache git nodejs python3 sqlite >/dev/null &&
   git config --global --add safe.directory /repo &&
   bash ./scripts/verify.sh'
