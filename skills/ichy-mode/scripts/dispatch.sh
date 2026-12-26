@@ -42,7 +42,7 @@
 #
 # A real run also prints one stderr line before the child starts:
 # `dispatch: model <role> <skill> <label>` (same resolution; inherit when the
-# model is empty). The skill and label go to a state file (${TMPDIR:-/tmp} or
+# model is empty). The skill, label, and role go to a state file (${TMPDIR:-/tmp} or
 # $ICHY_MODE_TITLE_STATE), keyed by the repo and the parent session, and the
 # file is removed when the child exits. A write failure only warns: the child
 # still starts. --dry-run does neither. --verbose still prints argv. Child
@@ -474,7 +474,7 @@ write_title_state() { # <label>; never fails the dispatch
     # the signals ignored, and a device would accept the write.
     [[ ! -e "$tmp" && ! -L "$tmp" ]] || exit 1
     exec 3>"$tmp" || exit 1
-    if printf '%s\n%s\n%s\n' "$skill" "$1" "$expires" >&3 && exec 3>&- && mv -f "$tmp" "$dest"; then
+    if printf '%s\n%s\n%s\n%s\n' "$skill" "$1" "$expires" "$role" >&3 && exec 3>&- && mv -f "$tmp" "$dest"; then
       exit 0
     fi
     rm -f "$tmp"

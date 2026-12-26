@@ -123,6 +123,25 @@ PROGRESS_STATUS_TEXT=""
 PROGRESS_STATUS_SINCE=0
 PROGRESS_STATUS_DRAWN=""
 PROGRESS_STATUS_SHOWN=0
+PROGRESS_STATUS_PREFIX=""
+PROGRESS_STATUS_TITLE=""
+PROGRESS_STATUS_SUFFIX=""
+PROGRESS_STATUS_COLS=80
+
+# Stage and model of the current attempt, read from the state files under the attempt's stages
+# directory. Empty until the first file appears.
+ATTEMPT_STAGE_DIR=""
+ATTEMPT_TITLE_BASE=""
+ATTEMPT_BASELINE_FILE=""
+ATTEMPT_TASK_IDX=""
+ATTEMPT_TITLE=""
+ATTEMPT_SLUG=""
+ATTEMPT_NN=""
+ATTEMPT_NUM=""
+STAGE_KEY=""
+STAGE_SEEN=0
+STAGE_STAGE=""
+STAGE_MODEL=""
 
 fmt_duration() { # <seconds> ; sets DUR_TEXT (no subshell)
   local s="$1"
@@ -168,7 +187,7 @@ progress_event() { # <text>
   progress_tick
 }
 
-# Cut the title (never the prefix or the suffix) so that the whole line is narrower than <max columns>.
+# Cut the title, and then the suffix when it is still too wide, so that the whole line fits in <max columns>.
 # The parts go in on stdin, because a command line argument would depend on the locale of python.
 fit_status_text() { # <prefix> <title> <suffix> <max columns>
   printf '%s\n%s\n%s\n' "$1" "$2" "$3" | python3 -c '
@@ -178,20 +197,42 @@ import unicodedata
 def width(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
+def cut(s, maxw):
+    if width(s) <= maxw:
+        return s
+    if maxw <= 0:
+        return ""
+    if maxw == 1:
+        return "\u2026"
+    out = ""
+    for c in s:
+        if width(out + c) > maxw - 1:
+            break
+        out += c
+    return out + "\u2026"
+
 prefix, title, suffix = sys.stdin.buffer.read().decode("utf-8", "replace").split("\n")[:3]
-room = int(sys.argv[1]) - width(prefix) - width(suffix)
-if width(title) > room:
-    cut = ""
-    if room >= 2:
-        for c in title:
-            if width(cut + c) > room - 2:
-                break
-            cut += c
-        title = cut + "\u2026"
+avail = int(sys.argv[1]) - width(prefix)
+if avail < 0:
+    avail = 0
+if width(title) + width(suffix) > avail:
+    min_title = min(width(title), 8)
+    if width(suffix) + min_title <= avail:
+        title = cut(title, avail - width(suffix))
     else:
-        title = ""
+        title = cut(title, min_title) if width(title) > min_title else title
+        room = avail - width(title)
+        if room >= 0:
+            suffix = cut(suffix, room) if width(suffix) > room else suffix
+        else:
+            title = cut(title, avail)
+            suffix = ""
 sys.stdout.buffer.write((prefix + title + suffix).encode("utf-8"))
 ' "$4"
+}
+
+progress_build_status_text() {
+  PROGRESS_STATUS_TEXT="$(fit_status_text "$PROGRESS_STATUS_PREFIX" "$PROGRESS_STATUS_TITLE" "$PROGRESS_STATUS_SUFFIX" $(( PROGRESS_STATUS_COLS - 17 )))" || PROGRESS_STATUS_TEXT=""
 }
 
 # Start the status line for an attempt or a wait: "<prefix><title><suffix> | 経過 <time>". The time counts
@@ -201,6 +242,9 @@ progress_set_status() { # <prefix> <title> <suffix>
   PROGRESS_STATUS_SINCE="$SECONDS"
   PROGRESS_STATUS_DRAWN=""
   PROGRESS_STATUS_TEXT=""
+  PROGRESS_STATUS_PREFIX="$1"
+  PROGRESS_STATUS_TITLE="$2"
+  PROGRESS_STATUS_SUFFIX="$3"
   if (( PROGRESS_TTY == 0 )); then
     return 0
   fi
@@ -211,9 +255,18 @@ progress_set_status() { # <prefix> <title> <suffix>
   if [[ ! "$cols" =~ ^[1-9][0-9]*$ ]]; then
     cols=80
   fi
-  # 17 columns are kept free: one for the last column, and 16 for " | 経過 " and the time.
-  PROGRESS_STATUS_TEXT="$(fit_status_text "$1" "$2" "$3" $(( cols - 17 )))" || PROGRESS_STATUS_TEXT=""
+  PROGRESS_STATUS_COLS="$cols"
+  # 17 columns are kept free: " | 経過 " (8), up to 6 for the time, and a margin
+  # so the line stays strictly narrower than the terminal.
+  progress_build_status_text
   progress_tick
+  return 0
+}
+
+progress_set_status_suffix() { # <suffix>
+  PROGRESS_STATUS_SUFFIX="$1"
+  (( PROGRESS_TTY == 1 )) || return 0
+  progress_build_status_text
   return 0
 }
 
@@ -242,6 +295,153 @@ progress_tick() {
     PROGRESS_STATUS_SHOWN=1
   fi
   return 0
+}
+
+stage_sanitize() { # <text> ; sets REPLY without control characters
+  local s="$1"
+  s="${s//[$'\001'-$'\037'$'\177']/}"
+  REPLY="$s"
+}
+
+stage_from_skill() { # <skill name from the title state>
+  case "$1" in
+    ichy-execute) printf 'execute' ;;
+    ichy-review) printf 'review' ;;
+    ichy-fix) printf 'fix' ;;
+    ichy-retrospective) printf 'retro' ;;
+    ichy-cleanup) printf 'cleanup' ;;
+    spec | execute | review | fix | retro | cleanup | PdM) printf '%s' "$1" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# Newest live title state under the attempt's base path (title or title-<run id>), in REPLY.
+# A file past its third line (expiry epoch) is ignored. No external command.
+stage_find_title_file() {
+  local base="$ATTEMPT_TITLE_BASE" f best="" now skill label expires
+  REPLY=""
+  [[ -n "$base" ]] || return 0
+  printf -v now '%(%s)T' -1
+  for f in "$base" "$base"-*; do
+    [[ -L "$f" || ! -f "$f" ]] && continue
+    skill=""
+    label=""
+    expires=""
+    { IFS= read -r skill || true; IFS= read -r label || true; IFS= read -r expires || true; } <"$f" 2>/dev/null || continue
+    [[ -n "$skill" ]] || continue
+    if [[ "$expires" =~ ^[0-9]+$ ]] && (( expires <= now )); then
+      continue
+    fi
+    if [[ -z "$best" || "$f" -nt "$best" ]]; then
+      best="$f"
+    fi
+  done
+  REPLY="$best"
+}
+
+# PdM model label from the baseline snapshot, in REPLY. Returns 1 when the file does not exist.
+stage_read_baseline() {
+  local file="$ATTEMPT_BASELINE_FILE" b="" e="" line
+  REPLY=""
+  [[ -n "$file" && -f "$file" && ! -L "$file" ]] || return 1
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      baseline=*) b="${line#baseline=}" ;;
+      effort=*) e="${line#effort=}" ;;
+    esac
+  done <"$file" 2>/dev/null || return 1
+  if [[ -n "$b" && "$b" != none ]]; then
+    REPLY="$b"
+    [[ -n "$e" ]] && REPLY="$REPLY $e"
+  fi
+  stage_sanitize "$REPLY"
+  return 0
+}
+
+stage_record_history() { # <task index> <stage> <model>
+  local idx="$1" stage="$2" model="$3" entry cur last last_stage
+  entry="$stage"
+  [[ -n "$model" ]] && entry="$entry $model"
+  cur="${TASK_STAGES[$idx]:-}"
+  if [[ -z "$cur" ]]; then
+    TASK_STAGES[$idx]="$entry"
+    return 0
+  fi
+  last="${cur##*$'\n'}"
+  [[ "$last" == "$entry" ]] && return 0
+  last_stage="${last%% *}"
+  if [[ "$stage" == "$last_stage" && "$last" != *" "* && -n "$model" ]]; then
+    if [[ "$cur" == *$'\n'* ]]; then
+      TASK_STAGES[$idx]="${cur%$'\n'*}"$'\n'"$entry"
+    else
+      TASK_STAGES[$idx]="$entry"
+    fi
+    return 0
+  fi
+  TASK_STAGES[$idx]="$cur"$'\n'"$entry"
+}
+
+attempt_status_suffix() { # <attempt number>
+  local s="（試行 $1）"
+  if [[ -n "$STAGE_STAGE" ]]; then
+    s="$s $STAGE_STAGE"
+    [[ -n "$STAGE_MODEL" ]] && s="$s $STAGE_MODEL"
+  fi
+  printf '%s' "$s"
+}
+
+stage_apply() { # <stage> <model>
+  local stage="$1" model="$2" key
+  key="$stage"$'\t'"$model"
+  [[ "$key" == "$STAGE_KEY" ]] && return 0
+  STAGE_KEY="$key"
+  STAGE_STAGE="$stage"
+  STAGE_MODEL="$model"
+  [[ -n "$stage" ]] || return 0
+  STAGE_SEEN=1
+  stage_record_history "$ATTEMPT_TASK_IDX" "$stage" "$model"
+  log_runner_event "stage" "slug=$ATTEMPT_SLUG attempt=$CURRENT_ATTEMPT_ID stage=$stage model=$model" || true
+  progress_set_status_suffix "$(attempt_status_suffix "$ATTEMPT_NUM")"
+  progress_event "[${ATTEMPT_NN}/$PROGRESS_TOTAL] 工程: ${ATTEMPT_TITLE} ${stage}${model:+ $model}"
+  write_summary running || true
+  return 0
+}
+
+stage_poll() {
+  local file skill label expires role stage model
+  stage_find_title_file
+  file="$REPLY"
+  if [[ -n "$file" ]]; then
+    skill=""
+    label=""
+    expires=""
+    role=""
+    { IFS= read -r skill || true; IFS= read -r label || true; IFS= read -r expires || true; IFS= read -r role || true; } <"$file" 2>/dev/null || true
+    stage_sanitize "$skill"
+    skill="$REPLY"
+    stage_sanitize "$label"
+    label="$REPLY"
+    stage_sanitize "$role"
+    role="$REPLY"
+    if [[ -n "$skill" ]]; then
+      if [[ "$role" == "spec" ]]; then
+        stage="spec"
+      else
+        stage="$(stage_from_skill "$skill")"
+      fi
+      stage_apply "$stage" "$label"
+      return 0
+    fi
+  fi
+  if stage_read_baseline; then
+    stage_apply "PdM" "$REPLY"
+    return 0
+  fi
+  if (( STAGE_SEEN == 1 )); then
+    stage_apply "PdM" ""
+  else
+    stage_apply "" ""
+  fi
 }
 
 require_plain_file() { # <path> ; 無いか、symlink でない通常ファイルなら 0
@@ -597,16 +797,25 @@ wait_pi_exit() { # <seconds> ; 0: the current pi exited / 1: still running
   done
 }
 
-# Wait for the current pi and set pi_ec (a variable of main). On a terminal, redraw the status line while
-# it runs. The sleep ignores INT, so that the trap handles it, as in wait_pi_exit.
+# Wait for the current pi and set pi_ec (a variable of main). While it runs, read the stage/model
+# state and, on a terminal, redraw the status line. The sleep ignores INT, so that the trap handles it,
+# as in wait_pi_exit.
 wait_current_pi() {
+  local interval=0.1 wait_fd
   if (( PROGRESS_TTY == 1 )); then
-    while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
-      progress_tick
-      # The subshell ignores INT and exec keeps that, so the sleep does not die of a Ctrl-C.
-      ( trap '' INT; exec sleep 0.5 ) || true
-    done
+    interval=0.5
   fi
+  # A self-pipe for read -t: the builtin waits without starting a sleep command, so a test's sleep
+  # stub only sees the real waits of the runner. The subshell ignores INT, so Ctrl-C still reaches
+  # the trap.
+  exec {wait_fd}<> <(trap '' INT; exec :)
+  while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
+    stage_poll || true
+    progress_tick
+    read -r -t "$interval" -u "$wait_fd" _ || true
+  done
+  exec {wait_fd}<&-
+  stage_poll || true
   set +e
   wait "$CURRENT_PI_PID"
   pi_ec=$?
@@ -790,7 +999,7 @@ stash_next_step() { # <reason> <n of stash@{n}> <key>
 }
 
 render_summary() { # <running か終了コード>
-  local result="$1" i st nn sha num entries next_lines="" unfinished=0 since="" have_git=1 first=""
+  local result="$1" i st nn sha num entries next_lines="" unfinished=0 since="" have_git=1 first="" line
   local n_done=0 n_parked=0 n_stopped=0 n_pending=0 n_running=0 total="${#QUEUE_STATUSES[@]}"
   local now_s elapsed_s
   for (( i = 0; i < total; i++ )); do
@@ -853,6 +1062,12 @@ render_summary() { # <running か終了コード>
     if (( ${TASK_ATTEMPTS[$i]} > 0 )); then
       printf '  attempts: %s  resumes: %s  waited: %ss\n' \
         "${TASK_ATTEMPTS[$i]}" "${QUEUE_RESUMES[$i]}" "${TASK_WAITED[$i]}"
+    fi
+    if [[ -n "${TASK_STAGES[$i]:-}" ]]; then
+      while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        printf '  stage: %s\n' "$line"
+      done <<<"${TASK_STAGES[$i]}"
     fi
     if [[ "$st" != "done" ]]; then
       [[ -z "${TASK_REASONS[$i]}" ]] || printf '  reason: %s\n' "${TASK_REASONS[$i]}"
@@ -1415,6 +1630,7 @@ main() {
   TASK_FILES=()
   TASK_OUTS=()
   TASK_ERRS=()
+  TASK_STAGES=()
   for (( idx = 0; idx < total_tasks; idx++ )); do
     TASK_DONE_EARLIER[$idx]=0
     [[ "${QUEUE_STATUSES[$idx]}" != "done" ]] || TASK_DONE_EARLIER[$idx]=1
@@ -1425,6 +1641,7 @@ main() {
     TASK_FILES[$idx]=""
     TASK_OUTS[$idx]=""
     TASK_ERRS[$idx]=""
+    TASK_STAGES[$idx]=""
   done
   SUMMARY_READY=1
 
@@ -1577,12 +1794,30 @@ main() {
       TASK_ERRS[$idx]="$err_file"
       CURRENT_ATTEMPT_ID="${run_id}-${nn}-${attempt_num}"
       log_runner_event "attempt" "slug=$slug kind=$state_kind attempt=$CURRENT_ATTEMPT_ID resumes=$resumes"
+      ATTEMPT_STAGE_DIR="$ACTIVE_RUN_DIR/stages/$CURRENT_ATTEMPT_ID"
+      ATTEMPT_TITLE_BASE="$ATTEMPT_STAGE_DIR/title"
+      ATTEMPT_BASELINE_FILE="$ATTEMPT_STAGE_DIR/pdm-baseline"
+      ATTEMPT_TASK_IDX="$idx"
+      ATTEMPT_TITLE="$title"
+      ATTEMPT_SLUG="$slug"
+      ATTEMPT_NN="$nn"
+      ATTEMPT_NUM="$attempt_num"
+      STAGE_KEY=""
+      STAGE_SEEN=0
+      STAGE_STAGE=""
+      STAGE_MODEL=""
+      if [[ -L "$ATTEMPT_STAGE_DIR" ]] || [[ -e "$ATTEMPT_STAGE_DIR" && ! -d "$ATTEMPT_STAGE_DIR" ]]; then
+        echo "ichy-durable: invalid stages directory: $ATTEMPT_STAGE_DIR" >&2
+        finish_with_code 2
+      fi
+      ( umask 077; mkdir -p "$ATTEMPT_STAGE_DIR" ) || finish_with_code 2
+      chmod 700 "$ATTEMPT_STAGE_DIR" || finish_with_code 2
       if [[ "$state_kind" == "resume" ]]; then
         progress_event "[$nn/$PROGRESS_TOTAL] 再開: $title（試行 $attempt_num）"
       else
         progress_event "[$nn/$PROGRESS_TOTAL] 開始: $title（試行 $attempt_num）"
       fi
-      progress_set_status "実行中 [$nn/$PROGRESS_TOTAL] " "$title" "（試行 $attempt_num）"
+      progress_set_status "実行中 [$nn/$PROGRESS_TOTAL] " "$title" "$(attempt_status_suffix "$attempt_num")"
 
       # Until the pid is recorded, on_signal could not stop the new pi, so it only leaves a note.
       HOLD_SIGNALS=1
@@ -1591,6 +1826,8 @@ main() {
           ICHY_MODE_PDM_BASELINE_FILE ICHY_DURABLE_RUN_ID
         export ICHY_USAGE_LIMIT_LOG="$usage_limit_log"
         export ICHY_DURABLE_ATTEMPT="$CURRENT_ATTEMPT_ID"
+        export ICHY_MODE_TITLE_STATE="$ATTEMPT_TITLE_BASE"
+        export ICHY_MODE_PDM_BASELINE_FILE="$ATTEMPT_BASELINE_FILE"
         if [[ "$attempt_mode" == "wait" ]]; then
           export ICHY_SETUP_CONFIG="$run_models_conf"
         fi

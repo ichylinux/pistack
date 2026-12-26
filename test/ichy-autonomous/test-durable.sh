@@ -332,9 +332,17 @@ two_pi="$tmpd/two-pi.sh"
 cat >"$two_pi" <<EOF
 #!/usr/bin/env bash
 set -euo pipefail
-# 環境変数が適切に外され、ICHY_COMMIT_MODE は保たれていることを検証
-[[ -z "\${ICHY_MODE_PROVIDER:-}" && -z "\${ICHY_MODE_MODEL:-}" && -z "\${ICHY_MODE_THINKING:-}" && -z "\${ICHY_MODE_PDM_BASELINE_FILE:-}" && -z "\${ICHY_DURABLE_RUN_ID:-}" ]] || {
+# 環境変数が適切に外され（呼び出し元の値は子に残らず、状態ファイルの2つは試行用に差し替わり）、ICHY_COMMIT_MODE は保たれていることを検証
+[[ -z "\${ICHY_MODE_PROVIDER:-}" && -z "\${ICHY_MODE_MODEL:-}" && -z "\${ICHY_MODE_THINKING:-}" && -z "\${ICHY_DURABLE_RUN_ID:-}" ]] || {
   echo "leaked env" >&2
+  exit 91
+}
+[[ "\${ICHY_MODE_PDM_BASELINE_FILE:-}" == "$proj_two/.pistack/tmp/runs/20261224-020000-200/stages/"*'/pdm-baseline' ]] || {
+  echo "ICHY_MODE_PDM_BASELINE_FILE was not replaced: \${ICHY_MODE_PDM_BASELINE_FILE:-}" >&2
+  exit 91
+}
+[[ "\${ICHY_MODE_TITLE_STATE:-}" == "$proj_two/.pistack/tmp/runs/20261224-020000-200/stages/"*'/title' ]] || {
+  echo "ICHY_MODE_TITLE_STATE was not set: \${ICHY_MODE_TITLE_STATE:-}" >&2
   exit 91
 }
 [[ "\${ICHY_COMMIT_MODE:-}" == "resolved" ]] || {

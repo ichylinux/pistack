@@ -212,6 +212,9 @@ grep -qE "^elapsed: $DUR_RE$" "$proj1/.pistack/tmp/runs/$qid1/summary.txt" || fa
 if grep -q $'\r' "$ev" || grep -q $'\033' "$ev"; then
   fail "case 1: non-terminal stdout has control characters"
 fi
+if grep -q '工程:' "$ev"; then
+  fail "case 1: stage lines appeared without any state files: $(cat "$ev")"
+fi
 grep -q '^result: 0 ' "$proj1/.pistack/tmp/runs/$qid1/summary.txt" || fail "case 1: summary result is not 0"
 [[ "$(grep -c $'\tdone\t' "$proj1/.pistack/tmp/runs/$qid1/runner.log")" == 2 ]] || fail "case 1: runner.log lacks done events"
 
@@ -424,5 +427,332 @@ grep -q '実行中' "$tmpd/pty13.out" || fail "case 13: no status line under LC_
 help_out="$("$DURABLE" --help)"
 [[ "$help_out" == *"--no-progress"* ]] || fail "--help lacks --no-progress"
 grep -qE '^#.*--no-progress' "$DURABLE" || fail "the header lacks --no-progress"
+
+# --- 15. 状態ファイル（PdM の baseline と子の title state）から工程とモデルを出す ---
+STAGE_PI="$tmpd/stage-pi.sh"
+cat >"$STAGE_PI" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+title="${5#*「}"
+title="${title%%」*}"
+log_lines() {
+  local f
+  f="$(ls .pistack/tmp/runs/*/runner.log 2>/dev/null | head -n1 || true)"
+  if [[ -n "$f" && -f "$f" ]]; then
+    awk 'END { print NR }' "$f"
+  else
+    printf '0\n'
+  fi
+}
+wait_stage() { # <from line> <stage> ; bounded wait for a new stage event in runner.log
+  local from="$1" stage="$2" deadline=$(( SECONDS + 10 )) f line
+  while (( SECONDS < deadline )); do
+    f="$(ls .pistack/tmp/runs/*/runner.log 2>/dev/null | head -n1 || true)"
+    if [[ -n "$f" && -f "$f" ]]; then
+      line="$(awk -v from="$from" -v st="$stage" 'BEGIN { FS = "\t" } NR > from && $2 == "stage" { n = split($3, a, " "); for (i = 1; i <= n; i++) if (a[i] == "stage=" st) { print NR; exit } }' "$f")"
+      if [[ -n "$line" ]]; then
+        LAST_STAGE_LINE="$line"
+        return 0
+      fi
+    fi
+    sleep 0.05
+  done
+  LAST_STAGE_LINE="$from"
+  return 0
+}
+wait_summary_stage() { # <stage> <model> ; bounded wait for the running summary line
+  local stage="$1" model="$2" deadline=$(( SECONDS + 10 )) f needle
+  needle="  stage: $stage${model:+ $model}"
+  while (( SECONDS < deadline )); do
+    for f in .pistack/tmp/runs/*/summary.txt; do
+      [[ -f "$f" ]] || continue
+      if grep -qF -- "$needle" "$f"; then
+        return 0
+      fi
+    done
+    sleep 0.05
+  done
+  return 0
+}
+stage_name_of() {
+  case "$1" in
+    ichy-execute) printf 'execute' ;;
+    ichy-review) printf 'review' ;;
+    ichy-fix) printf 'fix' ;;
+    ichy-retrospective) printf 'retro' ;;
+    ichy-cleanup) printf 'cleanup' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+if [[ -n "${STAGE_ENV_LOG:-}" ]]; then
+  printf '%s\t%s\n' "${ICHY_MODE_TITLE_STATE:-}" "${ICHY_MODE_PDM_BASELINE_FILE:-}" >>"$STAGE_ENV_LOG"
+fi
+if [[ "${STAGE_WRITE_BASELINE:-1}" == "1" ]]; then
+  printf 'baseline=%s\neffort=%s\n' "${STAGE_BASELINE:-anthropic/pdm-1}" "${STAGE_EFFORT-high}" >"${ICHY_MODE_PDM_BASELINE_FILE}"
+fi
+wait_stage 0 PdM
+from_line="$LAST_STAGE_LINE"
+if [[ -n "${STAGE_SKILL:-}" ]]; then
+  tpath="${ICHY_MODE_TITLE_STATE}"
+  if [[ "${STAGE_TITLE_SUFFIX:-0}" == "1" ]]; then tpath="${tpath}-run1"; fi
+  expires="${STAGE_EXPIRES:-$(( $(date +%s) + 3600 ))}"
+  printf '%s\n%s\n%s\n' "$STAGE_SKILL" "${STAGE_LABEL:-}" "$expires" >"$tpath"
+  now="$(date +%s)"
+  if [[ "$expires" =~ ^[0-9]+$ ]] && (( expires <= now )); then
+    # Expired on purpose: keep the file long enough for at least one poll, then remove it.
+    sleep "${STAGE_STAGE_SLEEP:-0.5}"
+  else
+    stage_name="$(stage_name_of "$STAGE_SKILL")"
+    wait_stage "$from_line" "$stage_name"
+    from_line="$LAST_STAGE_LINE"
+    if [[ -n "${STAGE_SUMMARY_SNAPSHOT:-}" ]]; then
+      wait_summary_stage "$stage_name" "${STAGE_LABEL:-}"
+      cp .pistack/tmp/runs/*/summary.txt "$STAGE_SUMMARY_SNAPSHOT"
+    fi
+  fi
+  if [[ "${STAGE_KEEP_TITLE:-0}" != "1" ]]; then rm -f "$tpath"; fi
+  wait_stage "$from_line" PdM
+  sleep "${STAGE_AFTER_SLEEP:-0.25}"
+fi
+if [[ "${STAGE_TITLE_BY_FRONTMATTER:-0}" == "1" ]]; then
+  grep -lxF -- "title: \"$title\"" .pistack/sessions/*.md 2>/dev/null | while IFS= read -r f; do rm -f "$f"; done || true
+else
+  rm -f .pistack/sessions/*-"$(printf '%s' "$title" | tr '[:upper:]' '[:lower:]')"-*
+fi
+exit 0
+EOF
+chmod +x "$STAGE_PI"
+
+proj15="$tmpd/p15"
+qid15="$(make_queue "$proj15" Alpha)"
+proj15p="$(cd -P "$proj15" && pwd -P)"
+envlog15="$tmpd/env15"
+snap15="$tmpd/summary15.during"
+(
+  cd "$proj15"
+  STAGE_ENV_LOG="$envlog15" STAGE_SUMMARY_SNAPSHOT="$snap15" STAGE_TITLE_SUFFIX=1 \
+    STAGE_SKILL=ichy-execute STAGE_LABEL="anthropic/exec-1 high" \
+    ICHY_PI="$STAGE_PI" "$DURABLE" --mode payg --queue "$qid15" >"$tmpd/o15" 2>"$tmpd/e15" </dev/null
+) || fail "case 15: exit $?: $(cat "$tmpd/e15")"
+grep -qE '\] \[01/01\] 工程: Alpha PdM anthropic/pdm-1 high$' "$tmpd/o15" || fail "case 15: no PdM event: $(cat "$tmpd/o15")"
+grep -qE '\] \[01/01\] 工程: Alpha execute anthropic/exec-1 high$' "$tmpd/o15" || fail "case 15: no execute event: $(cat "$tmpd/o15")"
+[[ "$(grep -cF '工程: Alpha PdM anthropic/pdm-1 high' "$tmpd/o15")" == 2 ]] || fail "case 15: PdM event count is not 2: $(cat "$tmpd/o15")"
+[[ "$(grep -cF '工程: Alpha execute anthropic/exec-1 high' "$tmpd/o15")" == 1 ]] || fail "case 15: execute event count is not 1: $(cat "$tmpd/o15")"
+line_pdm1="$(grep -nF '工程: Alpha PdM anthropic/pdm-1 high' "$tmpd/o15" | head -n1 | cut -d: -f1)"
+line_ex="$(grep -nF '工程: Alpha execute anthropic/exec-1 high' "$tmpd/o15" | head -n1 | cut -d: -f1)"
+line_pdm2="$(grep -nF '工程: Alpha PdM anthropic/pdm-1 high' "$tmpd/o15" | tail -n1 | cut -d: -f1)"
+(( line_pdm1 < line_ex && line_ex < line_pdm2 )) || fail "case 15: stage events are out of order: $(cat "$tmpd/o15")"
+log15="$proj15/.pistack/tmp/runs/$qid15/runner.log"
+grep -qF $'\tstage\tslug=alpha attempt='"$qid15"'-01-1 stage=PdM model=anthropic/pdm-1 high' "$log15" || fail "case 15: runner.log lacks PdM stage: $(cat "$log15")"
+grep -qF $'\tstage\tslug=alpha attempt='"$qid15"'-01-1 stage=execute model=anthropic/exec-1 high' "$log15" || fail "case 15: runner.log lacks execute stage: $(cat "$log15")"
+sum15="$proj15/.pistack/tmp/runs/$qid15/summary.txt"
+grep -qF '  stage: PdM anthropic/pdm-1 high' "$sum15" || fail "case 15: summary lacks PdM stage: $(cat "$sum15")"
+grep -qF '  stage: execute anthropic/exec-1 high' "$sum15" || fail "case 15: summary lacks execute stage: $(cat "$sum15")"
+[[ "$(grep -cF '  stage: PdM anthropic/pdm-1 high' "$sum15")" == 2 ]] || fail "case 15: summary PdM stage count is not 2: $(cat "$sum15")"
+grep -qF '  stage: execute anthropic/exec-1 high' "$snap15" || fail "case 15: running summary lacks execute stage: $(cat "$snap15")"
+IFS=$'\t' read -r tpath15 bpath15 <"$envlog15" || fail "case 15: env log is empty"
+[[ "$tpath15" == "$proj15p/.pistack/tmp/runs/$qid15/stages/$qid15-01-1/title" ]] || fail "case 15: ICHY_MODE_TITLE_STATE=$tpath15"
+[[ "$bpath15" == "$proj15p/.pistack/tmp/runs/$qid15/stages/$qid15-01-1/pdm-baseline" ]] || fail "case 15: ICHY_MODE_PDM_BASELINE_FILE=$bpath15"
+[[ "$(stat -c '%a' "$(dirname "$tpath15")")" == 700 ]] || fail "case 15: stages dir mode is not 700"
+
+# --- 16. --no-progress でも runner.log と summary に工程とモデルの履歴が残る ---
+proj16="$tmpd/p16"
+qid16="$(make_queue "$proj16" Alpha)"
+(
+  cd "$proj16"
+  STAGE_SKILL=ichy-execute STAGE_LABEL="anthropic/exec-1 high" \
+    ICHY_PI="$STAGE_PI" "$DURABLE" --mode payg --queue "$qid16" --no-progress >"$tmpd/o16" 2>"$tmpd/e16" </dev/null
+) || fail "case 16: exit $?: $(cat "$tmpd/e16")"
+[[ ! -s "$tmpd/o16" ]] || fail "case 16: stdout must stay empty: $(cat "$tmpd/o16")"
+grep -qF $'\tstage\tslug=alpha attempt='"$qid16"'-01-1 stage=execute model=anthropic/exec-1 high' "$proj16/.pistack/tmp/runs/$qid16/runner.log" || fail "case 16: runner.log lacks stage"
+grep -qF '  stage: execute anthropic/exec-1 high' "$proj16/.pistack/tmp/runs/$qid16/summary.txt" || fail "case 16: summary lacks stage"
+
+# --- 17. inherit、baseline=none、期限切れの状態ファイル ---
+proj17="$tmpd/p17"
+qid17="$(make_queue "$proj17" Alpha)"
+(
+  cd "$proj17"
+  STAGE_BASELINE=none STAGE_EFFORT="" STAGE_SKILL=ichy-review STAGE_LABEL=inherit \
+    ICHY_PI="$STAGE_PI" "$DURABLE" --mode payg --queue "$qid17" >"$tmpd/o17" 2>"$tmpd/e17" </dev/null
+) || fail "case 17: exit $?: $(cat "$tmpd/e17")"
+grep -qE '\] \[01/01\] 工程: Alpha PdM$' "$tmpd/o17" || fail "case 17: no PdM-only event: $(cat "$tmpd/o17")"
+grep -qE '\] \[01/01\] 工程: Alpha review inherit$' "$tmpd/o17" || fail "case 17: no inherit event: $(cat "$tmpd/o17")"
+grep -qF '  stage: PdM' "$proj17/.pistack/tmp/runs/$qid17/summary.txt" || fail "case 17: summary lacks PdM-only stage"
+grep -qF '  stage: review inherit' "$proj17/.pistack/tmp/runs/$qid17/summary.txt" || fail "case 17: summary lacks inherit stage"
+
+proj17b="$tmpd/p17b"
+qid17b="$(make_queue "$proj17b" Alpha)"
+(
+  cd "$proj17b"
+  STAGE_SKILL=ichy-review STAGE_LABEL=inherit STAGE_EXPIRES=1 \
+    ICHY_PI="$STAGE_PI" "$DURABLE" --mode payg --queue "$qid17b" >"$tmpd/o17b" 2>"$tmpd/e17b" </dev/null
+) || fail "case 17b: exit $?: $(cat "$tmpd/e17b")"
+if grep -qF '工程: Alpha review inherit' "$tmpd/o17b"; then
+  fail "case 17b: expired title state was used: $(cat "$tmpd/o17b")"
+fi
+if grep -qF $'\tstage\t'"slug=alpha" "$proj17b/.pistack/tmp/runs/$qid17b/runner.log" && grep -qF 'stage=review' "$proj17b/.pistack/tmp/runs/$qid17b/runner.log"; then
+  fail "case 17b: runner.log used the expired title state"
+fi
+
+# --- 18. 制御文字を落とす。幅60桁の端末でモデル付きの状態行が幅未満に収まる ---
+proj18="$tmpd/p18"
+qid18="$(make_queue "$proj18" Alpha)"
+(
+  cd "$proj18"
+  STAGE_SKILL=ichy-execute STAGE_LABEL=$'anthropic/c\033[31mtrl high' \
+    ICHY_PI="$STAGE_PI" "$DURABLE" --mode payg --queue "$qid18" >"$tmpd/o18" 2>"$tmpd/e18" </dev/null
+) || fail "case 18: exit $?: $(cat "$tmpd/e18")"
+grep -qF '工程: Alpha execute anthropic/c[31mtrl high' "$tmpd/o18" || fail "case 18: control character was not stripped: $(cat "$tmpd/o18")"
+if grep -q $'\033' "$tmpd/o18" || grep -q $'\033' "$proj18/.pistack/tmp/runs/$qid18/summary.txt" || grep -q $'\033' "$proj18/.pistack/tmp/runs/$qid18/runner.log"; then
+  fail "case 18: a control character is left in the output"
+fi
+
+proj18b="$tmpd/p18b"
+qid18b="$(make_queue "$proj18b" "$long_title")"
+res18b="$(STAGE_TITLE_BY_FRONTMATTER=1 STAGE_SKILL=ichy-execute STAGE_LABEL="anthropic/exec-1 high" \
+  ICHY_PI="$STAGE_PI" python3 "$PTY_RUN" "$tmpd/pty18b.out" 60 0 "$proj18b" "$DURABLE" --mode payg --queue "$qid18b")"
+[[ "$res18b" == "rc=0 "* ]] || fail "case 18b: terminal run: $res18b"
+python3 - "$tmpd/pty18b.out" <<'PY' || fail "case 18b: the status line with the model does not fit in 60 columns"
+import sys
+import unicodedata
+
+def width(s):
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+text = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
+pieces = [p.replace("\x1b[K", "").split("\n")[0] for p in text.split("\r")]
+status = [p for p in pieces if "| 経過" in p and "実行中" in p]
+if not status:
+    sys.exit("no status line")
+if not any("全角の" in p for p in status):
+    sys.exit("the title prefix is not shown in the status line")
+for p in status:
+    if width(p) >= 60:
+        sys.exit("status line is %d columns: %s" % (width(p), p))
+PY
+
+# --- 19. 端末の状態行が PdM → execute → PdM とモデル付きで切り替わる ---
+proj19="$tmpd/p19"
+qid19="$(make_queue "$proj19" Alpha)"
+res19="$(STAGE_SKILL=ichy-execute STAGE_LABEL="anthropic/exec-1 high" STAGE_AFTER_SLEEP=0.7 \
+  ICHY_PI="$STAGE_PI" python3 "$PTY_RUN" "$tmpd/pty19.out" 100 0 "$proj19" "$DURABLE" --mode payg --queue "$qid19")"
+[[ "$res19" == "rc=0 "* ]] || fail "case 19: terminal run: $res19"
+python3 - "$tmpd/pty19.out" <<'PY' || fail "case 19: the status line does not show PdM / execute / PdM with models"
+import re
+import sys
+
+text = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
+seq = []
+for m in re.findall(r"実行中 \[01/01\] Alpha[^\r\n]*", text):
+    if "PdM anthropic/pdm-1 high" in m:
+        label = "PdM"
+    elif "execute anthropic/exec-1 high" in m:
+        label = "execute"
+    else:
+        continue
+    if not seq or seq[-1] != label:
+        seq.append(label)
+if seq[:3] != ["PdM", "execute", "PdM"]:
+    sys.exit("unexpected status sequence: %r" % (seq,))
+PY
+
+# --- 20. 経過 10m00s / 10h00m でも状態行が端末の幅未満に収まる（R-003） ---
+width_check="$tmpd/status-width-check.sh"
+cat >"$width_check" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+source "$1"
+cols="$2"
+seconds="$3"
+PROGRESS_STATUS_PREFIX="実行中 [01/01] "
+PROGRESS_STATUS_TITLE="全角の長い題名を端末の幅で切るテストの題名です"
+PROGRESS_STATUS_SUFFIX="（試行 1） execute anthropic/claude-sonnet-4 high"
+PROGRESS_STATUS_COLS="$cols"
+progress_build_status_text
+fmt_duration "$seconds"
+line="$PROGRESS_STATUS_TEXT | 経過 $DUR_TEXT"
+python3 - "$line" "$cols" <<'PY'
+import sys
+import unicodedata
+
+def width(s):
+    return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
+
+w = width(sys.argv[1])
+if w >= int(sys.argv[2]):
+    sys.exit("status line is %d columns for cols=%s: %s" % (w, sys.argv[2], sys.argv[1]))
+PY
+EOF
+chmod +x "$width_check"
+for sec in 600 36000; do
+  for cols in 60 80; do
+    ICHY_DURABLE_SOURCE_ONLY=1 bash "$width_check" "$DURABLE" "$cols" "$sec" ||
+      fail "case 20: status line must stay under $cols columns at ${sec}s"
+  done
+done
+
+# --- 21. PdM の baseline の制御文字を落とす（R-004） ---
+proj21="$tmpd/p21"
+qid21="$(make_queue "$proj21" Alpha)"
+(
+  cd "$proj21"
+  STAGE_BASELINE=$'anthropic/p\033[31m\t1\r' STAGE_EFFORT=$'hi\tgh\r' \
+    ICHY_PI="$STAGE_PI" "$DURABLE" --mode payg --queue "$qid21" >"$tmpd/o21" 2>"$tmpd/e21" </dev/null
+) || fail "case 21: exit $?: $(cat "$tmpd/e21")"
+grep -qF '工程: Alpha PdM anthropic/p[31m1 high' "$tmpd/o21" || fail "case 21: baseline control characters were not stripped: $(cat "$tmpd/o21")"
+if grep -q $'\033' "$tmpd/o21" || grep -q $'\r' "$tmpd/o21" || grep -q $'\t' "$tmpd/o21"; then
+  fail "case 21: a control character is left in the stdout"
+fi
+grep -qF '  stage: PdM anthropic/p[31m1 high' "$proj21/.pistack/tmp/runs/$qid21/summary.txt" || fail "case 21: summary lacks the sanitized baseline"
+python3 - "$proj21/.pistack/tmp/runs/$qid21/runner.log" <<'PY'
+import sys
+for line in open(sys.argv[1], encoding="utf-8"):
+    if line.rstrip("\n").count("\t") != 2:
+        sys.exit("runner.log line has extra tabs: %r" % line)
+    if "\x1b" in line or "\r" in line:
+        sys.exit("runner.log keeps a control character: %r" % line)
+    if "\tstage\tslug=alpha attempt=" in line and "anthropic/p[31m1 high" not in line:
+        sys.exit("runner.log lacks the sanitized baseline: %r" % line)
+PY
+
+# --- 22. dispatch.sh spec が書いた状態ファイルから工程 spec を出す（R-001） ---
+DISPATCH="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
+DISPATCH_CHILD="$tmpd/dispatch-spec-child.sh"
+cat >"$DISPATCH_CHILD" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+for _ in $(seq 1 200); do
+  for f in .pistack/tmp/runs/*/runner.log; do
+    [[ -f "$f" ]] || continue
+    if awk 'BEGIN { FS = "\t" } $2 == "stage" { n = split($3, a, " "); for (i = 1; i <= n; i++) if (a[i] == "stage=spec") found = 1 } END { exit !found }' "$f"; then
+      exit 0
+    fi
+  done
+  sleep 0.05
+done
+exit 0
+EOF
+chmod +x "$DISPATCH_CHILD"
+DISPATCH_PI="$tmpd/dispatch-spec-pi.sh"
+cat >"$DISPATCH_PI" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+title="\${5#*「}"
+title="\${title%%」*}"
+ICHY_PI="$DISPATCH_CHILD" ICHY_MODE_PROVIDER=anthropic ICHY_MODE_MODEL=spec-1 \\
+  bash "$DISPATCH" spec --task "write spec" --title "\$title" --cwd "\$PWD" --timeout 30 >/dev/null 2>&1 || true
+rm -f .pistack/sessions/*-"\$(printf '%s' "\$title" | tr '[:upper:]' '[:lower:]')"-*
+exit 0
+EOF
+chmod +x "$DISPATCH_PI"
+proj22="$tmpd/p22"
+qid22="$(make_queue "$proj22" Alpha)"
+(
+  cd "$proj22"
+  ICHY_PI="$DISPATCH_PI" "$DURABLE" --mode payg --queue "$qid22" >"$tmpd/o22" 2>"$tmpd/e22" </dev/null
+) || fail "case 22: exit $?: $(cat "$tmpd/e22")"
+grep -qE '\] \[01/01\] 工程: Alpha spec anthropic/spec-1$' "$tmpd/o22" || fail "case 22: dispatch.sh spec was not shown as spec: $(cat "$tmpd/o22")"
+grep -qF '  stage: spec anthropic/spec-1' "$proj22/.pistack/tmp/runs/$qid22/summary.txt" || fail "case 22: summary lacks the spec stage"
+grep -qF $'\tstage\tslug=alpha attempt='"$qid22"'-01-1 stage=spec model=anthropic/spec-1' "$proj22/.pistack/tmp/runs/$qid22/runner.log" || fail "case 22: runner.log lacks the spec stage"
 
 echo "test-durable-progress: OK"
