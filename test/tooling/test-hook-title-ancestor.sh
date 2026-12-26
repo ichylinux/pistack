@@ -17,10 +17,15 @@ command -v node >/dev/null 2>&1 || fail "node is required"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
+# open が止まる不具合でテストが固まらないようにする（timeout が無い環境はそのまま実行する）
+timeout_cmd() {
+  if command -v timeout >/dev/null 2>&1; then timeout 60 "$@"; else "$@"; fi
+}
+
 # --- unit ---
-HOOK="$HOOK" node --input-type=module -e '
+HOOK="$HOOK" TMP_DIR="$tmp" timeout_cmd node --input-type=module -e '
 import assert from "node:assert/strict";
-const { ancestorTerminals, findAncestorTerminal, isOwnTerminal } = await import(process.env.HOOK);
+const { ancestorTerminals, writeAncestorTerminal, isOwnTerminal } = await import(process.env.HOOK);
 
 // /proc 版: pid 100 (hook) -> 90 (sh) -> 80 (claude, fd 0,1,2 が pts/7) -> 1
 const procs = {
@@ -70,12 +75,24 @@ const mk = (table, pid) => ({
   ps: () => { throw new Error("no ps"); },
 });
 assert.deepEqual(ancestorTerminals(mk(twoPts, 300)), ["/dev/pts/7"]);
-assert.equal(findAncestorTerminal(mk(twoPts, 300), () => ({ isCharacterDevice: () => false, uid: process.getuid() })), null);
+// open / fstat / write / close の差し替え。fd はパスごとに分け、書いた先と閉じ忘れを記録する
+const fakeIo = (statOf, openFails = []) => {
+  const paths = [];
+  const io = { written: [], open: 0 };
+  io.openSync = (p) => { if (openFails.includes(p)) throw new Error("EACCES"); io.open += 1; return paths.push(p) - 1; };
+  io.fstatSync = (fd) => statOf(paths[fd]);
+  io.writeSync = (fd, buffer, offset) => { io.written.push(paths[fd]); return buffer.length - offset; };
+  io.closeSync = () => { io.open -= 1; };
+  return io;
+};
+const notChr = fakeIo(() => ({ isCharacterDevice: () => false, uid: process.getuid() }));
+assert.equal(writeAncestorTerminal("x", mk(twoPts, 300), notChr), null);
+assert.deepEqual([notChr.written, notChr.open], [[], 0]);
 
 // 遠い祖先の VT（/dev/tty2）は拾わない。端末の無い鎖は null
 const vt = { 400: { ppid: 390, fds: {} }, 390: { ppid: 380, fds: { 0: "/dev/null" } }, 380: { ppid: 1, fds: { 0: "/dev/tty2" } } };
 assert.deepEqual(ancestorTerminals(mk(vt, 400)), []);
-assert.equal(findAncestorTerminal(mk(vt, 400), () => ({ isCharacterDevice: () => true, uid: process.getuid() })), null);
+assert.equal(writeAncestorTerminal("x", mk(vt, 400), fakeIo(() => ({ isCharacterDevice: () => true, uid: process.getuid() }))), null);
 
 // 深さ 16 段で打ち切る: 17 段目にだけ pts がある鎖は見つけない。16 段目なら見つける
 const chain = (ptsAt) => { const t = {}; for (let i = 1; i <= 20; i += 1) t[1000 + i] = { ppid: i === 20 ? 1 : 1000 + i + 1, fds: i === ptsAt ? { 0: "/dev/pts/3" } : {} }; return t; };
@@ -102,15 +119,113 @@ assert.equal(isOwnTerminal(stat(false, 1000), 1000), false);
 const uid = process.getuid();
 const same = mk({ 600: { ppid: 1, fds: { 0: "/dev/pts/9", 1: "/dev/pts/8" } } }, 600);
 assert.deepEqual(ancestorTerminals(same), ["/dev/pts/9", "/dev/pts/8"]);
-assert.equal(findAncestorTerminal(same, (p) => (p === "/dev/pts/9" ? stat(true, uid + 1) : stat(true, uid))), "/dev/pts/8");
-assert.equal(findAncestorTerminal(same, () => stat(false, uid)), null);
-assert.equal(findAncestorTerminal(same, () => { throw new Error("ENOENT"); }), null);
+const check = (io, want) => {
+  assert.equal(writeAncestorTerminal("x", same, io), want);
+  assert.deepEqual([io.written, io.open], [want ? [want] : [], 0]);
+};
+check(fakeIo((p) => (p === "/dev/pts/9" ? stat(true, uid + 1) : stat(true, uid))), "/dev/pts/8");
+check(fakeIo(() => stat(true, uid), ["/dev/pts/9"]), "/dev/pts/8");
+check(fakeIo(() => stat(false, uid)), null);
+check(fakeIo(() => { throw new Error("EBADF"); }), null);
 
-// 実 ps（hasProc だけ false）でも自分の鎖を辿れて、例外を出さない
+// 短い書き込みと EAGAIN は続きを書く。詰まったままなら上限で諦める
+const eagain = () => Object.assign(new Error("EAGAIN"), { code: "EAGAIN" });
+const slow = fakeIo(() => stat(true, uid));
+let calls = 0;
+let got = "";
+slow.writeSync = (fd, buffer, offset) => { calls += 1; if (calls === 2) throw eagain(); got += buffer.toString("utf8", offset, offset + 1); return 1; };
+assert.equal(writeAncestorTerminal("abc", same, slow), "/dev/pts/9");
+assert.deepEqual([got, slow.open], ["abc", 0]);
+const stuck = fakeIo(() => stat(true, uid));
+stuck.writeSync = () => { throw eagain(); };
+let opened = 0;
+const openStuck = stuck.openSync;
+stuck.openSync = (p) => { opened += 1; return openStuck(p); };
+assert.equal(writeAncestorTerminal("x", same, stuck), null);
+assert.deepEqual([opened, stuck.open], [1, 0]);
+
+// 実際の open と fstat: 候補が通常ファイルや FIFO でも、止まらず、書かない
+const { default: fs } = await import("node:fs");
 const { execFileSync } = await import("node:child_process");
-const real = ancestorTerminals({ pid: process.pid, hasProc: false, ps: (args) => execFileSync("ps", args, { encoding: "utf8", timeout: 2000 }) });
-assert.ok(Array.isArray(real));
+const plain = `${process.env.TMP_DIR}/plain`;
+const fifo = `${process.env.TMP_DIR}/fifo`;
+fs.writeFileSync(plain, "");
+execFileSync("mkfifo", [fifo]);
+let wrote = 0;
+const spy = (target) => ({
+  openSync: (p, flags) => fs.openSync(target, flags),
+  fstatSync: fs.fstatSync,
+  writeSync: () => { wrote += 1; return 1; },
+  closeSync: fs.closeSync,
+});
+assert.equal(writeAncestorTerminal("x", same, spy(plain)), null);
+assert.equal(writeAncestorTerminal("x", same, spy(fifo)), null);
+const reader = fs.openSync(fifo, fs.constants.O_RDONLY | fs.constants.O_NONBLOCK);
+assert.equal(writeAncestorTerminal("x", same, spy(fifo)), null);
+fs.closeSync(reader);
+assert.equal(wrote, 0);
 ' || fail "unit checks failed"
+
+# --- 実物の ps ---
+# pty を制御端末に持つ python の下で、制御端末の無い node を起動する。実物の ps の表から親の pty を見つけて書けること
+if command -v python3 >/dev/null 2>&1 && command -v ps >/dev/null 2>&1; then
+  HOOK="$HOOK" OUT="$tmp/real-ps.json" python3 -I - <<'PY' || fail "real ps: ancestor terminal not found"
+import json, os, pty, select, subprocess, sys, time
+
+hook, out = os.environ["HOOK"], os.environ["OUT"]
+
+NODE = r"""
+const { ancestorTerminals, writeAncestorTerminal, systemDeps } = await import(process.env.HOOK);
+const fs = await import("node:fs");
+const deps = () => ({ ...systemDeps(), hasProc: false });
+let found = [];
+// ps の時間切れは空になるので、数回だけやり直す
+for (let i = 0; i < 5 && found.length === 0; i += 1) found = ancestorTerminals(deps());
+let written = null;
+for (let i = 0; i < 5 && written === null; i += 1) written = writeAncestorTerminal("real-ps-marker", deps());
+fs.writeFileSync(process.env.OUT, JSON.stringify({ found, written }));
+"""
+
+pid, master = pty.fork()
+if pid == 0:
+    try:
+        tty = os.ttyname(0)
+        rc = subprocess.run(["node", "--input-type=module", "-e", NODE], start_new_session=True, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30).returncode
+        with open(out + ".tty", "w") as f:
+            f.write(tty)
+        os._exit(rc)
+    finally:
+        os._exit(1)
+data = b""
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline:
+    if not select.select([master], [], [], 0.3)[0]:
+        continue
+    try:
+        chunk = os.read(master, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    data += chunk
+else:
+    sys.exit("terminal did not close")
+os.close(master)
+if os.waitpid(pid, 0)[1] != 0:
+    sys.exit("node failed")
+with open(out + ".tty") as f:
+    tty = f.read()
+with open(out) as f:
+    got = json.load(f)
+if got != {"found": [tty], "written": tty}:
+    sys.exit("expected %s, got %r" % (tty, got))
+if b"real-ps-marker" not in data:
+    sys.exit("marker did not reach the terminal: %r" % data)
+PY
+else
+  echo "test-hook-title-ancestor: skip real ps check (needs python3 and ps)"
+fi
 
 # --- README ---
 # 案内する起動方法は、下の e2e（切り離して起動した代わりのプロセス）で確かめる
@@ -123,6 +238,10 @@ count="$(section "$ROOT/README.md" '## pistack スキルの表示' | grep -F 'ID
 [[ "$count" == 1 ]] || fail "README.md: IDE limitation line count is $count, want 1"
 count="$(section "$ROOT/README.en.md" '## Skill display in the title' | grep -F 'IDE started from a terminal' | grep -cF "$detach" || true)"
 [[ "$count" == 1 ]] || fail "README.en.md: IDE limitation line count is $count, want 1"
+count="$(section "$ROOT/README.md" '## pistack スキルの表示' | grep -F 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' | grep -cF 'pistack のスキルを使わない Claude Code のセッションでは、タイトルが出なくなる' || true)"
+[[ "$count" == 1 ]] || fail "README.md: no-skill session note count is $count, want 1"
+count="$(section "$ROOT/README.en.md" '## Skill display in the title' | grep -F 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' | grep -cF 'Claude Code sessions that use no pistack skill get no title' || true)"
+[[ "$count" == 1 ]] || fail "README.en.md: no-skill session note count is $count, want 1"
 
 # --- e2e ---
 if ! command -v python3 >/dev/null 2>&1 || ! command -v setsid >/dev/null 2>&1 || [[ ! -r /proc/self/stat ]]; then

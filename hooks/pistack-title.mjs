@@ -643,7 +643,7 @@ export function isOwnTerminal(stat, uid) {
   return stat.isCharacterDevice() && (uid === null || stat.uid === uid);
 }
 
-function systemDeps() {
+export function systemDeps() {
   return {
     pid: process.pid,
     hasProc: fs.existsSync("/proc/self/stat"),
@@ -651,19 +651,6 @@ function systemDeps() {
     readFile: (p) => fs.readFileSync(p, "utf8"),
     ps: (args) => execFileSync("ps", args, { encoding: "utf8", timeout: 500, stdio: ["ignore", "pipe", "ignore"] }),
   };
-}
-
-/** 制御端末が無いときの書き込み先。祖先の端末のうち、検査を通った最初のもの。 */
-export function findAncestorTerminal(deps = systemDeps(), statFn = (p) => fs.statSync(p)) {
-  const uid = ownUid();
-  for (const candidate of ancestorTerminals(deps)) {
-    try {
-      if (isOwnTerminal(statFn(candidate), uid)) return candidate;
-    } catch {
-      // 消えた端末は飛ばす
-    }
-  }
-  return null;
 }
 
 function writeTo(target, flags, text) {
@@ -685,6 +672,58 @@ function writeTo(target, flags, text) {
   }
 }
 
+// 非ブロッキングの fd で、端末の出力が詰まっているときに待つ上限
+const TTY_WRITE_TIMEOUT_MS = 500;
+
+/** 非ブロッキングの fd へ全部書く。EAGAIN は上限まで待って書き直し、超えたら投げる。 */
+function writeAll(fd, text, io) {
+  const buffer = Buffer.from(text, "utf8");
+  const deadline = Date.now() + TTY_WRITE_TIMEOUT_MS;
+  let offset = 0;
+  while (offset < buffer.length) {
+    try {
+      offset += io.writeSync(fd, buffer, offset);
+    } catch (error) {
+      if (error.code !== "EAGAIN" || Date.now() >= deadline) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+    }
+  }
+}
+
+/**
+ * 制御端末が無いときの書き込み。祖先の端末を順に開き、開いた fd を検査して、通った最初の fd にだけ書く。
+ * 検査と書き込みが同じ fd なので、間にパスの指す先が変わっても別の対象には書かない。
+ * 書いた端末のパスを返す。書ける端末が無ければ null。
+ */
+export function writeAncestorTerminal(text, deps = systemDeps(), io = fs) {
+  const uid = ownUid();
+  // O_NOCTTY は端末を制御端末にしないため。O_NONBLOCK は、対象が FIFO などに変わっていても open で止まらないため
+  const { O_WRONLY, O_APPEND, O_NOCTTY = 0, O_NONBLOCK = 0 } = fs.constants;
+  for (const candidate of ancestorTerminals(deps)) {
+    let fd;
+    let passed = false;
+    try {
+      fd = io.openSync(candidate, O_WRONLY | O_APPEND | O_NOCTTY | O_NONBLOCK);
+      passed = isOwnTerminal(io.fstatSync(fd), uid);
+      if (!passed) continue;
+      writeAll(fd, text, io);
+      return candidate;
+    } catch {
+      // 消えた端末や開けない端末は飛ばす。書き始めた後の失敗では、別の端末へは書かない
+      if (passed) return null;
+    } finally {
+      if (fd !== undefined) {
+        try {
+          io.closeSync(fd);
+        } catch {
+          // 閉じられなくても続ける
+        }
+      }
+    }
+  }
+  return null;
+}
+
 function writeTerminal(chunks) {
   if (chunks.length === 0) return;
   const text = chunks.map(wrap).join("");
@@ -696,9 +735,7 @@ function writeTerminal(chunks) {
   if (writeTo("/dev/tty", "a", text)) return;
   // 制御端末が無い（Claude Code の hook など）。祖先が持つ端末へ書く。それも無ければ何もしない
   try {
-    const target = findAncestorTerminal();
-    // 端末を開いて制御端末にしてしまわないよう O_NOCTTY を付ける
-    if (target) writeTo(target, fs.constants.O_WRONLY | fs.constants.O_APPEND | (fs.constants.O_NOCTTY ?? 0), text);
+    writeAncestorTerminal(text);
   } catch {
     // 端末が無い（IDE、CI、非対話）ときは何もしない
   }
