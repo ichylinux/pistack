@@ -47,7 +47,8 @@
  *     `session_info_changed`、セッション切替・`/reload` は新しい拡張インスタンスで戻る。
  *   - UI があり stdout が TTY のとき、プロセスで最初の `session_start` でタイトルスタックへ
  *     CSI 22 t を1回だけ積む（pi の最初のタイトル書き込みより前）。終了（`session_shutdown` の
- *     reason が `quit`）では既定タイトルを書いたあと CSI 23 t を1回だけ戻す。対応する端末では
+ *     reason が `quit`）では既定タイトルを書き、プロセスの `exit` で CSI 23 t を1回だけ書いて戻す
+ *     （pi は `session_shutdown` のあとにも既定タイトルを書くため）。対応する端末では
  *     pi 起動前のタイトルに戻る。対応しない端末はシーケンスを無視するので、既定タイトルが残る。
  *     `/reload` やセッション切替では積み直さず、`quit` 以外では戻さない。TTY でないときと
  *     UI が無いときはシーケンスを書かない。
@@ -76,7 +77,7 @@ const TITLE_STACK_PUSH = "\x1b[22t";
 /** タイトルスタックから戻す（CSI 23 t）。 */
 const TITLE_STACK_POP = "\x1b[23t";
 /**
- * 積んだか、戻したか。拡張モジュールは `/reload` で再評価されるので、
+ * 積んだか、戻したか（戻す予約を含む）。拡張モジュールは `/reload` で再評価されるので、
  * プロセスに置いて push と pop を1対1に保つ。
  */
 const TITLE_STACK_KEY = Symbol.for("pistack.terminalTitleStack");
@@ -103,11 +104,18 @@ function pushTitleOnce(ctx: ExtensionContext): void {
   process.stdout.write(TITLE_STACK_PUSH);
 }
 
-function popTitleOnce(ctx: ExtensionContext): void {
+/**
+ * プロセスの終了時に1回だけ戻すよう予約する。pi は session_shutdown のハンドラのあとに
+ * 既定タイトルを書き直すので、その場で戻すと打ち消される。
+ * ctx は終了時には無効になっているので、予約のときにだけ見る。
+ */
+function popTitleAtExit(ctx: ExtensionContext): void {
   const state = titleStackState();
   if (!state.pushed || state.popped || !terminalCanTakeTitleStack(ctx)) return;
   state.popped = true;
-  process.stdout.write(TITLE_STACK_POP);
+  process.once("exit", () => {
+    if (process.stdout.isTTY === true) process.stdout.write(TITLE_STACK_POP);
+  });
 }
 
 /** 実行中。タブの先頭で分かるように、制御文字ではない記号だけを使う。 */
@@ -831,6 +839,6 @@ export default function (pi: ExtensionAPI) {
     overlayShown = null;
     returnActive = null;
     if (ctx.hasUI) ctx.ui.setTitle(baseTitle(ctx));
-    if (event.reason === "quit") popTitleOnce(ctx);
+    if (event.reason === "quit") popTitleAtExit(ctx);
   });
 }

@@ -1652,7 +1652,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   }
 }
 
-// 36. タイトルスタックはプロセスで1回 push し、quit の setTitle のあとに1回 pop する
+// 36. タイトルスタックはプロセスで1回 push し、quit のあと、プロセスの終了時に1回 pop する
 async function runTitleStackCases() {
   const PUSH = "\x1b[22t";
   const POP = "\x1b[23t";
@@ -1667,6 +1667,14 @@ async function runTitleStackCases() {
     });
   };
 
+  // このケースで増えた exit リスナーだけを、プロセスの終了の代わりに1回ずつ呼ぶ。
+  const exitBefore = new Set(process.rawListeners("exit"));
+  const fireExit = () => {
+    const added = process.rawListeners("exit").filter((fn) => !exitBefore.has(fn));
+    for (const fn of added) fn.call(process, 0);
+    return added.length;
+  };
+
   defineTTY(false);
   titleOps.length = 0;
   {
@@ -1674,6 +1682,7 @@ async function runTitleStackCases() {
     const h = makeExt();
     await h.session_start({ type: "session_start", reason: "startup" }, ctx);
     await h.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+    eq(fireExit(), 0, "a non-TTY quit registers no exit listener");
     eq(titleOps, [], "a non-TTY session_start and quit write no title-stack sequence");
     eq(titles.at(-1), BASE, "quit without a TTY still sets the pi base title");
     eq(titles.every((title) => !title.includes("\u001b")), true, "setTitle text has no ESC when not a TTY");
@@ -1686,6 +1695,7 @@ async function runTitleStackCases() {
     const h = makeExt();
     await h.session_start({ type: "session_start", reason: "startup" }, ctx);
     await h.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+    eq(fireExit(), 0, "without a UI, quit registers no exit listener");
     eq(titleOps, [], "without a UI, session_start and quit write no title-stack sequence");
     eq(titles, [], "without a UI, quit does not call setTitle");
   }
@@ -1720,17 +1730,31 @@ async function runTitleStackCases() {
     eq(titleOps.length, beforeOps, `session_shutdown reason ${reason} does not pop`);
     eq(titles.at(-1), BASE, `session_shutdown reason ${reason} sets the pi base title`);
     eq(titles.length, beforeTitles + 1, `session_shutdown reason ${reason} calls setTitle once`);
+    eq(fireExit(), 0, `session_shutdown reason ${reason} registers no exit listener`);
   }
 
   const orderAtQuit = order.length;
   await h2.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
-  eq(titleOps, [PUSH, POP], "quit pops the title stack once");
-  eq(order.slice(orderAtQuit), [`set:${BASE}`, POP], "quit sets the base title and then pops");
+  eq(titleOps, [PUSH], "quit does not pop before the process exits");
+  await h2.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
+  // pi は session_shutdown のあと resetExtensionUI() で既定タイトルを書き直し、ctx を無効にする。
+  ctx.ui.setTitle(BASE);
+  Object.defineProperty(ctx, "hasUI", {
+    configurable: true,
+    get() {
+      throw new Error("stale ctx");
+    },
+  });
+  eq(fireExit(), 1, "two quits register one exit listener");
+  Object.defineProperty(ctx, "hasUI", { configurable: true, writable: true, value: true });
+  eq(titleOps, [PUSH, POP], "the process exit pops the title stack once");
+  eq(order.slice(orderAtQuit), [`set:${BASE}`, `set:${BASE}`, `set:${BASE}`, POP], "the pop comes after pi's last title write");
   eq(titles.at(-1), BASE, "quit sets the pi base title");
   eq(titles.every((title) => !title.includes("\u001b")), true, "setTitle text has no ESC");
 
   await h2.session_shutdown({ type: "session_shutdown", reason: "quit" }, ctx);
-  eq(titleOps, [PUSH, POP], "a second quit does not pop again");
+  eq(fireExit(), 0, "a quit after the pop registers no exit listener");
+  eq(titleOps, [PUSH, POP], "a quit after the pop does not pop again");
 
   const h3 = makeExt();
   await h3.session_start({ type: "session_start", reason: "startup" }, ctx);
@@ -1760,8 +1784,10 @@ async function runTitleStackCases() {
   eq(titleOps, [PUSH], "session_start(reload) after shutdown(reload) does not push");
   const reloadOrderAtQuit = reloadOrder.length;
   await hB.session_shutdown({ type: "session_shutdown", reason: "quit" }, reload.ctx);
+  reload.ctx.ui.setTitle(BASE);
+  eq(fireExit(), 1, "quit after the real reload order registers one exit listener");
   eq(titleOps, [PUSH, POP], "quit after the real reload order pops once");
-  eq(reloadOrder.slice(reloadOrderAtQuit), [`set:${BASE}`, POP], "quit after reload sets the base title and then pops");
+  eq(reloadOrder.slice(reloadOrderAtQuit), [`set:${BASE}`, `set:${BASE}`, POP], "quit after reload sets the base title and then pops");
 
   titleOrder = null;
   Object.defineProperty(process.stdout, "isTTY", {
