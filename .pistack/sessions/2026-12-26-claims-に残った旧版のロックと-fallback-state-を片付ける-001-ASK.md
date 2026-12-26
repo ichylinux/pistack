@@ -4,7 +4,7 @@ slug: "claims-に残った旧版のロックと-fallback-state-を片付ける"
 number: 001
 date: 2026-12-26
 interviewer: "agent"
-status: in-progress
+status: abandoned
 ---
 
 # ASK: claims に残った旧版のロックと fallback state を片付ける
@@ -41,9 +41,9 @@ status: in-progress
 
 - なぜ聞くか: 振り返りの申し送りから自動で起こしたメモで、範囲をユーザが確かめていないため
 - 選択肢: この範囲で進める / 範囲を変える / 行わない / 別のタスクを選び直す
-- 回答:
-- 確度: 未回答
-- 反映先: SPEC
+- 回答: 行わない
+- 確度: 確定
+- 反映先: 判断メモ
 - 備考: なし
 
 ## わかったこと
