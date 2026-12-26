@@ -4,7 +4,7 @@ slug: "未実装の-ready-の-spec-が振り返りと-cleanup-で消えないよ
 number: 001
 date: 2026-12-25
 interviewer: "agent"
-status: in-progress
+status: ready
 ---
 
 # ASK: 未実装の ready の SPEC が振り返りと cleanup で消えないようにする
@@ -41,8 +41,8 @@ status: in-progress
 
 - なぜ聞くか: 振り返りの申し送りから自動で起こしたメモで、範囲をユーザが確かめていないため
 - 選択肢: この範囲で進める / 範囲を変える / 行わない
-- 回答:
-- 確度: 未回答
+- 回答: この範囲で進める
+- 確度: 確定
 - 反映先: SPEC
 - 備考: なし
 
