@@ -81,24 +81,6 @@ Sets the two things below. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup
 
 The full procedure is in [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md).
 
-## Overnight runs (ichy-durable)
-
-Works through several requests unattended, waiting across usage limits and resuming. Run `ichy-durable` in a terminal, not from chat. Tasks run in `pi`.
-
-1. An interactive session opens first. Answer the questions about your requests and unfinished items, and the plan for the run (the queue, `.pistack/tmp/runs/<id>/queue`) is written
-2. The same `ichy-durable` continues into the unattended run as soon as the session ends, and works through the tasks in order
-3. Check the result in `.pistack/tmp/runs/<id>/summary.txt`: the state of each task, why it stopped, the question it asked, and how to continue
-
-To stop it, press `Ctrl-C` in the terminal where it runs. The next launch of the same queue resumes from the task that was stopped.
-
-Main options (see `ichy-durable --help` for all of them):
-
-- `--on-question stop|park`: what to do when a task stops for a question or a similar reason. The default, `stop`, ends the whole run. `park` moves the changes of that task into `git stash` and goes on with the next task; if any task is left over, the run ends with exit 8. The next launch of the same queue puts the changes back
-- `--payg-after HH:MM`: wait on the subscription limits only until that time, then use pay-as-you-go models as well. The time must be before `--deadline`. It cannot be combined with `--mode payg`
-- `--no-progress`: do not show progress in the terminal
-
-Even with `park`, the whole run stops when the changes cannot be stashed safely (for example, there were changes before the task started, the task made a commit, or the branch changed). On macOS, `park` is not possible once `pi` has run for the task. If the next launch stops because an interrupted task left changes, finish that task with `ichy-mode` in an interactive session first.
-
 ## Session flow
 
 When you make a request to `ichy-mode`, it settles the requirements with questions and then works in the order shown. Exceptions are described in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md). The retrospective records (RETROs) remain after cleanup, and when you request `ADRにまとめる`, only the cross-cutting decisions are consolidated into `.pistack/adr`.
@@ -123,6 +105,26 @@ stateDiagram-v2
   retro --> cleanup
   cleanup --> [*]
 ```
+
+## Commands
+
+### ichy-durable
+
+`ichy-durable` is a command that works through several requests unattended, waiting across usage limits and resuming. It is not a skill, so it cannot be called from chat; run `ichy-durable` in a terminal. It is a good fit for running work overnight while you sleep and checking the results in the morning. Tasks run in `pi`.
+
+1. An interactive session opens first. Answer the questions about your requests and unfinished items, and the plan for the run (the queue, `.pistack/tmp/runs/<id>/queue`) is written
+2. The same `ichy-durable` continues into the unattended run as soon as the session ends, and works through the tasks in order
+3. Check the result in `.pistack/tmp/runs/<id>/summary.txt`: the state of each task, why it stopped, the question it asked, and how to continue
+
+To stop it, press `Ctrl-C` in the terminal where it runs. The next launch of the same queue resumes from the task that was stopped.
+
+Main options (see `ichy-durable --help` for all of them):
+
+- `--on-question stop|park`: what to do when a task stops for a question or a similar reason. The default, `stop`, ends the whole run. `park` moves the changes of that task into `git stash` and goes on with the next task; if any task is left over, the run ends with exit 8. The next launch of the same queue puts the changes back
+- `--payg-after HH:MM`: wait on the subscription limits only until that time, then use pay-as-you-go models as well. The time must be before `--deadline`. It cannot be combined with `--mode payg`
+- `--no-progress`: do not show progress in the terminal
+
+Even with `park`, the whole run stops when the changes cannot be stashed safely (for example, there were changes before the task started, the task made a commit, or the branch changed). On macOS, `park` is not possible once `pi` has run for the task. If the next launch stops because an interrupted task left changes, finish that task with `ichy-mode` in an interactive session first.
 
 ## License
 

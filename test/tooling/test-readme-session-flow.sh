@@ -60,8 +60,8 @@ expected_h='## 由来
 ## セットアップ
 ## pistack スキルの表示
 ## スキル一覧
-## 夜間実行（ichy-durable）
 ## セッションの流れ
+## コマンド
 ## ライセンス'
 got_h="$(grep '^## ' "$readme")"
 [[ "$got_h" == "$expected_h" ]] || fail "section headings differ"
