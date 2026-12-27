@@ -309,6 +309,14 @@ cleanup_dispatch() {
   fi
 }
 
+# INT/TERM during the EXIT trap, before cleanup ignores them, must not skip
+# the rest of the cleanup. The handler finishes the cleanup itself.
+finish_signaled() {
+  cleanup_dispatch
+  trap - EXIT
+  exit 143
+}
+
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ichy-mode.XXXXXX")"
 trap cleanup_dispatch EXIT
 
@@ -493,7 +501,7 @@ write_title_state() { # <label>; never fails the dispatch
     printf 'dispatch: warning: cannot write title state %s (continuing without it)\n' "$dest" >&2
   fi
   # Replace the trap instead of resetting it: a signal that arrives here is kept.
-  trap 'exit 143' INT TERM
+  trap finish_signaled INT TERM
   if [[ "$signaled" -eq 1 ]]; then
     exit 143
   fi
@@ -601,7 +609,7 @@ on_signal() {
     wait "$watcher" 2>/dev/null || true
   fi
   terminate_child TERM
-  exit 143
+  finish_signaled
 }
 trap on_signal INT TERM
 

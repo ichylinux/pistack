@@ -879,6 +879,49 @@ run_fake_rm second-term "$tmpd/rm-bin:$tmpd/mv-bin"
 [[ -e "$tmpd/rm-mv-done-second-term" ]] || fail "the fake mv (second-term) did not run"
 assert_status 143 "$ec" "a second SIGTERM during the cleanup keeps status 143"
 
+# --- 後始末の開始直後に SIGTERM を受けても残さない ---
+# 写しの cleanup_dispatch の先頭で、1回だけ自分へ TERM を送る。関数名が変わって
+# 差し込めなければ失敗にする。合否は待ち時間に依らない。
+cleanup_tree="$tmpd/cleanup-start-tree"
+mkdir -p "$cleanup_tree/skills/ichy-execute" "$cleanup_tree/skills/ichy-mode/scripts" \
+  "$cleanup_tree/work"
+printf '# skill\n' >"$cleanup_tree/skills/ichy-execute/SKILL.md"
+cleanup_copy="$cleanup_tree/skills/ichy-mode/scripts/dispatch.sh"
+cleanup_sent="$tmpd/cleanup-start-sent"
+if ! awk -v sent="$cleanup_sent" '
+  { print }
+  $0 == "cleanup_dispatch() {" && !injected {
+    print "  if [[ ! -e \"" sent "\" ]]; then"
+    print "    : >\"" sent "\""
+    print "    kill -TERM $$"
+    print "  fi"
+    injected=1
+  }
+  END { if (!injected) exit 1 }
+' "$D" >"$cleanup_copy"; then
+  fail "could not inject SIGTERM at the start of cleanup_dispatch"
+fi
+grep -q 'kill -TERM \$\$' "$cleanup_copy" ||
+  fail "the cleanup SIGTERM injection is missing"
+st_cleanup_start="$tmpd/st-cleanup-start"
+cleanup_start_tmp="$tmpd/cleanup-start-tmp"
+mkdir -p "$cleanup_start_tmp"
+set +e
+env -u ICHY_MODE_SUBAGENT -u ICHY_DISPATCH_SNAPSHOT -u ICHY_DISPATCH_SCRIPT_DIR \
+  -u ICHY_DISPATCH_SNAPSHOT_PATH \
+  TMPDIR="$cleanup_start_tmp" ICHY_MODE_TITLE_STATE="$st_cleanup_start" \
+  bash "$cleanup_copy" execute --task t --cwd "$cleanup_tree/work" \
+  >"$tmpd/o-cleanup-start" 2>"$tmpd/e-cleanup-start"
+ec=$?
+set -e
+[[ -e "$cleanup_sent" ]] || fail "cleanup_dispatch did not send SIGTERM at its start"
+assert_contains "$(cat "$tmpd/o-cleanup-start")" "child summary line" \
+  "the child ran before the cleanup-start SIGTERM"
+[[ ! -e "$st_cleanup_start" ]] ||
+  fail "SIGTERM at the start of the cleanup left the state file"
+[[ -z "$(ls -A "$cleanup_start_tmp")" ]] ||
+  fail "SIGTERM at the start of the cleanup left temp files: $(ls -A "$cleanup_start_tmp")"
+
 # --- 書けない状態パスでもサブエージェントは起動し、警告とモデル行を出す ---------
 set +e
 ICHY_MODE_TITLE_STATE="$tmpd/no-such-dir/state" \
