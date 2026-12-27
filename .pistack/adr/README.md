@@ -32,6 +32,8 @@
 | ADR の運用 | [ADR-028](adr.md#adr-028-申し送りの扱いがすべて決まるまで、削除スクリプトが-retro-を残す) | 申し送りの扱いがすべて決まるまで、削除スクリプトが RETRO を残す | accepted | adr.md |
 | ADR の運用 | [ADR-029](adr.md#adr-029-pr-では、retro-を消す前にタスクメモだけをコミットしてプッシュする) | `pr` では、RETRO を消す前にタスクメモだけをコミットしてプッシュする | accepted | adr.md |
 | ADR の運用 | [ADR-030](adr.md#adr-030-用語を改称しても-adr-の---source-行は変えない) | 用語を改称しても ADR の - source: 行は変えない | accepted | adr.md |
+| ADR の運用 | [ADR-031](adr.md#adr-031-ichy-adr-は-commit-mode-によらず、自身の変更だけを最後に1コミットにする) | `ichy-adr` は commit-mode によらず、自身の変更だけを最後に1コミットにする | accepted | adr.md |
+| ADR の運用 | [ADR-032](adr.md#adr-032-ichy-adr-のコミットには翻訳状態ファイルと前の実行の未コミットのメモを含め、git-が受け付けないパスを除く) | `ichy-adr` のコミットには翻訳状態ファイルと前の実行の未コミットのメモを含め、git が受け付けないパスを除く | accepted | adr.md |
 | arena | [ADR-001](arena.md#adr-001-統合役（graft）は主作業ツリーで動かし、候補の-worktree-とブランチは常に消す) | 統合役（graft）は主作業ツリーで動かし、候補の worktree とブランチは常に消す | accepted | arena.md |
 | arena | [ADR-002](arena.md#adr-002-arena-の-judge-は親と別ベンダーに限り、満たせないホスト（claude-code）では-arena-を起動しない) | arena の judge は親と別ベンダーに限り、満たせないホスト（Claude Code）では arena を起動しない | accepted | arena.md |
 | arena | [ADR-003](arena.md#adr-003-frame（ルーブリック作成）を候補の実装より前に置く) | Frame（ルーブリック作成）を候補の実装より前に置く | accepted | arena.md |
@@ -54,6 +56,8 @@
 | 夜間の無人実行（ichy-durable） | [ADR-013](autonomous.md#adr-013-状態行は題名だけを表示幅で切り、端末幅に収める) | 状態行は題名だけを表示幅で切り、端末幅に収める | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-014](autonomous.md#adr-014-総経過時間は進捗の各行・終了行・summarytxt-の-elapsed-行に出す) | 総経過時間は進捗の各行・終了行・summary.txt の elapsed: 行に出す | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-015](autonomous.md#adr-015-ichy-autonomous-で選び直したときは、そのタスクだけを対象から外す) | ichy-autonomous で選び直したときは、そのタスクだけを対象から外す | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-016](autonomous.md#adr-016-子の工程とモデルは、試行ごとのタイトル状態ファイルと-pdm-のスナップショットから読む) | 子の工程とモデルは、試行ごとのタイトル状態ファイルと PdM のスナップショットから読む | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-017](autonomous.md#adr-017-spec-工程は、dispatchsh-がタイトル状態ファイルの4行目に書く-role-で区別する) | `spec` 工程は、`dispatch.sh` がタイトル状態ファイルの4行目に書く role で区別する | accepted | autonomous.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
@@ -75,6 +79,7 @@
 | セッション削除 | [ADR-020](cleanup.md#adr-020-done-でない-ask-を持つ-slug-は残し、spec-も-review-も無い取りやめた-ask-だけは-retro-なしで消す) | `done` でない ASK を持つ slug は残し、SPEC も REVIEW も無い取りやめた ASK だけは RETRO なしで消す | accepted | cleanup.md |
 | セッション削除 | [ADR-021](cleanup.md#adr-021-削除判定に-git-追跡を使わない。ただし取りやめた-ask-は-head-と一致するときだけ消す) | 削除判定に git 追跡を使わない。ただし取りやめた ASK は HEAD と一致するときだけ消す | accepted | cleanup.md |
 | セッション削除 | [ADR-022](cleanup.md#adr-022-依頼なしの一覧の-解決済みを掃除して-は、cleanup-のドライランの出力で出すかどうかを決める) | 依頼なしの一覧の `解決済みを掃除して` は、cleanup のドライランの出力で出すかどうかを決める | accepted | cleanup.md |
+| セッション削除 | [ADR-023](cleanup.md#adr-023-最新の-spec-が-ready-のセッションは、cleanup-が丸ごと残す) | 最新の SPEC が `ready` のセッションは、cleanup が丸ごと残す | accepted | cleanup.md |
 | README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-flowchart-lr-のサブエージェント遷移を1枚にする) | セッションの流れは flowchart LR のサブエージェント遷移を1枚にする | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
@@ -162,7 +167,7 @@
 | セッション進行と retro / cleanup | [ADR-041](ichy-mode.md#adr-041-コミットモードに-resolved-を足し、残0件のセッション完了でコミットする) | コミットモードに `resolved` を足し、残0件のセッション完了でコミットする | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-042](ichy-mode.md#adr-042-残0件のセッション完了のコミットは-pdm-自身が1回だけ行う) | 残0件のセッション完了のコミットは PdM 自身が1回だけ行う | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-043](ichy-mode.md#adr-043-完了コミットの対象は、セッションが引用する-in-と-retro-と-adr-に限り、実装が無いときはコミットしない) | 完了コミットの対象は、セッションが引用する `in` と RETRO と ADR に限り、実装が無いときはコミットしない | superseded | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-044](ichy-mode.md#adr-044-完了コミットの対象に、別セッションへ引き継ぐ-ask（タスクメモと残りのフェーズ）を加える) | 完了コミットの対象に、別セッションへ引き継ぐ ASK（タスクメモと残りのフェーズ）を加える | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-044](ichy-mode.md#adr-044-完了コミットの対象に、別セッションへ引き継ぐ-ask（タスクメモと残りのフェーズ）を加える) | 完了コミットの対象に、別セッションへ引き継ぐ ASK（タスクメモと残りのフェーズ）を加える | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-045](ichy-mode.md#adr-045-席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする) | 席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-046](ichy-mode.md#adr-046-決定的に決まる判断は、文章ではなくスクリプトの機械可読な出力を正本にする) | 決定的に決まる判断は、文章ではなくスクリプトの機械可読な出力を正本にする | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-047](ichy-mode.md#adr-047-依頼なし一覧の行と番号は-request-menush-だけが持ち、回答は提示した時点の一覧で解決する) | 依頼なし一覧の行と番号は `request-menu.sh` だけが持ち、回答は提示した時点の一覧で解決する | accepted | ichy-mode.md |
@@ -186,6 +191,9 @@
 | セッション進行と retro / cleanup | [ADR-065](ichy-mode.md#adr-065-review-を書き終えたかは-written-で表し、印の無いものは従来の条件で判定する) | REVIEW を書き終えたかは `written` で表し、印の無いものは従来の条件で判定する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-066](ichy-mode.md#adr-066-written-yes-は-finish-reviewsh-だけが書く) | `written: yes` は `finish-review.sh` だけが書く | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-067](ichy-mode.md#adr-067-席を外せる一言は、開始の合図を実行してから、そのセッションで最初に自律走行に入る直前に1回出す) | 席を外せる一言は、開始の合図を実行してから、そのセッションで最初に自律走行に入る直前に1回出す | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-068](ichy-mode.md#adr-068-完了コミットの対象から-ichy-adr-の成果物を外し、残りのフェーズの-ask-は含める) | 完了コミットの対象から `ichy-adr` の成果物を外し、残りのフェーズの ASK は含める | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-069](ichy-mode.md#adr-069-フェーズの-ask-が無いセッションでも、最新の-spec-が-ready-なら蒸留と掃除に進まない) | フェーズの ASK が無いセッションでも、最新の SPEC が `ready` なら蒸留と掃除に進まない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-070](ichy-mode.md#adr-070-残った-ready-の-spec-には、題名を指定した-実装して-から戻る) | 残った `ready` の SPEC には、題名を指定した `実装して` から戻る | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -333,6 +341,7 @@
 | pistack タイトル拡張 | [ADR-058](title.md#adr-058-記録の鍵は端末デバイスとホストのプロセスにし、session-id-と-devtty-を使わない) | 記録の鍵は端末デバイスとホストのプロセスにし、session id と /dev/tty を使わない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-059](title.md#adr-059-サブエージェントの役割は、汎用の種別ではプロンプト先頭の-skillmd-の行から読んで-overlay-に出す) | サブエージェントの役割は、汎用の種別ではプロンプト先頭の SKILL.md の行から読んで overlay に出す | accepted | title.md |
 | pistack タイトル拡張 | [ADR-060](title.md#adr-060-自律走行-▶-は、最初のサブエージェントの起動か、席を外せる一言、pdm-が自分でやるステップ、adr-のまとめの前の開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、席を外せる一言、PdM が自分でやるステップ、ADR のまとめの前の開始の合図から始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-061](title.md#adr-061-祖先の端末は-o_nonblock-で開いて-fstat-で検査し、通った-fd-にだけ書く) | 祖先の端末は `O_NONBLOCK` で開いて fstat で検査し、通った fd にだけ書く | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
@@ -359,3 +368,5 @@
 | 検証と文書契約 | [ADR-031](verify.md#adr-031-検査の失敗確認は、実データの写しではなくテスト内で作る固定の-adr-で行う) | 検査の失敗確認は、実データの写しではなくテスト内で作る固定の ADR で行う | accepted | verify.md |
 | 検証と文書契約 | [ADR-032](verify.md#adr-032-採番ロックのまれな失敗は、追加修正もテストの再試行も入れず、既存の回帰テストで検出する) | 採番ロックのまれな失敗は、追加修正もテストの再試行も入れず、既存の回帰テストで検出する | accepted | verify.md |
 | 検証と文書契約 | [ADR-033](verify.md#adr-033-改称するのは当該の段を指す表示だけにする) | 改称するのは当該の段を指す表示だけにする | accepted | verify.md |
+| 検証と文書契約 | [ADR-034](verify.md#adr-034-サブエージェントの呼び方は「サブエージェント」に統一し、規則を-ichy-mode-に置いてテストで検査する) | サブエージェントの呼び方は「サブエージェント」に統一し、規則を ichy-mode に置いてテストで検査する | accepted | verify.md |
+| 検証と文書契約 | [ADR-035](verify.md#adr-035-タイトル-hook-の実物を起動するテストは-pistack_title_tty-で書き込み先を渡し、hook-の側では打ち消さない) | タイトル hook の実物を起動するテストは `PISTACK_TITLE_TTY` で書き込み先を渡し、hook の側では打ち消さない | accepted | verify.md |

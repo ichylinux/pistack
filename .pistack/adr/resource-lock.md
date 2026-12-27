@@ -29,11 +29,11 @@ slug: "resource-lock"
 
 - id: ADR-003
 - status: accepted
-- source: フェーズ1-sqlite-でロックと実績を管理する-テストリソースのロック D-003
+- source: フェーズ1-sqlite-でロックと実績を管理する-テストリソースのロック D-003 sqlite-ロックの-wal-とロック待ちの設定を確認する D-001
 - 背景: 名前ごとのロックと全体ロックを SQLite で表し、失効は pid の生死で決める。
 - 決定: BEGIN IMMEDIATE は取得の判定・失効行の削除・挿入の間だけ張る。失効判定は bash で行い、削除は token と heartbeat_at の一致を条件にする。WAL は使わない。
 - 理由: トランザクションを張ったままテストすると DB 全体が1つのロックになる。pid の生死は SQL から見られない。短いトランザクションだけなので WAL の利点は無く、付随ファイルが増える。
-- 影響: 判定後に取り直された行や更新された行を消さない。
+- 影響: 判定後に取り直された行や更新された行を消さない。 WAL を使わないことは実装後に確認し、ユーザが確定した。`test/ichy-mode/test-resource-lock.sh` が `journal_mode` が `delete` であることと `-wal` / `-shm` が無いことを固定する。フェーズ2の統計用 DB には及ばない。
 
 ## ADR-004 linked worktree は主作業ツリーの DB を共有する
 

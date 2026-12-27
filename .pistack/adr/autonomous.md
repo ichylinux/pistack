@@ -155,3 +155,23 @@ slug: "autonomous"
 - 理由: 出し直した一覧の答えを依頼全体とみなすと、確定済みのタスクが queue から漏れて無人実行されない。外したタスクを残すと、`in-progress` の ASK を理由に `run-queue.sh create` が exit 1 になり、queue 全体が作れない。
 - 影響: `skills/ichy-autonomous/SKILL.md` と `test/ichy-autonomous/test-skill-doc.sh`（記述の確認と、記述を消すと落ちる否定検査）を変えた。
 
+## ADR-016 子の工程とモデルは、試行ごとのタイトル状態ファイルと PdM のスナップショットから読む
+
+- id: ADR-016
+- status: accepted
+- source: ichy-durable-の進捗に工程とモデルを表示する D-001
+- 背景: `ichy-durable` は、今どの工程をどのモデルで処理しているかを表示・記録する。`dispatch.sh` の stderr の `dispatch: model ...` 行は、pi の bash ツールの出力なので pi の stderr に出ない。
+- 決定: 各試行の pi に `ICHY_MODE_TITLE_STATE` と `ICHY_MODE_PDM_BASELINE_FILE` を `<実行ディレクトリ>/stages/<attempt>/` 配下のパスで渡し、そのファイルを読む。`dispatch.sh` の stderr は解析しない。
+- 理由: stderr は `ichy-durable` から読めない。状態ファイルのパスは環境として子の bash へ引き継がれるので、試行ごとに既知のパスを渡せば PdM のセッション ID を知らなくても読める。
+- 影響: 呼び出し元の値は使わず、試行用のパスに差し替わる。`--async` の子が使う `title-<run id>` も読み、期限切れ・symlink・ディレクトリは無視する。
+
+## ADR-017 `spec` 工程は、`dispatch.sh` がタイトル状態ファイルの4行目に書く role で区別する
+
+- id: ADR-017
+- status: accepted
+- source: ichy-durable-の進捗に工程とモデルを表示する D-003
+- 背景: `dispatch.sh spec` は skill を `ichy-execute` として書くので、skill だけでは仕様と実装がどちらも `execute` になる。ユーザが確定した工程名には `spec` がある。
+- 決定: `dispatch.sh` が状態ファイルの4行目に role を書き、`ichy-durable` は role が `spec` なら工程を `spec` にする。
+- 理由: 残課題として記録するだけでは確定した回答と食い違い、ユーザの合意も無い。既存の読み手は1〜3行目だけを読むので、4行目の追加は壊さない。
+- 影響: 状態ファイルは4行になった。
+
