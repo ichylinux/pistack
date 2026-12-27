@@ -100,6 +100,49 @@ fi
 [[ "$(queue_first_status "$proj1/.pistack/tmp/runs/$qid1/queue")" == "pending" ]] ||
   fail "queue row did not return to pending after SIGTERM: $(cat "$proj1/.pistack/tmp/runs/$qid1/queue")"
 
+# --- 1a. 実行中の Ctrl-C（プロセスグループ全体への INT）は trap が処理し、待ちの子は INT を受けない ---
+proj1a="$tmpd/proj-exec-int"
+IFS=$'\t' read -r qid1a _ask1a <<<"$(make_ready_project "$proj1a" "実行中INTテスト")"
+rm -f "$pi_started" "$pi_exited"
+set -m
+(
+  cd "$proj1a"
+  exec env ICHY_PI="$fake_pi1" "$DURABLE" --mode payg --queue "$qid1a" >"$tmpd/r1a.out" 2>"$tmpd/r1a.err"
+) &
+runner1a=$!
+set +m
+BG_PIDS+=("$runner1a")
+i=0
+while [[ ! -s "$pi_started" ]]; do
+  i=$((i + 1))
+  (( i < 1000 )) || fail "fake pi did not start in exec-INT test: $(cat "$tmpd/r1a.err")"
+  /bin/sleep 0.02
+done
+BG_PIDS+=("$(cat "$pi_started")")
+# 待ちに入ってから送る
+/bin/sleep 0.5
+kill -s INT -- "-$runner1a"
+i=0
+while kill -0 "$runner1a" 2>/dev/null; do
+  i=$((i + 1))
+  if (( i >= 1000 )); then
+    kill -s KILL -- "-$runner1a" 2>/dev/null || true
+    fail "the runner did not stop on INT during pi execution: $(cat "$tmpd/r1a.err")"
+  fi
+  /bin/sleep 0.02
+done
+set +e
+wait "$runner1a"
+ec1a=$?
+set -e
+[[ "$ec1a" -eq 130 ]] || fail "expected exit 130 on INT during pi execution, got $ec1a (err: $(cat "$tmpd/r1a.err"))"
+if grep -qE 'KeyboardInterrupt|Traceback' "$tmpd/r1a.err"; then
+  fail "the wait between polls got the INT: $(cat "$tmpd/r1a.err")"
+fi
+[[ ! -e "$proj1a/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "runner lock remained after INT"
+[[ "$(queue_first_status "$proj1a/.pistack/tmp/runs/$qid1a/queue")" == "pending" ]] ||
+  fail "queue row did not return to pending after INT: $(cat "$proj1a/.pistack/tmp/runs/$qid1a/queue")"
+
 # --- 1b. 最初の TERM が効かなくても、送り直しで 10 秒未満に終わる ---
 start_term_run() { # <dir> <title> <偽 pi> <偽 pi が pid を書くファイル> [<env の追加>...] ; run_pid / run_queue に入れる
   local dir="$1" title="$2" pi="$3" ready="$4" qid _ask j=0
