@@ -79,7 +79,8 @@
 | セッション削除 | [ADR-020](cleanup.md#adr-020-done-でない-ask-を持つ-slug-は残し、spec-も-review-も無い取りやめた-ask-だけは-retro-なしで消す) | `done` でない ASK を持つ slug は残し、SPEC も REVIEW も無い取りやめた ASK だけは RETRO なしで消す | accepted | cleanup.md |
 | セッション削除 | [ADR-021](cleanup.md#adr-021-削除判定に-git-追跡を使わない。ただし取りやめた-ask-は-head-と一致するときだけ消す) | 削除判定に git 追跡を使わない。ただし取りやめた ASK は HEAD と一致するときだけ消す | accepted | cleanup.md |
 | セッション削除 | [ADR-022](cleanup.md#adr-022-依頼なしの一覧の-解決済みを掃除して-は、cleanup-のドライランの出力で出すかどうかを決める) | 依頼なしの一覧の `解決済みを掃除して` は、cleanup のドライランの出力で出すかどうかを決める | accepted | cleanup.md |
-| セッション削除 | [ADR-023](cleanup.md#adr-023-最新の-spec-が-ready-のセッションは、cleanup-が丸ごと残す) | 最新の SPEC が `ready` のセッションは、cleanup が丸ごと残す | accepted | cleanup.md |
+| セッション削除 | [ADR-023](cleanup.md#adr-023-最新の-spec-が-ready-のセッションは、cleanup-が丸ごと残す) | 最新の SPEC が `ready` のセッションは、cleanup が丸ごと残す | superseded | cleanup.md |
+| セッション削除 | [ADR-024](cleanup.md#adr-024-最新の-spec-が-ready-か-implementing-のセッションは-cleanup-が丸ごと残す) | 最新の SPEC が `ready` か `implementing` のセッションは cleanup が丸ごと残す | accepted | cleanup.md |
 | README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-flowchart-lr-のサブエージェント遷移を1枚にする) | セッションの流れは flowchart LR のサブエージェント遷移を1枚にする | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
@@ -193,9 +194,10 @@
 | セッション進行と retro / cleanup | [ADR-066](ichy-mode.md#adr-066-written-yes-は-finish-reviewsh-だけが書く) | `written: yes` は `finish-review.sh` だけが書く | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-067](ichy-mode.md#adr-067-席を外せる一言は、開始の合図を実行してから、そのセッションで最初に自律走行に入る直前に1回出す) | 席を外せる一言は、開始の合図を実行してから、そのセッションで最初に自律走行に入る直前に1回出す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-068](ichy-mode.md#adr-068-完了コミットの対象から-ichy-adr-の成果物を外し、残りのフェーズの-ask-は含める) | 完了コミットの対象から `ichy-adr` の成果物を外し、残りのフェーズの ASK は含める | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-069](ichy-mode.md#adr-069-フェーズの-ask-が無いセッションでも、最新の-spec-が-ready-なら蒸留と掃除に進まない) | フェーズの ASK が無いセッションでも、最新の SPEC が `ready` なら蒸留と掃除に進まない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-070](ichy-mode.md#adr-070-残った-ready-の-spec-には、題名を指定した-実装して-から戻る) | 残った `ready` の SPEC には、題名を指定した `実装して` から戻る | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-069](ichy-mode.md#adr-069-フェーズの-ask-が無いセッションでも、最新の-spec-が-ready-なら蒸留と掃除に進まない) | フェーズの ASK が無いセッションでも、最新の SPEC が `ready` なら蒸留と掃除に進まない | superseded | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-070](ichy-mode.md#adr-070-残った-ready-の-spec-には、題名を指定した-実装して-から戻る) | 残った `ready` の SPEC には、題名を指定した `実装して` から戻る | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-071](ichy-mode.md#adr-071-fix-由来の回帰の再-fix-は強いモデルを必須にせず、直せる見込みがあれば1回試す) | fix 由来の回帰の再 fix は強いモデルを必須にせず、直せる見込みがあれば1回試す | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-072](ichy-mode.md#adr-072-解決済みの-implementing-の-spec-は、題名指定の実装してから実装のみで続け、蒸留と掃除に進まない) | 解決済みの `implementing` の SPEC は、題名指定の実装してから実装のみで続け、蒸留と掃除に進まない | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |

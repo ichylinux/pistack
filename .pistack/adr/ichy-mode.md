@@ -704,7 +704,8 @@ slug: "ichy-mode"
 ## ADR-069 フェーズの ASK が無いセッションでも、最新の SPEC が `ready` なら蒸留と掃除に進まない
 
 - id: ADR-069
-- status: accepted
+- status: superseded
+- superseded-by: ADR-072
 - source: 未実装の-ready-の-spec-が振り返りと-cleanup-で消えないよう D-003
 - 背景: ichy-mode はセッションを名指しして `retro` を起動し、名指しの蒸留は対象の一覧を通らない。ADR-052 の規則は、フェーズの ASK を持つセッションだけを対象にしていた。
 - 決定: フェーズの ASK が無いセッションでも、最新の SPEC が `ready` なら「仕様のレビューの続き」の規則を使い、`retro` と `cleanup` に進まない。ichy-retrospective も、名指しと ASK の `status` を問わず対象外とする。
@@ -714,7 +715,8 @@ slug: "ichy-mode"
 ## ADR-070 残った `ready` の SPEC には、題名を指定した `実装して` から戻る
 
 - id: ADR-070
-- status: accepted
+- status: superseded
+- superseded-by: ADR-072
 - source: 未実装の-ready-の-spec-が振り返りと-cleanup-で消えないよう D-004
 - 背景: 仕様のレビューが解決した `ready` のセッションは未完了の一覧に出ず、題名を指定した `実装して` は新しい作業として扱われた。SPEC を残すだけでは実装に戻れなかった。
 - 決定: `実装して` とセッション完了の依頼では、題名の slug から最新の SPEC を引く。`ready` で、未完了の一覧にその slug が無ければ、その SPEC を渡して `実装のみ` で `execute` を起動する。規則の正本は ichy-mode の「仕様の委譲」に置く。
@@ -730,4 +732,14 @@ slug: "ichy-mode"
 - 決定: 回帰の再 fix は、一覧に直前の fix より強いモデルが無くても、直せる見込みがあると PdM が判断すれば行う（同じモデルでもよい）。強いモデルは、使った方が解決できると判断するときだけ使ってよい。仕様の矛盾や人の判断が要る回帰、環境が原因の回帰は見込みが無いとして止まる。1ループにつき1回、起動前の記録、arena より先に行う順序、再レビューの後は変えない。
 - 理由: ユーザの依頼は、強いモデルの方が解決できると判断するなら使ってよいという許可であり、強いモデルの使用を必須にするものではない。強いモデルの有無で再 fix を止めると、同じモデルで直せる回帰でもフローが止まる。
 - 影響: 「回帰の再 fix」の条件から強いモデルの有無を外した。再 fix しなかった理由は「見込みが無い」だけになる。モデルの選び方は新しい effort の ADR が定める。
+
+## ADR-072 解決済みの `implementing` の SPEC は、題名指定の実装してから実装のみで続け、蒸留と掃除に進まない
+
+- id: ADR-072
+- status: accepted
+- source: 実装の途中で落ちて-implementing-で残った-spec-を-clean D-003
+- 背景: implementing の SPEC が残ったセッションは未完了の一覧に出ず、題名指定の実装しては新しい作業として扱われた。また、フェーズの ASK が無いセッションで最新の SPEC が ready のときだけ蒸留と掃除を止めていたため、implementing は retro に進めた。
+- 決定: 題名指定の実装してとセッション完了の依頼は、解決済みの implementing の SPEC を `実装のみ` で execute に渡す。フェーズの ASK が無いセッションでも、最新の SPEC が ready または implementing なら蒸留と掃除に進まない。規則の正本は ichy-mode の「仕様の委譲」と「フェーズへの分割」に置く。
+- 理由: SPEC を残すだけでなく同じ SPEC の続きを実装できるようにし、実装が終わっていないセッションを蒸留と削除の対象にしないため。
+- 影響: ADR-069 と ADR-070 の ready の条件を implementing に広げる。ichy-retrospective は名指しと ASK の status を問わず implementing も対象外とする。PdM の挙動は LLM なので文書テストで文面を固定する。
 

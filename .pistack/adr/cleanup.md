@@ -223,10 +223,21 @@ slug: "cleanup"
 ## ADR-023 最新の SPEC が `ready` のセッションは、cleanup が丸ごと残す
 
 - id: ADR-023
-- status: accepted
+- status: superseded
+- superseded-by: ADR-024
 - source: 未実装の-ready-の-spec-が振り返りと-cleanup-で消えないよう D-001 未実装の-ready-の-spec-が振り返りと-cleanup-で消えないよう D-002
 - 背景: `仕様だけ先に` で止まり、仕様のレビューが解決したセッションは、実装前でも振り返りの対象になり、RETRO ができると cleanup で消えた。保護する規則は、フェーズの ASK を持つセッションにしか無かった。
 - 決定: REVIEW がすべて解決済みで、`superseded` でない最新の SPEC が `ready` なら、SPEC / REVIEW / ASK / ARENA をすべて `SPEC not implemented` の理由で残す。RETRO の有無、`--apply`、明示パス、履歴のフラグでは外れない。対象は `ready` だけとする。判定は `cleanup-reviews.sh` の1か所に置き、理由の順序は「未レビューの新しい SPEC」の次、`ASK not done` の前とする。
 - 理由: 実装の元になる仕様が、実装前に失われるため。`implemented` 以外をすべて残す案は、`draft` を削除する既存の契約を変え、確定した範囲を超える。振り返りの対象の一覧にも判定を書くと2か所に分かれ、`ASK not done` を先にすると未実装のセッションが対象に出る。
 - 影響: 解除するには、実装して `implemented` にするか、実装しないと決めた人が SPEC を `superseded` にする。`list-retro-targets.sh` は知らない理由の `KEEP` 行を読み飛ばすので、自動的に対象から外れる。既存の理由の文言、porcelain の列、終了コードは変わらない。
+
+## ADR-024 最新の SPEC が `ready` か `implementing` のセッションは cleanup が丸ごと残す
+
+- id: ADR-024
+- status: accepted
+- source: 実装の途中で落ちて-implementing-で残った-spec-を-clean D-001 実装の途中で落ちて-implementing-で残った-spec-を-clean D-002
+- 背景: 実装のみの実行が途中で落ちると SPEC が implementing で残る。仕様のレビューが解決済みなら振り返りの対象になり、RETRO ができると cleanup で消えた。従来の保護は ready だけだった。
+- 決定: REVIEW がすべて解決済みで、superseded でない最新の SPEC が ready または implementing なら、SPEC / REVIEW / ASK / ARENA を `SPEC not implemented (status=<status>; see <spec>)` で残す。RETRO の有無、--apply、--slug、明示パス、履歴フラグでは外れない。draft と blocked の解決済みセッションは従来どおり削除する。
+- 理由: 実装が終わっていない SPEC を残し、同じ SPEC の続きを実装できる状態を保つため。draft は実装を始めていない書きかけ、blocked は範囲外で、ADR-023 の draft 契約は変えない。
+- 影響: ADR-023 の ready だけの保護を削除を避ける側に広げる。判定は cleanup-reviews.sh の session_block 1か所で、振り返りの対象一覧は KEEP 行を読むので追従する。理由の順序、porcelain の列、終了コードは変えない。
 
