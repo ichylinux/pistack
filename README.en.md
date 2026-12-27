@@ -2,7 +2,7 @@
 
 # pistack
 
-ichy's skill stack for Pi / Cursor / Claude Code. The skill sources are managed in this repository. For Pi, they are used by symlinking them into `~/.agents/skills/`.
+ichy's skill stack for Pi / Cursor / Claude Code. The skill sources are managed in this repository.
 
 ## Origin
 

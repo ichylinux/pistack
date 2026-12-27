@@ -2,7 +2,7 @@
 
 # pistack
 
-ichy の Pi / Cursor / Claude Code 用スキルスタック。スキル本体はこのリポジトリで管理する。Pi では `~/.agents/skills/` へシンボリックリンクして使う。
+ichy の Pi / Cursor / Claude Code 用スキルスタック。スキル本体はこのリポジトリで管理する。
 
 ## 由来
 
