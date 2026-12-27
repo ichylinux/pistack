@@ -214,6 +214,25 @@ ec=$?
 set -e
 [[ "$ec" -eq 1 && "$out" == reprompt ]] || fail "a number without a row reprompts ($ec $out)"
 # choose 以外の自由記述は依頼
+# 複数の番号は、どの状態でも、範囲外の番号を含んでも multiple で exit 1。1件も選ばない
+for st in resume choose busy none; do
+  for ans in '1,2' '1, 2' ' 1,2,3 ' '1、2' '1，2' '1・2' '1と2' '1 2' '1. 2.' '1-3' '1〜3' '1,99' '1　3' '1、　3' '　1,3　'; do
+    for loc in C "${LC_ALL:-${LANG:-C}}"; do
+      set +e
+      out="$(LC_ALL="$loc" menu resolve "$st" 2 1 --answer "$ans")"
+      ec=$?
+      set -e
+      [[ "$ec" -eq 1 && "$out" == multiple ]] || fail "several numbers are an error ($st '$ans' $loc: $ec $out)"
+    done
+  done
+done
+# 番号1つと、数字を含む文は従来どおり
+out="$(menu resolve none 2 1 --answer '2.')"
+[[ "$out" == kind=ask$'\t'* ]] || fail "one number still selects its row ($out)"
+for ans in '1,2 の表示を直して' 'ポート 80, 443 を開ける'; do
+  out="$(menu resolve none 2 1 --answer "$ans")"
+  [[ "$out" == $'kind=free-text\tslug=\tpath=' ]] || fail "text with numbers is a request ('$ans' $out)"
+done
 out="$(menu resolve none 0 0 --answer "ログイン画面を直して")"
 [[ "$out" == $'kind=free-text\tslug=\tpath=' ]] || fail "free text is the request ($out)"
 out="$(menu resolve busy 0 1 --answer 1)"

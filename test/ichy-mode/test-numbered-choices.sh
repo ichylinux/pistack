@@ -64,6 +64,10 @@ has_text "$choices" '番号以外の答えは自由記述として受け' '選�
 has_text "$choices" '一覧に無い番号' '選択肢の提示'
 has_text "$choices" '推測で選ばない。' '選択肢の提示'
 has_text "$choices" '選択肢に既定を付けない。' '選択肢の提示'
+has_text "$choices" '依頼が無いときの一覧で選べるのは1件だけである。' '複数選択'
+has_text "$choices" 'は指示エラーとし、どれも始めない。' '複数選択'
+has_text "$choices" '複数のタスクは端末で `ichy-durable` を実行して進めることを伝え' '複数選択'
+has_text "$choices" 'PdM が番号を1つずつに分けて `resolve` に渡さない。' '複数選択'
 has_text "$choices" '選んだ選択肢の名前を記録する' '選択肢の提示'
 
 # 対象の場面（依頼が無いとき、choose、セッショントーク）を明示する

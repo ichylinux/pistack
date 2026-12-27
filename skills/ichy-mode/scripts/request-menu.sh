@@ -45,7 +45,10 @@
 # no match prints reprompt and exits 1.
 # In the other states, other text is the user's own request:
 # kind=free-text with an empty slug and path. A number with no row prints
-# reprompt and exits 1. Exit 2 on a usage error (including resolve without
+# reprompt and exits 1. In every state, two or more numbers (separated by a
+# comma, 、, ・, と, a space, or a range mark such as - or 〜) print multiple and
+# exit 1: ichy-mode handles one task per run, and several tasks are for
+# ichy-durable. Exit 2 on a usage error (including resolve without
 # --from, or a --from file that does not exist), 3 when a required input script
 # or a saved input file fails (list-retros.sh and cleanup-reviews.sh failures only omit their row) or
 # the --from file is not a saved list.
@@ -321,6 +324,15 @@ if [[ "$trimmed" =~ ^[0-9]+\.?$ ]]; then
     emit "$k" "$s" "$p"
   fi
   reprompt
+fi
+# 複数の番号。ロケールに依らず一致させるため、マルチバイトの区切りは文字クラスに入れない。
+sep='([[:space:]]*(,|，|、|・|と|-|~|〜|～)[[:space:]]*|[[:space:]]+)'
+# [[:space:]] が全角空白に一致するかはロケールで変わるので、先に半角へ置き換える。
+wide=$'\xe3\x80\x80'
+numbers="$(printf '%s' "${trimmed//$wide/ }" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+if [[ "$numbers" =~ ^[0-9]+\.?(${sep}[0-9]+\.?)+$ ]]; then
+  printf 'multiple\n'
+  exit 1
 fi
 if [[ "$trimmed" == "振り返り" ]]; then
   emit retro "" ""
