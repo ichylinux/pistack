@@ -180,7 +180,9 @@
 | セッション進行と retro / cleanup | [ADR-061](ichy-mode.md#adr-061-タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す) | タスクメモの質問に「別のタスクを選び直す」を足し、打ち切らずにタスク選択へ戻す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-062](ichy-mode.md#adr-062-完了コミットに自動で入れる-claim-の変更は削除だけにする) | 完了コミットに自動で入れる claim の変更は削除だけにする | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-063](ichy-mode.md#adr-063-完了報告のコミットの有無を独立した-コミット-の行にし、報告テンプレートを10行で固定する) | 完了報告のコミットの有無を独立した `コミット` の行にし、報告テンプレートを10行で固定する | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-064](ichy-mode.md#adr-064-書き終えていない-review-を未完了として扱い、再開は既存の規則に合流させる) | 書き終えていない REVIEW を未完了として扱い、再開は既存の規則に合流させる | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-064](ichy-mode.md#adr-064-書き終えていない-review-を未完了として扱い、再開は既存の規則に合流させる) | 書き終えていない REVIEW を未完了として扱い、再開は既存の規則に合流させる | superseded | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-065](ichy-mode.md#adr-065-review-を書き終えたかは-written-で表し、印の無いものは従来の条件で判定する) | REVIEW を書き終えたかは `written` で表し、印の無いものは従来の条件で判定する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-066](ichy-mode.md#adr-066-written-yes-は-finish-reviewsh-だけが書く) | `written: yes` は `finish-review.sh` だけが書く | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
