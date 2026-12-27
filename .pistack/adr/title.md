@@ -201,7 +201,8 @@ slug: "title"
 ## ADR-028 サブエージェント実行中は、そのスキル名とモデルを overlay で出す
 
 - id: ADR-028
-- status: accepted
+- status: superseded
+- superseded-by: ADR-059
 - source: claude-codeのターミナルタイトル D-004
 - 背景: pi は dispatch の状態ファイルでサブエージェントを出している。Claude Code / Cursor のサブエージェントは `Agent`（別名 `Task`）で起動される。
 - 決定: `Agent` の起動前に `subagent_type` が pistack スキルなら、同じ `tool_use_id` の終了後まで `<subagent_type> <model>`（model が無ければ `inherit`）を出す。並列なら最後に始まったもの、Stop とプロンプト送信で残りを消し、6時間を過ぎたものは無視する。サブエージェントの中の hook（入力に `agent_id`）はスキル名を変えない。
@@ -509,4 +510,14 @@ slug: "title"
 - 決定: 鍵は端末デバイスの dev と ino、持ち主の PID にする。hook の持ち主は祖先のシェルでない最初のプロセスにする。PID の再利用は起動時刻の違いで見分ける。
 - 理由: session id を鍵にすると /clear のあと終了時に自分の記録を見つけられない。/dev/tty の stat は端末ごとの値にならない。
 - 影響: 端末か持ち主を特定できない環境では従来の動作になる。pi と hook で TMPDIR が違うと互いの記録が見えない。
+
+## ADR-059 サブエージェントの役割は、汎用の種別ではプロンプト先頭の SKILL.md の行から読んで overlay に出す
+
+- id: ADR-059
+- status: accepted
+- source: cursor-でワーカーを候補に出さない D-003
+- 背景: サブエージェントを組み込みの汎用の種別で起動するようにしたので、`subagent_type` の値では役割が分からない。
+- 決定: 汎用の種別（省略を含む）で、プロンプトの先頭が `Read <パス> before anything else.` であり、パスがこのリポジトリの `skills/<name>/SKILL.md` を指すときだけ、その役割を出す。先頭の行の形は固定する。表示の書式（`<スキル名> <model>`、model が無ければ `inherit`）、並列なら最後に始まったものを出すこと、6時間で無視することは ADR-028 から引き継ぐ。
+- 理由: 汎用の種別をすべて役割とみなすと、無関係なサブエージェントを誤認する。
+- 影響: `agent_id` を記録する前に無関係な汎用サブエージェントが終わると、役割の表示が早く消えることがある（種別では区別できない既知の制約）。
 

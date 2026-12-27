@@ -90,12 +90,14 @@
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-008](dispatch.md#adr-008-v1-の利用上限検出と代替列は-pi-だけ) | v1 の利用上限検出と代替列は pi だけ | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-010](dispatch.md#adr-010-非同期のサブエージェント起動は-arena-専用にせず-dispatchsh-の---async-として持つ) | 非同期のサブエージェント起動は arena 専用にせず dispatch.sh の `--async` として持つ | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-011](dispatch.md#adr-011-サブスクのレート上限は-failed-provider-が-subscription-のときだけ終端) | サブスクのレート上限は failed provider が subscription のときだけ終端 | accepted | dispatch.md |
-| サブエージェントの起動と利用上限時の代替モデル | [ADR-012](dispatch.md#adr-012-agentsmd-は内部ワーカーとし、skillmd-は親が渡すリポジトリ内の絶対パスだけを読む) | agents/*.md は内部ワーカーとし、SKILL.md は親が渡すリポジトリ内の絶対パスだけを読む | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-012](dispatch.md#adr-012-agentsmd-は内部ワーカーとし、skillmd-は親が渡すリポジトリ内の絶対パスだけを読む) | agents/*.md は内部ワーカーとし、SKILL.md は親が渡すリポジトリ内の絶対パスだけを読む | superseded | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-013](dispatch.md#adr-013-利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する) | 利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-014](dispatch.md#adr-014-利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す) | 利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-015](dispatch.md#adr-015-接続の中断と一時的なレート制限を-exit-6-で返し、他のプロバイダで続行する) | 接続の中断と一時的なレート制限を exit 6 で返し、他のプロバイダで続行する | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-016](dispatch.md#adr-016-中断後の選出は、失敗したプロバイダを外し、価格を比べない) | 中断後の選出は、失敗したプロバイダを外し、価格を比べない | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-017](dispatch.md#adr-017-途中の変更は取り消さず、次のサブエージェントが続きから進める) | 途中の変更は取り消さず、次のサブエージェントが続きから進める | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-018](dispatch.md#adr-018-サブエージェント定義は配布せず、組み込みの汎用の種別に-skillmd-の絶対パスを読ませて起動する) | サブエージェント定義は配布せず、組み込みの汎用の種別に SKILL.md の絶対パスを読ませて起動する | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-019](dispatch.md#adr-019-claude-code-のネスト禁止は、タスク文の指示だけで担保する) | Claude Code のネスト禁止は、タスク文の指示だけで担保する | accepted | dispatch.md |
 | サブエージェント起動時のエフォート | [ADR-001](effort.md#adr-001-保存されたエフォートはサブエージェント起動の既定であり、固定ではない) | 保存されたエフォートはサブエージェント起動の既定であり、固定ではない | superseded | effort.md |
 | サブエージェント起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
@@ -277,6 +279,7 @@
 | スキルの追加 | [ADR-007](skill-add.md#adr-007-利用者向け-readme-のセットアップ節に開発者向けの手順を置かない) | 利用者向け README のセットアップ節に開発者向けの手順を置かない | accepted | skill-add.md |
 | スキルの追加 | [ADR-008](skill-add.md#adr-008-直接の入口は-ichy-mode、ichy-setup、ichy-autonomous-の3つにし、入口だけをリンクする) | 直接の入口は ichy-mode、ichy-setup、ichy-autonomous の3つにし、入口だけをリンクする | superseded | skill-add.md |
 | スキルの追加 | [ADR-009](skill-add.md#adr-009-配布する入口スキルを-ichy-mode-と-ichy-setup-の2つにし、ichy-autonomous-は-ichy-durable-が---skill-で読み込む内部スキルにする) | 配布する入口スキルを ichy-mode と ichy-setup の2つにし、ichy-autonomous は ichy-durable が --skill で読み込む内部スキルにする | accepted | skill-add.md |
+| スキルの追加 | [ADR-010](skill-add.md#adr-010-旧サブエージェント定義のリンクは自リポジトリを指すものだけ外し、ほかは残しても失敗にしない) | 旧サブエージェント定義のリンクは自リポジトリを指すものだけ外し、ほかは残しても失敗にしない | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-サブエージェントのタイトル値は状態ファイル経由にし、サブエージェントの実行中だけ表示する) | サブエージェントのタイトル値は状態ファイル経由にし、サブエージェントの実行中だけ表示する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |
@@ -296,7 +299,7 @@
 | pistack タイトル拡張 | [ADR-025](title.md#adr-025-ui-があり-stdout-が-tty-のときだけシーケンスを書く) | UI があり stdout が TTY のときだけシーケンスを書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-026](title.md#adr-026-claude-code--cursor-のタイトルは-hooks-から-devtty-へ-osc-0-で書く) | Claude Code / Cursor のタイトルは hooks から /dev/tty へ OSC 0 で書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-027](title.md#adr-027-接頭辞はホストを問わず-cc、形式は-pi-と同じ) | 接頭辞はホストを問わず `CC`、形式は pi と同じ | superseded | title.md |
-| pistack タイトル拡張 | [ADR-028](title.md#adr-028-サブエージェント実行中は、そのスキル名とモデルを-overlay-で出す) | サブエージェント実行中は、そのスキル名とモデルを overlay で出す | accepted | title.md |
+| pistack タイトル拡張 | [ADR-028](title.md#adr-028-サブエージェント実行中は、そのスキル名とモデルを-overlay-で出す) | サブエージェント実行中は、そのスキル名とモデルを overlay で出す | superseded | title.md |
 | pistack タイトル拡張 | [ADR-029](title.md#adr-029-依存は-node-だけにし、配布は-linksh-の経路に乗せる) | 依存は node だけにし、配布は link.sh の経路に乗せる | accepted | title.md |
 | pistack タイトル拡張 | [ADR-030](title.md#adr-030-質問待ちは-、完了は-✓-と分ける) | 質問待ちは `?`、完了は `✓` と分ける | accepted | title.md |
 | pistack タイトル拡張 | [ADR-031](title.md#adr-031-質問で終わったかは最後の応答の本文で判定し、ichy-mode-の質問の終え方を固定する) | 質問で終わったかは最後の応答の本文で判定し、ichy-mode の質問の終え方を固定する | accepted | title.md |
@@ -327,6 +330,7 @@
 | pistack タイトル拡張 | [ADR-056](title.md#adr-056-強制終了で残ったタイトルを、持ち主の死んだ-push-の記録の数だけ-pop-してから-push-する) | 強制終了で残ったタイトルを、持ち主の死んだ push の記録の数だけ pop してから push する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-057](title.md#adr-057-端末へのタイトル問い合わせ、無条件の-pop、見張りプロセスは採らない) | 端末へのタイトル問い合わせ、無条件の pop、見張りプロセスは採らない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-058](title.md#adr-058-記録の鍵は端末デバイスとホストのプロセスにし、session-id-と-devtty-を使わない) | 記録の鍵は端末デバイスとホストのプロセスにし、session id と /dev/tty を使わない | accepted | title.md |
+| pistack タイトル拡張 | [ADR-059](title.md#adr-059-サブエージェントの役割は、汎用の種別ではプロンプト先頭の-skillmd-の行から読んで-overlay-に出す) | サブエージェントの役割は、汎用の種別ではプロンプト先頭の SKILL.md の行から読んで overlay に出す | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
