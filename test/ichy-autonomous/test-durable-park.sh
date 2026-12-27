@@ -105,10 +105,36 @@ new_project() { # <label> <title...> ; 綺麗なリポジトリと queue を作�
   rlog="$proj/.pistack/tmp/runs/$RUN_ID/runner.log"
 }
 
+RUN_LIMIT=120
+limited() { # <command...> ; RUN_LIMIT 秒で終わらなければ、プロセスグループごと KILL して 124
+  python3 -c '
+import os, signal, subprocess, sys
+proc = None
+def kill_group():
+    if proc is not None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+def stop(sig, frame):
+    kill_group()
+    os._exit(128 + sig)
+for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    signal.signal(s, stop)
+proc = subprocess.Popen(sys.argv[2:], preexec_fn=os.setpgrp)
+try:
+    rc = proc.wait(timeout=int(sys.argv[1]))
+except subprocess.TimeoutExpired:
+    kill_group()
+    sys.exit(124)
+sys.exit(128 - rc if rc < 0 else rc)
+' "$RUN_LIMIT" "$@"
+}
+
 run() { # <expected exit> <args...>
   local want="$1" ec=0
   shift
-  ICHY_PI="$FAKE_PI" "$DURABLE" --mode payg --queue "$RUN_ID" --no-progress "$@" >"$tmpd/out" 2>"$tmpd/err" </dev/null || ec=$?
+  ICHY_PI="$FAKE_PI" limited "$DURABLE" --mode payg --queue "$RUN_ID" --no-progress "$@" >"$tmpd/out" 2>"$tmpd/err" </dev/null || ec=$?
   [[ "$ec" -eq "$want" ]] || fail "exit $ec, expected $want: $(cat "$tmpd/err")"
   [[ ! -s "$tmpd/out" ]] || fail "stdout must stay empty: $(cat "$tmpd/out")"
 }
@@ -117,7 +143,7 @@ run() { # <expected exit> <args...>
 run_shown() { # <expected exit> <args...>
   local want="$1" ec=0
   shift
-  ICHY_PI="$FAKE_PI" "$DURABLE" --mode payg --queue "$RUN_ID" "$@" >"$tmpd/shown" 2>"$tmpd/err" </dev/null || ec=$?
+  ICHY_PI="$FAKE_PI" limited "$DURABLE" --mode payg --queue "$RUN_ID" "$@" >"$tmpd/shown" 2>"$tmpd/err" </dev/null || ec=$?
   [[ "$ec" -eq "$want" ]] || fail "exit $ec, expected $want: $(cat "$tmpd/err")"
 }
 
@@ -543,7 +569,7 @@ for how in max-resumes seven-day deadline TERM INT KILL; do
     [[ "$(cat beta-wip file)" == $'beta wip\nbeta' ]] || fail "the changes of Beta are gone"
   done
   ec=0
-  ICHY_PI="$FAKE_PI" "$DURABLE" --mode payg >/dev/null 2>"$tmpd/err" </dev/null || ec=$?
+  ICHY_PI="$FAKE_PI" limited "$DURABLE" --mode payg >/dev/null 2>"$tmpd/err" </dev/null || ec=$?
   [[ "$ec" -eq 1 ]] || fail "exit $ec without --queue: $(cat "$tmpd/err")"
   expect_calls ""
   # Alpha が片付けば、Beta は自分の変更を持ったまま始まる
@@ -677,6 +703,114 @@ for line in dirty multiple conflict; do
   owner_after "" 'park|slug=a stash=none' 'restore|slug=b begin' "restore|slug=b blocked=restore-$line"
   owner_after b 'attempt|slug=b kind=start' 'restore|slug=b begin' "restore|slug=b blocked=restore-$line"
   owner_after b 'attempt|slug=b kind=start' "restore|slug=b blocked=restore-$line"
+done
+
+# --- pi の実行中の TERM / INT は、送る時刻がいつでも止まる ---
+new_project "signals at various times" Alpha
+for sig in TERM INT; do
+  want=143
+  [[ "$sig" != INT ]] || want=130
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    label="$sig at delay $i"
+    printf 'sleep 0.%02d; kill -%s "$PPID"; exec sleep 60\n' "$((i * 4))" "$sig" >"$PI_HOOK"
+    RUN_LIMIT=20 run "$want" --on-question park
+    expect_rows "pending"
+  done
+done
+
+# --- 終了処理が途中で捨てられても、やり直して終わる ---
+drop="$tmpd/drop-stop.sh"
+cat >"$drop" <<'EOF'
+#!/usr/bin/env bash
+ICHY_DURABLE_SOURCE_ONLY=1 source "$REAL_DURABLE"
+eval "real_$(declare -f stop_for_signal)"
+dropped=0
+stop_for_signal() {
+  if (( dropped == 0 )); then
+    dropped=1
+    [[ "$DROP" == early ]] || { terminate_current_pi; CURRENT_PI_PID=""; CURRENT_ATTEMPT_ID=""; }
+    # row: set_task_row が行をメモリだけ更新し、queue を書く前に捨てられた形
+    [[ "$DROP" != row ]] || QUEUE_STATUSES[$CURRENT_TASK_IDX]="pending"
+    return 0
+  fi
+  real_stop_for_signal "$@"
+}
+main "$@"
+EOF
+chmod +x "$drop"
+for how in early late row; do
+  for sig in TERM INT; do
+    new_project "stop dropped $how on $sig" Alpha Beta
+    want=143
+    [[ "$sig" != INT ]] || want=130
+    printf 'kill -%s "$PPID"; exec sleep 60\n' "$sig" >"$PI_HOOK"
+    REAL_DURABLE="$DURABLE" DROP="$how" DURABLE="$drop" RUN_LIMIT=20 run "$want" --on-question park
+    expect_rows "pending pending"
+    expect_calls "Alpha"
+    ! grep -F $'\twait\t' "$rlog" >/dev/null || fail "the runner waited: $(cat "$rlog")"
+  done
+done
+
+# --- 再開待ちの間に終了処理が捨てられても、やり直して終わる ---
+# 送り手は、試行の残プロセス走査で消されないように ICHY_DURABLE_ATTEMPT を外して起動する
+new_project "stop dropped while waiting to resume" Alpha
+cat >"$PI_HOOK" <<EOF
+env -u ICHY_DURABLE_ATTEMPT bash -c '
+  for i in {1..100}; do
+    if grep -qF "\$(printf "\twait\t")" "\$1"; then kill -TERM "\$2"; exit; fi
+    sleep 0.1
+  done' _ "$rlog" "\$PPID" >/dev/null 2>&1 &
+exit 1
+EOF
+REAL_DURABLE="$DURABLE" DROP=early DURABLE="$drop" RUN_LIMIT=20 run 143 --on-question park
+expect_rows "pending"
+expect_calls "Alpha"
+
+# --- 止まらないランナーは、時間上限で失敗させて残さない ---
+label="time limit"
+hang="$tmpd/hang.sh"
+cat >"$hang" <<EOF
+#!/usr/bin/env bash
+trap '' TERM
+printf '%s\n' "\$PPID" >"$tmpd/hang.ppid"
+printf '%s\n' "\$\$" >"$tmpd/hang.pid"
+exec sleep 60
+EOF
+chmod +x "$hang"
+if (DURABLE="$hang" RUN_LIMIT=2 run 0) 2>"$tmpd/hang.err"; then
+  fail "a runner that does not stop passed"
+fi
+grep -F 'exit 124, expected 0' "$tmpd/hang.err" >/dev/null || fail "wrong failure: $(cat "$tmpd/hang.err")"
+expect_hang_gone() {
+  local i pid
+  pid="$(cat "$tmpd/hang.pid")"
+  for i in 1 2 3 4 5; do
+    kill -0 "$pid" 2>/dev/null || return 0
+    sleep 1
+  done
+  kill -KILL "$pid" 2>/dev/null || true
+  fail "the runner is still alive: $pid"
+}
+expect_hang_gone
+
+# --- テストが止められたときは、時間上限を待たずにランナーを残さない ---
+# ランナーは別のプロセスグループなので、limited の python がシグナルを受けて KILL する
+for sig in TERM INT HUP; do
+  label="the test is stopped by $sig"
+  case "$sig" in TERM) want=143 ;; INT) want=130 ;; HUP) want=129 ;; esac
+  rm -f "$tmpd/hang.pid" "$tmpd/hang.ppid"
+  RUN_LIMIT=20 limited "$hang" &
+  job=$!
+  for i in {1..100}; do
+    [[ ! -s "$tmpd/hang.pid" ]] || break
+    sleep 0.1
+  done
+  [[ -s "$tmpd/hang.pid" ]] || fail "the runner did not start"
+  kill -"$sig" "$(cat "$tmpd/hang.ppid")"
+  ec=0
+  wait "$job" || ec=$?
+  [[ "$ec" -eq "$want" ]] || fail "exit $ec, expected $want"
+  expect_hang_gone
 done
 
 echo "test-durable-park: OK"

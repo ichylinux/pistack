@@ -721,6 +721,7 @@ pdm_stderr_names_seven_day() { # <err_file>
 wait_until_epoch() { # <target_epoch> ; 0: 時刻に達した / 1: 先に deadline に達した
   local target="$1" now rem chunk
   while true; do
+    resume_stop
     progress_tick
     now="$(date +%s)"
     if [[ -n "$DEADLINE_EPOCH" ]] && (( now >= DEADLINE_EPOCH )); then
@@ -812,20 +813,18 @@ wait_current_pi() {
   # the cleared pid as a crash. bash 3.2 also rejects a fractional read -t. python3 waits on every
   # bash version.
   while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
+    resume_stop
     stage_poll || true
     progress_tick
     (trap '' INT; exec python3 -c 'import sys, time; time.sleep(float(sys.argv[1]))' "$interval") || true
   done
+  resume_stop
   stage_poll || true
   set +e
-  if [[ -n "$CURRENT_PI_PID" ]]; then
-    wait "$CURRENT_PI_PID"
-    pi_ec=$?
-  else
-    # on_signal clears the pid before it exits. If the trap did not exit, do not wait on "".
-    pi_ec=1
-  fi
+  wait "$CURRENT_PI_PID"
+  pi_ec=$?
   set -e
+  resume_stop
 }
 
 # A TERM sent right after the fork can be lost: the child still has this shell's trap and drops the
@@ -855,6 +854,19 @@ on_signal() { # <130|143>
     return 0
   fi
   trap '' INT TERM
+  STOPPING_SIGNAL="$code"
+  stop_for_signal "$code"
+}
+
+# bash can drop the rest of a trap and go back to the interrupted function. INT and TERM stay
+# ignored then, so the wait loops call this to finish the stop.
+resume_stop() {
+  [[ -z "$STOPPING_SIGNAL" ]] || stop_for_signal "$STOPPING_SIGNAL"
+}
+
+# Safe to run again from the start: each step clears its variable when done and skips an empty one.
+stop_for_signal() { # <130|143>
+  local code="$1"
   progress_clear_status
   if [[ -n "$WAIT_SLEEP_PID" ]]; then
     kill -TERM "$WAIT_SLEEP_PID" 2>/dev/null || true
@@ -872,7 +884,8 @@ on_signal() { # <130|143>
   fi
   # Keep "running" when the session files are already gone (or the state is unreadable), so that the
   # next start does not take an interrupted attempt for a finished task.
-  if [[ -n "$CURRENT_TASK_IDX" && "${QUEUE_STATUSES[$CURRENT_TASK_IDX]}" == "running" ]]; then
+  # "pending" is written again: a dropped trap can leave it in memory only, not yet in the queue file.
+  if [[ -n "$CURRENT_TASK_IDX" && "${QUEUE_STATUSES[$CURRENT_TASK_IDX]}" =~ ^(running|pending)$ ]]; then
     if read_task_state "${QUEUE_SLUGS[$CURRENT_TASK_IDX]}" && [[ "$state_kind" != "done" ]]; then
       set_task_row "$ACTIVE_QUEUE_FILE" "$CURRENT_TASK_IDX" "pending" "${QUEUE_RESUMES[$CURRENT_TASK_IDX]}" || true
     fi
@@ -1575,6 +1588,7 @@ main() {
   CURRENT_PI_PID=""
   HOLD_SIGNALS=0
   PENDING_SIGNAL=""
+  STOPPING_SIGNAL=""
   WAIT_SLEEP_PID=""
   CURRENT_ATTEMPT_ID=""
   CURRENT_TASK_IDX=""
