@@ -56,7 +56,7 @@ The mark at the front of the terminal title tells you the current state and whet
 | Mark | State | What to do |
 | --- | --- | --- |
 | `●` | Running. You are settling details with the PdM or having a normal conversation, and it is not running on its own yet | Stay close. A question may follow |
-| `▶` | Running on its own. From the start of the first child, of a step the PdM does itself, or of distilling ADRs, until it finishes or stops with a question | You can step away. Come back when it changes to `?` or `✓` |
+| `▶` | Running on its own | You can step away. Come back when it changes to `?` or `✓` |
 | `?` | Stopped, waiting for your answer or action (a question, a permission prompt, a dialog, or an API error in Claude Code) | Open the screen and answer or act |
 | `✓` | Finished | Check the result and send the next request |
 
