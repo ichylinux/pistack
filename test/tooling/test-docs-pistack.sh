@@ -42,6 +42,8 @@ has README.md '対話が終わると同じ `ichy-durable` がそのまま無人�
 has README.en.md 'continues into the unattended run as soon as the session ends'
 lacks README.md 'queue を作って終わる'
 lacks README.en.md 'write the queue, and exit'
+lacks README.md 'この対話では子も実装も起動せず、取得した claim をすべて解放する。'
+lacks README.en.md 'This session starts neither workers nor implementation and releases every acquired claim.'
 lacks README.md '## レイアウト'
 lacks README.en.md '## Layout'
 lacks README.md '### 記号の決まり方'
