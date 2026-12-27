@@ -57,7 +57,6 @@ case "$place" in
 esac
 
 expected_h='## 由来
-## レイアウト
 ## セットアップ
 ## pistack スキルの表示
 ## スキル一覧

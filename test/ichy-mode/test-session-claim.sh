@@ -80,7 +80,7 @@ need "$ROOT/skills/ichy-cleanup/SKILL.md" 'ICHY_SESSION_STEAL'
 need "$ROOT/skills/ichy-cleanup/SKILL.md" '1800'
 need "$ROOT/skills/ichy-cleanup/SKILL.md" 'ICHY_CLAIM_TTL_SECONDS'
 need "$ROOT/skills/ichy-cleanup/SKILL.md" 'host:owner'
-need "$ROOT/README.md" 'claims/'
+need "$ROOT/docs/layout.md" 'claims/'
 if grep -qF -- 'git 管理外' "$ROOT/README.md"; then
   fail "README must not use the forbidden phrase"
 fi

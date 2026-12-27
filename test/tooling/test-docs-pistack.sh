@@ -37,15 +37,27 @@ done
 for doc in README.md README.en.md; do
   has "$doc" '.pistack/tmp/runs/<id>/queue'
   has "$doc" '.pistack/tmp/runs/<id>/summary.txt'
+done
+lacks README.md '## レイアウト'
+lacks README.en.md '## Layout'
+[[ -f docs/layout.md ]] || fail "docs/layout.md not found"
+[[ -f docs/layout.en.md ]] || fail "docs/layout.en.md not found"
+for doc in docs/layout.md docs/layout.en.md; do
   has "$doc" '.pistack/.gitignore'
   has "$doc" 'tmp/db/'
+  has "$doc" 'sessions/'
+  has "$doc" 'claims/'
 done
-has README.md '`.pistack/` 全体を Git に入れない利用者'
-has README.en.md 'add `.pistack/` to their root `.gitignore`'
+has docs/layout.md '`.pistack/` 全体を Git に入れない利用者'
+has docs/layout.en.md 'add `.pistack/` to their root `.gitignore`'
 lacks README.md '.pistack/runs/'
 lacks README.en.md '.pistack/runs/'
 lacks README.md '.pistack/db/'
 lacks README.en.md '.pistack/db/'
+lacks README.md '.pistack/.gitignore'
+lacks README.en.md '.pistack/.gitignore'
+lacks README.md 'tmp/db/'
+lacks README.en.md 'tmp/db/'
 
 has skills/ichy-cleanup/SKILL.md '`--apply` で削除に成功した追跡ファイルは、cleanup が `chore(cleanup): 完了した ichy セッションを削除` として1コミットにまとめる。未追跡の削除はコミットしない。`git rev-parse --show-toplevel` が失敗する（リポジトリ外）ときはコミットせず、エラーにもしない。ドライランでは HEAD も index も動かさない。'
 lacks skills/ichy-cleanup/SKILL.md '未コミット変更（` D`）として残る'
