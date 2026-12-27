@@ -14,7 +14,9 @@ pistack/
 │   └── ichy-durable            # unattended runner (interactive queue intake + unattended Pi loop)
 ├── docs/
 │   ├── layout.md               # Japanese layout
-│   └── layout.en.md            # this document
+│   ├── layout.en.md            # this document
+│   ├── title-marks.md          # priority and constraints of the title mark
+│   └── title-marks.en.md       # English version
 ├── shared/
 │   └── hosts.md                # source of truth for host differences (Pi / Cursor / Claude Code)
 ├── scripts/
