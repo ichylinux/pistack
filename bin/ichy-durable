@@ -818,7 +818,11 @@ wait_current_pi() {
     stage_poll || true
     progress_tick
     if (( timed_read == 1 )); then
+      # When read -t expires while a trap runs inside it, bash drops the rest of the trap. So on_signal
+      # only leaves a note during the read, and the note is handled after it.
+      HOLD_SIGNALS=1
       read -r -t "$interval" -u 8 _ || true
+      release_signals
     else
       (trap '' INT; exec python3 -c 'import sys, time; time.sleep(float(sys.argv[1]))' "$interval") || true
     fi
