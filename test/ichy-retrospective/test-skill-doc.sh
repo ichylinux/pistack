@@ -38,10 +38,10 @@ need '`refusing to overwrite a merged RETRO`' 'the merged RETRO refusal'
 need '**同じタイトル（同じ slug）の RETRO は1本**' 'one RETRO per title'
 need '既存の最大の `D-###` の次の番号から振る' 'decision numbering on append'
 need '<最初のセッション開始日>-<slug>-RETRO.md' 'the first start date in the name'
-need '| SPEC / REVIEW が解決済みで、最新の SPEC が `ready` でなく、`done` でない ASK が残る（cleanup は `ASK not done` で KEEP） | 対象 |' 'resolved sessions kept for an ASK that is not done'
-need '| SPEC / REVIEW が解決済みで、最新の SPEC が `ready`（cleanup は `SPEC not implemented` で KEEP。ASK の `status` は問わない） | 対象外 |' 'unimplemented sessions'
-need 'ただし、最新の SPEC が `ready` のセッションは、まだ実装していないので、ASK の `status` を問わず対象外である' 'the unimplemented input rule'
-need '名指しでも、最新の SPEC（`superseded` を除く）が `ready` なら RETRO を作らず' 'the named unimplemented session rule'
+need '| SPEC / REVIEW が解決済みで、最新の SPEC が `ready` でも `implementing` でもなく、`done` でない ASK が残る（cleanup は `ASK not done` で KEEP） | 対象 |' 'resolved sessions kept for an ASK that is not done'
+need '| SPEC / REVIEW が解決済みで、最新の SPEC が `ready` か `implementing`（cleanup は `SPEC not implemented` で KEEP。ASK の `status` は問わない） | 対象外 |' 'unimplemented sessions'
+need 'ただし、最新の SPEC が `ready` か `implementing` のセッションは、まだ実装が終わっていないので、ASK の `status` を問わず対象外である' 'the unimplemented input rule'
+need '名指しでも、最新の SPEC（`superseded` を除く）が `ready` か `implementing` なら RETRO を作らず' 'the named unimplemented session rule'
 if grep -qF -- '| SPEC / REVIEW が解決済みで、`done` でない ASK が残る（cleanup は `ASK not done` で KEEP） | 対象 |' "$SKILL"; then
   fail "SKILL.md still has the unqualified ASK row"
 fi

@@ -65,6 +65,10 @@ has_text "$rule" '- 題名指定の再開: `実装して` とセッション完�
 has_text "$rule" '`latest-session-file.sh --slug <slug> --kind SPEC`' '仕様の委譲'
 has_text "$rule" '`find-ask.sh --title "<レビュータイトル>" --status done,ready`' '仕様の委譲'
 has_text "$rule" '`spec` は起動せず、新しい SPEC も作らない。' '仕様の委譲'
+# 途中で落ちて implementing で残った SPEC も、ready と同じく再開する
+has_text "$rule" '返った SPEC の `status` が `ready` か `implementing` で' '仕様の委譲'
+has_text "$rule" '`ready` でも `implementing` でもないときは、この項目を使わない' '仕様の委譲'
+has_text "$(section "$mode" '## 手順')" '題名の slug に `ready` か `implementing` の SPEC が残っている' '手順'
 for s in '## 手順' '## セッショントーク'; do
   has_text "$(section "$mode" "$s")" '「仕様の委譲」の「題名指定の再開」' "$s"
 done

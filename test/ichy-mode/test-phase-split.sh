@@ -51,7 +51,7 @@ has_text "$rule" '1. `前のフェーズ「<題名>」を先に進める` 2. `�
 has_text "$rule" '`## 前提` に `- フェーズ:` の行がある ASK を使うとき。' 'フェーズへの分割'
 has_text "$rule" '分割し直さず、新しい ASK も作らない。' 'フェーズへの分割'
 # 前のフェーズを選び直したときの続き、飛ばしたときの全体の質問、題名での依頼
-has_text "$rule" '最新 REVIEW が解決済みでも、最新の SPEC を `spec-pending` の再開として扱う（`ready` なら `execute`（実装のみ）から、`implemented` なら `review` から始める）' 'フェーズへの分割'
+has_text "$rule" '最新 REVIEW が解決済みでも、最新の SPEC を `spec-pending` の再開として扱う（`ready` か `implementing` なら `execute`（実装のみ）から、`implemented` なら `review` から始める）' 'フェーズへの分割'
 # 仕様のレビューの指摘が解決しても、implemented 以外なら蒸留と掃除に進まない。入り口は問わない
 has_text "$rule" '`next=retro` を返したら、依頼と再開の状態を問わず、`retro` の前に最新の SPEC' 'フェーズへの分割'
 has_text "$rule" '`implemented` でなければ（`superseded` でない SPEC が無いときも含む）、実装が終わっていないので、`retro` にも `cleanup` にも進まない。' 'フェーズへの分割'
@@ -61,10 +61,10 @@ has_text "$(section "$mode" '## 手順')" '（フェーズの ASK を持つセ�
 has_text "$(section "$mode" '## 未完了セッション')" '最新の SPEC が `implemented` でなければ、ループ出口に進まない' '未完了セッション'
 has_text "$(section "$mode" '## 未完了セッション')" '- `draft`、`implementing`、`blocked` は、その SPEC で `execute` を続ける。' '未完了セッション'
 has_text "$rule" '`--request implement` と、実装後の初回 `review` が作った REVIEW を `--start` として渡す' 'フェーズへの分割'
-has_text "$rule" 'フェーズの ASK が無いセッションでは、最新の SPEC が `ready` のときだけ、この規則を使う。ほかの `status` のとき、または SPEC が無いときは、通常のループ出口に進む。' 'フェーズへの分割'
+has_text "$rule" 'フェーズの ASK が無いセッションでは、最新の SPEC が `ready` か `implementing` のときだけ、この規則を使う。ほかの `status` のとき、または SPEC が無いときは、通常のループ出口に進む。' 'フェーズへの分割'
 ! grep -qF 'フェーズの ASK が無いセッションでは、この規則を使わない。' "$mode" || fail "the old phase-only rule must be gone"
-has_text "$(section "$mode" '## 手順')" '書きかけの REVIEW から再開したときと、最新の SPEC が `ready` のときも同じである）' '手順'
-has_text "$(section "$mode" '## 未完了セッション')" 'フェーズの ASK が無いセッションでも、最新の SPEC が `ready` なら進まない。' '未完了セッション'
+has_text "$(section "$mode" '## 手順')" '書きかけの REVIEW から再開したときと、最新の SPEC が `ready` か `implementing` のときも同じである）' '手順'
+has_text "$(section "$mode" '## 未完了セッション')" 'フェーズの ASK が無いセッションでも、最新の SPEC が `ready` か `implementing` なら進まない。' '未完了セッション'
 for s in '## 手順' '## 未完了セッション'; do
   has_text "$(section "$mode" "$s")" '「フェーズへの分割」の「仕様のレビューの続き」' "$s"
 done

@@ -22,8 +22,8 @@
 # SPEC / REVIEW のあるセッションでも、同じ slug の ASK が1件でも done でなければ、
 # そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す（ASK not done）。
 # --keep-latest / --keep-superseded でも、そのセッションのファイルは消さない。
-# REVIEW がすべて解決済みでも、最新の SPEC（superseded を除く）が ready なら、まだ実装して
-# いないので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す
+# REVIEW がすべて解決済みでも、最新の SPEC（superseded を除く）が ready か implementing なら、
+# まだ実装が終わっていないので、そのセッションの SPEC / REVIEW / ASK / ARENA をすべて残す
 # （SPEC not implemented）。解決判定とは別に残す条件で、ASK not done より前に見る。
 # --slug <slug>（繰り返し可）は、ディレクトリ実行の対象をその slug だけに絞る。
 # 指定外の slug のファイルは出力にも出さない。明示パスとは併用できない。
@@ -127,7 +127,8 @@ ASK files (YYYY-MM-DD-<slug>-<NNN>-ASK.md) of a deleted session are deleted too.
 ARENA files (YYYY-MM-DD-<slug>-<NNN>-ARENA.md) follow the same rule when the slug has a SPEC, REVIEW, or ASK; a lone ARENA is left alone.
 --keep-latest / --keep-superseded do not keep ASK files.
 A session is kept whole while its newest SPEC (superseded ones aside) is
-status: ready, even when every REVIEW is resolved (not implemented yet).
+status: ready or implementing, even when every REVIEW is resolved (not
+implemented yet).
 A session is kept whole while any ASK of its slug is not status: done
 (status: ready, an interview waiting for implementation, is not done).
 Exception: a slug with no SPEC and no REVIEW whose ASKs are all done or
@@ -495,9 +496,9 @@ retro_keep_reason="no RETRO for this session; run ichy-retrospective first"
 
 # SPEC / REVIEW のある slug を残す理由。list-retro-targets.sh が
 # `ASK not done (status=...)` の形を読むので、前後の形は変えない。
-# 未実装（最新の SPEC が ready）の slug を残す理由
-unimplemented_reason() { # <spec path>
-  printf 'SPEC not implemented (status=ready; see %s)' "${1##*/}"
+# 未実装（最新の SPEC が ready か implementing）の slug を残す理由
+unimplemented_reason() { # <status> <spec path>
+  printf 'SPEC not implemented (status=%s; see %s)' "$1" "${2##*/}"
 }
 
 ask_not_done_reason() { # <status>
@@ -689,7 +690,8 @@ retro_gate() { # <slug>
 # SESSION_SPEC_ONLY: REVIEW が無く、superseded でない SPEC が残る
 # SESSION_PENDING: 最新ファイルが superseded でない SPEC（未レビュー）
 # SESSION_ASK_NOT_DONE: 同じ slug の done でない ASK の status（空なら unknown）
-# SESSION_UNIMPLEMENTED: 解決済みで未実装の、status: ready の最新 SPEC のパス
+# SESSION_UNIMPLEMENTED: 解決済みで未実装の、status: ready か implementing の最新 SPEC のパス
+# SESSION_UNIMPLEMENTED_STATUS: その SPEC の status
 session_block() { # <slug>
   local target_slug="$1" j has_review=0 newest_i="" spec_i="" all_sup=1
   SESSION_BLOCKER=""
@@ -697,6 +699,7 @@ session_block() { # <slug>
   SESSION_PENDING=""
   SESSION_ASK_NOT_DONE=""
   SESSION_UNIMPLEMENTED=""
+  SESSION_UNIMPLEMENTED_STATUS=""
   j=0
   while ((j < ${#asks[@]})); do
     if [[ "${ask_slugs[j]}" == "$target_slug" ]] && [[ "$(kind_tag "${asks[j]}")" == "ASK" ]] &&
@@ -743,8 +746,13 @@ session_block() { # <slug>
     SESSION_PENDING="${files[newest_i]}"
   fi
   # 未レビューの SPEC があるときは入れない（--keep-latest の動作を変えない）
-  if [[ -z "$SESSION_PENDING" && -n "$spec_i" ]] && [[ "${statuses[spec_i]}" == "ready" ]]; then
-    SESSION_UNIMPLEMENTED="${files[spec_i]}"
+  if [[ -z "$SESSION_PENDING" && -n "$spec_i" ]]; then
+    case "${statuses[spec_i]}" in
+      ready | implementing)
+        SESSION_UNIMPLEMENTED="${files[spec_i]}"
+        SESSION_UNIMPLEMENTED_STATUS="${statuses[spec_i]}"
+        ;;
+    esac
   fi
   return 0
 }
@@ -796,7 +804,7 @@ while ((i < count)); do
       reason="session has newer SPEC pending review (see ${pending_spec##*/})"
     fi
   elif [[ -n "$SESSION_UNIMPLEMENTED" ]]; then
-    reason="$(unimplemented_reason "$SESSION_UNIMPLEMENTED")"
+    reason="$(unimplemented_reason "$SESSION_UNIMPLEMENTED_STATUS" "$SESSION_UNIMPLEMENTED")"
   elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
     # 対話が未完了の ASK があるセッションは、履歴のフラグに関係なく丸ごと残す
     reason="$(ask_not_done_reason "$SESSION_ASK_NOT_DONE")"
@@ -848,7 +856,7 @@ while ((i < ${#asks[@]})); do
   elif [[ -n "$SESSION_PENDING" ]]; then
     reason="session has newer SPEC pending review (see ${SESSION_PENDING##*/})"
   elif [[ -n "$SESSION_UNIMPLEMENTED" ]]; then
-    reason="$(unimplemented_reason "$SESSION_UNIMPLEMENTED")"
+    reason="$(unimplemented_reason "$SESSION_UNIMPLEMENTED_STATUS" "$SESSION_UNIMPLEMENTED")"
   elif [[ -n "$SESSION_ASK_NOT_DONE" ]]; then
     reason="$(ask_not_done_reason "$SESSION_ASK_NOT_DONE")"
   else

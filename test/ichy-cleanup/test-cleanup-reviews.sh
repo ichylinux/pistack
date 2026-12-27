@@ -2135,9 +2135,29 @@ out="$(cd "$d" && "$CR" --keep-latest --apply)"
 [[ -f "$d/.pistack/sessions/2025-01-01-un-005-SPEC.md" && ! -e "$d/.pistack/sessions/2025-01-01-un-001-SPEC.md" &&
   ! -e "$d/.pistack/sessions/2025-01-01-un-002-REVIEW.md" ]] || fail "--keep-latest keeps only the pending SPEC: $out"
 
-grep -qF '`SPEC not implemented (status=ready; see <spec>)`' "$skill_doc" ||
+# 実装の途中で止まった implementing の SPEC も、ready と同じく丸ごと残す
+d="$tmpd/unimpl-implementing"
+mk_unimpl "$d" implementing
+why_impl='SPEC not implemented (status=implementing; see 2025-01-01-un-001-SPEC.md)'
+for args in '' '--slug un' '.pistack/sessions/2025-01-01-un-001-SPEC.md' \
+  '.pistack/sessions/2025-01-01-un-002-REVIEW.md' '--keep-latest' '--keep-superseded'; do
+  # shellcheck disable=SC2086
+  out="$(cd "$d" && "$CR" $args --apply)"
+  assert_not_contains "$out" 'DELETE' "an implementing session is kept with [$args]"
+  [[ "$(grep -cF -- "<- $why_impl" <<<"$out")" == 4 ]] || fail "every file names the implementing SPEC [$args]: $out"
+  [[ "$(count_files "$d")" == 4 ]] || fail "implementing session files must survive [$args]"
+done
+# draft と blocked は、解決済みならこれまでどおり削除する
+for st in draft blocked; do
+  d="$tmpd/unimpl-$st"
+  mk_unimpl "$d" "$st"
+  out="$(cd "$d" && "$CR" --apply)"
+  assert_contains "$out" 'deleted 4 file(s)' "a resolved $st session is still deleted"
+done
+
+grep -qF '`SPEC not implemented (status=<status>; see <spec>)`' "$skill_doc" ||
   fail "SKILL.md must describe the unimplemented reason"
-grep -qF '| セッションが解決済みで、最新の SPEC が `ready` | 残す |' "$skill_doc" ||
+grep -qF '| セッションが解決済みで、最新の SPEC が `ready` か `implementing` | 残す |' "$skill_doc" ||
   fail "SKILL.md must list the unimplemented row"
 
 echo "test-cleanup-reviews: OK"

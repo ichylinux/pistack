@@ -440,6 +440,13 @@ done
 got="$(cd "$ud" && "$CR")"
 [[ "$got" == *'SPEC not implemented'* && "$got" != *'ASK not done'* ]] ||
   fail "the SPEC reason comes before ASK not done: $got"
+# implementing（実装の途中）も、TARGET も ASK も出さない
+mk_simple "$us/2025-01-01-un-001-SPEC.md" implementing
+mk_simple "$us/2025-01-01-un-003-ASK.md" done
+rm -rf "$ud/.pistack/retrospecives"
+no_un "an implementing session without a RETRO"
+write_matching_retro "$us" 2025-01-01 un
+no_un "an implementing session with a RETRO"
 # implemented にすると対象に出て、cleanup で消える
 mk_simple "$us/2025-01-01-un-001-SPEC.md" implemented
 mk_simple "$us/2025-01-01-un-003-ASK.md" done
