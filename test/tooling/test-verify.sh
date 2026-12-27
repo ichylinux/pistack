@@ -951,9 +951,307 @@ case_related_tests_doc() {
     fail "CI must run verify.sh without test paths"
 }
 
+# 上限内で終わらなければ verify を止め、ハングした実装を 30 秒で失敗にする
+run_verify_bounded() { # <dir> <seconds> [env assignments...]
+  local d="$1" limit="$2" pid i=0 ec=0
+  shift 2
+  set +e
+  (
+    cd "$d" || exit 1
+    env "$@" ./scripts/verify.sh
+  ) >"$d/out" 2>&1 &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null && [[ "$i" -lt $((limit * 10)) ]]; do
+    sleep 0.1
+    i=$((i + 1))
+  done
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
+    sleep 0.2
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+    set -e
+    fail "verify did not finish within ${limit}s: $(cat "$d/out")"
+  fi
+  wait "$pid"
+  ec=$?
+  set -e
+  out="$(cat "$d/out")"
+  return "$ec"
+}
+
+wait_gone() { # <pid> <label> [seconds]
+  local pid="$1" label="$2" limit="${3:-5}" i=0 max
+  max=$((limit * 20))
+  while kill -0 "$pid" 2>/dev/null && [[ "$i" -lt "$max" ]]; do
+    [[ "$(ps -o stat= -p "$pid" 2>/dev/null)" != Z* ]] || break
+    sleep 0.05
+    i=$((i + 1))
+  done
+  [[ "$i" -lt "$max" ]] || { kill -KILL "$pid" 2>/dev/null || true; fail "$label is still running"; }
+}
+
+# ハングするテストは上限で止まり、名前と出力が出て、子も残らない
+case_test_timeout_hang() {
+  local d="$tmpd/case-timeout-hang" child ec=0
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-hang.sh" <<EOF
+#!/usr/bin/env bash
+echo "progress of hang"
+sleep 60 &
+echo "\$!" >"$d/child.tmp"
+mv "$d/child.tmp" "$d/child"
+wait
+EOF
+  chmod +x "$d/test/ichy-fix/test-hang.sh"
+  run_verify_bounded "$d" 30 VERIFY_TEST_TIMEOUT=2 || ec=$?
+  [[ "$ec" -eq 1 ]] || fail "(timeout-hang) verify should exit 1, got $ec: $out"
+  [[ -e "$d/child" ]] || fail "(timeout-hang) the test did not start: $out"
+  child="$(cat "$d/child")"
+  wait_gone "$child" "(timeout-hang) the child of a hung test"
+  assert_contains "$out" "progress of hang" "(timeout-hang) shows the test output"
+  assert_contains "$out" "test/ichy-fix/test-hang.sh (timed out after 2s)" "(timeout-hang) names the hung test"
+  assert_not_contains "$out" "all checks passed" "(timeout-hang) must not report success"
+}
+
+# TERM を無視するテストと子は KILL で止まる
+case_test_timeout_ignores_term() {
+  local d="$tmpd/case-timeout-term" child testpid ec=0
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-term.sh" <<EOF
+#!/usr/bin/env bash
+trap '' TERM
+echo "\$\$" >"$d/testpid.tmp"
+mv "$d/testpid.tmp" "$d/testpid"
+bash -c 'trap "" TERM; sleep 60' &
+echo "\$!" >"$d/child.tmp"
+mv "$d/child.tmp" "$d/child"
+wait
+EOF
+  chmod +x "$d/test/ichy-fix/test-term.sh"
+  run_verify_bounded "$d" 30 VERIFY_TEST_TIMEOUT=2 || ec=$?
+  [[ "$ec" -eq 1 ]] || fail "(timeout-term) verify should exit 1, got $ec: $out"
+  [[ -e "$d/testpid" && -e "$d/child" ]] || fail "(timeout-term) the test did not start: $out"
+  testpid="$(cat "$d/testpid")"
+  child="$(cat "$d/child")"
+  wait_gone "$testpid" "(timeout-term) the TERM-ignoring test"
+  wait_gone "$child" "(timeout-term) the TERM-ignoring child"
+  assert_contains "$out" "test/ichy-fix/test-term.sh (timed out after 2s)" "(timeout-term) names the hung test"
+}
+
+# 中断の直後に上限が来ても、TERM を無視するテストは残らない
+case_test_timeout_interrupt_then_limit() {
+  local d="$tmpd/case-timeout-interrupt-limit" pid testpid i=0 ec
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-term.sh" <<EOF
+#!/usr/bin/env bash
+trap '' TERM
+echo "\$\$" >"$d/testpid.tmp"
+mv "$d/testpid.tmp" "$d/testpid"
+sleep 40
+EOF
+  chmod +x "$d/test/ichy-fix/test-term.sh"
+  mkdir -p "$d/work-tmp"
+  set +e
+  (
+    cd "$d" || exit 1
+    set -m
+    VERIFY_TEST_TIMEOUT=4 TMPDIR="$d/work-tmp" ./scripts/verify.sh >"$d/out" 2>&1 &
+    pid=$!
+    while [[ ! -e "$d/testpid" && "$i" -lt 200 ]]; do
+      sleep 0.05
+      i=$((i + 1))
+    done
+    sleep 1
+    kill -TERM "$pid"
+    wait "$pid"
+  ) 2>/dev/null
+  ec=$?
+  set -e
+  out="$(cat "$d/out")"
+  [[ -e "$d/testpid" ]] || fail "(timeout-interrupt-limit) the test did not start: $out"
+  [[ "$ec" -eq 143 ]] || fail "(timeout-interrupt-limit) verify should exit 143, got $ec: $out"
+  testpid="$(cat "$d/testpid")"
+  wait_gone "$testpid" "(timeout-interrupt-limit) the TERM-ignoring test" 10
+}
+
+# 壁時計が飛んでも、上限内のテストは成功する
+case_test_timeout_wall_clock_jump() {
+  local d="$tmpd/case-timeout-clock"
+  skeleton_repo "$d"
+  python3 - "$d/scripts/verify.sh" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+text = path.read_text()
+needle = "import time\n"
+insert = needle + (
+    "_verify_orig_time = time.time\n"
+    "_verify_time0 = _verify_orig_time()\n"
+    "def _verify_jumped_time():\n"
+    "    now = _verify_orig_time()\n"
+    "    if now - _verify_time0 >= 1.0:\n"
+    "        return now + 700.0\n"
+    "    return now\n"
+    "time.time = _verify_jumped_time\n"
+)
+if needle not in text:
+    raise SystemExit("import time not found")
+path.write_text(text.replace(needle, insert, 1))
+PY
+  printf '#!/usr/bin/env bash\nsleep 2\nexit 0\n' >"$d/test/ichy-fix/test-ok.sh"
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  out="$(VERIFY_TEST_TIMEOUT=600 run_verify "$d")" || fail "(timeout-clock) a 2s test should pass when the wall clock jumps: $out"
+  assert_contains "$out" "OK: test-ok.sh" "(timeout-clock) success keeps OK"
+  assert_not_contains "$out" "timed out" "(timeout-clock) wall clock jump must not time out"
+}
+
+# 本体は TERM で終わり、子だけ TERM を無視しても、上限超過のあと子は残らない
+case_test_timeout_child_ignores_term() {
+  local d="$tmpd/case-timeout-child-term" child ec=0
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-child-term.sh" <<EOF
+#!/usr/bin/env bash
+bash -c 'trap "" TERM; sleep 60' &
+echo "\$!" >"$d/child.tmp"
+mv "$d/child.tmp" "$d/child"
+wait
+EOF
+  chmod +x "$d/test/ichy-fix/test-child-term.sh"
+  run_verify_bounded "$d" 30 VERIFY_TEST_TIMEOUT=2 || ec=$?
+  [[ "$ec" -eq 1 ]] || fail "(timeout-child-term) verify should exit 1, got $ec: $out"
+  [[ -e "$d/child" ]] || fail "(timeout-child-term) the test did not start: $out"
+  child="$(cat "$d/child")"
+  wait_gone "$child" "(timeout-child-term) the TERM-ignoring child"
+  assert_contains "$out" "test/ichy-fix/test-child-term.sh (timed out after 2s)" "(timeout-child-term) names the hung test"
+}
+
+# TERM を無視するテストを中断しても、verify は 143 で終わり、テストは残らない
+case_interrupt_ignores_term() {
+  local d="$tmpd/case-interrupt-term" pid testpid i=0 ec
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-term.sh" <<EOF
+#!/usr/bin/env bash
+trap '' TERM
+echo "\$\$" >"$d/testpid.tmp"
+mv "$d/testpid.tmp" "$d/testpid"
+sleep 60
+EOF
+  chmod +x "$d/test/ichy-fix/test-term.sh"
+  mkdir -p "$d/work-tmp"
+  set +e
+  (
+    cd "$d" || exit 1
+    set -m
+    TMPDIR="$d/work-tmp" ./scripts/verify.sh >"$d/out" 2>&1 &
+    pid=$!
+    while [[ ! -e "$d/testpid" && "$i" -lt 200 ]]; do
+      sleep 0.05
+      i=$((i + 1))
+    done
+    kill -TERM "$pid"
+    wait "$pid"
+  ) 2>/dev/null
+  ec=$?
+  set -e
+  out="$(cat "$d/out")"
+  [[ -e "$d/testpid" ]] || fail "(interrupt-term) the test did not start: $out"
+  [[ "$ec" -eq 143 ]] || fail "(interrupt-term) verify should exit 143, got $ec: $out"
+  testpid="$(cat "$d/testpid")"
+  wait_gone "$testpid" "(interrupt-term) the TERM-ignoring test" 10
+}
+
+# 不正な上限値はテストを始めずに失敗する
+case_test_timeout_invalid() {
+  local d="$tmpd/case-timeout-invalid" value ec
+  skeleton_repo "$d"
+  cat >"$d/test/ichy-fix/test-ok.sh" <<EOF
+#!/usr/bin/env bash
+: >"$d/ran"
+exit 0
+EOF
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  for value in 0 -1 two 100000; do
+    rm -f "$d/ran"
+    set +e
+    out="$(VERIFY_TEST_TIMEOUT="$value" run_verify "$d")"
+    ec=$?
+    set -e
+    [[ "$ec" -eq 1 ]] || fail "(timeout-invalid) VERIFY_TEST_TIMEOUT=$value should exit 1, got $ec"
+    assert_contains "$out" "VERIFY_TEST_TIMEOUT must be" "(timeout-invalid) message for $value"
+    [[ ! -e "$d/ran" ]] || fail "(timeout-invalid) tests must not run for $value"
+  done
+}
+
+# 上限内の成功・失敗・exit 124 は従来の表示のまま
+case_test_timeout_within_limit() {
+  local d="$tmpd/case-timeout-ok" ec=0
+  skeleton_repo "$d"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/test/ichy-fix/test-ok.sh"
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  out="$(VERIFY_TEST_TIMEOUT=5 run_verify "$d")" || fail "(timeout-ok) success within the limit should pass: $out"
+  assert_contains "$out" "OK: test-ok.sh" "(timeout-ok) success keeps OK"
+  assert_not_contains "$out" "timed out" "(timeout-ok) success must not say timed out"
+
+  printf '#!/usr/bin/env bash\nexit 3\n' >"$d/test/ichy-fix/test-ok.sh"
+  set +e
+  out="$(VERIFY_TEST_TIMEOUT=5 run_verify "$d")"
+  ec=$?
+  set -e
+  [[ "$ec" -eq 1 ]] || fail "(timeout-ok) exit 3 should fail verify, got $ec"
+  assert_contains "$out" "test/ichy-fix/test-ok.sh (exit 3)" "(timeout-ok) exit 3 keeps the code"
+  assert_not_contains "$out" "timed out" "(timeout-ok) exit 3 must not say timed out"
+
+  printf '#!/usr/bin/env bash\nexit 124\n' >"$d/test/ichy-fix/test-ok.sh"
+  set +e
+  out="$(VERIFY_TEST_TIMEOUT=5 run_verify "$d")"
+  ec=$?
+  set -e
+  [[ "$ec" -eq 1 ]] || fail "(timeout-ok) exit 124 should fail verify, got $ec"
+  assert_contains "$out" "test/ichy-fix/test-ok.sh (exit 124)" "(timeout-ok) exit 124 keeps the code"
+  assert_not_contains "$out" "timed out" "(timeout-ok) a test that exits 124 is not a timeout"
+}
+
+# --help に VERIFY_TEST_TIMEOUT と既定値がある
+case_test_timeout_help() {
+  local d="$tmpd/case-timeout-help"
+  skeleton_repo "$d"
+  printf '#!/usr/bin/env bash\nexit 0\n' >"$d/test/ichy-fix/test-ok.sh"
+  chmod +x "$d/test/ichy-fix/test-ok.sh"
+  set +e
+  out="$(cd "$d" && ./scripts/verify.sh --help 2>&1)"
+  set -e
+  assert_contains "$out" "VERIFY_TEST_TIMEOUT" "(timeout-help) help names VERIFY_TEST_TIMEOUT"
+  assert_contains "$out" "600" "(timeout-help) help names the default"
+}
+
+# 各ジョブに timeout-minutes がある
+case_timeout_minutes_jobs() {
+  local wf="$ROOT/.github/workflows/verify.yml" job
+  for job in verify verify-bash32 verify-links; do
+    awk -v job="$job" '
+      $0 ~ "^  " job ":" { in_job=1; next }
+      in_job && /^  [A-Za-z0-9_-]+:/ { exit }
+      in_job && /timeout-minutes:/ { found=1 }
+      END { exit found ? 0 : 1 }
+    ' "$wf" || fail "job $job must have timeout-minutes"
+  done
+}
+
 case_select_tests
 case_related_tests_doc
 case_runs_gitignore
 case_bin_syntax_error
+case_test_timeout_hang
+case_test_timeout_ignores_term
+case_test_timeout_interrupt_then_limit
+case_test_timeout_wall_clock_jump
+case_test_timeout_child_ignores_term
+case_interrupt_ignores_term
+case_test_timeout_invalid
+case_test_timeout_within_limit
+case_test_timeout_help
+case_timeout_minutes_jobs
 
 echo "test-verify: all passed"

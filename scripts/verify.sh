@@ -19,6 +19,7 @@ for arg in "$@"; do
       echo "  --links: offline checks + README URL checks" >&2
       echo "  --links-only: README URL checks only" >&2
       echo "  env VERIFY_JOBS: tests run at once (default: CPU count, at most 8; 1 = one by one)" >&2
+      echo "  env VERIFY_TEST_TIMEOUT: seconds per test (default: 600)" >&2
       exit 0
       ;;
     test/* | ./test/* | "$ROOT"/test/*)
@@ -277,6 +278,89 @@ jobs_max="${VERIFY_JOBS:-$(default_jobs)}"
 [[ "$jobs_max" =~ ^[1-9][0-9]{0,2}$ ]] || fail "VERIFY_JOBS must be an integer from 1 to 999: $jobs_max"
 [[ "$jobs_max" -le ${#repo_test_scripts[@]} ]] || jobs_max=${#repo_test_scripts[@]}
 
+test_timeout="${VERIFY_TEST_TIMEOUT:-600}"
+[[ "$test_timeout" =~ ^[1-9][0-9]{0,4}$ ]] || fail "VERIFY_TEST_TIMEOUT must be an integer from 1 to 99999: $test_timeout"
+command -v python3 >/dev/null 2>&1 || fail "python3 is required"
+
+# テスト1本を別プロセスグループで起動し、上限超過と INT/TERM/HUP をそのグループへ届ける。
+# 骨格 repo は verify.sh だけをコピーするので、監視は別ファイルにしない。
+watchdog="$(cat <<'PY'
+import os
+import signal
+import subprocess
+import sys
+import time
+
+limit = int(sys.argv[1])
+marker = sys.argv[2]
+test = sys.argv[3]
+
+pending = []
+proc = None
+
+
+def forward(sig, _frame):
+    pending.append(sig)
+    if proc is None:
+        return
+    try:
+        os.killpg(proc.pid, sig)
+    except OSError:
+        pass
+
+
+for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    if signal.getsignal(sig) != signal.SIG_IGN:
+        signal.signal(sig, forward)
+
+proc = subprocess.Popen([test], preexec_fn=os.setpgrp)
+for sig in pending:
+    try:
+        os.killpg(proc.pid, sig)
+    except OSError:
+        pass
+
+started = time.monotonic()
+timed_out = False
+kill_at = None
+
+while proc.poll() is None:
+    now = time.monotonic()
+    if (not timed_out) and (not pending) and (now - started >= limit):
+        timed_out = True
+        try:
+            marker_file = open(marker, "w")
+            marker_file.close()
+        except OSError:
+            pass
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        if kill_at is None:
+            kill_at = now + 5.0
+    elif pending and kill_at is None:
+        kill_at = now + 5.0
+    if kill_at is not None and now >= kill_at:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+    time.sleep(0.1)
+
+rc = proc.wait()
+if timed_out:
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    sys.exit(124)
+if rc < 0:
+    sys.exit(128 - rc)
+sys.exit(rc)
+PY
+)"
+
 work="$(mktemp -d)"
 worker_pids=()
 stop_workers() {
@@ -300,7 +384,7 @@ run_worker() {
     ( set -C; : >"$work/$i.claim" ) 2>/dev/null || continue
     mkdir "$work/$i"
     rc=0
-    "$repo_test" >"$work/$i/log" 2>&1 </dev/null || rc=$?
+    python3 -c "$watchdog" "$test_timeout" "$work/$i/timeout" "$repo_test" >"$work/$i/log" 2>&1 </dev/null || rc=$?
     [[ "$rc" -eq 0 ]] || : >"$work/failed"
     printf '%s\n' "$rc" >"$work/$i/rc.tmp"
     mv "$work/$i/rc.tmp" "$work/$i/rc"
@@ -326,14 +410,18 @@ report_results() { # <live|final>
     fi
     if [[ ! -e "$work/$i/shown" ]]; then
       cat "$work/$i/log" 2>/dev/null || true
-      if [[ "$rc" == "0" ]]; then
+      if [[ -e "$work/$i/timeout" ]]; then
+        echo "verify: FAIL: $rel (timed out after ${test_timeout}s)" >&2
+      elif [[ "$rc" == "0" ]]; then
         ok "$(basename "$repo_test")"
       else
         echo "verify: FAIL: $rel (${rc:+exit }${rc:-did not finish})" >&2
       fi
       : >"$work/$i/shown"
     fi
-    if [[ "$rc" == "0" ]]; then
+    if [[ -e "$work/$i/timeout" ]]; then
+      failed_tests="$failed_tests $rel (timed out after ${test_timeout}s)"
+    elif [[ "$rc" == "0" ]]; then
       passed=$((passed + 1))
     else
       failed_tests="$failed_tests $rel (${rc:+exit }${rc:-did not finish})"
