@@ -447,7 +447,7 @@ assert_eq "$(sha "$WORK" HEAD)" "$feature" "term-during-merge: HEAD moved"
 assert_eq "$(sha "$WORK" main)" "$main_before" "term-during-merge: main moved"
 merge_head="$(git -C "$WORK" rev-parse --path-format=absolute --git-path MERGE_HEAD)"
 [[ ! -e "$merge_head" ]] || fail "term-during-merge: MERGE_HEAD remains"
-if git -C "$WORK" status --porcelain=v1 | grep -qE '^(UU|AA|DD|AU|UA|DU|UD) '; then
+if grep -qE '^(UU|AA|DD|AU|UA|DU|UD) ' <<<"$(git -C "$WORK" status --porcelain=v1)"; then
   fail "term-during-merge: conflict entries remain: $(git -C "$WORK" status --porcelain=v1)"
 fi
 assert_file "$WORK/file.txt" "feature" "term-during-merge: worktree file changed"
