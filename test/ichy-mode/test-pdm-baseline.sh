@@ -134,7 +134,11 @@ if command -v node >/dev/null 2>&1; then
   hook_tmp="$tmpd/hook-tmp"
   mkdir -p "$hook_tmp"
   hook_in='{"hook_event_name":"sessionStart","conversation_id":"conv/9:z","model":"claude-opus-5-5-high","workspace_roots":["'"$cur_repo"'"]}'
-  printf '%s' "$hook_in" | env -u PI_CODING_AGENT -u AI_AGENT TMPDIR="$hook_tmp" node "$HOOK" >/dev/null 2>&1 || true
+  # 書き込み先を渡さないと、hook は祖先の端末を探し、テストを動かした端末のタイトルスタックに1段積んだまま残す
+  hook_tty="$tmpd/hook-tty"
+  printf '%s' "$hook_in" |
+    env -u PI_CODING_AGENT -u AI_AGENT TMPDIR="$hook_tmp" PISTACK_TITLE_TTY="$hook_tty" node "$HOOK" >/dev/null 2>&1 || true
+  grep -qF "$(printf '\033[22t')" "$hook_tty" 2>/dev/null || fail "the hook did not write the title push to PISTACK_TITLE_TTY"
   hook_state="$(ls "$hook_tmp"/pistack-hook-title-cursor-* 2>/dev/null | head -n1 || true)"
   if [[ -n "$hook_state" ]]; then
     out="$(TMPDIR="$hook_tmp" cur_cap conv/9:z)"
