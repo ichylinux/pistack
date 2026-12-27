@@ -80,12 +80,12 @@ gap="$(awk '
   /^## セッションの流れ$/ { f = 1; next }
   f && /^```mermaid$/ { inb = 1; next }
   inb && /^```$/ { inb = 0; seen = 1; next }
-  seen && /^## ライセンス$/ { found = 1; exit }
+  seen && /^## コマンド$/ { found = 1; exit }
   seen { print }
   END { if (!found) exit 2 }
-' "$readme")" || fail "license does not follow the session-flow diagram"
+' "$readme")" || fail "commands section does not follow the session-flow diagram"
 if grep -q '[^[:space:]]' <<<"$gap"; then
-  fail "text remains between the session-flow diagram and the license"
+  fail "text remains between the session-flow diagram and the commands section"
 fi
 
 has "$index" '](skill-add.md#'
