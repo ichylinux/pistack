@@ -87,6 +87,7 @@ When you make a request to `ichy-mode`, it settles the requirements with questio
 
 ```mermaid
 stateDiagram-v2
+  direction LR
   state "ichy-mode (PdM)" as mode
   state "Session talk (PdM)" as gate
   state "ichy-execute" as execute

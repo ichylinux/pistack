@@ -87,6 +87,7 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 
 ```mermaid
 stateDiagram-v2
+  direction LR
   state "ichy-mode（PdM）" as mode
   state "セッショントーク（PdM）" as gate
   state "ichy-execute" as execute

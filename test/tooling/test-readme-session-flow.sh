@@ -134,6 +134,7 @@ lead_is_one_paragraph "$readme" || fail "lead differs"
 got_lines="$(awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' <<<"$block" | sort)"
 expected_lines="$(sort <<'EOF'
 stateDiagram-v2
+direction LR
 state "ichy-mode（PdM）" as mode
 state "セッショントーク（PdM）" as gate
 state "ichy-execute" as execute
