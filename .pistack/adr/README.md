@@ -163,7 +163,7 @@
 | セッション進行と retro / cleanup | [ADR-042](ichy-mode.md#adr-042-残0件のセッション完了のコミットは-pdm-自身が1回だけ行う) | 残0件のセッション完了のコミットは PdM 自身が1回だけ行う | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-043](ichy-mode.md#adr-043-完了コミットの対象は、セッションが引用する-in-と-retro-と-adr-に限り、実装が無いときはコミットしない) | 完了コミットの対象は、セッションが引用する `in` と RETRO と ADR に限り、実装が無いときはコミットしない | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-044](ichy-mode.md#adr-044-完了コミットの対象に、別セッションへ引き継ぐ-ask（タスクメモと残りのフェーズ）を加える) | 完了コミットの対象に、別セッションへ引き継ぐ ASK（タスクメモと残りのフェーズ）を加える | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-045](ichy-mode.md#adr-045-席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする) | 席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-045](ichy-mode.md#adr-045-席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする) | 席を外せる一言の判定は「そのセッションで最初に自律走行に入る直前の1回」にする | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-046](ichy-mode.md#adr-046-決定的に決まる判断は、文章ではなくスクリプトの機械可読な出力を正本にする) | 決定的に決まる判断は、文章ではなくスクリプトの機械可読な出力を正本にする | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-047](ichy-mode.md#adr-047-依頼なし一覧の行と番号は-request-menush-だけが持ち、回答は提示した時点の一覧で解決する) | 依頼なし一覧の行と番号は `request-menu.sh` だけが持ち、回答は提示した時点の一覧で解決する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-048](ichy-mode.md#adr-048-依頼なし一覧の-adrにまとめる-は、pdm-が-ichy-adr-をインラインで実行し、ワーカーの役割を増やさない) | 依頼なし一覧の `ADRにまとめる` は、PdM が `ichy-adr` をインラインで実行し、ワーカーの役割を増やさない | accepted | ichy-mode.md |
@@ -185,6 +185,7 @@
 | セッション進行と retro / cleanup | [ADR-064](ichy-mode.md#adr-064-書き終えていない-review-を未完了として扱い、再開は既存の規則に合流させる) | 書き終えていない REVIEW を未完了として扱い、再開は既存の規則に合流させる | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-065](ichy-mode.md#adr-065-review-を書き終えたかは-written-で表し、印の無いものは従来の条件で判定する) | REVIEW を書き終えたかは `written` で表し、印の無いものは従来の条件で判定する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-066](ichy-mode.md#adr-066-written-yes-は-finish-reviewsh-だけが書く) | `written: yes` は `finish-review.sh` だけが書く | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-067](ichy-mode.md#adr-067-席を外せる一言は、開始の合図を実行してから、そのセッションで最初に自律走行に入る直前に1回出す) | 席を外せる一言は、開始の合図を実行してから、そのセッションで最初に自律走行に入る直前に1回出す | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -312,7 +313,7 @@
 | pistack タイトル拡張 | [ADR-038](title.md#adr-038-自律走行-▶-は、最初のサブエージェントの起動か、pdm-が自分でやるステップの開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、PdM が自分でやるステップの開始の合図から始める | superseded | title.md |
 | pistack タイトル拡張 | [ADR-039](title.md#adr-039-pi-の自律走行は、tick-がサブエージェントの状態ファイルを見つけたときか、合図のコマンドの実行で始める) | pi の自律走行は、tick がサブエージェントの状態ファイルを見つけたときか、合図のコマンドの実行で始める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-040](title.md#adr-040-開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める) | 開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める | accepted | title.md |
-| pistack タイトル拡張 | [ADR-041](title.md#adr-041-自律走行-▶-は、最初のサブエージェントの起動か、pdm-が自分でやるステップか-adr-のまとめの開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、PdM が自分でやるステップか ADR のまとめの開始の合図から始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-041](title.md#adr-041-自律走行-▶-は、最初のサブエージェントの起動か、pdm-が自分でやるステップか-adr-のまとめの開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、PdM が自分でやるステップか ADR のまとめの開始の合図から始める | superseded | title.md |
 | pistack タイトル拡張 | [ADR-042](title.md#adr-042-claude-code-自身のタイトル書き込みは、linksh-が-settingsjson-の-env-で止める) | Claude Code 自身のタイトル書き込みは、link.sh が settings.json の env で止める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-043](title.md#adr-043-devtty-を開けない-hook-は、端末を持つ最初の祖先の、自分が所有する端末だけに書く) | /dev/tty を開けない hook は、端末を持つ最初の祖先の、自分が所有する端末だけに書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-044](title.md#adr-044-claude-code-の-api-エラーで終わったターンは、stopfailure-の-hook-で--にする) | Claude Code の API エラーで終わったターンは、StopFailure の hook で `?` にする | accepted | title.md |
@@ -331,6 +332,7 @@
 | pistack タイトル拡張 | [ADR-057](title.md#adr-057-端末へのタイトル問い合わせ、無条件の-pop、見張りプロセスは採らない) | 端末へのタイトル問い合わせ、無条件の pop、見張りプロセスは採らない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-058](title.md#adr-058-記録の鍵は端末デバイスとホストのプロセスにし、session-id-と-devtty-を使わない) | 記録の鍵は端末デバイスとホストのプロセスにし、session id と /dev/tty を使わない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-059](title.md#adr-059-サブエージェントの役割は、汎用の種別ではプロンプト先頭の-skillmd-の行から読んで-overlay-に出す) | サブエージェントの役割は、汎用の種別ではプロンプト先頭の SKILL.md の行から読んで overlay に出す | accepted | title.md |
+| pistack タイトル拡張 | [ADR-060](title.md#adr-060-自律走行-▶-は、最初のサブエージェントの起動か、席を外せる一言、pdm-が自分でやるステップ、adr-のまとめの前の開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、席を外せる一言、PdM が自分でやるステップ、ADR のまとめの前の開始の合図から始める | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
