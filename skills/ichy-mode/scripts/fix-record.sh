@@ -3,14 +3,14 @@
 # re-fix of the loop was used.
 #
 #   fix-record.sh fix   --report <REVIEW> --model <model|->
-#   fix-record.sh refix --report <REVIEW> --model <model> [--start <REVIEW>] [--replace]
+#   fix-record.sh refix --report <REVIEW> --model <model|-> [--start <REVIEW>] [--replace]
 #   fix-record.sh show  --latest <REVIEW> [--start <REVIEW>]
 #   fix-record.sh list  --latest <REVIEW> [--start <REVIEW>] [--refix-only]
 #
 # Run fix or refix just before the fix child starts, so the record survives a
 # crash of the child or of the caller. <model> is the value the launch really
 # passes (provider/model or a slug), or the parent's model when it inherits.
-# fix takes "-" when that model is unknown: the fix is recorded, its model not.
+# fix and refix take "-" when that model is unknown: the run is recorded, its model not.
 #
 # --start is the REVIEW the loop began with. Records in a REVIEW below it belong
 # to an earlier loop and do not make the re-fix used. Leave it out on a resume:
@@ -46,7 +46,7 @@ LF="$HERE/../../ichy-fix/scripts/list-findings.sh"
 usage() {
   cat >&2 <<'USAGE'
 usage: fix-record.sh fix   --report <REVIEW> --model <model|->
-       fix-record.sh refix --report <REVIEW> --model <model> [--start <REVIEW>] [--replace]
+       fix-record.sh refix --report <REVIEW> --model <model|-> [--start <REVIEW>] [--replace]
        fix-record.sh show  --latest <REVIEW> [--start <REVIEW>]
        fix-record.sh list  --latest <REVIEW> [--start <REVIEW>] [--refix-only]
 USAGE
@@ -134,7 +134,6 @@ case "$cmd" in
   fix | refix)
     # 値はフロントマターに1行で書く。引用符・逆斜線・空白・制御文字は受け取らない
     [[ -n "$model" && "$model" != *[\"\\[:space:][:cntrl:]]* ]] || usage
-    [[ "$cmd" == "fix" || "$model" != "-" ]] || usage
     ;;
   show | list) ;;
   *) usage ;;

@@ -76,7 +76,12 @@ bash "$FR" fix --report "$r3" --model p/once
 bash "$FR" refix --report "$r3" --model p/strong --start "$r3"
 [[ "$(bash "$FR" list --latest "$r3" --start "$r3" --refix-only)" == "$r3" ]] || fail "refix drops an earlier fix_model"
 [[ "$(code refix --report "$r2" --model p/x --start "$r3")" == 2 ]] || fail "--start is newer than --report"
-[[ "$(code refix --report "$r3" --model -)" == 2 ]] || fail "refix needs a model"
+u="$S/2026-12-01-baz-001-REVIEW.md"
+printf -- '---\ntitle: "baz"\nslug: "baz"\nstatus: partial\nsupersedes: []\n---\n\n## 指摘事項\n\n### R-001 [high] t\n- 場所: a.sh:1\n- 問題: x\n- 状態: regression\n\n## 対応ログ\n' >"$u"
+bash "$FR" refix --report "$u" --model -
+[[ "$(sed -n 's/^regression_refix: "\(.*\)"$/\1/p' "$u")" == - ]] ||
+  fail "refix records an unknown model as -"
+[[ "$(code refix --report "$u" --model -)" == 1 ]] || fail "refix is allowed once even with an unknown model"
 
 # 別 slug は別のセッション
 report 2026-12-01-foo-bar-001-REVIEW.md regression
