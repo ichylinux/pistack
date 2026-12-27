@@ -2,7 +2,7 @@
 
 # pistack
 
-ichy's skill stack for Pi / Cursor / Claude Code. The skill sources are managed in this repository.
+ichy's skill stack for Pi / Cursor / Claude Code.
 
 ## Origin
 

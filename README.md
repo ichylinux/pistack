@@ -2,7 +2,7 @@
 
 # pistack
 
-ichy の Pi / Cursor / Claude Code 用スキルスタック。スキル本体はこのリポジトリで管理する。
+ichy の Pi / Cursor / Claude Code 用スキルスタック。
 
 ## 由来
 
