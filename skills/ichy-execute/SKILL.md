@@ -7,7 +7,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 
 依頼を**仕様（SPEC）**に落とし、その仕様から**初回実装**する。仕様が正であり、実装は仕様に従う。実装後は `ichy-review` → `ichy-fix` のループに渡す。
 
-既定では、同じエージェントが2つの帽子を順に被る。`ichy-mode` が複雑な要件と判断したときは、テックリードが Phase 1 だけ（`仕様のみ`）、実装者が Phase 2 だけ（`実装のみ`）を、別のエージェントとして行う。**Phase 1 は PdM（コードを書かない）**、**Phase 2 はエンジニア**。帽子を混ぜない。
+Phase 1 はテックリード、Phase 2 は実装者の仕事である。既定では、実装者がテックリードを兼ね、同じエージェントが2つの帽子を順に被る。`ichy-mode` が複雑な要件と判断したときは、テックリードが Phase 1 だけ（`仕様のみ`）、実装者が Phase 2 だけ（`実装のみ`）を、別のエージェントとして行う。どちらでも、Phase 1 ではコードを書かない。帽子を混ぜない。
 
 ホスト差分（呼び出し記法、サブエージェントの起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
@@ -31,7 +31,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
 - フェーズ指示。既定は「仕様作成 + 初回実装」。`今回の範囲: 仕様のみ` なら Phase 1 で止める。`今回の範囲: 実装のみ` なら、`仕様書:` の SPEC（`status: ready`）を `implementing` にして Phase 2 から始める。Phase 1 はせず、新しい SPEC も作らない。SPEC が無い、または `ready` でも `implementing` でもないときは、実装せず失敗として返す。
 - 既存 SPEC が渡されたら、それを改訂するのか新規に起こすのかを従う（指定が無ければ新規）。`仕様のみ` で `draft` の SPEC が渡されたら、新規に起こさず、その SPEC を書き上げる。
 
-## Phase 1 — 要件化と SPEC 作成（PdM）
+## Phase 1 — 要件化と SPEC 作成（テックリード）
 
 1. **文脈を読む**
    - 依頼の目的・利用者・解決する問題を一文で言い直す。
@@ -63,7 +63,7 @@ description: Turn a user request into a written SPEC (goal, scope, requirements,
    - 判断があるときは、`今回の範囲: 仕様のみ` なら `status: ready` にする。それ以外は `status: implementing` にして Phase 2 へ進む。
    - `判断:` の行が無いときだけ、blocking な質問があれば `status: blocked` にし、Phase 2 に進まず、質問を最大3件に絞って返す。質問が無ければ、仕様のみは `ready`、それ以外は `implementing` にする。
 
-## Phase 2 — 初回実装（エンジニア）
+## Phase 2 — 初回実装（実装者）
 
 1. **SPEC を読み直してから触る**
    - 変更対象ファイルを決める。既存の命名・エラー処理・テストの書き方に合わせる。

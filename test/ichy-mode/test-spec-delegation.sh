@@ -47,6 +47,17 @@ has_text "$(section "$mode" '## モデルとホスト')" '`spec` → `techlead`'
 # ワーカーは 実装のみ で Phase 1 と新しい SPEC を作らない
 has_text "$(section "$execute" '## 入力')" '`今回の範囲: 実装のみ` なら、`仕様書:` の SPEC（`status: ready`）を `implementing` にして Phase 2 から始める。Phase 1 はせず、新しい SPEC も作らない。' 'ichy-execute 入力'
 
+# 立場の呼び方: Phase 1 はテックリード、Phase 2 は実装者。PdM は親の ichy-mode だけを指す
+has_text "$(cat "$execute")" 'Phase 1 はテックリード、Phase 2 は実装者の仕事である。既定では、実装者がテックリードを兼ね、' 'ichy-execute'
+[[ -n "$(section "$execute" '## Phase 1 — 要件化と SPEC 作成（テックリード）')" ]] || fail "ichy-execute Phase 1 should name テックリード"
+[[ -n "$(section "$execute" '## Phase 2 — 初回実装（実装者）')" ]] || fail "ichy-execute Phase 2 should name 実装者"
+if grep -nF 'エンジニア' "$execute"; then
+  fail "ichy-execute should say 実装者, not エンジニア"
+fi
+if grep -nE 'PdM([^（]|（[^i]|$)' "$execute"; then
+  fail "ichy-execute should use PdM only as PdM（ichy-mode）"
+fi
+
 has_text "$(cat "$hosts")" '| `spec` | `techlead` | `ichy-execute`' 'hosts.md'
 
 # 題名指定の再開: 正本は仕様の委譲で、手順とセッショントークはそこを指す
