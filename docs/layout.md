@@ -16,7 +16,9 @@ pistack/
 │   ├── layout.md               # この文書
 │   ├── layout.en.md            # 英語版
 │   ├── title-marks.md          # タイトル記号の優先順と制約
-│   └── title-marks.en.md       # 英語版
+│   ├── title-marks.en.md       # 英語版
+│   ├── title.md                # タイトル表示の仕組み
+│   └── title.en.md             # 英語版
 ├── shared/
 │   └── hosts.md                # ホスト差分の正本（pi / Cursor / Claude Code）
 ├── scripts/

@@ -46,9 +46,10 @@ idle_line="$(printf '%s\n' "$readme_section" | grep -F 'スキル未実行' || t
 [[ -n "$idle_line" ]] || fail "README idle title line missing"
 [[ "$idle_line" != *"●"* && "$idle_line" != *"✓"* && "$idle_line" != "?"* ]] || fail "README idle title must not carry a status mark"
 [[ "$readme_section" == *"起動前のタイトル"* ]] || fail "README pre-pi title restore missing"
-[[ "$readme_section" == *"CSI 22 t"* ]] || fail "README CSI 22 t missing"
-[[ "$readme_section" == *"CSI 23 t"* ]] || fail "README CSI 23 t missing"
 [[ "$readme_section" == *"対応しない端末"* ]] || fail "README unsupported-terminal behavior missing"
+title_doc="$(cat "$ROOT/docs/title.md")"
+[[ "$title_doc" == *"CSI 22 t"* ]] || fail "docs/title.md CSI 22 t missing"
+[[ "$title_doc" == *"CSI 23 t"* ]] || fail "docs/title.md CSI 23 t missing"
 # 記号の意味の表は、タイトルの例と実装の箇条書きより先に置き、状態と行動の欄を埋める
 check_mark_table() { # <section> <label>
   local mark

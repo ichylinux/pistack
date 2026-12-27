@@ -16,7 +16,9 @@ pistack/
 │   ├── layout.md               # Japanese layout
 │   ├── layout.en.md            # this document
 │   ├── title-marks.md          # priority and constraints of the title mark
-│   └── title-marks.en.md       # English version
+│   ├── title-marks.en.md       # English version
+│   ├── title.md                # how the title is written
+│   └── title.en.md             # English version
 ├── shared/
 │   └── hosts.md                # source of truth for host differences (Pi / Cursor / Claude Code)
 ├── scripts/
