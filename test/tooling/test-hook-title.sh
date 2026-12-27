@@ -14,6 +14,18 @@ fail() {
 [[ -f "$HOOK" ]] || fail "missing $HOOK"
 command -v node >/dev/null 2>&1 || fail "node is required"
 
+# session-claim.sh は、シェルでない最も近い祖先（本物ではエージェント）の pid で自分の claim を見分ける。
+# 祖先がシェルだけの環境（コンテナの中）でも同じ条件になるよう、エージェント役の node の下で自分を動かし直す
+if [[ "${TEST_HOOK_TITLE_AGENT:-}" != 1 ]]; then
+  TEST_HOOK_TITLE_AGENT=1 exec node -e '
+const child = require("node:child_process").spawn(process.argv[1], process.argv.slice(2), { stdio: "inherit" });
+for (const s of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(s, () => child.kill(s));
+child.on("error", (error) => { console.error(error); process.exit(1); });
+child.on("exit", (code) => process.exit(code ?? 1));
+' "$BASH" "$0" "$@"
+fi
+unset TEST_HOOK_TITLE_AGENT
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
@@ -291,9 +303,9 @@ expect_out "$(title "▶ CC - proj · ichy-review inherit")" "omitted type"
 run_hook "$(claude g4 PostToolUse "$(general "" r-none x)")"
 # 裏の起動は agent_id で戻す。記録できていないときは汎用の種別で戻す
 run_hook "$(claude g4 PreToolUse "$(general general-purpose b1 "$review_prompt")")"
-async_g1="$(general general-purpose b1 x)"
-async_g1="$async_g1"',"tool_response":{"isAsync":true,"agentId":"agent-g1"}'
-run_hook "$(claude g4 PostToolUse "$async_g1")"
+# bash 3.2 は "$(... "...{a,b}...")" の内側を波括弧展開して JSON を割るので、カンマを含む {} は変数に入れてから渡す
+b1_done="$(general general-purpose b1 x)"',"tool_response":{"isAsync":true,"agentId":"agent-g1"}'
+run_hook "$(claude g4 PostToolUse "$b1_done")"
 reset_out
 run_hook "$(claude g4 SubagentStop '"agent_id":"other","agent_type":"general-purpose"')"
 expect_out "$(title "▶ CC - proj · ichy-review inherit")" "an unrelated general SubagentStop keeps the role"
@@ -398,8 +410,8 @@ reset_out
 run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1","tool_input":{"subagent_type":"ichy-fix"}')"
 expect_out "$(title "▶ CC - proj · ichy-review cursor/gpt-5")" "cursor subagent end"
 reset_out
-cursor_general_fix='"tool_name":"Task","tool_use_id":"k1g","tool_input":{"subagent_type":"generalPurpose","model":"gpt-5-high","prompt":"Read '"$ROOT"'/skills/ichy-fix/SKILL.md before anything else."}'
-run_hook "$(cursor preToolUse "$cursor_general_fix")"
+k1g_input='"tool_name":"Task","tool_use_id":"k1g","tool_input":{"subagent_type":"generalPurpose","model":"gpt-5-high","prompt":"Read '"$ROOT"'/skills/ichy-fix/SKILL.md before anything else."}'
+run_hook "$(cursor preToolUse "$k1g_input")"
 expect_out "$(title "▶ CC - proj · ichy-fix gpt-5-high")" "cursor general subagent"
 reset_out
 run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1g","tool_input":{"subagent_type":"generalPurpose"}')"
