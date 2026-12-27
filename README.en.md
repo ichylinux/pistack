@@ -8,8 +8,6 @@ ichy's skill stack for Pi / Cursor / Claude Code. The skill sources are managed 
 
 Started, inspired by [poteto](https://github.com/poteto) (Lauren Tan)'s [pstack](https://github.com/cursor/plugins/tree/main/pstack) (inside the Cursor plugins repository).
 
-pstack collects skills in a single directory and distributes them as an agent plugin (`/add-plugin pstack`, etc.).
-
 The code in this repository is an original implementation. Where the wording or design of an upstream file was used as a reference, the top of that file gives the source (repository URL and MIT notice). The upstream pstack skills and design philosophy are used as references, but this is not a copy of upstream.
 
 ## Layout
