@@ -10,9 +10,9 @@ On all three hosts the leading mark is the first of these that applies.
 4. The last turn ended with a question or, in Claude Code, an API error: `?`
 5. Otherwise: `✓`
 
-Running on its own starts when a pistack child starts or when the PdM signals the start of a step it does itself or of distilling ADRs (`ichy-adr`), and ends when the turn finishes, ends with a question or an API error, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts or the signal is run.
+Running on its own starts when a pistack child starts or when the PdM runs the start signal (before telling you that you can step away, before a step it does itself, and before distilling ADRs with `ichy-adr`), and ends when the turn finishes, ends with a question or an API error, or is interrupted. The kind of request does not matter. Children that are not from pistack do not start it. Your next input starts with `●` again, and it becomes `▶` when a child starts or the signal is run.
 
-The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` runs before a step it does itself and before distilling ADRs. The hook and the extension detect only a command that runs this script alone (`bash <absolute path>`). A command that merely contains the path, one chained with other commands, or one run inside a subagent does not switch the mark to `▶`. The script itself changes nothing.
+The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` runs before telling you that you can step away, before a step it does itself, and before distilling ADRs. Because it runs before the message, the mark is already `▶` when the message appears. The hook and the extension detect only a command that runs this script alone (`bash <absolute path>`). A command that merely contains the path, one chained with other commands, or one run inside a subagent does not switch the mark to `▶`. The script itself changes nothing.
 
 | Host | Turn that ended with a question | Permission prompt | Question dialog |
 | --- | --- | --- | --- |

@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Signal that the PdM starts a step by itself instead of launching a child.
+# Signal that the PdM starts running on its own: before it tells the user that
+# they can step away, and before a step it does itself instead of launching a child.
 #
 #   self-step-start.sh
 #
-# Run it alone, by absolute path, right before the step. The terminal title
+# Run it alone, by absolute path, right before the message or the step. The terminal title
 # (hooks/pistack-title.mjs, extensions/pistack-title.ts) sees this command being
 # run and shows the session as running on its own. The script itself changes
 # nothing and prints nothing, so it also succeeds where no hook is installed.

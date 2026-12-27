@@ -301,7 +301,7 @@ PdM の最終報告の「モデル」行は、サブエージェントが自分�
 
 ### 自分でやるステップの開始の合図
 
-PdM が自分でやるステップの前に `bash <skill-dir>/scripts/self-step-start.sh`（`<skill-dir>` は `skills/ichy-mode` の絶対パス）を単独で実行すると、タイトルの記号が `▶` になる。いつ実行するかは ichy-mode の SKILL.md の手順の3が正である。ここは検知だけを書く。
+PdM が自分でやるステップの前と、「席を外せる一言」の前に `bash <skill-dir>/scripts/self-step-start.sh`（`<skill-dir>` は `skills/ichy-mode` の絶対パス）を単独で実行すると、タイトルの記号が `▶` になる。いつ実行するかは ichy-mode の SKILL.md の手順の3と「席を外せる一言」が正である。ここは検知だけを書く。
 
 - Claude Code / Cursor: hook が `PreToolUse`（`preToolUse`）の `Bash` / `Shell` の `command` を見る。`agent_id` のある呼び出し（サブエージェントの中）は見ない。
 - pi: 拡張が `tool_execution_start` の `bash` の `command` を、run 中だけ見る。

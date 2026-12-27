@@ -56,7 +56,7 @@ has_text "$delegation" 'サブエージェントが自分で書いたモデル�
 has_text "$delegation" '`HOSTS.md` の「サブエージェントのモデル表示」の「委譲の一言」' '委譲の一言'
 has_text "$delegation" '文言は固定しない。' '委譲の一言'
 has_text "$delegation" 'PdM 自身が行うステップ（サブエージェントを起動しない）では出さない。' '委譲の一言'
-has_text "$delegation" '最初のサブエージェントの直前は、先に「席を外せる一言」を出し、続けてこの一文を出す。' '委譲の一言'
+has_text "$delegation" '最初のサブエージェントの直前は、開始の合図のあとに「席を外せる一言」を出し、続けてこの一文を出す。' '委譲の一言'
 has_text "$delegation" '自分でやるステップで「席を外せる一言」を既に出したとき、またはその節の例外に当たるときは、この一文だけを出す。' '委譲の一言'
 has_text "$delegation" 'この一文は、最終の12行報告には入れない。' '委譲の一言'
 lacks_text "$delegation" 'pi' '委譲の一言'
