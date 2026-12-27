@@ -306,10 +306,10 @@ assert_file "$WORK/.pistack/.gitignore" "tmp/" "hook failure: content"
 [[ -z "$(git -C "$WORK" diff --cached --name-only)" ]] || fail "hook failure: file should not stay staged"
 [[ -z "$(git -C "$WORK" ls-files -- .pistack/.gitignore)" ]] || fail "hook failure: file should not be in the index"
 
-# --- コミット中の TERM: ステージを残さず、次の起動を止めない --------------------
+# --- コミット中の TERM / INT: ステージもロックも残さず、次の起動を止めない ---------
 
-# 本物のコミットを実行し、終わってから呼び出し元へ TERM を送る。
-wrap="$tmpd/git-wrap-commit-term"
+# 本物のコミットを実行し、終わってから呼び出し元へ FAKE_GIT_SIGNAL を送る。
+wrap="$tmpd/git-wrap-commit-signal"
 mkdir -p "$wrap"
 real_git="$(command -v git)"
 cat >"$wrap/git" <<'WRAP'
@@ -318,7 +318,7 @@ if [[ " $* " == *" commit "* && ! -e "$FAKE_GIT_MARKER" ]]; then
   : >"$FAKE_GIT_MARKER"
   rc=0
   "$REAL_GIT" "$@" || rc=$?
-  kill -TERM "$PPID"
+  kill -"$FAKE_GIT_SIGNAL" "$PPID"
   sleep 0.2
   exit "$rc"
 fi
@@ -326,37 +326,66 @@ exec "$REAL_GIT" "$@"
 WRAP
 chmod +x "$wrap/git"
 
-for route in already ff; do
-  label="term in commit/$route"
-  new_pair "term-in-commit-$route"
-  # フックの親は git commit。グループに TERM が届いたときと同じく、コミットの途中で終わらせる。
-  printf '#!/bin/sh\nkill -TERM "$PPID"\nsleep 1\nexit 1\n' >"$WORK/.git/hooks/pre-commit"
-  chmod +x "$WORK/.git/hooks/pre-commit"
-  [[ "$route" == "already" ]] || advance before-term
-  head_expected="$(sha "$ORIGIN" HEAD)"
-  marker="$tmpd/commit-term-marker-$route"
-  run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker"
-  [[ -f "$marker" ]] || fail "$label: fake git did not intercept commit"
-  assert_eq "$run_status" "143" "$label: exit"
-  assert_eq "$(sha "$WORK" HEAD)" "$head_expected" "$label: HEAD"
-  assert_eq "$(git -C "$WORK" status --porcelain=v1 --untracked-files=all)" "?? .pistack/.gitignore" "$label: status"
-  assert_file "$WORK/.pistack/.gitignore" "tmp/" "$label: content"
-  advance after-term
-  run_fetch "$WORK" none
-  assert_eq "$run_status" "0" "$label next: exit ($(cat "$tmpd/err"))"
-  assert_file "$tmpd/out" "fetch-origin: fast-forward" "$label next: stdout"
-  assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "$label next: HEAD"
-done
+# claim と index のロック、claim の退避が残っていない。
+check_no_locks() { # <label>
+  local left
+  left="$(find "$WORK/.git" "$WORK/.pistack" \( -name '*.lock' -o -name '*.lock.steal' -o -name 'save.*' \) -print)"
+  assert_eq "$left" "" "$1: locks left"
+}
 
-# コミットが済んでから届いた TERM では、コミットを戻さない。
-new_pair term-after-commit
-old="$(sha "$WORK" HEAD)"
-marker="$tmpd/commit-term-marker-after"
-run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker"
-[[ -f "$marker" ]] || fail "term after commit: fake git did not intercept commit"
-assert_eq "$run_status" "143" "term after commit: exit"
-check_gitignore_commit "term after commit" "$old"
-assert_eq "$(git -C "$WORK" status --porcelain=v1)" "" "term after commit: status"
+for sig_case in TERM:143 INT:130; do
+  sig="${sig_case%%:*}"
+  want="${sig_case#*:}"
+
+  # claims は、手元の claim を退避してロックを取る fast-forward の経路。
+  for route in already ff claims; do
+    label="$sig in commit/$route"
+    new_pair "$sig-in-commit-$route"
+    # フックの親は git commit。グループにシグナルが届いたときと同じく、コミットの途中で終わらせる。
+    printf '#!/bin/sh\nkill -%s "$PPID"\nsleep 1\nexit 1\n' "$sig" >"$WORK/.git/hooks/pre-commit"
+    chmod +x "$WORK/.git/hooks/pre-commit"
+    expected_status="?? .pistack/.gitignore"
+    case "$route" in
+      already) ;;
+      ff) advance "before-$sig" ;;
+      claims)
+        mkdir -p "$ORIGIN/.pistack/claims" "$WORK/.pistack/claims"
+        printf 'remote\n' >"$ORIGIN/.pistack/claims/x.claim"
+        git -C "$ORIGIN" add .pistack/claims/x.claim
+        advance "before-$sig"
+        printf 'local\n' >"$WORK/.pistack/claims/x.claim"
+        expected_status=" M .pistack/claims/x.claim"$'\n'"$expected_status"
+        ;;
+    esac
+    head_expected="$(sha "$ORIGIN" HEAD)"
+    marker="$tmpd/commit-$sig-marker-$route"
+    run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker" FAKE_GIT_SIGNAL="$sig"
+    [[ -f "$marker" ]] || fail "$label: fake git did not intercept commit"
+    assert_eq "$run_status" "$want" "$label: exit"
+    assert_eq "$(sha "$WORK" HEAD)" "$head_expected" "$label: HEAD"
+    assert_eq "$(git -C "$WORK" status --porcelain=v1 --untracked-files=all)" "$expected_status" "$label: status"
+    assert_file "$WORK/.pistack/.gitignore" "tmp/" "$label: content"
+    [[ "$route" != "claims" ]] || assert_file "$WORK/.pistack/claims/x.claim" "local" "$label: claim"
+    check_no_locks "$label"
+    advance "after-$sig"
+    run_fetch "$WORK" none
+    assert_eq "$run_status" "0" "$label next: exit ($(cat "$tmpd/err"))"
+    assert_file "$tmpd/out" "fetch-origin: fast-forward" "$label next: stdout"
+    assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "$label next: HEAD"
+  done
+
+  # コミットが済んでから届いたシグナルでは、コミットを戻さない。
+  label="$sig after commit"
+  new_pair "$sig-after-commit"
+  old="$(sha "$WORK" HEAD)"
+  marker="$tmpd/commit-$sig-marker-after"
+  run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker" FAKE_GIT_SIGNAL="$sig"
+  [[ -f "$marker" ]] || fail "$label: fake git did not intercept commit"
+  assert_eq "$run_status" "$want" "$label: exit"
+  check_gitignore_commit "$label" "$old"
+  assert_eq "$(git -C "$WORK" status --porcelain=v1)" "" "$label: status"
+  check_no_locks "$label"
+done
 
 # --- AC-018: 失敗して止まるときは作らず、旧データも移さない ---------------------
 
