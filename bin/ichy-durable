@@ -316,12 +316,13 @@ stage_from_skill() { # <skill name from the title state>
 }
 
 # Newest live title state under the attempt's base path (title or title-<run id>), in REPLY.
-# A file past its third line (expiry epoch) is ignored. No external command.
+# A file past its third line (expiry epoch) is ignored. No external command, except date on a bash
+# older than 4.2, where printf has no %(fmt)T.
 stage_find_title_file() {
   local base="$ATTEMPT_TITLE_BASE" f best="" now skill label expires
   REPLY=""
   [[ -n "$base" ]] || return 0
-  printf -v now '%(%s)T' -1
+  printf -v now '%(%s)T' -1 2>/dev/null || now="$(trap '' INT; date +%s)"
   for f in "$base" "$base"-*; do
     [[ -L "$f" || ! -f "$f" ]] && continue
     skill=""
@@ -798,23 +799,33 @@ wait_pi_exit() { # <seconds> ; 0: the current pi exited / 1: still running
 }
 
 # Wait for the current pi and set pi_ec (a variable of main). While it runs, read the stage/model
-# state and, on a terminal, redraw the status line. The sleep ignores INT, so that the trap handles it,
-# as in wait_pi_exit.
+# state and, on a terminal, redraw the status line. The wait between polls ignores INT, so that the
+# trap handles it, as in wait_pi_exit. It never starts a sleep command, so a test's sleep stub only
+# sees the real waits of the runner.
 wait_current_pi() {
-  local interval=0.1 wait_fd
+  local interval=0.1 timed_read=0
   if (( PROGRESS_TTY == 1 )); then
     interval=0.5
   fi
-  # A self-pipe for read -t: the builtin waits without starting a sleep command, so a test's sleep
-  # stub only sees the real waits of the runner. The subshell ignores INT, so Ctrl-C still reaches
-  # the trap.
-  exec {wait_fd}<> <(trap '' INT; :)
+  # bash 3.2 takes only whole seconds in read -t, so python3 waits there.
+  if (( BASH_VERSINFO[0] >= 4 )); then
+    timed_read=1
+    # A self-pipe for read -t: the builtin waits without starting a process. The number is fixed
+    # because bash 3.2 has no {var} redirections; fd 9 is the terminal.
+    exec 8<> <(trap '' INT; :)
+  fi
   while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
     stage_poll || true
     progress_tick
-    read -r -t "$interval" -u "$wait_fd" _ || true
+    if (( timed_read == 1 )); then
+      read -r -t "$interval" -u 8 _ || true
+    else
+      (trap '' INT; exec python3 -c 'import sys, time; time.sleep(float(sys.argv[1]))' "$interval") || true
+    fi
   done
-  exec {wait_fd}<&-
+  if (( timed_read == 1 )); then
+    exec 8<&-
+  fi
   stage_poll || true
   set +e
   wait "$CURRENT_PI_PID"
