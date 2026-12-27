@@ -48,7 +48,7 @@ grep -qxF "supersede: $r2" "$tmpd/err" || fail "stderr names the superseded repo
 grep -qxF "fix-log: yes" "$tmpd/err" || fail "stderr reports the fix log"
 
 # 003 を指摘0件の ok にすると、未完了セッションは無い
-sed -i.bak 's/^status: open$/status: ok/' "$out" && rm -f "$out.bak"
+bash "$ROOT/skills/ichy-review/scripts/finish-review.sh" "$out" >/dev/null
 los="$(cd "$w" && bash "$LOS")"
 [[ "$los" == "no open session" ]] || fail "no open session after the re-review ($los)"
 # ディレクトリ指定の list-findings も superseded の 002 を選ばない

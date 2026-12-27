@@ -650,10 +650,31 @@ slug: "ichy-mode"
 ## ADR-064 書き終えていない REVIEW を未完了として扱い、再開は既存の規則に合流させる
 
 - id: ADR-064
-- status: accepted
+- status: superseded
+- superseded-by: ADR-065
 - source: 子の接続中断時に他のプロバイダで続行する D-004
 - 背景: review の子は、レビューの前に REVIEW の雛形を作る。中断して候補が無いと、指摘0件の雛形が解決済みと判定され、再開できず、retro と cleanup に進めた。
 - 決定: `status: open`、指摘0件で、雛形の記入欄が残る REVIEW を書きかけとする。判定は `session-classify.sh` の1か所に置き、再開、cleanup、retro の対象、`review-state.sh`（`state=unfinished`）、`loop-next.sh`（`next=stop-unfinished`）が使う。再開には独自の続き方を作らず、`review-open` と `spec-pending` の規則を使う。`loop-next.sh` には `--request resume` を渡し、`retro` の前に最新の SPEC の `status` を見る。
 - 理由: 指摘0件の `open` をすべて未完了にすると、解決済みと判定していた既存の REVIEW の扱いまで変わる。独自の続き方では、未実装の SPEC が実装されずに削除対象になり、回帰の再 fix が1つのループで2回できた。
 - 影響: ichy-review は、雛形を作った直後に `target` と `scope` を書く。再開の対象は SPEC、`target` / `scope`、前回の REVIEW の順で決め、どれも無ければレビューせずに止まる。
+
+## ADR-065 REVIEW を書き終えたかは `written` で表し、印の無いものは従来の条件で判定する
+
+- id: ADR-065
+- status: accepted
+- source: 指摘を書いた途中で中断した-review-を書き終えたものと区別する D-001 指摘を書いた途中で中断した-review-を書き終えたものと区別する D-003
+- 背景: 書きかけの判定は、指摘が0件で雛形の記入欄が残る REVIEW だけを対象にしていた（ADR-064）。指摘を1件以上書いて中断した REVIEW は書き終えたものと区別できず、`fix` として再開し、未確認の範囲を見落とす可能性があった。印の導入前に作られた REVIEW には `written` 行が無い。
+- 決定: 雛形は `written: no` で始める。`written` 行があり値が `yes` でない REVIEW は、指摘の有無、指摘の状態、`status`（`superseded` を除く）にかかわらず書きかけとする。行が無い REVIEW は、従来の条件（`status: open`、指摘0件で、雛形の記入欄が残る）だけで決め、書き換えもしない。同じ slug のより新しい REVIEW があるときは書きかけとしない。判定は `session-classify.sh` の `is_review_unfinished` の1か所に置き、再開、cleanup、retro の対象、`review-state.sh`（`state=unfinished`）、`loop-next.sh`（`next=stop-unfinished`）が使う。再開の続き方は ADR-064 から変えない。独自の続き方を作らず、`review-open` と `spec-pending` の規則を使い、`loop-next.sh` には `--request resume` を渡し、`retro` の前に最新の SPEC の `status` を見る。
+- 理由: `status` に新しい値を足す案は、`status` を読むすべての箇所と `--sync-frontmatter` の計算に影響する。要約の案内文が残るかだけで決める案は、印の無い既存の REVIEW の判定が変わり、案内文を先に消すと区別できない。印の無い既存の REVIEW はこれまでどおりの判定にすることを添えて範囲を確認し、その範囲で進める回答を得た。
+- 影響: 書きかけは `state=unfinished` になり、fix、cleanup、振り返りに進まない。`review-state.sh` と `loop-next.sh` の出力の形は変わらないが、`state=unfinished` で `must_fix` などが0でないことがある。印の無い REVIEW が指摘を書いた途中のものでも、従来どおり書き終えたものとして扱われる。
+
+## ADR-066 `written: yes` は `finish-review.sh` だけが書く
+
+- id: ADR-066
+- status: accepted
+- source: 指摘を書いた途中で中断した-review-を書き終えたものと区別する D-002
+- 背景: フロントマターの件数と `status` は `list-findings.sh --sync-frontmatter` が書き、これは review だけでなく fix も実行する。
+- 決定: `finish-review.sh <report>` が、件数と `status` を書いたあとで `written: yes` にする。`--sync-frontmatter` は `written` を変えない。
+- 理由: `--sync-frontmatter` に印を付けさせると、fix が書きかけを書き終えた扱いにする。
+- 影響: ichy-review の最後の手順が1つ増える。実行し忘れると `next=stop-unfinished` で止まり、再開でレビューの続きになる。雛形から書き終えた REVIEW を作るテストも `finish-review.sh` を通す。
 

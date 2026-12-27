@@ -194,6 +194,7 @@ out="$(bash "$LN" --request resume --start "$(ry 002)" --latest "$(ry 005)")"
 # 書きかけの再レビューを書き上げてから再開しても（--request resume）、前に使った再 fix は使用済み
 NR="$ROOT/skills/ichy-review/scripts/new-review-file.sh"
 RS="$ROOT/skills/ichy-cleanup/scripts/review-state.sh"
+FINISH="$ROOT/skills/ichy-review/scripts/finish-review.sh"
 w="$tmpd/w"
 mkdir -p "$w/.pistack/sessions"
 prev="$w/.pistack/sessions/2026-12-05-rz-001-REVIEW.md"
@@ -204,12 +205,16 @@ stub="$(cd "$w" && bash "$NR" rz --supersede-previous 2>/dev/null)"
 cp "$stub" "$tmpd/stub.md"
 awk '{ print } /^なし$/ { print "\n### R-001 [high] t\n- 状態: regression" }' "$tmpd/stub.md" >"$stub"
 out="$(next_of --request resume --start "$stub" --latest "$stub")"
+[[ "$out" == next=stop-unfinished ]] || fail "findings do not make an unfinished re-review finished ($out)"
+bash "$FINISH" "$stub" >/dev/null
+out="$(next_of --request resume --start "$stub" --latest "$stub")"
 [[ "$out" == next=stop-regression ]] || fail "a resumed re-review does not get a second re-fix ($out)"
 if bash "$FR" refix --report "$stub" --model p/strong 2>/dev/null; then
   fail "fix-record refuses a second re-fix without --start"
 fi
 # 指摘なしで書き上げたら stop-not-in-loop。SKILL.md はこれを next=retro と読み替える
-sed 's/^status: open/status: ok/' "$tmpd/stub.md" >"$stub"
+cp "$tmpd/stub.md" "$stub"
+bash "$FINISH" "$stub" >/dev/null
 out="$(next_of --request resume --start "$stub" --latest "$stub")"
 [[ "$out" == next=stop-not-in-loop ]] || fail "a finished resumed review without findings ($out)"
 
@@ -223,6 +228,8 @@ for needle in '`state=unfinished`' '`loop-next.sh --request resume` に、再開
   'フェーズの ASK が無くても、`retro` の前に「フェーズへの分割」の「仕様のレビューの続き」で最新の SPEC の `status` を見る' \
   '`implemented` でない SPEC を残したまま `retro` にも `cleanup` にも進まない' \
   '`レビューして` と `仕様だけ先に` は、レビューだけで止まる' \
+  '既にある指摘は消さず、番号も振り直さず、対象の全体をレビューして続きを書く' \
+  '指摘が既に書かれていても同じで、`--must-fix` や `--regression` の行は見ない' \
   'どれも無ければ `review` を起動せず' '再開ファイル自身は `対象` にしない'; do
   grep -qF -- "$needle" <<<"$resume_rule" || fail "the unfinished resume rule misses: $needle"
 done
@@ -231,6 +238,10 @@ grep -qF '作った直後、レビューを始める前に、フロントマタ�
   fail "ichy-review must record the target before reviewing"
 grep -qF 'どれも無ければレビューせず、ファイルも書き換えずに、対象が分からないことを返して終わる' "$REVIEW_SKILL" ||
   fail "ichy-review must stop when an unfinished report has no target"
+grep -qF 'bash <skill-dir>/scripts/finish-review.sh <report>' "$REVIEW_SKILL" ||
+  fail "ichy-review must record that the report is finished"
+grep -qF '既にある指摘のブロックは消さず、番号も振り直さない' "$REVIEW_SKILL" ||
+  fail "ichy-review must keep the findings of an unfinished report"
 
 set +e
 bash "$LN" --request nope --start "$S/2026-12-02-foo-004-REVIEW.md" --latest "$S/2026-12-02-foo-004-REVIEW.md" >/dev/null 2>&1

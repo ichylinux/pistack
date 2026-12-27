@@ -64,7 +64,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
    - `newer SPEC pending review` / `session has newer SPEC pending review (see <spec>)` は「解決済み REVIEW の後に作られた未レビューの SPEC がある」。その SPEC がレビューされるまで（より大きい `NNN` の REVIEW ができるまで）セッションごと残す。
    - `RETRO date mismatch (retro=<date> session=<date>); run fix-retro-start-date.sh` は「slug の RETRO はあるが、開始日が S < d <= E でずれている」。slug ごとに `fix: <slug>: RETRO start date <d> -> <S>: bash <fix-retro-start-date.sh> <開始ファイル>` の行を要約行の前に出す。このコマンドは RETRO を変えず、蒸留が要る範囲を報告する（exit 3）。開始ファイルを名指しして `ichy-retrospective` を起動し、蒸留と `--distilled` の書き換えを済ませてから cleanup をやり直す。cleanup は RETRO を書き換えない。
    - `no RETRO for this session; run ichy-retrospective first` は「削除条件は満たしたが、slug が一致し、`session_date` か `sessions` の開始日が一致する RETRO が無い」。`ichy-retrospective` で保存してから再度掃除する。フラグでは消せない。
-   - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（テンプレート・対応不要で終わったもの）。
+   - REVIEW が `open` / `partial` でも指摘が0件なら削除対象（対応不要で終わったもの）。書き終えていない REVIEW は残す（「判定」）。
 4. **ユーザーに確認**
    - 削除は取り消せない。git 管理下かどうかは問わない。`DELETE` 件数と代表ファイル名を1〜3行で示し、削除してよいか確認する。SPEC と ASK も消えることを伝える。取りやめた ASK（`DELETE [ASK][abandoned ]`）があれば、その件数も伝える。
    - `--apply` で削除に成功した追跡ファイルは、cleanup が `chore(cleanup): 完了した ichy セッションを削除` として1コミットにまとめる。未追跡の削除はコミットしない。`git rev-parse --show-toplevel` が失敗する（リポジトリ外）ときはコミットせず、エラーにもしない。ドライランでは HEAD も index も動かさない。
@@ -79,7 +79,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 ## 判定
 
-「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。ただし、`status: open` で指摘が0件、かつ雛形の記入欄（`target` / `scope` の `TBD`、または要約の案内文）が残る REVIEW は、書き終えていないので未解決とする（同じ slug のより新しい REVIEW があるときは、この理由では未解決にしない）。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。low と info は旧レポートにだけ現れる重要度で（ichy-review は今は critical / high / medium だけを書く）、この読み取りは後方互換のために残す。`question` と `regression` は重要度に関係なく未解決。`regression` は fix 由来の回帰の印で、open の件数には入らないが、解決済みを妨げる。
+「REVIEW が解決済み」の定義は、`ok` / `fixed` / `open` / `partial` で must-fix の未対応が0件、指摘が0件、または `superseded`。ただし、書き終えていない REVIEW は、指摘の有無にかかわらず未解決とする。書き終えていないとは、フロントマターの `written` が `yes` でないことである。`written` 行の無い古い REVIEW では、`status: open` で指摘が0件、かつ雛形の記入欄（`target` / `scope` の `TBD`、または要約の案内文）が残ることである（同じ slug のより新しい REVIEW があるときは、この理由では未解決にしない）。must-fix は重要度が low / info 以外の open（空・不明の状態を含む）。low と info の open は未対応の表示には残るが、解決済みを妨げない。low と info は旧レポートにだけ現れる重要度で（ichy-review は今は critical / high / medium だけを書く）、この読み取りは後方互換のために残す。`question` と `regression` は重要度に関係なく未解決。`regression` は fix 由来の回帰の印で、open の件数には入らないが、解決済みを妨げる。
 
 下表の『削除』は、いずれも slug が一致し、`session_date` または `sessions` の開始日が最古日付と一致する RETRO があることが前提（取りやめた ASK だけの slug を除く）。
 
@@ -100,7 +100,8 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 | 同じく取りやめた ASK だけだが、フェーズの ASK があるか、HEAD から戻せない ASK がある | 残す | 理由は `abandoned, but ...` |
 | SPEC / REVIEW が無く、`done` でも `abandoned` でもない ASK が残る | 残す | 理由は `ASK not done (status=...)`。対話が未完了のまま蒸留しない |
 | SPEC / REVIEW があり、同じ slug に `done` でない ASK が残る | 残す | SPEC / REVIEW / ASK / ARENA をすべて残す。理由は `ASK not done (status=...)`。未解決・spec only・未レビューの新しい SPEC の理由が先。`--keep-latest` / `--keep-superseded` でも消さない |
-| REVIEW の指摘0件（`status` が既知） | 削除 | 対応完了・対応不要・未記入テンプレート |
+| REVIEW が書き終えていない（`written` が `yes` でない、など。上の定義） | 残す | レビューの途中で止まった。指摘が既にあっても、対応済みでも残す |
+| REVIEW の指摘0件（`status` が既知で、書き終えている） | 削除 | 対応完了・対応不要 |
 | REVIEW が `ok` | 削除 | 指摘なし |
 | REVIEW が `fixed` | 削除 | must-fix の open も `question` も `regression` もなし。low / info の open は残ってよい |
 | REVIEW が `superseded` | 削除 | 新レポートに置換済み＝セッション終了（残すなら `--keep-superseded`） |
