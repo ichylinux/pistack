@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "コミット 09bf411（bin/ichy-durable、test/ichy-autonomous/test-durable-signal.sh）と 002-SPEC"
 scope: "全件。比較の基準は 5b29837。bash 3.2.57 と bash 5.2.21 で実行して確認"
 severity: { critical: 0, high: 1, medium: 0 }
-status: fixed
+status: superseded
 written: yes
 supersedes: []
 fix_model: "-"
