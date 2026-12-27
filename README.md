@@ -86,25 +86,27 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 `ichy-mode` に依頼すると、質問で要件を確かめたあと、図の順に作業が進む。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。振り返りの記録（RETRO）は掃除のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。
 
 ```mermaid
-stateDiagram-v2
-  direction LR
-  state "ichy-mode（PdM）" as mode
-  state "セッショントーク（PdM）" as gate
-  state "ichy-execute" as execute
-  state "ichy-review" as review1
-  state "ichy-fix" as fix
-  state "ichy-review" as review2
-  state "ichy-retrospective" as retro
-  state "ichy-cleanup" as cleanup
-  [*] --> mode
+flowchart LR
+  fix("ichy-fix")
+  start(( ))
+  mode("ichy-mode（PdM）")
+  gate("セッショントーク（PdM）")
+  execute("ichy-execute")
+  review1("ichy-review")
+  review2("ichy-review")
+  retro("ichy-retrospective")
+  cleanup("ichy-cleanup")
+  done((( )))
+  start --> mode
   mode --> gate
   gate --> execute
   execute --> review1
   review1 --> fix
+  fix ~~~ review1
   fix --> review2
   review2 --> retro
   retro --> cleanup
-  cleanup --> [*]
+  cleanup --> done
 ```
 
 ## コマンド

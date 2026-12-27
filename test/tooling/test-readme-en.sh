@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# README.en.md（英語版）と README.md（日本語版）の言語切替行、フェンス数、mermaid の遷移行、相対リンクの実在を検査する。
+# README.en.md（英語版）と README.md（日本語版）の言語切替行、フェンス数、mermaid の構造、相対リンクの実在を検査する。
 # 見出し構成の一致は検査しない（SPEC 001 の決定）。スキル一覧の一致は scripts/verify.sh が担当する。
 set -euo pipefail
 
@@ -28,26 +28,26 @@ fence_ja="$(grep -c '^```' "$ja" || true)"
 fence_en="$(grep -c '^```' "$en" || true)"
 [[ "$fence_ja" -eq "$fence_en" ]] || fail "code fence count differs: ja=$fence_ja en=$fence_en"
 
-# AC-008: mermaid フェンス数の一致と、mermaid の遷移行（--> を含む行）の一致
+# AC-008: mermaid フェンス数の一致と、表示名を除いた mermaid の全行の一致（行の順も配置に効く）
 mermaid_count() {
   grep -c '^```mermaid$' "$1" || true
 }
 [[ "$(mermaid_count "$ja")" -eq "$(mermaid_count "$en")" ]] \
   || fail "mermaid fence count differs"
 
-transitions() {
+structure() {
   awk '
     /^```mermaid$/ { inb = 1; next }
     inb && /^```$/ { inb = 0; next }
-    inb && /-->/ { line = $0; gsub(/^[ \t]+|[ \t]+$/, "", line); print line }
+    inb { line = $0; gsub(/^[ \t]+|[ \t]+$/, "", line); gsub(/"[^"]*"/, "\"\"", line); print line }
   ' "$1"
 }
-tr_ja="$(transitions "$ja")"
-tr_en="$(transitions "$en")"
-[[ -n "$tr_ja" ]] || fail "no mermaid transitions found in README.md"
+tr_ja="$(structure "$ja")"
+tr_en="$(structure "$en")"
+[[ -n "$tr_ja" ]] || fail "no mermaid lines found in README.md"
 [[ "$tr_ja" == "$tr_en" ]] || {
   diff <(printf '%s\n' "$tr_ja") <(printf '%s\n' "$tr_en") >&2 || true
-  fail "mermaid transition lines differ"
+  fail "mermaid structure differs"
 }
 
 # gate の状態ラベルは英訳しても幅上限に収まる短い表示名にする
@@ -58,15 +58,15 @@ gate_label_ok() {
     inb && /^```$/ { inb = 0; next }
     inb { line = $0; gsub(/^[ \t]+|[ \t]+$/, "", line); print line }
   ' "$1")"
-  grep -qxF -- 'state "Session talk (PdM)" as gate' <<<"$lines"
+  grep -qxF -- 'gate("Session talk (PdM)")' <<<"$lines"
 }
-gate_label_ok "$en" || fail "README.en.md gate state label is not Session talk (PdM)"
+gate_label_ok "$en" || fail "README.en.md gate node label is not Session talk (PdM)"
 if [[ -z "${README_EN_UNDER_TEST:-}" ]]; then
   gate_work="$(mktemp -d)"
   trap 'rm -rf "$gate_work"' EXIT
-  sed 's/state "Session talk (PdM)" as gate/state "Session talk (PdM writes the ASK)" as gate/' "$ROOT/README.en.md" >"$gate_work/old.md"
+  sed 's/gate("Session talk (PdM)")/gate("Session talk (PdM writes the ASK)")/' "$ROOT/README.en.md" >"$gate_work/old.md"
   README_EN_UNDER_TEST="$gate_work/old.md" bash "$0" >"$gate_work/out" 2>"$gate_work/err" && \
-    fail "old gate state label was accepted"
+    fail "old gate node label was accepted"
   trap - EXIT
   rm -rf "$gate_work"
 fi

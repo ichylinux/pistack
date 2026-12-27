@@ -86,25 +86,27 @@ The full procedure is in [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md
 When you make a request to `ichy-mode`, it settles the requirements with questions and then works in the order shown. Exceptions are described in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md). The retrospective records (RETROs) remain after cleanup, and when you request `ADRにまとめる`, only the cross-cutting decisions are consolidated into `.pistack/adr`.
 
 ```mermaid
-stateDiagram-v2
-  direction LR
-  state "ichy-mode (PdM)" as mode
-  state "Session talk (PdM)" as gate
-  state "ichy-execute" as execute
-  state "ichy-review" as review1
-  state "ichy-fix" as fix
-  state "ichy-review" as review2
-  state "ichy-retrospective" as retro
-  state "ichy-cleanup" as cleanup
-  [*] --> mode
+flowchart LR
+  fix("ichy-fix")
+  start(( ))
+  mode("ichy-mode (PdM)")
+  gate("Session talk (PdM)")
+  execute("ichy-execute")
+  review1("ichy-review")
+  review2("ichy-review")
+  retro("ichy-retrospective")
+  cleanup("ichy-cleanup")
+  done((( )))
+  start --> mode
   mode --> gate
   gate --> execute
   execute --> review1
   review1 --> fix
+  fix ~~~ review1
   fix --> review2
   review2 --> retro
   retro --> cleanup
-  cleanup --> [*]
+  cleanup --> done
 ```
 
 ## Commands

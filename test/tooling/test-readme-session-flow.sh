@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# README のセッションの流れ（mermaid stateDiagram-v2 1つ）を機械判定する。
+# README のセッションの流れ（mermaid flowchart LR 1つ）を機械判定する。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -31,7 +31,7 @@ block="$(awk '
 [[ -n "$block" ]] || fail "mermaid block is empty"
 
 first="$(awk 'NF { print; exit }' <<<"$block")"
-[[ "$first" == "stateDiagram-v2" ]] || fail "first non-empty line is [$first]"
+[[ "$first" == "flowchart LR" ]] || fail "first non-empty line is [$first]"
 
 set +e
 awk '
@@ -104,62 +104,38 @@ lead_is_one_paragraph() {
   [[ "$body" == "$expected_lead" ]] || return 1
 }
 
-states_before_transitions() {
-  awk '
-    /^```mermaid$/ { inb = 1; next }
-    inb && /^```$/ { exit }
-    inb && NF {
-      line = $0
-      gsub(/^[ \t]+|[ \t]+$/, "", line)
-      if (line == "stateDiagram-v2") next
-      if (line ~ /^state /) {
-        last_state = NR
-        saw_state = 1
-        next
-      }
-      if (line ~ /-->/ && !saw_trans) {
-        first_trans = NR
-        saw_trans = 1
-      }
-    }
-    END {
-      if (!saw_state || !saw_trans) exit 1
-      if (last_state >= first_trans) exit 1
-    }
-  ' "$1"
-}
-
 lead_is_one_paragraph "$readme" || fail "lead differs"
 
-got_lines="$(awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' <<<"$block" | sort)"
-expected_lines="$(sort <<'EOF'
-stateDiagram-v2
-direction LR
-state "ichy-mode（PdM）" as mode
-state "セッショントーク（PdM）" as gate
-state "ichy-execute" as execute
-state "ichy-review" as review1
-state "ichy-fix" as fix
-state "ichy-review" as review2
-state "ichy-retrospective" as retro
-state "ichy-cleanup" as cleanup
-[*] --> mode
+# 折り返しの配置は行の順（fix を最初に宣言する）と見えない線（~~~）で決まるため、順序ごと照合する
+got_lines="$(awk 'NF { gsub(/^[ \t]+|[ \t]+$/, ""); print }' <<<"$block")"
+expected_lines="$(cat <<'EOF'
+flowchart LR
+fix("ichy-fix")
+start(( ))
+mode("ichy-mode（PdM）")
+gate("セッショントーク（PdM）")
+execute("ichy-execute")
+review1("ichy-review")
+review2("ichy-review")
+retro("ichy-retrospective")
+cleanup("ichy-cleanup")
+done((( )))
+start --> mode
 mode --> gate
 gate --> execute
 execute --> review1
 review1 --> fix
+fix ~~~ review1
 fix --> review2
 review2 --> retro
 retro --> cleanup
-cleanup --> [*]
+cleanup --> done
 EOF
 )"
 if [[ "$got_lines" != "$expected_lines" ]]; then
   diff -u <(printf '%s\n' "$expected_lines") <(printf '%s\n' "$got_lines") >&2 || true
   fail "mermaid block lines differ"
 fi
-
-states_before_transitions "$readme" || fail "state declarations follow a transition"
 
 label_width_ok() {
   python3 - "$1" <<'PY2'
@@ -168,7 +144,7 @@ text = open(sys.argv[1], encoding="utf-8").read()
 m = re.search(r"^```mermaid\n(.*?)^```", text, re.S | re.M)
 if not m:
     sys.exit(1)
-labels = re.findall(r'^[ \t]*state "([^"]*)" as ', m.group(1), re.M)
+labels = re.findall(r'^[ \t]*\w+\("([^"]*)"\)$', m.group(1), re.M)
 if not labels:
     sys.exit(1)
 for label in labels:
@@ -177,7 +153,7 @@ for label in labels:
         sys.exit(1)
 PY2
 }
-label_width_ok "$readme" || fail "state label exceeds width budget"
+label_width_ok "$readme" || fail "node label exceeds width budget"
 
 if [[ -z "${README_FLOW_UNDER_TEST:-}" ]]; then
   work="$(mktemp -d)"
@@ -211,23 +187,8 @@ if [[ -z "${README_FLOW_UNDER_TEST:-}" ]]; then
   lead_is_one_paragraph "$work/split.md" && fail "split lead was accepted"
   lead_is_one_paragraph "$work/blank.md" && fail "blank lead was accepted"
   lead_is_one_paragraph "$work/extra.md" && fail "extra lead was accepted"
-  awk '
-    /^```mermaid$/ { print; inb = 1; next }
-    inb && /^```$/ {
-      for (i = 1; i <= n; i++) if (lines[i] ~ /-->/) print lines[i]
-      for (i = 1; i <= n; i++) if (lines[i] ~ /^[[:space:]]*state /) print lines[i]
-      inb = 0
-      n = 0
-      print
-      next
-    }
-    inb && $0 ~ /^stateDiagram-v2$/ { print; next }
-    inb { lines[++n] = $0; next }
-    { print }
-  ' "$ROOT/README.md" >"$work/reordered.md"
-  states_before_transitions "$work/reordered.md" && fail "reordered states were accepted"
-  sed 's/state "セッショントーク（PdM）" as gate/state "セッショントーク（PdM が ASK を書く）" as gate/' "$ROOT/README.md" >"$work/wide.md"
-  label_width_ok "$work/wide.md" && fail "over-budget state label was accepted"
+  sed 's/gate("セッショントーク（PdM）")/gate("セッショントーク（PdM が ASK を書く）")/' "$ROOT/README.md" >"$work/wide.md"
+  label_width_ok "$work/wide.md" && fail "over-budget node label was accepted"
   trap - EXIT
   rm -rf "$work"
 fi

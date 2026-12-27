@@ -75,7 +75,7 @@
 | セッション削除 | [ADR-020](cleanup.md#adr-020-done-でない-ask-を持つ-slug-は残し、spec-も-review-も無い取りやめた-ask-だけは-retro-なしで消す) | `done` でない ASK を持つ slug は残し、SPEC も REVIEW も無い取りやめた ASK だけは RETRO なしで消す | accepted | cleanup.md |
 | セッション削除 | [ADR-021](cleanup.md#adr-021-削除判定に-git-追跡を使わない。ただし取りやめた-ask-は-head-と一致するときだけ消す) | 削除判定に git 追跡を使わない。ただし取りやめた ASK は HEAD と一致するときだけ消す | accepted | cleanup.md |
 | セッション削除 | [ADR-022](cleanup.md#adr-022-依頼なしの一覧の-解決済みを掃除して-は、cleanup-のドライランの出力で出すかどうかを決める) | 依頼なしの一覧の `解決済みを掃除して` は、cleanup のドライランの出力で出すかどうかを決める | accepted | cleanup.md |
-| README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-statediagram-v2-のサブエージェント遷移を1枚にする) | セッションの流れは stateDiagram-v2 のサブエージェント遷移を1枚にする | accepted | diagram.md |
+| README セッションの流れ図 | [ADR-001](diagram.md#adr-001-セッションの流れは-flowchart-lr-のサブエージェント遷移を1枚にする) | セッションの流れは flowchart LR のサブエージェント遷移を1枚にする | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-002](diagram.md#adr-002-ichy-review-は表示名が同じ状態を2つ置く) | ichy-review は表示名が同じ状態を2つ置く | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-007](diagram.md#adr-007-図の契約を変えるときは、同じ依頼で-adr-の-diagram-と索引も揃える) | 図の契約を変えるときは、同じ依頼で ADR の diagram と索引も揃える | accepted | diagram.md |
