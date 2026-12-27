@@ -14,7 +14,9 @@ pistack/
 │   └── ichy-durable            # 夜間実行のランナー（対話の queue 作成と pi の無人ループ）
 ├── docs/
 │   ├── layout.md               # この文書
-│   └── layout.en.md            # 英語版
+│   ├── layout.en.md            # 英語版
+│   ├── title-marks.md          # タイトル記号の優先順と制約
+│   └── title-marks.en.md       # 英語版
 ├── shared/
 │   └── hosts.md                # ホスト差分の正本（pi / Cursor / Claude Code）
 ├── scripts/

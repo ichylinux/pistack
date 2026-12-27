@@ -40,8 +40,24 @@ for doc in README.md README.en.md; do
 done
 lacks README.md '## レイアウト'
 lacks README.en.md '## Layout'
+lacks README.md '### 記号の決まり方'
+lacks README.en.md '### How the mark is chosen'
+lacks README.md '「記号の決まり方」'
+lacks README.en.md '"How the mark is chosen"'
 [[ -f docs/layout.md ]] || fail "docs/layout.md not found"
 [[ -f docs/layout.en.md ]] || fail "docs/layout.en.md not found"
+[[ -f docs/title-marks.md ]] || fail "docs/title-marks.md not found"
+[[ -f docs/title-marks.en.md ]] || fail "docs/title-marks.en.md not found"
+has docs/title-marks.md '# 記号の決まり方'
+has docs/title-marks.en.md '# How the mark is chosen'
+has docs/title-marks.md '内部の設計であり、利用者向けの README には置かない。'
+has docs/title-marks.en.md 'This is internal design and is not kept in the user-facing README.'
+has docs/title-marks.md 'self-step-start.sh'
+has docs/title-marks.en.md 'self-step-start.sh'
+has docs/title-marks.md '| Cursor | 対応 | 非対応（表示を知らせる hook が無い） | 非対応（同じ理由） |'
+has docs/title-marks.en.md '| Cursor | Supported | Not supported (no hook reports that it is shown) | Not supported (same reason) |'
+has shared/hosts.md 'docs/title-marks.md'
+lacks shared/hosts.md 'README の「記号の決まり方」'
 for doc in docs/layout.md docs/layout.en.md; do
   has "$doc" '.pistack/.gitignore'
   has "$doc" 'tmp/db/'
