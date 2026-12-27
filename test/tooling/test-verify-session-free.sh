@@ -3,10 +3,10 @@
 #
 # cleanup は解決済みセッション（.pistack/sessions の SPEC / REVIEW / ASK）を
 # 削除する。テストがその中のファイルを読むと、cleanup のあとに verify が赤に
-# なる。恒久的な契約は README / SKILL.md に置き、テストはセッションに依存しない。
+# なる。恒久的な契約は README / docs/layout.md / SKILL.md に置き、テストはセッションに依存しない。
 # verify 全体は再実行しない。verify がセッションディレクトリを読まないこと、
 # テストがリポジトリのセッションディレクトリを読まないこと、恒久契約が
-# README と SKILL.md にあることを直接検査する。
+# README と docs/layout.md と SKILL.md にあることを直接検査する。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -96,11 +96,16 @@ line_has_all() { # <file> <word>...
   ' "$file"
 }
 
-# README が cleanup の削除契約とセッションのファイル名を持てば 0。
+# README が cleanup の削除契約を持てば 0。
 readme_has_contract() {
   local file="$1"
-  line_has_all "$file" 解決済み セッション SPEC REVIEW ASK 削除する || return 1
-  line_has_all "$file" sessions/ REVIEW SPEC ASK || return 1
+  line_has_all "$file" 解決済み セッション SPEC REVIEW ASK 削除する
+}
+
+# docs/layout.md がセッションのファイル名を持てば 0。
+layout_has_session_files() {
+  local file="$1"
+  line_has_all "$file" sessions/ REVIEW SPEC ASK
 }
 
 # ichy-cleanup の SKILL.md が削除契約を持てば 0。
@@ -123,6 +128,7 @@ if grep -qF -- "$rerun" "$ROOT/test/tooling/test-verify-session-free.sh"; then
 fi
 
 readme_has_contract "$ROOT/README.md" || fail "README should keep the cleanup contract"
+layout_has_session_files "$ROOT/docs/layout.md" || fail "docs/layout.md should keep the session file names"
 skill_has_contract "$ROOT/skills/ichy-cleanup/SKILL.md" \
   || fail "ichy-cleanup SKILL should keep the deletion contract"
 
@@ -206,9 +212,9 @@ sed 's/削除する//g' "$ROOT/README.md" >"$tmpd/readme-no-cleanup.md"
 if readme_has_contract "$tmpd/readme-no-cleanup.md"; then
   fail "a README copy without the cleanup contract must be detected"
 fi
-sed 's/^\(.*sessions\/.*\)REVIEW \/ SPEC \/ ASK/\1/' "$ROOT/README.md" >"$tmpd/readme-no-layout.md"
-if readme_has_contract "$tmpd/readme-no-layout.md"; then
-  fail "a README copy without the session file names must be detected"
+sed 's/^\(.*sessions\/.*\)REVIEW \/ SPEC \/ ASK/\1/' "$ROOT/docs/layout.md" >"$tmpd/layout-no-session-files.md"
+if layout_has_session_files "$tmpd/layout-no-session-files.md"; then
+  fail "a layout copy without the session file names must be detected"
 fi
 sed 's/解決済みのセッションは、同じタイトルの SPEC、REVIEW、ASK をまとめて削除する。/SPEC、REVIEW、ASK は、セッションが解決済みになったらまとめて削除する。/' \
   "$ROOT/README.md" >"$tmpd/readme-reworded.md"

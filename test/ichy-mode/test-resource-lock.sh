@@ -563,8 +563,10 @@ fi
 if grep -qF -- '.pistack' "$ROOT/.gitignore"; then
   fail "AC-023 root .gitignore must not mention .pistack"
 fi
-for f in README.md README.en.md; do
+for f in docs/layout.md docs/layout.en.md; do
   grep -qF -- 'tmp/db/' "$ROOT/$f" || fail "AC-023 $f lacks tmp/db/"
+done
+for f in README.md README.en.md; do
   grep -qF -- 'sqlite3 3.26.0' "$ROOT/$f" || fail "AC-023 $f lacks sqlite3 3.26.0"
 done
 grep -qF -- 'sqlite' "$ROOT/scripts/verify-bash32.sh" || fail "AC-023 verify-bash32 lacks sqlite"
