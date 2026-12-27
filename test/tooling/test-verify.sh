@@ -314,6 +314,20 @@ case_bash32_wired() {
   fi
 }
 
+# CI の checkout / setup-node は Node 24 ランナー向けの v7 を使う
+case_github_actions_node24_actions() {
+  local wf="$ROOT/.github/workflows/verify.yml"
+  grep -qE 'actions/checkout@v4|actions/setup-node@v4' "$wf" &&
+    fail "workflow must not use checkout/setup-node v4 (Node 20 deprecation)"
+  [[ "$(grep -cE 'actions/checkout@v7' "$wf")" -eq 3 ]] ||
+    fail "workflow must use actions/checkout@v7 in all three jobs"
+  [[ "$(grep -cE 'actions/setup-node@v7' "$wf")" -eq 1 ]] ||
+    fail "workflow must use actions/setup-node@v7 once in verify job"
+  grep -qE 'actions/setup-node@v7' "$wf" &&
+    grep -qF 'node-version: 22' "$wf" ||
+    fail "setup-node must keep node-version: 22"
+}
+
 # 予約名 test/tooling/ は skills/tooling なしで許可される
 case_tooling_reserved() {
   local d="$tmpd/case-tooling"
@@ -815,6 +829,7 @@ case_symlink_test_file
 case_symlink_test_nested_dir
 case_bash_n_syntax_error
 case_bash32_wired
+case_github_actions_node24_actions
 case_tooling_reserved
 case_readme_relative_link_ok
 case_readme_relative_link_missing
