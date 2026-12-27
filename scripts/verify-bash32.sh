@@ -21,7 +21,9 @@ fi
 # どちらも nodejs には含まれない。
 # test-hook-title-ancestor.sh は README が案内する `setsid -f` を使う。busybox の setsid には -f が無いので、
 # util-linux 版（util-linux-misc）を入れる。
+# 同じテストは実物の `ps` の TTY 列から端末のパスを得る。busybox の ps は `pts/0` でなく `136,0`（デバイス番号）を
+# 出すので、procps 版（procps-ng）を入れる。hook が ps を使うのは /proc の無い環境だけで、busybox の ps は使わない。
 exec docker run --rm -v "$ROOT":/repo -w /repo "$IMAGE" sh -c '
-  apk add --no-cache git nodejs python3 sqlite util-linux-misc >/dev/null &&
+  apk add --no-cache git nodejs python3 sqlite util-linux-misc procps-ng >/dev/null &&
   git config --global --add safe.directory /repo &&
   bash ./scripts/verify.sh'
