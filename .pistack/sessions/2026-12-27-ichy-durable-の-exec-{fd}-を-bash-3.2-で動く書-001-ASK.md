@@ -4,7 +4,7 @@ slug: "ichy-durable-の-exec-{fd}-を-bash-3.2-で動く書"
 number: 001
 date: 2026-12-27
 interviewer: "agent"
-status: in-progress
+status: done
 ---
 
 # ASK: ichy-durable の exec {fd} を bash 3.2 で動く書き方に直す
@@ -41,10 +41,10 @@ status: in-progress
 
 - なぜ聞くか: 振り返りの申し送りから自動で起こしたメモで、範囲をユーザが確かめていないため
 - 選択肢: この範囲で進める / 範囲を変える / 行わない / 別のタスクを選び直す
-- 回答:
-- 確度: 未回答
+- 回答: この範囲で進める（read -t の小数も含む）
+- 確度: 確定
 - 反映先: SPEC
-- 備考: なし
+- 備考: 同じ関数の read -t 0.1 / 0.5 も bash 3.2 で小数を受け付けない見込みなので、待ち方全体を範囲に含めると示したうえでの回答
 
 ## わかったこと
 
