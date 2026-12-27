@@ -60,6 +60,7 @@ expected_h='## 由来
 ## セットアップ
 ## pistack スキルの表示
 ## スキル一覧
+## 夜間実行（ichy-durable）
 ## セッションの流れ
 ## ライセンス'
 got_h="$(grep '^## ' "$readme")"
@@ -74,7 +75,7 @@ got_s="$(awk '
 ' "$readme")"
 [[ "$got_s" == "$expected_s" ]] || fail "skill headings differ"
 
-expected_lead='入口は `ichy-mode` で、図中のワーカーは `ichy-mode` が1段だけ起動するサブエージェントであり、セッショントークの ASK だけは `ichy-mode` が書く。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。RETRO は cleanup のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。'
+expected_lead='`ichy-mode` に依頼すると、質問で要件を確かめたあと、図の順に作業が進む。例外は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。振り返りの記録（RETRO）は掃除のあとも残り、`ADRにまとめる` と依頼すると、横断的な決定だけが `.pistack/adr` にまとまる。'
 
 lead_of() {
   awk '

@@ -50,6 +50,23 @@ lacks README.md '### 記号の決まり方'
 lacks README.en.md '### How the mark is chosen'
 lacks README.md '「記号の決まり方」'
 lacks README.en.md '"How the mark is chosen"'
+lacks README.md '内部スキル8つ（`ichy-adr`'
+lacks README.en.md 'The eight internal skills (`ichy-adr`'
+lacks README.md 'Claude Code 向けの補足'
+for doc in README.md README.en.md; do
+  lacks "$doc" '.pistack/tmp/titles/'
+  lacks "$doc" 'session-claim.sh'
+  lacks "$doc" 'dispatch.sh'
+  lacks "$doc" 'runner.log'
+  lacks "$doc" 'ichy-autonomous'
+done
+has docs/durable.md '内部の設計であり、利用者向けの README には置かない。'
+has docs/durable.en.md 'This is internal design and is not kept in the user-facing README.'
+has docs/durable.md 'runner.log'
+has docs/durable.en.md 'runner.log'
+lacks README.en.md 'Notes for Claude Code'
+has docs/setup.md '内部の設計であり、利用者向けの README には置かない。'
+has docs/setup.en.md 'This is internal design and is not kept in the user-facing README.'
 [[ -f docs/layout.md ]] || fail "docs/layout.md not found"
 [[ -f docs/layout.en.md ]] || fail "docs/layout.en.md not found"
 [[ -f docs/title-marks.md ]] || fail "docs/title-marks.md not found"

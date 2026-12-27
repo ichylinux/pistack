@@ -205,7 +205,7 @@ has "$HOSTS" '`--parent` を付けない `pick-judge` と `prepare` は' "hosts.
 
 README="$ROOT/README.md"
 README_EN="$ROOT/README.en.md"
-has "$README" '`models.conf` の書式は v1（`version=1`）で、`version=1` が無い旧形式 v0 は読まず移行もしない' "README documents v1 and v0"
-has "$README_EN" '`models.conf` uses format v1 (`version=1`); the old v0 format without `version=1` is not read or migrated' "README.en documents v1 and v0"
+has "$README" '旧形式の `models.conf` は読まれないので、`ichy-setup` で作り直す' "README says the old format must be rebuilt"
+has "$README_EN" 'A `models.conf` in the old format is not read; rebuild it with `ichy-setup`' "README.en says the old format must be rebuilt"
 
 echo "test-pool-docs: OK"

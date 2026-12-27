@@ -98,12 +98,8 @@ check_readme() { # <readme> <heading-regex> <lang>
       *) fail "$file skill list must state the direct entry points" ;;
     esac
     case "$section" in
-      *'配布リンクされるのは `ichy-mode` と `ichy-setup` の2つだけ'*) ;;
-      *) fail "$file skill list must say only ichy-mode and ichy-setup are distributed" ;;
-    esac
-    case "$section" in
-      *'内部スキル8つ（`ichy-autonomous` を含む）は3ホストともリンクされずスラッシュ候補に出ない'*) ;;
-      *) fail "$file skill list must say internal skills are not linked or slash candidates" ;;
+      *'ほかのスキルは `ichy-mode` が使うもので、直接は呼ばない'*) ;;
+      *) fail "$file skill list must say the other skills are not called directly" ;;
     esac
   else
     case "$section" in
@@ -111,16 +107,12 @@ check_readme() { # <readme> <heading-regex> <lang>
       *) fail "$file skill list must state the direct entry points" ;;
     esac
     case "$section" in
-      *'Only `ichy-mode` and `ichy-setup` are distributed as links'*) ;;
-      *) fail "$file skill list must say only ichy-mode and ichy-setup are distributed" ;;
-    esac
-    case "$section" in
-      *'eight internal skills'*'slash candidates'*) ;;
-      *) fail "$file skill list must say internal skills are not linked or slash candidates" ;;
+      *'The other skills are used by `ichy-mode` and are not called directly'*) ;;
+      *) fail "$file skill list must say the other skills are not called directly" ;;
     esac
   fi
   local skill
-  for skill in ichy-adr ichy-ask ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review; do
+  for skill in ichy-adr ichy-ask ichy-autonomous ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review; do
     if grep -qF -- "$skill" <<<"$section"; then
       fail "$file skill list must not describe the internal skill $skill"
     fi
@@ -145,10 +137,10 @@ check_readme() { # <readme> <heading-regex> <lang>
 check_readme README.md '^## スキル一覧$' ja
 check_readme README.en.md '^## Skills$' en
 
-check_setup() { # <readme> <heading-regex> <lang>
-  local file="$1" re="$2" lang="$3" section
-  section="$(readme_section "$file" "$re")"
-  [[ -n "$section" ]] || fail "$file setup section is missing"
+check_setup() { # <doc> <lang>
+  local file="$1" lang="$2" section
+  [[ -s "$ROOT/$file" ]] || fail "$file is missing"
+  section="$(cat "$ROOT/$file")"
   if [[ "$lang" == ja ]]; then
     local needle
     for needle in \
@@ -178,7 +170,7 @@ check_setup() { # <readme> <heading-regex> <lang>
   fi
 }
 
-check_setup README.md '^## セットアップ$' ja
-check_setup README.en.md '^## Setup$' en
+check_setup docs/setup.md ja
+check_setup docs/setup.en.md en
 
 echo "test-entry-points: OK"

@@ -490,18 +490,18 @@ for host in pi cursor claude; do
   [[ ! -e "$base/cursor-hooks.json" ]] || fail "other-target dry-run $host: created cursor hooks file"
 done
 
-# README に拡張とコマンドの置き場所とターゲットが書かれている
-grep -qF 'PISTACK_BIN_DIR' "$ROOT/README.md" || fail "README should mention PISTACK_BIN_DIR"
-grep -qF 'PISTACK_BIN_DIR' "$ROOT/README.en.md" || fail "README.en should mention PISTACK_BIN_DIR"
-grep -qF 'extensions/' "$ROOT/README.md" || fail "README should mention extensions/"
-grep -qF 'PI_EXTENSIONS_DIR' "$ROOT/README.md" || fail "README should mention PI_EXTENSIONS_DIR"
-grep -qF 'CURSOR_SKILLS_DIR' "$ROOT/README.md" || fail "README should mention CURSOR_SKILLS_DIR"
-grep -qF 'CURSOR_AGENTS_DIR' "$ROOT/README.md" || fail "README should mention CURSOR_AGENTS_DIR"
-grep -qF 'CLAUDE_SKILLS_DIR' "$ROOT/README.md" || fail "README should mention CLAUDE_SKILLS_DIR"
-grep -qF 'CLAUDE_AGENTS_DIR' "$ROOT/README.md" || fail "README should mention CLAUDE_AGENTS_DIR"
+# docs/setup.md に拡張とコマンドの置き場所とターゲットが書かれている
+grep -qF 'PISTACK_BIN_DIR' "$ROOT/docs/setup.md" || fail "docs/setup.md should mention PISTACK_BIN_DIR"
+grep -qF 'PISTACK_BIN_DIR' "$ROOT/docs/setup.en.md" || fail "docs/setup.en.md should mention PISTACK_BIN_DIR"
+grep -qF 'extensions/' "$ROOT/docs/setup.md" || fail "docs/setup.md should mention extensions/"
+grep -qF 'PI_EXTENSIONS_DIR' "$ROOT/docs/setup.md" || fail "docs/setup.md should mention PI_EXTENSIONS_DIR"
+grep -qF 'CURSOR_SKILLS_DIR' "$ROOT/docs/setup.md" || fail "docs/setup.md should mention CURSOR_SKILLS_DIR"
+grep -qF 'CURSOR_AGENTS_DIR' "$ROOT/docs/setup.md" || fail "docs/setup.md should mention CURSOR_AGENTS_DIR"
+grep -qF 'CLAUDE_SKILLS_DIR' "$ROOT/docs/setup.md" || fail "docs/setup.md should mention CLAUDE_SKILLS_DIR"
+grep -qF 'CLAUDE_AGENTS_DIR' "$ROOT/docs/setup.md" || fail "docs/setup.md should mention CLAUDE_AGENTS_DIR"
 for var in CLAUDE_HOOKS_DIR CLAUDE_SETTINGS_FILE CURSOR_HOOKS_DIR CURSOR_HOOKS_FILE; do
-  grep -qF "$var" "$ROOT/README.md" || fail "README should mention $var"
-  grep -qF "$var" "$ROOT/README.en.md" || fail "README.en should mention $var"
+  grep -qF "$var" "$ROOT/docs/setup.md" || fail "docs/setup.md should mention $var"
+  grep -qF "$var" "$ROOT/docs/setup.en.md" || fail "docs/setup.en.md should mention $var"
 done
 
 echo "test-link: OK"

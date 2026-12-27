@@ -2,6 +2,19 @@
 
 How Pi and Claude Code / Cursor write the terminal title. This is internal design and is not kept in the user-facing README.
 
+## Slug
+
+The slug is decided when `ichy-mode` takes the first claim of the session.
+
+- The slug stays after the claim is released, after the run finishes, and after compaction. It is replaced when the same session takes a claim for another slug or refreshes that claim (heartbeat). A claim that fails because another session is running does not change it
+- `session-claim.sh` writes the slug to `.pistack/tmp/titles/<host>-<session id>` under the directory it runs in. The title side reads only the file for its own session id. Files not owned by the user and symlinks are not read, and control characters are removed. Each session removes its own file when it ends. A forced kill leaves the file behind, but the name differs per session, so other terminals are not affected
+- When one session takes claims in several directories, the title shows the slug acquired or heartbeated last. Only the working directory (for pi, the directory it was started in) and its parents are searched, so a slug taken elsewhere without moving there, as in `(cd <elsewhere> && session-claim.sh ...)`, is not shown
+- In these cases no slug is shown and the title keeps the format used until it is decided
+  - Requests that take no claim, such as a retrospective
+  - When the environment does not identify exactly one host session: a Pi setup whose tools do not pass `PI_SESSION_ID`, a Claude Code without `CLAUDE_CODE_SESSION_ID`, or an environment holding session ids of several hosts with no way to tell which applies
+- On Claude Code and Cursor, the title changes to the slug at the parent's next hook after the claim, normally right after the tool that took it
+- A terminal whose session was taken over with `--steal` keeps showing the same slug until its next claim
+
 ## Pi
 
 `extensions/pistack-title.ts` shows the most recently run pistack skill and that session's model in the terminal window title. The skill name and model are not reset after the run ends. The exception is only while ichy-mode is running a child: during that time the title switches to the child's skill name and model, and when the child finishes it goes back to the parent's most recent skill and model.

@@ -9,7 +9,6 @@ cd "$ROOT"
 D="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
 skill="skills/ichy-mode/SKILL.md"
 hosts="shared/hosts.md"
-readme="README.md"
 
 fail() {
   echo "test-delegation-line: FAIL: $*" >&2
@@ -150,9 +149,5 @@ set -e
 [[ ! -e "$tmpd/called" ]] || fail "dry-run must not start pi"
 lacks_text "$err" 'dispatch: model' 'dry-run stderr'
 [[ -z "$(ls -A "$tmpd/tmpdir")" ]] || fail "dry-run must not write a title state file"
-
-# --- README: ichy-mode の節に要点が1行ある（AC-008） ------------------------
-readme_sec="$(section "$readme" '### ichy-mode')"
-has_text "$readme_sec" '子を起動するたびに、その直前に担当ロール・ステップ・provider/model/エフォートを1文でユーザに伝える。' 'README ichy-mode'
 
 echo "test-delegation-line: OK"

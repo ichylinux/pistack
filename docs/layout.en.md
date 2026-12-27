@@ -13,8 +13,12 @@ pistack/
 ├── bin/
 │   └── ichy-durable            # unattended runner (interactive queue intake + unattended Pi loop)
 ├── docs/
+│   ├── durable.md              # how overnight runs (ichy-durable) work
+│   ├── durable.en.md           # English version
 │   ├── layout.md               # Japanese layout
 │   ├── layout.en.md            # this document
+│   ├── setup.md                # link targets and how each host works
+│   ├── setup.en.md             # English version
 │   ├── title-marks.md          # priority and constraints of the title mark
 │   ├── title-marks.en.md       # English version
 │   ├── title.md                # how the title is written

@@ -13,8 +13,12 @@ pistack/
 ├── bin/
 │   └── ichy-durable            # 夜間実行のランナー（対話の queue 作成と pi の無人ループ）
 ├── docs/
+│   ├── durable.md              # 夜間実行（ichy-durable）の仕組み
+│   ├── durable.en.md           # 英語版
 │   ├── layout.md               # この文書
 │   ├── layout.en.md            # 英語版
+│   ├── setup.md                # リンク先とホストごとの仕組み
+│   ├── setup.en.md             # 英語版
 │   ├── title-marks.md          # タイトル記号の優先順と制約
 │   ├── title-marks.en.md       # 英語版
 │   ├── title.md                # タイトル表示の仕組み
