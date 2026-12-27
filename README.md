@@ -20,12 +20,13 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。スキル本体は
 
 - 前提: git と sqlite3 3.26.0 以上（テストリソースのロックで使う）
 - コマンド: `~/.local/bin/<name>`（`PISTACK_BIN_DIR` で変更可）へ `bin/ichy-durable` をリンクする
-- スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される（`enableSkillCommands` 既定 true）。配布リンクされるのは `ichy-mode`、`ichy-setup` の2つだけである。内部スキル8つ（`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストともリンクされず、スラッシュ候補に出ない。旧版が作った古い内部スキルのリンクは `./scripts/link.sh`（または `./scripts/link.sh --unlink`）で外れる。子はリポジトリの `skills/<name>/SKILL.md` を絶対パスで読む
-- 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` は `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
+- Pi スキル: `~/.agents/skills/<name>`（`PI_SKILLS_DIR` で変更可）→ `/skill:<name>` として登録される。リンクされるのは `ichy-mode`、`ichy-setup` の2つだけで、内部スキルは配布されない
+- Pi 拡張: `~/.pi/agent/extensions/<file>.ts`（`PI_EXTENSIONS_DIR` で変更可）。`link.sh` が `extensions/*.ts` / `*.js` を 1 ファイル 1 拡張としてリンクする
 - Cursor スキル: `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR` で変更可）。リンクされるのは `ichy-mode`、`ichy-setup` の2つだけで、内部スキルは配布されない
 - Cursor エージェント: `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
 - Claude Code スキル: `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR` で変更可）→ `/skill-<name>` として解決される。リンクされるのは `ichy-mode`、`ichy-setup` の2つだけで、内部スキルは配布されない
 - Claude Code エージェント: `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR` で変更可）。`link.sh` がワーカー5つの `.md` をリンクする
+- 配布リンクされるのは `ichy-mode`、`ichy-setup` の2つだけである。内部スキル8つ（`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストともリンクされず、スラッシュ候補に出ない。旧版が作った古い内部スキルのリンクは `./scripts/link.sh`（または `./scripts/link.sh --unlink`）で外れる。子はリポジトリの `skills/<name>/SKILL.md` を絶対パスで読む
 - タイトルの hook（Claude Code）: `~/.claude/hooks/pistack-title.mjs`（`CLAUDE_HOOKS_DIR` で変更可）へリンクし、`~/.claude/settings.json`（`CLAUDE_SETTINGS_FILE` で変更可）の `hooks` に登録する
 - タイトルの hook（Cursor）: `~/.cursor/hooks/pistack-title.mjs`（`CURSOR_HOOKS_DIR` で変更可）へリンクし、`~/.cursor/hooks.json`（`CURSOR_HOOKS_FILE` で変更可）に登録する
 - hook の登録は node で行う。node が無いときは登録を飛ばして警告を出す。登録は何度実行しても1件ずつで、他の hook と設定キーは残す。`--unlink` は自分の登録だけを外す。設定ファイルが JSON として読めないときは書き換えず exit 1
