@@ -45,53 +45,18 @@ What follows the mark depends on whether the slug (a short name for the piece of
 - Some requests, such as a retrospective, and some environments show no slug; the title then keeps the format used until it is decided
 - When work is taken over from another terminal, the original terminal keeps showing the same slug until it starts its next piece of work
 
-### Pi
-
-On Pi, the most recently run pistack skill and that session's model appear in the terminal title. The skill name and model stay after the run ends. Only while `ichy-mode` is running a child does the title switch to the child's skill name and model; when the child finishes it goes back to ichy-mode.
-
 ```text
-π - pistack                    # no skill run yet (Pi's default title. The extension leaves it alone)
-● π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # session running (the same for any run, not only pistack. Shows the most recent skill)
-✓ π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # finished (skill name and model are kept)
-? π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # waiting for you (the run ended with a question, or an extension dialog is open)
-▶ π - pistack · ichy-execute cursor/grok-4.7@500k high  # on its own: a child of ichy-mode is running (the overlay takes priority)
-▶ π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # on its own: the parent is working between children or on a step it does itself
-▶ login-review · ichy-execute cursor/grok-4.7@500k high  # slug decided: a child is running
-✓ login-review · ichy-mode anthropic/claude-sonnet-4-5 high  # slug decided: finished
+● CC - pistack · ichy-mode anthropic/claude-opus-4-5 high   # settling details. The prefix is π on Pi, and CC on Claude Code and Cursor
+▶ login-review · ichy-execute sonnet                        # on its own. Shows the skill name and model of the running subagent
+✓ login-review · ichy-mode anthropic/claude-opus-4-5 high   # finished
 ```
 
-- Only skills from this repository are covered. Sessions where the skill is not linked show nothing
-- Shown when you send `/skill:<name>` and the run starts, or when the model reads that skill's description. If the model reads it only for an explanation, it still shows and stays. Input that was not executed does not show it
-- Changing the model with `/model` or Ctrl+P rewrites the model in the title immediately. Changing the thinking level does the same
-- On exit, terminals that support it return to the title from before Pi started. Terminals that do not support it keep the default title written at exit. After an abnormal exit it is not restored on the spot, but the next launch in the same terminal (Pi, or Claude Code / Cursor) restores the previous title before pushing
-- A name set with `/name` appears in the title until the slug is decided. Once the slug is decided, it replaces that name as well. With a rebranded distribution, only the title during a skill run becomes `π - ...`
-- To disable it, remove the link at `~/.pi/agent/extensions/pistack-title.ts` (`./scripts/link.sh --unlink` also removes the skills, so use `rm ~/.pi/agent/extensions/pistack-title.ts`)
+Notes:
 
-### Claude Code / Cursor
-
-Claude Code and Cursor show a title in the same format. Until the slug is decided, the prefix is `CC` for both; after that, the slug replaces `CC - <dir>`.
-
-```text
-● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # running
-✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # finished (after Stop)
-? CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # waiting for you (the turn ended with a question or an API error, or a permission prompt or dialog is open)
-▶ CC - pistack · ichy-execute sonnet                         # on its own: an ichy-mode child (Agent) is running
-▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # on its own: the parent is working between children or on a step it does itself
-● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
-▶ login-review · ichy-review opus                            # slug decided: a child is running
-✓ login-review · ichy-mode anthropic/claude-opus-4-5 high    # slug decided: finished
-```
-
-- Shown when you invoke a skill, or when the model reads that skill's description. Only skills from this repository count. Until a pistack skill has appeared in the session, no title is written
-- In Claude Code the model is `anthropic/<model> <effort>`. In Cursor it is `cursor/<model>` without an effort. If the model is unknown, only the skill name is shown
-- `./scripts/link.sh` stops Claude Code from writing the title itself. Because `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` goes into the user settings, Claude Code sessions that use no pistack skill get no title
-- While an `ichy-mode` child is running, the child's skill name and model are shown. When it finishes, the title returns to the parent's most recent skill and model. If no model was passed to the child, the title shows `inherit`
-- When a turn ends while a background shell or other task is still running, the running mark stays. A turn that ended with a question while only shells are left shows `?`. On Cursor, Stop shows finished or waiting even while background tasks remain
-- On exit, terminals that support it return to the title from before startup. After an abnormal exit it is not restored on the spot, but the next launch in the same terminal restores the previous title before pushing
-- Non-interactive launches such as `claude -p` do not touch the title
-- tmux 3.3 or later needs `set -g allow-passthrough on`
-- With an IDE started from a terminal, the title of that terminal may change. To avoid it, start the IDE from the application list or the Dock, or on Linux detach it from the terminal, for example `setsid -f cursor . </dev/null >/dev/null 2>&1`
-- To disable it, run `./scripts/link.sh --unlink`. On Claude Code this also removes `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`. A `"1"` you set yourself is removed too. Install overwrites any existing value such as `"0"` with `"1"`, and uninstall does not restore it
+- `./scripts/link.sh` stops Claude Code from showing its own title (it puts `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` into the user settings), so Claude Code sessions that use no pistack skill get no title. `--unlink` removes this setting but does not restore a value you had set yourself
+- To use Claude Code / Cursor in tmux 3.3 or later, tmux needs `set -g allow-passthrough on`
+- With an IDE started from a terminal, the title of that terminal may change. Starting the IDE from the application list or the Dock avoids this
+- To turn off only the title display on Pi, run `rm ~/.pi/agent/extensions/pistack-title.ts`. For how to do it on Claude Code / Cursor, and for the detailed behavior, see [docs/title.en.md](docs/title.en.md)
 
 ## Skills
 

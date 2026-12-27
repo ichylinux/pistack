@@ -18,37 +18,28 @@ readme_section="$(awk '
   /^## / && f { exit }
   f { print }
 ' "$ROOT/README.md")"
-[[ "$readme_section" == *"● π - pistack"* ]] || fail "README running mark example missing"
-[[ "$readme_section" == *"✓ π - pistack"* ]] || fail "README waiting mark example missing"
-[[ "$readme_section" == *"? π - pistack"* ]] || fail "README question mark example (pi) missing"
-[[ "$readme_section" == *"? CC - pistack"* ]] || fail "README question mark example (CC) missing"
 readme_en_section="$(awk '
   /^## Skill display in the title$/ { f = 1; next }
   /^## / && f { exit }
   f { print }
 ' "$ROOT/README.en.md")"
-[[ "$readme_en_section" == *"? π - pistack"* ]] || fail "README.en question mark example (pi) missing"
-[[ "$readme_en_section" == *"? CC - pistack"* ]] || fail "README.en question mark example (CC) missing"
 for section in "$readme_section" "$readme_en_section"; do
-  [[ "$section" == *'▶ login-review · ichy-review opus'* ]] || fail "README slug example (CC) missing"
-  [[ "$section" == *'▶ login-review · ichy-execute cursor/grok-4.7@500k high'* ]] || fail "README slug example (pi) missing"
+  for example in '● CC - pistack · ichy-mode' '▶ login-review · ichy-execute sonnet' '✓ login-review · ichy-mode'; do
+    [[ "$section" == *"$example"* ]] || fail "README title example missing: $example"
+  done
+  # ホスト別の細かい動作は docs/title.md に置く
+  [[ "$section" != *$'\n### '* ]] || fail "README title section must not have per-host subsections"
+  [[ "$section" == *'(docs/title'* ]] || fail "README title section must link to docs/title"
 done
-idle_line_en="$(printf '%s\n' "$readme_en_section" | grep -F 'no skill run yet' || true)"
-[[ -n "$idle_line_en" ]] || fail "README.en idle title line missing"
-[[ "$idle_line_en" != *"●"* && "$idle_line_en" != *"✓"* && "$idle_line_en" != "?"* ]] ||
-  fail "README.en idle title must not carry a status mark"
 grep -qF 'ユーザの答えを待ってターンを終えるときは、質問をメッセージの最後に置く。' "$ROOT/skills/ichy-mode/SKILL.md" ||
   fail "ichy-mode must end a waiting turn with the question"
 grep -qF '選択肢が無いときは、必ず `？` で終わる疑問文で終える（例: `進めてよいですか？`、`PR の URL は何ですか？`）。' "$ROOT/skills/ichy-mode/SKILL.md" ||
   fail "ichy-mode must end a question without choices with a question mark"
-idle_line="$(printf '%s\n' "$readme_section" | grep -F 'スキル未実行' || true)"
-[[ -n "$idle_line" ]] || fail "README idle title line missing"
-[[ "$idle_line" != *"●"* && "$idle_line" != *"✓"* && "$idle_line" != "?"* ]] || fail "README idle title must not carry a status mark"
-[[ "$readme_section" == *"起動前のタイトル"* ]] || fail "README pre-pi title restore missing"
-[[ "$readme_section" == *"対応しない端末"* ]] || fail "README unsupported-terminal behavior missing"
 title_doc="$(cat "$ROOT/docs/title.md")"
 [[ "$title_doc" == *"CSI 22 t"* ]] || fail "docs/title.md CSI 22 t missing"
 [[ "$title_doc" == *"CSI 23 t"* ]] || fail "docs/title.md CSI 23 t missing"
+[[ "$title_doc" == *"起動前のタイトル"* ]] || fail "docs/title.md pre-pi title restore missing"
+[[ "$title_doc" == *"対応しない端末"* ]] || fail "docs/title.md unsupported-terminal behavior missing"
 for doc in docs/title.md docs/title.en.md; do
   grep -qF '.pistack/tmp/titles/' "$ROOT/$doc" || fail "$doc slug file path missing"
 done
@@ -66,8 +57,6 @@ check_mark_table() { # <section> <label>
       END { exit !found }
     ' <<<"$1" || fail "$2: no state and action for $mark before the examples"
   done
-  [[ "$1" == *"▶ π - pistack"* ]] || fail "$2: autonomous example (pi) missing"
-  [[ "$1" == *"▶ CC - pistack"* ]] || fail "$2: autonomous example (CC) missing"
 }
 check_mark_table "$readme_section" README
 check_mark_table "$readme_en_section" README.en

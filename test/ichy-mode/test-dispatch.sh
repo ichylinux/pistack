@@ -1039,7 +1039,7 @@ wait "$cwd_b" 2>/dev/null || true
 
 skill_doc="$ROOT/skills/ichy-mode/SKILL.md"
 hosts_doc="$ROOT/shared/hosts.md"
-readme="$ROOT/README.md"
+title_doc="$ROOT/docs/title.md"
 assert_contains "$(cat "$skill_doc")" "- モデル:" "SKILL report has a model line"
 assert_contains "$(cat "$skill_doc")" "結果の行に付けない" "model line stays off the result line"
 assert_contains "$(cat "$skill_doc")" "inherit" "SKILL names inherit"
@@ -1050,8 +1050,8 @@ assert_contains "$(cat "$hosts_doc")" "ICHY_MODE_TITLE_STATE" "hosts names the s
 assert_contains "$(cat "$hosts_doc")" "ichy-retrospective" "hosts names the retro skill"
 assert_contains "$(cat "$hosts_doc")" "model slug" "hosts names the non-pi slug"
 assert_contains "$(cat "$hosts_doc")" "exposeSessionEnvironment" "hosts names the bash session injection prerequisite"
-assert_contains "$(cat "$readme")" "子が終わると ichy-mode に戻す" "README restores ichy-mode"
-assert_not_contains "$(cat "$readme")" "親はずっと" "README no longer says the parent title stays"
+assert_contains "$(cat "$title_doc")" "子が終わると ichy-mode に戻す" "docs/title.md restores ichy-mode"
+assert_not_contains "$(cat "$title_doc")" "親はずっと" "docs/title.md no longer says the parent title stays"
 # 行番号は文書の追記で動くので、内容で確かめる。
 grep -qF '.pistack/sessions/' "$hosts_doc" || fail "hosts.md should still name .pistack/sessions/"
 grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' "$hosts_doc" ||

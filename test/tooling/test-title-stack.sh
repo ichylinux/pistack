@@ -14,19 +14,14 @@ fail() {
 
 command -v node >/dev/null 2>&1 || fail "node is required"
 
-# --- README ---
-section() {
-  awk -v head="$2" '$0 == head { f = 1; next } f && /^## / { exit } f' "$1"
-}
-ja="$(section "$ROOT/README.md" '## pistack スキルの表示')"
-en="$(section "$ROOT/README.en.md" '## Skill display in the title')"
-[[ "$(grep -cF '次の起動' <<<"$(grep -F '前のタイトルに戻してから積む' <<<"$ja")")" == 2 ]] ||
-  fail "README.md: the next-launch restore must be described for pi and the hooks"
-[[ "$(grep -cF 'next launch in the same terminal' <<<"$(grep -F 'restores the previous title before pushing' <<<"$en")")" == 2 ]] ||
-  fail "README.en.md: the next-launch restore must be described for Pi and the hooks"
+# --- docs ---
+[[ "$(grep -F '前のタイトルに戻してから積む' "$ROOT/docs/title.md" | grep -cF '次の起動')" == 2 ]] ||
+  fail "docs/title.md: the next-launch restore must be described for pi and the hooks"
+[[ "$(grep -F 'restores the previous title before pushing' "$ROOT/docs/title.en.md" | grep -cF 'next launch in the same terminal')" == 2 ]] ||
+  fail "docs/title.en.md: the next-launch restore must be described for Pi and the hooks"
 
 if ! command -v python3 >/dev/null 2>&1 || [[ ! -r /proc/self/stat ]]; then
-  echo "test-title-stack: OK (README only; e2e needs python3 and /proc)"
+  echo "test-title-stack: OK (docs only; e2e needs python3 and /proc)"
   exit 0
 fi
 

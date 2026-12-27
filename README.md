@@ -45,53 +45,18 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 - 振り返りなど一部の依頼や、実行環境によっては slug が出ず、決まるまでの形式のままになる
 - 作業を別の端末で引き継いでも、元の端末のタイトルには、次の作業を始めるまで同じ slug が残る
 
-### pi
-
-pi では、直近に実行した pistack スキルと、そのセッションのモデルがターミナルのタイトルに出る。スキル名とモデルは実行が終わっても残る。`ichy-mode` が子を動かしている間だけ、タイトルは子のスキル名とモデルに替わり、子が終わると ichy-mode に戻す。
-
 ```text
-π - pistack                    # スキル未実行（pi の既定タイトル。拡張は触らない）
-● π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # セッションの run 中（pistack 以外の run でも同じ。表示は直近のスキル）
-✓ π - pistack · ichy-adr anthropic/claude-sonnet-4-5 high  # 完了（スキル名とモデルは残す）
-? π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # 質問待ち（質問で終わった run と、拡張のダイアログの表示中）
-▶ π - pistack · ichy-execute cursor/grok-4.7@500k high  # 自律走行中。ichy-mode の子の実行中（overlay が優先）
-▶ π - pistack · ichy-mode anthropic/claude-sonnet-4-5 high  # 自律走行中。子と子の間と、自分でやるステップで親が動いている間
-▶ login-review · ichy-execute cursor/grok-4.7@500k high  # slug が決まったあと。子の実行中
-✓ login-review · ichy-mode anthropic/claude-sonnet-4-5 high  # slug が決まったあと。完了
+● CC - pistack · ichy-mode anthropic/claude-opus-4-5 high   # 調整中。接頭辞は、pi では π、Claude Code と Cursor では CC
+▶ login-review · ichy-execute sonnet                        # 自律走行中。動いているサブエージェントのスキル名とモデルが出る
+✓ login-review · ichy-mode anthropic/claude-opus-4-5 high   # 完了
 ```
 
-- 対象はこのリポジトリのスキルだけ。スキルがリンクされていないセッションでは出ない
-- `/skill:<name>` を送って実行が始まったとき、またはモデルがそのスキルの説明を読んだときに出る。説明のために読んだだけでも出て、そのまま残る。実行されなかった入力では出ない
-- モデルを `/model` や Ctrl+P で切り替えると、タイトルのモデルもその場で変わる。思考レベルを変えたときも同じである
-- 終了すると、対応する端末では起動前のタイトルに戻る。対応しない端末では、終了時の既定タイトルが残る。異常終了ではその場では戻らないが、同じ端末での次の起動（pi か Claude Code / Cursor）が前のタイトルに戻してから積む
-- `/name` で付けた名前は、slug が決まるまでのタイトルに出る。slug が決まると、その名前も含めて slug に替わる。リブランド配布では、スキル実行中のタイトルだけ `π - ...` になる
-- 不要なら `~/.pi/agent/extensions/pistack-title.ts` のリンクを外す（`./scripts/link.sh --unlink` はスキルも外すので `rm ~/.pi/agent/extensions/pistack-title.ts`）
+注意:
 
-### Claude Code / Cursor
-
-Claude Code と Cursor でも、同じ形式のタイトルが出る。slug が決まるまでの接頭辞はどちらも `CC` で、slug が決まると `CC - <dir>` が slug に替わる。
-
-```text
-● CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # run 中
-✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high  # 完了（Stop のあと）
-? CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # 質問待ち（質問か API エラーで終わったターンと、許可確認やダイアログの表示中）
-▶ CC - pistack · ichy-execute sonnet                         # 自律走行中。ichy-mode の子（Agent）の実行中
-▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high    # 自律走行中。子と子の間と、自分でやるステップで親が動いている間
-● CC - pistack · ichy-review cursor/gpt-5                    # Cursor
-▶ login-review · ichy-review opus                            # slug が決まったあと。子の実行中
-✓ login-review · ichy-mode anthropic/claude-opus-4-5 high    # slug が決まったあと。完了
-```
-
-- スキルを呼び出したとき、またはそのスキルの説明を読んだときに出る。対象はこのリポジトリのスキルだけ。pistack のスキルがまだ出ていないセッションではタイトルを書かない
-- Claude Code のモデルは `anthropic/<model> <effort>`。Cursor は `cursor/<model>` で、effort は付けない。モデルが分からなければスキル名だけにする
-- `./scripts/link.sh` は、Claude Code 自身のタイトル書き込みを止める。`CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` はユーザ設定に入るので、pistack のスキルを使わない Claude Code のセッションでは、タイトルが出なくなる
-- `ichy-mode` の子が動いている間は、子のスキル名とモデルが出る。終わると親の直近スキルとモデルに戻る。子にモデルを渡さなかったときは `inherit` と出る
-- 裏でシェルなどが動いたままターンが終わったときは、実行中の記号のままになる。質問で終わって残りがシェルだけのときは `?` になる。Cursor では、裏のタスクが残っていても完了か質問待ちになる
-- 終了すると、対応する端末では起動前のタイトルに戻る。異常終了ではその場では戻らないが、同じ端末での次の起動が前のタイトルに戻してから積む
-- `claude -p` など非対話の起動ではタイトルを触らない
-- tmux 3.3 以降では `set -g allow-passthrough on` が要る
-- IDE を端末から起動すると、起動元の端末のタイトルが書き換わることがある。避けるには、アプリの一覧や Dock から起動するか、Linux では `setsid -f cursor . </dev/null >/dev/null 2>&1` のように端末から切り離して起動する
-- 不要なら `./scripts/link.sh --unlink` で外す。Claude Code では `CLAUDE_CODE_DISABLE_TERMINAL_TITLE` も外れる。自分で入れた `"1"` も外れる。入れるときは既存の値（`"0"` など）も `"1"` で上書きし、外しても元の値には戻らない
+- `./scripts/link.sh` は、Claude Code 自身のタイトル表示を止める（ユーザ設定に `CLAUDE_CODE_DISABLE_TERMINAL_TITLE=1` を入れる）。そのため、pistack のスキルを使わない Claude Code のセッションでは、タイトルが出なくなる。`--unlink` でこの設定は消えるが、自分で入れていた値には戻らない
+- Claude Code / Cursor を tmux 3.3 以降で使うときは、tmux に `set -g allow-passthrough on` が要る
+- IDE を端末から起動すると、その端末のタイトルが書き換わることがある。アプリの一覧や Dock から起動すれば避けられる
+- タイトル表示だけをやめるには、pi では `rm ~/.pi/agent/extensions/pistack-title.ts` を実行する。Claude Code / Cursor での外し方と、表示の細かい動作は [docs/title.md](docs/title.md) にある
 
 ## スキル一覧
 

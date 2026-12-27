@@ -227,17 +227,21 @@ else
   echo "test-hook-title-ancestor: skip real ps check (needs python3 and ps)"
 fi
 
-# --- README ---
+# --- README / docs ---
 # 案内する起動方法は、下の e2e（切り離して起動した代わりのプロセス）で確かめる
 detach='setsid -f cursor . </dev/null >/dev/null 2>&1'
 # $1 の README の見出し $2 の節
 section() {
   awk -v head="$2" '$0 == head { f = 1; next } f && /^## / { exit } f' "$1"
 }
-count="$(section "$ROOT/README.md" '## pistack スキルの表示' | grep -F 'IDE を端末から起動すると' | grep -cF "$detach" || true)"
+count="$(section "$ROOT/README.md" '## pistack スキルの表示' | grep -cF 'IDE を端末から起動すると' || true)"
 [[ "$count" == 1 ]] || fail "README.md: IDE limitation line count is $count, want 1"
-count="$(section "$ROOT/README.en.md" '## Skill display in the title' | grep -F 'IDE started from a terminal' | grep -cF "$detach" || true)"
+count="$(grep -F 'IDE を端末から起動すると' "$ROOT/docs/title.md" | grep -cF "$detach" || true)"
+[[ "$count" == 1 ]] || fail "docs/title.md: detached launch line count is $count, want 1"
+count="$(section "$ROOT/README.en.md" '## Skill display in the title' | grep -cF 'IDE started from a terminal' || true)"
 [[ "$count" == 1 ]] || fail "README.en.md: IDE limitation line count is $count, want 1"
+count="$(grep -F 'IDE started from a terminal' "$ROOT/docs/title.en.md" | grep -cF "$detach" || true)"
+[[ "$count" == 1 ]] || fail "docs/title.en.md: detached launch line count is $count, want 1"
 count="$(section "$ROOT/README.md" '## pistack スキルの表示' | grep -F 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' | grep -cF 'pistack のスキルを使わない Claude Code のセッションでは、タイトルが出なくなる' || true)"
 [[ "$count" == 1 ]] || fail "README.md: no-skill session note count is $count, want 1"
 count="$(section "$ROOT/README.en.md" '## Skill display in the title' | grep -F 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' | grep -cF 'Claude Code sessions that use no pistack skill get no title' || true)"
