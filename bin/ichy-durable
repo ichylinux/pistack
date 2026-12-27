@@ -803,37 +803,28 @@ wait_pi_exit() { # <seconds> ; 0: the current pi exited / 1: still running
 # trap handles it, as in wait_pi_exit. It never starts a sleep command, so a test's sleep stub only
 # sees the real waits of the runner.
 wait_current_pi() {
-  local interval=0.1 timed_read=0
+  local interval=0.1
   if (( PROGRESS_TTY == 1 )); then
     interval=0.5
   fi
-  # bash 3.2 takes only whole seconds in read -t, so python3 waits there.
-  if (( BASH_VERSINFO[0] >= 4 )); then
-    timed_read=1
-    # A self-pipe for read -t: the builtin waits without starting a process. The number is fixed
-    # because bash 3.2 has no {var} redirections; fd 9 is the terminal.
-    exec 8<> <(trap '' INT; :)
-  fi
+  # Do not wait with read -t. On bash 5, a signal that interrupts read can resume this function
+  # while the INT/TERM trap is still running, so on_signal never reaches exit and the runner treats
+  # the cleared pid as a crash. bash 3.2 also rejects a fractional read -t. python3 waits on every
+  # bash version.
   while kill -0 "$CURRENT_PI_PID" 2>/dev/null; do
     stage_poll || true
     progress_tick
-    if (( timed_read == 1 )); then
-      # When read -t expires while a trap runs inside it, bash drops the rest of the trap. So on_signal
-      # only leaves a note during the read, and the note is handled after it.
-      HOLD_SIGNALS=1
-      read -r -t "$interval" -u 8 _ || true
-      release_signals
-    else
-      (trap '' INT; exec python3 -c 'import sys, time; time.sleep(float(sys.argv[1]))' "$interval") || true
-    fi
+    (trap '' INT; exec python3 -c 'import sys, time; time.sleep(float(sys.argv[1]))' "$interval") || true
   done
-  if (( timed_read == 1 )); then
-    exec 8<&-
-  fi
   stage_poll || true
   set +e
-  wait "$CURRENT_PI_PID"
-  pi_ec=$?
+  if [[ -n "$CURRENT_PI_PID" ]]; then
+    wait "$CURRENT_PI_PID"
+    pi_ec=$?
+  else
+    # on_signal clears the pid before it exits. If the trap did not exit, do not wait on "".
+    pi_ec=1
+  fi
   set -e
 }
 
