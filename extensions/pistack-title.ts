@@ -13,20 +13,20 @@
  *   ? π - pistack · ichy-review anthropic/claude-sonnet-4-5 high
  *                                     （質問待ち。質問で終わったターンと、拡張のダイアログの表示中）
  *   ▶ π - pistack · ichy-execute cursor/grok-4.7@500k high
- *                                     （自律走行中。ichy-mode の子の実行中と、子と子の間や自分でやるステップで親が動いている間）
+ *                                     （自律走行中。ichy-mode のサブエージェントの実行中と、サブエージェントとサブエージェントの間や自分でやるステップで親が動いている間）
  *
  * セッションの slug が決まると（`session-claim.sh` が claim を取ると）、`π - <dir>`（`/name` を付けた
  * `π - <session> - <dir>` も）が slug に替わる。
  *
  *   ▶ login-review · ichy-review cursor/grok-4.7@500k high
- *                                     （自律走行中。子の実行中）
+ *                                     （自律走行中。サブエージェントの実行中）
  *   ✓ login-review · ichy-mode anthropic/claude-sonnet-4-5 high
  *                                     （完了。slug は残し、別の slug の claim で差し替える）
  *
  * slug は `session-claim.sh` が `<cwd>/.pistack/tmp/titles/pi-<session id>` に書き、拡張は自分の ID の
  * ファイルだけを読む。bash の出力とコマンドからは決めない。`quit` で自分のファイルを消す。
  *
- * 自律走行は、子の状態ファイルか、自分でやるステップの開始の合図（`self-step-start.sh` の実行）を run 中に見つけてから、run が落ち着くまでである。
+ * 自律走行は、サブエージェントの状態ファイルか、自分でやるステップの開始の合図（`self-step-start.sh` の実行）を run 中に見つけてから、run が落ち着くまでである。
  *
  * 対象はこのリポジトリの `skills/` 配下にロードされたスキルだけ。次のどちらかで
  * 「実行中」とみなす。
@@ -65,15 +65,15 @@
  *     UI が無いときはシーケンスを書かない。
  *   - 積んだ段は端末と pi のプロセスごとに記録する。強制終了で戻せなかった段は、その場では戻らないが、
  *     同じ端末の次の起動（pi の拡張か hook）が CSI 23 t で戻してから積む。
- *   - ichy-mode が起動する子 pi は `--mode text`（UI なし）なのでタイトルを触らない。
- *     親は、状態ファイルがある間だけ子のスキル名とモデルを `▶` 付きで出し、ファイルが消えたら
+ *   - ichy-mode が起動するサブエージェントの pi は `--mode text`（UI なし）なのでタイトルを触らない。
+ *     親は、状態ファイルがある間だけサブエージェントのスキル名とモデルを `▶` 付きで出し、ファイルが消えたら
  *     直近のスキル名とモデル（ichy-mode の実行中なら ichy-mode）に戻す。戻るときの記号は
- *     親がまだ run 中なら `▶`、落ち着いたあとなら `✓` か `?`。子の名前は残さない。
- *     中断の前から残っている子の表示は、次の run でも `●` にする。新しい子が起動すれば `▶` になる。
- *   - slug を読むのは、タイトルを書き直すとき、子の表示を始めるとき、bash の結果が来たときだけで、
+ *     親がまだ run 中なら `▶`、落ち着いたあとなら `✓` か `?`。サブエージェントの名前は残さない。
+ *     中断の前から残っているサブエージェントの表示は、次の run でも `●` にする。新しいサブエージェントが起動すれば `▶` になる。
+ *   - slug を読むのは、タイトルを書き直すとき、サブエージェントの表示を始めるとき、bash の結果が来たときだけで、
  *     50 ms ごとの確認では読まない。`PI_SESSION_ID` を bash ツールの子に渡さない構成では slug は出ない。
- *   - 子は 50 ms ごとの確認で見つける。起動してすぐ失敗した子は見落とし、`●` のままになりうる。
- *   - ただし子 pi が cursor / claude-code provider を使うと、その provider が起動する
+ *   - サブエージェントは 50 ms ごとの確認で見つける。起動してすぐ失敗したサブエージェントは見落とし、`●` のままになりうる。
+ *   - ただしサブエージェントの pi が cursor / claude-code provider を使うと、その provider が起動する
  *     ローカルのエージェント実行環境で hooks が走り、`hooks/pistack-title.mjs` が
  *     `● CC - <dir> · <skill> cursor/<model>` を同じ端末へ書いてしまう（実測）。
  *     hook 側は pi がホスト（`PI_CODING_AGENT=true` / `AI_AGENT=pi`）なら何もしないので、
@@ -574,8 +574,8 @@ function startCandidateWatcher(cache: CandidateCache, dir: string, prefix: strin
 }
 
 /**
- * dispatch.sh が書く状態ファイル（`<base>` と、並列の子が書く `<base>-<run id>`）を、
- * 新しい順に並べる。並列の子は同じ base を共有しないので、どれか1つが表示を決める。
+ * dispatch.sh が書く状態ファイル（`<base>` と、並列のサブエージェントが書く `<base>-<run id>`）を、
+ * 新しい順に並べる。並列のサブエージェントは同じ base を共有しないので、どれか1つが表示を決める。
  * 一時ディレクトリはファイルが多いので、列挙はディレクトリが変わったときだけにする。
  */
 function candidateStateFiles(base: string, cache: CandidateCache, fresh: boolean): string[] {
@@ -707,10 +707,10 @@ export default function (pi: ExtensionAPI) {
   let slug = "";
   // agent_start から agent_settled まで真。
   let agentRunning = false;
-  // run 中に子か、自分でやるステップの開始の合図を見つけてから agent_settled まで真。agent_start は再試行でも来るので、そこでは消さない。
+  // run 中にサブエージェントか、自分でやるステップの開始の合図を見つけてから agent_settled まで真。agent_start は再試行でも来るので、そこでは消さない。
   let autonomous = false;
   // 最後に中断した時刻（epoch ミリ秒）。中断では dispatch.sh が SIGKILL され、状態ファイルが残る。
-  // これ以前に書かれたファイルは、次の run の子とは扱わない。
+  // これ以前に書かれたファイルは、次の run のサブエージェントとは扱わない。
   let interruptedAt = 0;
   // 直前の run が質問で終わったか。次の run の開始で消す。
   let asked = false;
@@ -722,7 +722,7 @@ export default function (pi: ExtensionAPI) {
   let pending: string | null = null;
   // 状態ファイルの監視に使う直近の ctx
   let uiCtx: ExtensionContext | null = null;
-  // 子の実行中だけ出すタイトル。直近スキルとは別に戻す。
+  // サブエージェントの実行中だけ出すタイトル。直近スキルとは別に戻す。
   let overlayShown: string | null = null;
   let overlaying = false;
   let returnActive: string | null = null;
@@ -778,7 +778,7 @@ export default function (pi: ExtensionAPI) {
     return slug || baseTitle(ctx);
   }
 
-  /** 親タイトル用。子の状態ファイルのラベルとは別で、model が無いときは inherit にしない。 */
+  /** 親タイトル用。サブエージェントの状態ファイルのラベルとは別で、model が無いときは inherit にしない。 */
   function parentModelLabel(ctx: ExtensionContext): string {
     const model = ctx.model;
     if (!model) return "";
@@ -789,21 +789,21 @@ export default function (pi: ExtensionAPI) {
     return effort ? `${provider}/${id} ${effort}` : `${provider}/${id}`;
   }
 
-  /** 子の表示が無いときの記号。答え待ち、実行中、質問で終わった run、完了の順に見る。 */
+  /** サブエージェントの表示が無いときの記号。答え待ち、実行中、質問で終わった run、完了の順に見る。 */
   function parentMark(): string {
     if (prompting) return STATUS_ASKING;
     if (agentRunning) return autonomous ? STATUS_AUTONOMOUS : STATUS_RUNNING;
     return asked ? STATUS_ASKING : STATUS_WAITING;
   }
 
-  /** 表示中の子の状態ファイルが、最後の中断より前に書かれたものか。 */
+  /** 表示中のサブエージェントの状態ファイルが、最後の中断より前に書かれたものか。 */
   function isLeftover(): boolean {
     const body = overlayCache.body;
     // Date.now() は整数なので、mtime の端数を落として比べる
     return body !== null && Math.floor(body.mtimeMs) <= interruptedAt;
   }
 
-  /** 子の表示中の記号。中断の前から残っている子だけなら、自律走行としない。 */
+  /** サブエージェントの表示中の記号。中断の前から残っているサブエージェントだけなら、自律走行としない。 */
   function overlayMark(): string {
     if (prompting) return STATUS_ASKING;
     return isLeftover() && !autonomous ? STATUS_RUNNING : STATUS_AUTONOMOUS;
@@ -821,7 +821,7 @@ export default function (pi: ExtensionAPI) {
     if (!overlaying) {
       overlaying = true;
       returnActive = active;
-      // `session-claim.sh run -- dispatch.sh` では、bash の結果より先に子が現れる
+      // `session-claim.sh run -- dispatch.sh` では、bash の結果より先にサブエージェントが現れる
       refreshSlug(ctx);
     }
     const title = statusTitle(`${titleHead(ctx)} · ${skill} ${model}`, overlayMark());
@@ -954,7 +954,7 @@ export default function (pi: ExtensionAPI) {
     }
   });
 
-  // 自分でやるステップは子の状態ファイルを作らないので、合図のコマンドの実行だけを見る。
+  // 自分でやるステップはサブエージェントの状態ファイルを作らないので、合図のコマンドの実行だけを見る。
   pi.on("tool_execution_start", async (event, ctx) => {
     remember(ctx);
     if (!agentRunning || autonomous || event.toolName !== "bash") return;
@@ -982,7 +982,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // /model と Ctrl+P、思考レベルの変更は、その場の ctx で書き直す。
-  // overlay があるときは apply が子の文字列を優先する。
+  // overlay があるときは apply がサブエージェントの文字列を優先する。
   pi.on("model_select", async (_event, ctx) => {
     remember(ctx);
     apply(ctx);
@@ -1020,7 +1020,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // 実行が終わってもスキル名とモデルは戻さない。記号だけ ✓（質問で終わったなら ?）にする。
-  // 子のモデル表示は状態ファイルが消えるまで残し、agent_settled では書き直さない。
+  // サブエージェントのモデル表示は状態ファイルが消えるまで残し、agent_settled では書き直さない。
   pi.on("agent_settled", async (event, ctx) => {
     remember(ctx);
     if (event.aborted) asked = false;

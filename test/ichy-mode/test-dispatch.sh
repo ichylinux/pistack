@@ -870,7 +870,7 @@ run_fake_rm() { # <name> <PATH prefix>; sets ec, st_rm and rm_tmp
   [[ -z "$(ls -A "$rm_tmp")" ]] || fail "SIGTERM during the cleanup ($1) left temp files: $(ls -A "$rm_tmp")"
 }
 
-# 子が正常に終わった後の後始末。終了コードは子のまま。
+# サブエージェントが正常に終わった後の後始末。終了コードはサブエージェントのまま。
 run_fake_rm child-done "$tmpd/rm-bin"
 assert_status 0 "$ec" "SIGTERM during the cleanup keeps the child status"
 assert_contains "$(cat "$tmpd/o-rm-child-done")" "child summary line" "the child ran before the cleanup"
@@ -879,7 +879,7 @@ run_fake_rm second-term "$tmpd/rm-bin:$tmpd/mv-bin"
 [[ -e "$tmpd/rm-mv-done-second-term" ]] || fail "the fake mv (second-term) did not run"
 assert_status 143 "$ec" "a second SIGTERM during the cleanup keeps status 143"
 
-# --- 書けない状態パスでも子は起動し、警告とモデル行を出す ---------
+# --- 書けない状態パスでもサブエージェントは起動し、警告とモデル行を出す ---------
 set +e
 ICHY_MODE_TITLE_STATE="$tmpd/no-such-dir/state" \
   ICHY_MODE_PROVIDER=test-provider ICHY_MODE_MODEL=test-model \
@@ -1043,14 +1043,14 @@ title_doc="$ROOT/docs/title.md"
 assert_contains "$(cat "$skill_doc")" "- モデル:" "SKILL report has a model line"
 assert_contains "$(cat "$skill_doc")" "結果の行に付けない" "model line stays off the result line"
 assert_contains "$(cat "$skill_doc")" "inherit" "SKILL names inherit"
-assert_contains "$(cat "$skill_doc")" "子が自分で書いたモデルは使わない" "SKILL rejects the child claim"
+assert_contains "$(cat "$skill_doc")" "サブエージェントが自分で書いたモデルは使わない" "SKILL rejects the child claim"
 assert_contains "$(cat "$skill_doc")" "HOSTS.md" "SKILL points at HOSTS.md"
 assert_contains "$(cat "$hosts_doc")" "dispatch: model" "hosts names the stderr line"
 assert_contains "$(cat "$hosts_doc")" "ICHY_MODE_TITLE_STATE" "hosts names the state path override"
 assert_contains "$(cat "$hosts_doc")" "ichy-retrospective" "hosts names the retro skill"
 assert_contains "$(cat "$hosts_doc")" "model slug" "hosts names the non-pi slug"
 assert_contains "$(cat "$hosts_doc")" "exposeSessionEnvironment" "hosts names the bash session injection prerequisite"
-assert_contains "$(cat "$title_doc")" "子が終わると ichy-mode に戻す" "docs/title.md restores ichy-mode"
+assert_contains "$(cat "$title_doc")" "サブエージェントが終わると ichy-mode に戻す" "docs/title.md restores ichy-mode"
 assert_not_contains "$(cat "$title_doc")" "親はずっと" "docs/title.md no longer says the parent title stays"
 # 行番号は文書の追記で動くので、内容で確かめる。
 grep -qF '.pistack/sessions/' "$hosts_doc" || fail "hosts.md should still name .pistack/sessions/"

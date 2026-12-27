@@ -282,7 +282,7 @@ if (process.env.PISTACK_TITLE_E2E === "1") {
 }
 
 // tick は実パスを解決せず、状態ファイルは mtime / size が変わったときだけ読む。
-// AC-011: 並列の子が書く <base>-<run id> を読む。基のファイルが無くても表示する。
+// AC-011: 並列のサブエージェントが書く <base>-<run id> を読む。基のファイルが無くても表示する。
 {
   const runTmp = mkdtempSync(path.join(os.tmpdir(), "pistack-title-run-"));
   const savedTmpRun = process.env.TMPDIR;
@@ -370,7 +370,7 @@ if (process.env.PISTACK_TITLE_IO_COUNT === "1") {
 }
 
 // AC-004: 一時ディレクトリに無関係なファイルがたくさんあっても、tick は毎回 readdir しない。
-// 並列の子の <base>-<run id> は従来どおり表示に反映する。
+// 並列のサブエージェントの <base>-<run id> は従来どおり表示に反映する。
 if (process.env.PISTACK_TITLE_DIR_COST === "1") {
   const manyTmp = mkdtempSync(path.join(os.tmpdir(), "pistack-title-many-"));
   const savedTmpMany = process.env.TMPDIR;
@@ -771,7 +771,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   eq(titles, [runningTitle(`${BASE} · ichy-review`)], "windows-style separators resolve to the same file");
 }
 
-// 6. UI が無いモード（--mode text の子）では何もしない
+// 6. UI が無いモード（--mode text のサブエージェント）では何もしない
 {
   const { ctx, titles } = makeCtx({ hasUI: false });
   const h = makeExt();
@@ -919,7 +919,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   eq(titles, [runningTitle(`${BASE} · ichy-review`), runningTitle(`${BASE} · ichy-fix`)], "non-idle steer switches from one skill to another");
 }
 
-// 15. 状態ファイルがある間だけ子のスキル名とモデルを出し、消えたら ichy-mode に戻す
+// 15. 状態ファイルがある間だけサブエージェントのスキル名とモデルを出し、消えたら ichy-mode に戻す
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -953,7 +953,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   }
 }
 
-// 15b. 状態ファイルが tick より先に現れたとき、agent_settled は子タイトルを1回だけ書く
+// 15b. 状態ファイルが tick より先に現れたとき、agent_settled はサブエージェントのタイトルを1回だけ書く
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -1356,7 +1356,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   eq(titles.at(-1), runningTitle(`${BASE} · ichy-adr cursor/grok-4.7@500k low`), "thinking_level_select shows the new effort immediately");
 }
 
-// 28. 子の overlay が優先され、消えたら親のモデル付きタイトルに戻る
+// 28. サブエージェントの overlay が優先され、消えたら親のモデル付きタイトルに戻る
 {
   const { ctx, titles } = makeCtx({
     model: { provider: "anthropic", id: "claude-sonnet-4-5" },
@@ -1436,7 +1436,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   eq(titles.at(-1), waitingTitle(`${BASE} · ichy-review`), "an aborted settle writes the waiting parent title");
 }
 
-// 32. settle のあと状態ファイルが現れると子の実行中タイトルになり、消えると待ちの親に戻る
+// 32. settle のあと状態ファイルが現れるとサブエージェントの実行中タイトルになり、消えると待ちの親に戻る
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -1464,7 +1464,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   }
 }
 
-// 自律走行: 子の起動から run が落ち着くまで ▶。次の run は ● から始まる
+// 自律走行: サブエージェントの起動から run が落ち着くまで ▶。次の run は ● から始まる
 {
   const { ctx, titles } = makeCtx();
   const h = makeExt();
@@ -1515,7 +1515,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     await h.agent_start({}, ctx);
     eq(titles.at(-1), runningTitle(parent), "the run after an interrupt starts with the running mark");
 
-    // 中断では dispatch.sh が SIGKILL され、状態ファイルが残る。次の run の子とは扱わない
+    // 中断では dispatch.sh が SIGKILL され、状態ファイルが残る。次の run のサブエージェントとは扱わない
     await runChild("run before a leftover");
     const expiry = Math.floor(Date.now() / 1000) + 2;
     writeFileSync(state, `ichy-execute\ncursor/x high\n${expiry}\n`);
@@ -1529,7 +1529,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     eq(await waitUntil(() => titles.at(-1) === runningTitle(parent)), true, "an expired leftover leaves the run not autonomous");
     await runChild("a new child after a leftover");
 
-    // 残ったファイルを新しい子が書き直したら、期限切れを待たずに ▶ になる
+    // 残ったファイルを新しいサブエージェントが書き直したら、期限切れを待たずに ▶ になる
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
     eq(await waitUntil(() => titles.at(-1) === autonomousTitle(child)), true, "a child before the second kill");
     await h.agent_settled({ aborted: true }, ctx);
@@ -1623,7 +1623,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
   eq(titles.at(-1), waitingTitle(`${BASE} · ichy-review`), "session_info_changed after settle keeps the waiting mark");
 }
 
-// 35. overlay 中の thinking_level_select は子の実行中タイトルを置き換えない
+// 35. overlay 中の thinking_level_select はサブエージェントの実行中タイトルを置き換えない
 {
   const { ctx, titles } = makeCtx({
     model: { provider: "anthropic", id: "claude-sonnet-4-5" },
@@ -1706,7 +1706,7 @@ const ASK_TEXT = "変更しました。\n\nコミットもしますか？";
     await sleep(250);
     eq(lstatCalls, 0, "slug: ticks do not look for the slug file");
 
-    // 子の状態ファイルの直前に slug が替わり、bash の結果がまだ来ていない
+    // サブエージェントの状態ファイルの直前に slug が替わり、bash の結果がまだ来ていない
     writeFileSync(slugFile, "fix-cache\n");
     writeFileSync(state, "ichy-execute\ncursor/x high\n");
     eq(await waitUntil(() => titles.length > count), true, "slug: the child appears");

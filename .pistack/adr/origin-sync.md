@@ -10,17 +10,17 @@ slug: "origin-sync"
 - id: ADR-001
 - status: accepted
 - source: ichy-mode-origin-fetch D-001
-- 背景: 子を動かす前の作業ツリーが origin の既定ブランチの先端と違うことがあり、古いソースで判断していた。
-- 決定: 既定ブランチ（origin/HEAD）に作業ツリーを合わせる。`git fetch origin` はエージェントセッション ID（`CURSOR_SESSION_ID` または `PI_SESSION_ID`）ごとに、そのセッションで ichy-mode が初めて動くときだけ行う。同じ ID の再入時は fetch しない。取得スクリプト自体は未完了セッション判定・セッショントーク・子の起動より前で、再開でも新規でも毎回実行する。ワーカーは自分では取得しない。3ホスト共通の手順とし、ホスト差分にはしない。
+- 背景: サブエージェントを動かす前の作業ツリーが origin の既定ブランチの先端と違うことがあり、古いソースで判断していた。
+- 決定: 既定ブランチ（origin/HEAD）に作業ツリーを合わせる。`git fetch origin` はエージェントセッション ID（`CURSOR_SESSION_ID` または `PI_SESSION_ID`）ごとに、そのセッションで ichy-mode が初めて動くときだけ行う。同じ ID の再入時は fetch しない。取得スクリプト自体は未完了セッション判定・セッショントーク・サブエージェントの起動より前で、再開でも新規でも毎回実行する。ワーカーは自分では取得しない。3ホスト共通の手順とし、ホスト差分にはしない。
 - 理由: 中央の最新を取り込んで古いソースで判断しないこと、後で non-fast-forward で詰まらないことが取得の意図である。同一エージェントセッション内の連続呼び出しで毎回 fetch する必要はない。
 - 影響: `skills/ichy-mode/scripts/` に決定論的な取得スクリプトを置き、SKILL.md の手順・README の ichy-mode 節・回帰テストで固定する。`dispatch.sh` は変えない。
 
-## ADR-002 取得に失敗したら止め、子を起動しない
+## ADR-002 取得に失敗したら止め、サブエージェントを起動しない
 
 - id: ADR-002
 - status: accepted
 - source: ichy-mode-origin-fetch D-002
-- 背景: 失敗時に続行すると、古いソースで子が動く。
+- 背景: 失敗時に続行すると、古いソースでサブエージェントが動く。
 - 決定: origin が無い、git リポジトリでない、ネットワークが失敗したときは exit 1 で止める。
 - 理由: 取得は前提であり、満たせないまま作業を始めない。
 - 影響: 失敗は stderr 1行の固定文字列。作業ツリーと ref は動かさない。
@@ -51,7 +51,7 @@ slug: "origin-sync"
 - id: ADR-005
 - status: accepted
 - source: ichy-mode-origin-fetch D-005 fetch-originゲートの緩和 D-001 fetch-originゲートの緩和 D-002 fetch-originゲートの緩和 D-003
-- 背景: 取り込むものが無いのに、進行中の未コミット差分だけで子を起動できない状態になっていた。
+- 背景: 取り込むものが無いのに、進行中の未コミット差分だけでサブエージェントを起動できない状態になっていた。
 - 決定: 先端が HEAD の祖先であるとき（一致を含む）も、未コミットでも `already-aligned` で成功し、作業ツリーもローカルブランチの ref も動かさない。判定順は fetch → origin/HEAD → sequencer → 祖先なら成功（無視ファイルと他 worktree は見ない） → 未コミット → 移動 とする。
 - 理由: 取得の意図は最新を取り込むこと。先端が HEAD の祖先であれば触る理由が無い。
 - 影響: 早期成功は後続のガードを通らないため、順序そのものをテストで固定する。
@@ -91,7 +91,7 @@ slug: "origin-sync"
 - id: ADR-009
 - status: accepted
 - source: ichy-mode-origin-fetch D-009
-- 背景: 同一 Cursor チャットで ichy-mode を再入するたびに `git fetch origin` が走り、レイテンシだけが積み上がっていた。子は既に fetch しないが、PdM のゲートは毎回ネットワークしていた。
+- 背景: 同一 Cursor チャットで ichy-mode を再入するたびに `git fetch origin` が走り、レイテンシだけが積み上がっていた。サブエージェントは既に fetch しないが、PdM のゲートは毎回ネットワークしていた。
 - 決定: `CURSOR_SESSION_ID` または `PI_SESSION_ID` が取れるとき、`$TMPDIR` のマーカーで「この ID で fetch 済み」を記録する。2 回目以降は `git fetch origin` を省略し、キャッシュされたリモート追跡 ref だけで合わせる判定を行う。fetch を省略して祖先側にいる成功の stdout は `session-cached` とする。ID が取れないときは毎回 fetch する。
 - 理由: セッションの最初に一度リモートと握り合わせれば、同じエージェントセッションの連続呼び出しで毎回 fetch する必要はない。
 - 影響: `fetch-origin.sh` と SKILL.md の origin 節・契約テスト。`ICHY_ORIGIN_FORCE_FETCH=1` で毎回 fetch に戻せる。
@@ -113,7 +113,7 @@ slug: "origin-sync"
 - source: 申し送りのメモをセッション完了のコミットに含める D-002
 - 背景: 引き継ぎの ASK が完了コミットで追跡ファイルになると、あとで回答や `abandoned` を書いた変更が作業ツリーに残る。ADR-004 は追跡ファイルの変更をすべて止めるので、origin が進むと `uncommitted changes` で止まった（レビューで再現）。
 - 決定: 未追跡の `.pistack/` とその配下は、これまでどおり判定から外す。加えて commit-mode が `resolved` のときだけ、追跡された `.pistack/sessions/*-ASK.md` の未ステージの変更を外す。ステージ済み、ほかの追跡ファイルの変更、`.pistack/` 外の未追跡は止める。`pr` と `none` は変えない。
-- 理由: 取得は未完了セッションの判定より前なので、止まると次の依頼で子を起動できない。先端が同じ ASK を変えているときは git が拒むので、緩めても上書きしない。
+- 理由: 取得は未完了セッションの判定より前なので、止まると次の依頼でサブエージェントを起動できない。先端が同じ ASK を変えているときは git が拒むので、緩めても上書きしない。
 - 影響: 先端が同じ ASK を変えているときは `checkout failed` で止まり、作業ツリーと ref は動かない。
 
 ## ADR-012 origin/HEAD が欠落しているときだけ `git remote set-head origin -a` で設定して続ける

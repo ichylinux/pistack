@@ -103,7 +103,7 @@ if grep -qF 'claims/fallback-' "$ROOT/shared/hosts.md"; then
   fail "HOSTS.md must not keep claims/fallback-"
 fi
 grep -qF 'quota-fallback.sh clear --state' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear the state file per launch sequence"
-grep -qF 'ステップの子を最初に起動する前に' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear before the first launch of a step"
+grep -qF 'ステップのサブエージェントを最初に起動する前に' "$ROOT/shared/hosts.md" || fail "HOSTS.md must clear before the first launch of a step"
 
 # 親（inherit の解決先）が一覧にあり、最初の起動で落ちた → 別モデルを採る → それも落ちて具体候補が尽きる。
 # 同じ state で、最後の inherit は既に失敗した親を再実行せず exit 4。

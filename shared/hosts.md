@@ -1,10 +1,10 @@
 # ホスト差分（pi / Cursor / Claude Code）
 
-pistack のスキルは3つのホストで動く。呼び出し記法・子の起動方法・モデル解決・ネスト禁止の担保がホストごとに違うので、差分はこのファイルにだけ書く。各 `SKILL.md` は同じディレクトリの `HOSTS.md`（このファイルへの symlink）を先に読む。SKILL.md へホスト差分を戻さない。
+pistack のスキルは3つのホストで動く。呼び出し記法・サブエージェントの起動方法・モデル解決・ネスト禁止の担保がホストごとに違うので、差分はこのファイルにだけ書く。各 `SKILL.md` は同じディレクトリの `HOSTS.md`（このファイルへの symlink）を先に読む。SKILL.md へホスト差分を戻さない。
 
 ## ホスト判定（この順で1つに決める）
 
-判定は次のコマンドの1行の出力（`pi` / `cursor` / `claude`）である。PdM は子を起動する前に1回だけ実行し、その値で分岐する。env を自分で読んで表を手で評価しない。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
+判定は次のコマンドの1行の出力（`pi` / `cursor` / `claude`）である。PdM はサブエージェントを起動する前に1回だけ実行し、その値で分岐する。env を自分で読んで表を手で評価しない。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
 
 ```bash
 bash <ichy-setup-dir>/scripts/ichy-models.sh host
@@ -22,12 +22,12 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh host
 
 `CLAUDECODE` を Cursor の env より先に見る。Claude も Task + `subagent_type` を持つため、順序を逆にすると Claude を Cursor と誤認する。判定に迷ったら推測で動かさず、ユーザに1行で確認する。
 
-PdM が子の起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
+PdM がサブエージェントの起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
 
-- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が `[pi] pool` から選んだ1件）、なければ親の `PI_*`。エフォートは、その起動の判断で決める。渡し方は「子起動時のエフォート」。
-- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > PdM が `cursor_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「子起動時のエフォート」。
-- `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > PdM が `claude_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「子起動時のエフォート」。
-- `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、子の作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
+- `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が `[pi] pool` から選んだ1件）、なければ親の `PI_*`。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
+- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > PdM が `cursor_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
+- `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > PdM が `claude_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
+- `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、サブエージェントの作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
 
 ### セッション ID
 
@@ -42,26 +42,26 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 | 呼び出し記法 | `/skill:<name> <依頼>` | `/<name> <依頼>` | `/skill-<name> <依頼>` |
 | スキルのリンク先 | `~/.agents/skills/<name>`（`PI_SKILLS_DIR`） | `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR`） | `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR`） |
 | エージェント定義のリンク先 | 使わない | `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR`） | `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR`） |
-| 子の起動方法 | `dispatch.sh <role>` で子 pi プロセスを起動 | in-process の Task ツール | in-process の `Agent` ツール（`Task` は 2.1.63 以降の別名） |
+| サブエージェントの起動方法 | `dispatch.sh <role>` でサブエージェントの pi プロセスを起動 | in-process の Task ツール | in-process の `Agent` ツール（`Task` は 2.1.63 以降の別名） |
 | `subagent_type` | 使わない（`dispatch.sh` の role） | `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` | 同左（`agents/*.md` の `name`） |
 | `run_in_background` | 使わない（`dispatch.sh --async` で並列） | `false`（arena の候補だけ `true`） | `false`（arena の候補だけ `true`。ただし claude は arena を起動しない） |
 | Task 単位の `model` | 使わない（`pi --model`） | 渡せる。省略時は親を継承 | 渡せる。省略時は親を継承 |
-| 子のツール集合 | `--tools read,bash,edit,write,grep,find,ls` に固定（`dispatch.sh`） | 定義なし。タスク文の指示だけに従う | 全ツール − `Agent`（`disallowedTools: Agent`） |
+| サブエージェントのツール集合 | `--tools read,bash,edit,write,grep,find,ls` に固定（`dispatch.sh`） | 定義なし。タスク文の指示だけに従う | 全ツール − `Agent`（`disallowedTools: Agent`） |
 | ネスト禁止の担保 | `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否（exit 4） | タスク文で「サブエージェントを起動しない」と渡す | `agents/*.md` の `disallowedTools: Agent` で機械的に禁止 |
-| 子がユーザに質問できるか | できない（`pi -p`） | できない | できない |
+| サブエージェントがユーザに質問できるか | できない（`pi -p`） | できない | できない |
 | 既定の実行 | 逐次 | 逐次 | 逐次（arena の候補3件だけ並列） |
 
-## 子の起動方法
+## サブエージェントの起動方法
 
 ### pi
 
-`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` / `spec` で必須（無ければ exit 2）。`spec` は `ichy-execute` を techlead として起動し、子の指示に `今回の範囲: 仕様のみ` を足す。`ask` は渡さない（セッショントークは PdM がインラインで実行する）。
+`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`。`--task` 省略時は stdin から読む。`--task-file` / `--cwd` / `--timeout` / `--dry-run` / `--keep-tmp` / `--verbose` も使える。`--title` は `review` / `fix` / `retro` / `spec` で必須（無ければ exit 2）。`spec` は `ichy-execute` を techlead として起動し、サブエージェントの指示に `今回の範囲: 仕様のみ` を足す。`ask` は渡さない（セッショントークは PdM がインラインで実行する）。
 
-`--async` を付けると、子を裏で起動して `dispatch-async: <out_dir>` を1行出して戻る（exit 0）。子の stdout / stderr は `<out_dir>/stdout` / `<out_dir>/stderr`、終了コードは `<out_dir>/status` に書く。完了は `dispatch-await.sh <out_dir>...` で待つ（`<out_dir> status=<n>` を出す。待ち時間の上限は `ICHY_AWAIT_TIMEOUT`、超えたら exit 124）。`--label <text>` は stderr の `dispatch: model` 行と title 表示に、モデル表示の代わりに使う（並列候補は `<pool名> #<n>`）。`--async` の title state は `<base>-<run id>` に書き、同時に動く子が衝突しない。`arena.sh` は `--async` を候補の並列起動だけに使う。
+`--async` を付けると、サブエージェントを裏で起動して `dispatch-async: <out_dir>` を1行出して戻る（exit 0）。サブエージェントの stdout / stderr は `<out_dir>/stdout` / `<out_dir>/stderr`、終了コードは `<out_dir>/status` に書く。完了は `dispatch-await.sh <out_dir>...` で待つ（`<out_dir> status=<n>` を出す。待ち時間の上限は `ICHY_AWAIT_TIMEOUT`、超えたら exit 124）。`--label <text>` は stderr の `dispatch: model` 行と title 表示に、モデル表示の代わりに使う（並列候補は `<pool名> #<n>`）。`--async` の title state は `<base>-<run id>` に書き、同時に動くサブエージェントが衝突しない。`arena.sh` は `--async` を候補の並列起動だけに使う。
 
-終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `5` 利用上限（`[pi] pool` が設定されていて、子の stderr が終端パターンに一致したときだけ。stderr に `dispatch: usage limit` を出す。行が無い exit 5 は子の失敗。未設定なら終了コードは変えない。`0` と `124` はパターンがあっても変えない）/ `6` 接続の中断（同じ条件で、利用上限ではなく、stderr の末尾が接続の中断か一時的なレート制限のとき。stderr に `dispatch: provider interrupted (<connection|rate_limit>)` を出す。行が無い exit 6 は子の失敗）/ `124` タイムアウト / それ以外は子の失敗。`3` はこのプロセスで代行しない。
+終了コード: `0` 成功 / `2` 引数誤り / `3` 前提不足（pi 不在 or 対象スキルの `SKILL.md` 不在）/ `4` ネスト起動 / `5` 利用上限（`[pi] pool` が設定されていて、サブエージェントの stderr が終端パターンに一致したときだけ。stderr に `dispatch: usage limit` を出す。行が無い exit 5 はサブエージェントの失敗。未設定なら終了コードは変えない。`0` と `124` はパターンがあっても変えない）/ `6` 接続の中断（同じ条件で、利用上限ではなく、stderr の末尾が接続の中断か一時的なレート制限のとき。stderr に `dispatch: provider interrupted (<connection|rate_limit>)` を出す。行が無い exit 6 はサブエージェントの失敗）/ `124` タイムアウト / それ以外はサブエージェントの失敗。`3` はこのプロセスで代行しない。
 
-`dispatch.sh` は子に `--tools read,bash,edit,write,grep,find,ls` を渡す。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする。この固定リストは子の能力の差（一覧の「子のツール集合」）でもある。
+`dispatch.sh` はサブエージェントに `--tools read,bash,edit,write,grep,find,ls` を渡す。`grep` / `find` / `ls` は pi の組み込みだが既定では無効なので、明示指定で有効にする。この固定リストはサブエージェントの能力の差（一覧の「サブエージェントのツール集合」）でもある。
 
 ### Cursor / Claude Code
 
@@ -78,11 +78,11 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 `run_in_background` は既定 `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。例外は arena の候補（`ichy-mode` の SKILL.md「arena」）だけで、候補ごとの Task / `Agent` を `run_in_background: true` で起動し、全部が戻るまで待つ。候補は採番を使わず、新規の SPEC / REVIEW を作らない。候補はホストの一覧を implementer の幅で絞った最大3件（幅の外で埋めない）で、一覧はホストごとに違う（pi は `[pi]` の `pool`、Cursor は `[cursor]` の `cursor_pool`。「arena」の節の表）。Claude Code には別ベンダーの judge が無いので、arena を起動せず人に返す。pi / Cursor で一覧が2件未満、または親と別ベンダーの judge が無いときも、arena を起動せず人に返す。独立したレビューを並列にするのは引き続き推奨しない。
 
-`subagent_type` が揃っていないときは、子の作業をこのプロセスで代行しない。リンク先（この表）にワーカー定義が無いとユーザに伝える。pi の exit 3 と同じ扱い。
+`subagent_type` が揃っていないときは、サブエージェントの作業をこのプロセスで代行しない。リンク先（この表）にワーカー定義が無いとユーザに伝える。pi の exit 3 と同じ扱い。
 
 ## モデル解決の優先順
 
-`models.conf` はホストごとに「利用可能なモデルの一覧」を1本だけ持つ。ロールごとの設定（provider / model / effort / slug / 代替列 / 強さの幅）は持たない。子のロール差は「PdM 基準の強さの幅」（既定値に固定）だけで表す。
+`models.conf` はホストごとに「利用可能なモデルの一覧」を1本だけ持つ。ロールごとの設定（provider / model / effort / slug / 代替列 / 強さの幅）は持たない。サブエージェントのロール差は「PdM 基準の強さの幅」（既定値に固定）だけで表す。
 
 | ホスト | セクションとキー | 要素 |
 | --- | --- | --- |
@@ -92,8 +92,8 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 - 一覧はカンマ区切りで、並びは ichy-setup で選んだ順である。`inherit` は要素にしない。
 - 読み方: `ichy-models.sh list` が選択中ホストの一覧を1行で出す（未設定は exit 1）。`get pool` / `get cursor_pool` / `get claude_pool` はホストを問わずその一覧を出す。
-- 一覧が空か未設定なら、子は全員 PdM（親）のモデルを継承する。
-- PdM は子を起動するたびに、一覧を「PdM 基準の強さの幅」で絞り、難易度とサブスク優先で1件を選んで、その起動に渡す（「難易度で一覧から選ぶ」）。選ばないとき、または一覧が無いときは親を継承する。
+- 一覧が空か未設定なら、サブエージェントは全員 PdM（親）のモデルを継承する。
+- PdM はサブエージェントを起動するたびに、一覧を「PdM 基準の強さの幅」で絞り、難易度とサブスク優先で1件を選んで、その起動に渡す（「難易度で一覧から選ぶ」）。選ばないとき、または一覧が無いときは親を継承する。
 
 ### pi（`dispatch.sh`）
 
@@ -144,7 +144,7 @@ Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザ�
 
 ## 難易度で一覧から選ぶ
 
-子を起動するたびに、ホストの一覧から難易度で1件を選ぶ。PdM は対象外（実行中に替えられない）。
+サブエージェントを起動するたびに、ホストの一覧から難易度で1件を選ぶ。PdM は対象外（実行中に替えられない）。
 
 | ホスト | 一覧 | 渡し方 |
 | --- | --- | --- |
@@ -154,22 +154,22 @@ Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザ�
 
 - 一覧の読み方: `ichy-models.sh list`（選択中ホスト）が一覧を決定論的に出す（未設定は exit 1）。
 - pi の要素: 要素は `provider/model` である。model は最初の `/` の後ろ全部で、`@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。一覧は effort を持たない。`list` は `pi --list-models` に無い要素を外して返す（`set --check` を付けたときだけ書き込み時に要素の実在で拒否する）。
-- 選び方: 一覧を下の「PdM 基準の強さの幅」で、その子のロールの幅に絞る。その中から難易度とサブスク優先で1件を選ぶ。難易度の判断は PdM が行う（スクリプトはしない）。判断が付かないときは `inherit`（モデルを渡さず親を継承する。親が一覧に無くてもよい）。一覧の並び順は優先順位ではなく、並び順では選ばない。一覧の外のモデルは選ばない（この継承だけが例外）。一覧が無い、または読めないときは親を継承する。判断の手順は ichy-mode の SKILL.md にある。
+- 選び方: 一覧を下の「PdM 基準の強さの幅」で、そのサブエージェントのロールの幅に絞る。その中から難易度とサブスク優先で1件を選ぶ。難易度の判断は PdM が行う（スクリプトはしない）。判断が付かないときは `inherit`（モデルを渡さず親を継承する。親が一覧に無くてもよい）。一覧の並び順は優先順位ではなく、並び順では選ばない。一覧の外のモデルは選ばない（この継承だけが例外）。一覧が無い、または読めないときは親を継承する。判断の手順は ichy-mode の SKILL.md にある。
 - サブスク優先（3ホスト共通）: 同程度の強さならサブスクの要素を選ぶ。強さの比較は PdM の判断であり、順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。課金種別は `bash <ichy-mode-dir>/scripts/model-billing.sh <provider> [--auth <path>]` が stdout に `subscription` か `payg` を1行で返す（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス）。0 以外で終わったとき（2: 引数誤り、3: auth.json が読めない・壊れている・python3 が無い）は stdout に何も出さないので、課金種別を使わず従来どおり選ぶ。
 - 課金種別の推定: 既知サブスク provider 表にある provider は、auth.json に関係なく `subscription`。表は pi の `docs/subscriptions.md` の一覧すべて（`openai` / `openai-codex` / `github-copilot` / `google-ai-ultra` / `kimi-coding` / `meta` / `xai` / `opencode-go` / `zai` / `zai-coding-cn` / `qwen-token-plan` / `qwen-token-plan-cn` / `qwen-token-plan-individual` / `qwen-token-plan-individual-cn` / `xiaomi-token-plan-ams` / `xiaomi-token-plan-sgp` / `xiaomi-token-plan-cn`）と `claude-code` / `cursor` である。`commandcode` は表に無いので、`api_key` なら payg である。表に無い provider は auth.json で決め、そのエントリの `type` が `oauth` なら `subscription`、それ以外・エントリ無し・auth.json が無いときは `payg`。auth.json は `--auth`、無ければ `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json`。読むのは `type` だけで、鍵は出さない。
 - slug プール: Cursor / Claude Code の slug の一覧は、全要素が同じ課金種別とみなす。`model-billing.sh` を呼ばず、実質は難易度だけの選択になる。
-- エフォート: 選んだ1件のあと、「子起動時のエフォート」のとおり、その起動ごとに PdM が判断する。判断が付かないときは PdM の開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）。上限 `high`。
+- エフォート: 選んだ1件のあと、「サブエージェント起動時のエフォート」のとおり、その起動ごとに PdM が判断する。判断が付かないときは PdM の開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）。上限 `high`。
 - ADR との関係: `.pistack/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、一覧の中から選ぶ場合に限って変わる。一覧の外のモデルは選ばない。ADR の文言は PdM が `ichy-adr` で更新する。
 - 回帰の再 fix との関係: 3ホストとも行う。直前の `fix` のモデルより強い要素を、一覧から `implementer` の幅に絞らずに選ぶ（PdM より強くてもよい。一覧の外と `inherit` は選ばない）。渡し方は上の表と同じである。`fix-record.sh --model` には、pi は `provider/model`、Cursor と Claude Code は渡した slug（継承したときは親のモデル。通常の `fix` で親のモデルも分からなければ `-`）を書く。条件と手順は ichy-mode の SKILL.md の「回帰の再 fix」が正。
 - arena との関係: 候補は一覧を implementer の幅で絞った最大3件（「PdM 基準の強さの幅」の arena 候補）。幅の外の要素で件数を埋めない。サブスク優先は候補にも当てはまる。PdM は絞った結果のうち payg の要素を、一覧の残りにある同程度の強さで implementer の幅に入るサブスクの要素に入れ替えてよい。結果を `arena.sh prepare` / `candidates` に `--pick "<要素>,<要素>[,<要素>]"` で渡す。`--pick` の要素は一覧の中にあり、重複せず、件数は2件以上 `min(3, 一覧の件数)` 以下でなければならず、違反は exit 1（worktree もブランチも作らない）。空の `--pick ""` も exit 1 で、先頭3件には戻らない。`--pick` を省くと一覧の先頭3件。judge は reviewer の幅で絞った列を `--judge-from` で渡し、その中から親と別 provider を選ぶ（親と別 provider の制約が優先）。Claude Code は arena を起動しない。
 
 ## PdM 基準の強さの幅
 
-PdM のモデルをセッションの基準点とし、子のロール（`implementer` / `reviewer` / `techlead` / `staff`）ごとに、基準から見た強さの下限と上限を決める。フロンティアか非フロンティアかで区分けしない。
+PdM のモデルをセッションの基準点とし、サブエージェントのロール（`implementer` / `reviewer` / `techlead` / `staff`）ごとに、基準から見た強さの下限と上限を決める。フロンティアか非フロンティアかで区分けしない。
 
 - ラベル: `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準。順序は `weaker` < `same` < `stronger`。強さの順序表は持たない。各要素にどのラベルを付けるかは PdM の判断である。
 - 幅は既定値に固定で、設定しない（`models.conf` に保存しない。旧版の強さの行は読まず、書き換えもしない）: `reviewer` と `techlead` は `same`〜`stronger`、`implementer` と `staff` は `weaker`〜`same`。回帰の再 fix の1回だけは `implementer` の幅を使わない（ichy-mode の SKILL.md の「回帰の再 fix」）。PdM はロールではないので `pdm` の幅は無い（不明なロールで exit 2）。
-- 基準モデル: `ichy-models.sh range <role>` が `min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=` を出す。基準は ichy-mode 開始時に `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` で取ったスナップショットだけを使う（`source=snapshot`）。実行中に `/model` 等で変わっても更新しない。`models.conf` の pdm 値は参照しない。capture が stdout に出す `snapshot=` の絶対パスを `<snapshot>` とし、読み取りは呼び出しごとに `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置して渡す（例: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`）。export には頼らず、前の呼び出しのシェル状態を持ち越さない。エージェントセッション ID（上の「セッション ID」）があるときは capture の出力を前置しなくても `$TMPDIR` の `pistack-pdm-baseline-<repo>_<id>` から読めるが、ID が無いホストでは capture が実行ごとに `mktemp` の別ファイルを作るので、必ずこの env を前置する。スナップショットが無い、または開始時に concrete なモデルが取れなければ `baseline=none` `source=none` `apply=no` で、幅を適用しない。スナップショットが無いときも、`ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` の env は基準にもエフォートにも使わない（show / range / lookup のすべて）。PdM のエフォートは `baseline_effort=` に記録・表示し、子のエフォートの判断が付かないときの既定に使う。幅の判定はモデルの3水準のまま。
+- 基準モデル: `ichy-models.sh range <role>` が `min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=` を出す。基準は ichy-mode 開始時に `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` で取ったスナップショットだけを使う（`source=snapshot`）。実行中に `/model` 等で変わっても更新しない。`models.conf` の pdm 値は参照しない。capture が stdout に出す `snapshot=` の絶対パスを `<snapshot>` とし、読み取りは呼び出しごとに `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置して渡す（例: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`）。export には頼らず、前の呼び出しのシェル状態を持ち越さない。エージェントセッション ID（上の「セッション ID」）があるときは capture の出力を前置しなくても `$TMPDIR` の `pistack-pdm-baseline-<repo>_<id>` から読めるが、ID が無いホストでは capture が実行ごとに `mktemp` の別ファイルを作るので、必ずこの env を前置する。スナップショットが無い、または開始時に concrete なモデルが取れなければ `baseline=none` `source=none` `apply=no` で、幅を適用しない。スナップショットが無いときも、`ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` の env は基準にもエフォートにも使わない（show / range / lookup のすべて）。PdM のエフォートは `baseline_effort=` に記録・表示し、サブエージェントのエフォートの判断が付かないときの既定に使う。幅の判定はモデルの3水準のまま。
 
 | ホスト | 開始時の取得（`capture`） |
 | --- | --- |
@@ -180,15 +180,15 @@ PdM のモデルをセッションの基準点とし、子のロール（`implem
 `capture --effort <段>` は3ホストとも、env や slug より優先して開始時エフォートにする。モデルが取れないとき（`baseline=none` / `apply=no`）も、渡した段は記録する（モデルは推測しない）。
 
 - 絞り方: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role <role> --entries "<一覧>" --label "<要素>=<ラベル>" ...` が、範囲内の要素（ラベルを付けなかった要素を含む）を一覧の順で出す。範囲内が1件も無いときは、基準点に最も近い要素（`same` が距離 0、`weaker` / `stronger` が距離 1）へフォールバックして出す。stderr に `strength-range: mode=<off|in-range|nearest>`。`apply=no` なら一覧をそのまま出す。`--count <n>` は範囲内を先に、足りない分を基準点に近い順で足して `min(n, 件数)` 件を出す。一覧に無い要素へのラベル、不正なラベル、重複は exit 2、出す要素が無いときは exit 1。
-- 子の起動時の選出: 一覧（`list`）を `filter` で子のロールの幅に絞り、その出力の中から難易度とサブスク優先で1件を選ぶ。判断が付かないときは `inherit`（モデルを渡さず親を継承する）。`filter` が 0 以外で終わったときは、幅を使わず一覧から選ぶ。
+- サブエージェントの起動時の選出: 一覧（`list`）を `filter` でサブエージェントのロールの幅に絞り、その出力の中から難易度とサブスク優先で1件を選ぶ。判断が付かないときは `inherit`（モデルを渡さず親を継承する）。`filter` が 0 以外で終わったときは、幅を使わず一覧から選ぶ。
 - arena 候補: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` と `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role implementer --entries "<一覧>" --label "<要素>=<ラベル>" ...`（`--count` は付けない）を実行し、stderr が `mode=in-range` のときだけ、その出力の先頭3件をサブスク優先の入れ替えの起点にして、`arena.sh prepare` / `candidates` に `--pick` で渡す。範囲内が2件未満なら arena は不発である（1件はそのまま渡して exit 1、`mode=nearest` か 0 以外の終了なら `--pick ""` で exit 1）。judge の元は `strength-range.sh filter --role reviewer --entries "<一覧>" ...` の出力で、stderr が `mode=in-range` のときだけその出力を `arena.sh prepare` / `pick-judge` に `--judge-from` で渡す。`mode=nearest` か 0 以外の終了なら `--judge-from ""`（空。exit 3 で不発）を渡す。省いて一覧全体から選ぶのは `apply=no` のときだけである。`arena.sh` の `prepare` / `pick-judge` は `--parent` が無いときだけスナップショットを読む（Cursor では `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する。`candidates` は読まない）。強さの判断が付かない要素はラベルを付けずに絞り（範囲内として残る）、課金種別の判断が付かないときは起点をそのまま渡す。`--pick` を省いて一覧の先頭3件を使うのは、`apply=no` のときと、渡す列が一覧の先頭3件と完全に一致するときだけである。
 - 利用上限（pi）: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/quota-fallback.sh select ...` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける（`inherit` にも付けてよい）。範囲外の要素は先取りと一覧順の両方で飛ばす。範囲内で採れる候補が無いときは、範囲外の候補を基準点からの距離が同じものごとにまとめ、近い組から試す（組の中でもサブスクを先に採る）。具体候補をすべて試し終えてから、暗黙の inherit を1回だけ試す（`inherit` のラベルに関係なく最後。解決が失敗モデルと同じ、inherit を除外済み、または解決した親の組を除外済みなら停止）。失敗モデルの価格が判定不能なときも、具体候補を比べずに同じ最後の判定へ進む。ラベルは `inherit` を含めて、選出と state の更新の前に検証する。不正なラベル、一覧に無い要素、同じ要素への重複は exit 2。`--strength` を付けないとき、または `apply=no` のときは幅を使わない。回帰の再 fix では `--strength` を付けず、直前の `fix` より強いと判断しなかった要素と `inherit` を `--exclude` で外す。
 
 ## arena
 
-arena の候補の列、judge の選び方、子の起動の仕方はホストごとに違う。judge は親と別ベンダーの reviewer が1回行う（ASK の確定事項）。`arena.sh` は、ホストごとに次のとおり動く。
+arena の候補の列、judge の選び方、サブエージェントの起動の仕方はホストごとに違う。judge は親と別ベンダーの reviewer が1回行う（ASK の確定事項）。`arena.sh` は、ホストごとに次のとおり動く。
 
-| ホスト | 候補の列 | judge の選び方 | 候補・子の起動 | arena |
+| ホスト | 候補の列 | judge の選び方 | 候補・サブエージェントの起動 | arena |
 | --- | --- | --- | --- | --- |
 | pi | `[pi]` の `pool` を implementer の幅で絞った最大3件（幅の外で埋めない。`--pick`。省くと先頭3件） | `--judge-from`（`pool` を reviewer の幅で絞った列。省くと `pool` 全体）のうち `PI_PROVIDER` と違う provider の最初のエントリ | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
 | cursor | `[cursor]` の `cursor_pool` を implementer の幅で絞った最大3件（slug。幅の外で埋めない。`--pick`。省くと先頭3件） | `--judge-from`（`cursor_pool` を reviewer の幅で絞った列。省くと `cursor_pool` 全体）のうち、親の slug（`--parent`、無ければ開始時スナップショットの `baseline`。読めなければ exit 3）と vendor が違う最初の slug | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
@@ -200,7 +200,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 - Cursor の候補の並列は Task の `run_in_background: true` で行う。候補の列は slug で、`provider` は vendor として扱う。
 - 表の `run_in_background` の行（Cursor / Claude の `true`）は、Cursor の arena の候補だけに当てはまる。
 - `prepare` は選んだ judge を run dir の `judge` に残す。pi の `judge` はそれを使い、Cursor は `arena.sh show-judge --run <dir>` の `model=` を使う。`--judge-from ""`（空）は exit 3 で、一覧全体には戻らない。
-- pi の子のモデルとエフォート: `frame` / `graft` は、PdM がその起動のロールの幅で一覧から選んだ1件を `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` としてその1回だけ前置する（例: `ICHY_MODE_PROVIDER=<p> ICHY_MODE_MODEL=<m> ICHY_MODE_THINKING=<段> ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh frame ...`）（一覧が無ければ前置しない）。`judge` のモデルは `prepare` の記録。段は、前置した `ICHY_MODE_THINKING`（`frame` / `judge` / `graft`）、`fanout --efforts "<段>,..."`（候補の順。空は既定）で渡す。渡さない起動は開始時エフォート（`range` の `baseline_effort=`）を使う。どちらも `xhigh` / `max` は `high` にし、`off` / `none` は渡さない。
+- pi のサブエージェントのモデルとエフォート: `frame` / `graft` は、PdM がその起動のロールの幅で一覧から選んだ1件を `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` としてその1回だけ前置する（例: `ICHY_MODE_PROVIDER=<p> ICHY_MODE_MODEL=<m> ICHY_MODE_THINKING=<段> ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh frame ...`）（一覧が無ければ前置しない）。`judge` のモデルは `prepare` の記録。段は、前置した `ICHY_MODE_THINKING`（`frame` / `judge` / `graft`）、`fanout --efforts "<段>,..."`（候補の順。空は既定）で渡す。渡さない起動は開始時エフォート（`range` の `baseline_effort=`）を使う。どちらも `xhigh` / `max` は `high` にし、`off` / `none` は渡さない。
 
 ### Cursor の arena 手順
 
@@ -208,7 +208,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 - C0（手順 0）: `arena.sh pick-judge --parent <親 slug> [--judge-from "<reviewer の幅で絞った列>"]`。不発の事前判定だけに使い、ここの `model=` は起動に使わない。exit 3 なら止める。`--judge-from` の列の作り方と、省いて一覧全体から選ぶ条件（`apply=no` のときだけ。`mode=nearest` なら空の `--judge-from ""`）は SKILL.md の手順 0 と同じ。
 - C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug> [--judge-from "<C0 と同じ列>"] [--pick "<implementer の幅で絞った最大3件>"]`。`--judge-from` を付けるか省くかも C0 と同じにする。slug の一覧は全要素が同じ課金種別なので、サブスク優先の入れ替えはしない。
-- エフォート（C3〜C7 の候補・judge・graft すべて）: Task の `model` に渡す slug は、通常の起動と同じく「子起動時のエフォート」で接尾辞を替えてから渡す。その起動ごとに判断した段、付かなければ開始時エフォート（`baseline_effort=`）を `effort-slug.sh --slug <slug> --effort <段>` に渡し、stdout の slug を使う。上限 `high`（`…-xhigh` の slug もそのままにせず `high` にする）。報告のモデル行は実際に渡した slug である。
+- エフォート（C3〜C7 の候補・judge・graft すべて）: Task の `model` に渡す slug は、通常の起動と同じく「サブエージェント起動時のエフォート」で接尾辞を替えてから渡す。その起動ごとに判断した段、付かなければ開始時エフォート（`baseline_effort=`）を `effort-slug.sh --slug <slug> --effort <段>` に渡し、stdout の slug を使う。上限 `high`（`…-xhigh` の slug もそのままにせず `high` にする）。報告のモデル行は実際に渡した slug である。
 - C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `ichy-retrospective`、`model`: `cursor_pool` を techlead の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md の絶対パス> before anything else.`。
 - C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `ichy-execute`、`model`: その行の slug の接尾辞を調整した値、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「サブエージェントを起動しない」。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
 - C5（手順 4 の判定と 5）: 全候補の Task が戻るまで待つ（全件の完了通知を受けるまで collect しない）。戻ったあと `bash <skill-dir>/scripts/arena.sh verify-main --run <dir>` を実行する。exit 0（`main=unchanged`）のときだけ先へ進む。exit 1（`main=changed` と変わった項目）なら候補が主作業ツリーに書いたので、`collect` と `finish` だけ行って回帰で人に返して止める。PdM は自分で比べない。失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いときである。1件でも失敗の戻りなら、SKILL.md の手順 4 のとおり 6 と 7 を行わず、`collect` と `finish` で止める。全部戻ったら `arena.sh collect --run <dir>`。
@@ -219,14 +219,14 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 ## ネスト禁止
 
 - pi: `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否する（exit 4）。環境変数で機械的に止まる。
-- Cursor: 子起動を止めるキーが無いので、タスク文に「サブエージェントを起動しない」と書く。子は Task を呼ばない。
-- Claude Code: `agents/*.md` の `disallowedTools: Agent` で `Agent`（Task）を落とす。子は `Agent` を呼べない。
+- Cursor: サブエージェント起動を止めるキーが無いので、タスク文に「サブエージェントを起動しない」と書く。サブエージェントは Task を呼ばない。
+- Claude Code: `agents/*.md` の `disallowedTools: Agent` で `Agent`（Task）を落とす。サブエージェントは `Agent` を呼べない。
 - 共有の `agents/*.md`: `disallowedTools: Agent` を1行で書く。`tools:` は1行カンマ区切りにしない。Cursor 3.32.10 の frontmatter パーサは各行の最初のコロン右側だけを読み、YAML 配列の `- Read` は捨てる。1行カンマ区切りの `tools:` は Cursor が実際に読んでツールを落としうる。`disallowedTools` は Cursor では未知キーとして捨てられる。
 - 経緯: 当初の判断は「Claude の agent 定義に `tools:` を書く（共有ファイル）」だったが、上の Cursor のパーサ都合で `disallowedTools: Agent` を採用した。判断の記録は履歴として書き換えない。根拠は `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`。
 
-## 子の質問
+## サブエージェントの質問
 
-3ホストとも子はユーザに質問できない。`ichy-ask` は対話専用で、サブエージェントから起動しない。セッショントークは PdM がインラインで実行し、ASK ファイルだけを PdM が書く。`判断:` の行が無いときだけ、子は確認事項を最終メッセージに question として1つ返す。
+3ホストともサブエージェントはユーザに質問できない。`ichy-ask` は対話専用で、サブエージェントから起動しない。セッショントークは PdM がインラインで実行し、ASK ファイルだけを PdM が書く。`判断:` の行が無いときだけ、サブエージェントは確認事項を最終メッセージに question として1つ返す。
 
 ## リンク先と配布
 
@@ -243,15 +243,15 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 - 旧版の `link.sh` が作った古い内部スキルのリンクは、通常のリンク実行と `--unlink` が3つのユーザースキルディレクトリから掃除する。対象は、内部スキル名の位置にある symlink で、リンク先をリンクの置かれたディレクトリ基準で絶対パスにし `.` / `..` を字句的に畳んだときにリポジトリの `skills/<name>` と一致するものだけである（リンク先の実在は問わない）。
 - 内部スキル名の位置に、symlink でない実体や別の場所を指す symlink があるときは削除・上書きしない。通常実行は `skip:` を stderr に出して exit 1、`--unlink` はそれを残して exit 0 にする。`--dry-run` は衝突があれば `skip:` を出して exit 1 になり、何も変更しない。
 - `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（10スキルすべて）。配布リンクされる `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
-- 子は3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む（「子の起動方法」の絶対パス指定）。
+- サブエージェントは3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む（「サブエージェントの起動方法」の絶対パス指定）。
 
 ## サブエージェントのモデル表示
 
-PdM の最終報告の「モデル」行は、子が自分で書いたモデルを使わない。書式は `<provider>/<model> <effort>`。model が空なら `inherit`（effort があれば `inherit <effort>`）。provider が空で model があるときは `inherit/<model>`。effort が空なら付けない。
+PdM の最終報告の「モデル」行は、サブエージェントが自分で書いたモデルを使わない。書式は `<provider>/<model> <effort>`。model が空なら `inherit`（effort があれば `inherit <effort>`）。provider が空で model があるときは `inherit/<model>`。effort が空なら付けない。
 
 ### pi
 
-`dispatch.sh` は、`--dry-run` でないとき、子の起動前に stderr へ1行出す。値は dry-run の `provider` / `model` / `thinking` と同じ解決値である。
+`dispatch.sh` は、`--dry-run` でないとき、サブエージェントの起動前に stderr へ1行出す。値は dry-run の `provider` / `model` / `thinking` と同じ解決値である。
 
 親がその1回だけ前置した `ICHY_MODE_THINKING` は明示 env としてこの解決に入る。報告に使うのはこの解決値であり、一覧の値そのものではない。
 
@@ -259,31 +259,31 @@ PdM の最終報告の「モデル」行は、子が自分で書いたモデル�
 
 `role` は `review` / `fix` / `spec` / `execute` / `cleanup` / `retro`。`skill` は `ichy-review` / `ichy-fix` / `ichy-execute` / `ichy-cleanup` / `ichy-retrospective`。`retro` の skill は `ichy-retrospective`、`spec` の skill は `ichy-execute`。
 
-同じ skill と label を状態ファイルへ書く。パスは `ICHY_MODE_TITLE_STATE` が空でなければそのファイル。空なら `${TMPDIR:-/tmp}/pistack-subagent-title-<key>` で、`<key>` はリポジトリルートの実パスと、親セッションの id（空なら親の cwd の実パス）を `/` でつないだ文字列の `/` と `:` を `_` にしたもの。1行目が skill、2行目が label、3行目が期限（epoch 秒。`--timeout` + 60秒）。書けないときは警告を1行出して続行し、子は起動する。子の終了時（成功、失敗、タイムアウト、シグナル）に消す。`--dry-run` では行もファイルも出さない。
+同じ skill と label を状態ファイルへ書く。パスは `ICHY_MODE_TITLE_STATE` が空でなければそのファイル。空なら `${TMPDIR:-/tmp}/pistack-subagent-title-<key>` で、`<key>` はリポジトリルートの実パスと、親セッションの id（空なら親の cwd の実パス）を `/` でつないだ文字列の `/` と `:` を `_` にしたもの。1行目が skill、2行目が label、3行目が期限（epoch 秒。`--timeout` + 60秒）。書けないときは警告を1行出して続行し、サブエージェントは起動する。サブエージェントの終了時（成功、失敗、タイムアウト、シグナル）に消す。`--dry-run` では行もファイルも出さない。
 
 セッション id は両者で同じ値を使う。`dispatch.sh` は bash ツールが子に注入する `PI_SESSION_ID` を読む。pi は `PI_SESSION_ID` を bash / powershell ツールの子プロセスにだけ注入し、拡張の `process.env` には入れない。したがって拡張は環境変数ではなく、`ExtensionContext` の `ctx.sessionManager.getSessionId()` を key にする（環境変数は ctx から取れないときの上書きにだけ使う）。この一致は bash ツールが `PI_SESSION_ID` を子に注入する構成（pi の既定）が前提である。`exposeSessionEnvironment: false` で bash ツールを作り直す構成ではタイトルは出ない（stderr のモデル行と PdM の報告は影響を受けない）。
 
-`extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。コマンドは、自分でやるステップの開始の合図（下の「自分でやるステップの開始の合図」）の実行だけを見る。ファイルがある間、タイトルは子の skill と label になり、先頭の記号は `▶` になる。ダイアログの表示中は `?`、中断の前から残っているファイルの子は、次の run でも `●` である（新しい子が起動すれば `▶`）。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。子のスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
+`extensions/pistack-title.ts` がこのファイルを読む。bash の出力は解析しない。コマンドは、自分でやるステップの開始の合図（下の「自分でやるステップの開始の合図」）の実行だけを見る。ファイルがある間、タイトルはサブエージェントの skill と label になり、先頭の記号は `▶` になる。ダイアログの表示中は `?`、中断の前から残っているファイルのサブエージェントは、次の run でも `●` である（新しいサブエージェントが起動すれば `▶`）。消えたら直近の pistack スキル名に戻す。ichy-mode の実行中なら `ichy-mode` に戻る。サブエージェントのスキル名は残さない。SIGKILL などで残ったファイルは、3行目の期限を過ぎると無視する。期限が無いファイル（旧 dispatch や手書き）は、更新から6時間を過ぎると無視する。タイトルに使う前に制御文字を落とし、所有者が自分でないファイルは読まない。
 
-セッションの slug が決まると、親と子のどちらの表示でも、`π - <dir>` の代わりに slug を出す。`session-claim.sh` は、`acquire` と `run` の取得、`heartbeat` が成功したとき、実行したディレクトリの `.pistack/tmp/titles/pi-<id>` に slug を1行で書く。`<id>` はセッション ID の `/` と `:` を `_` にしたもの。書けないときは警告を1行出して続行する。`release` では触らない。拡張は `ctx.cwd` から上へ、自分のセッション ID のファイルだけを探し、複数見つかれば一番新しいものを使う。通常ファイルで所有者が自分のものだけを読み、使えない値のときは今の slug を保つ。読むのは、タイトルを書き直すとき、子の表示を始めるとき、bash の結果が来たときだけである。`session_shutdown` の reason が `quit` なら、見つかった自分のファイルをすべて消す。
+セッションの slug が決まると、親とサブエージェントのどちらの表示でも、`π - <dir>` の代わりに slug を出す。`session-claim.sh` は、`acquire` と `run` の取得、`heartbeat` が成功したとき、実行したディレクトリの `.pistack/tmp/titles/pi-<id>` に slug を1行で書く。`<id>` はセッション ID の `/` と `:` を `_` にしたもの。書けないときは警告を1行出して続行する。`release` では触らない。拡張は `ctx.cwd` から上へ、自分のセッション ID のファイルだけを探し、複数見つかれば一番新しいものを使う。通常ファイルで所有者が自分のものだけを読み、使えない値のときは今の slug を保つ。読むのは、タイトルを書き直すとき、サブエージェントの表示を始めるとき、bash の結果が来たときだけである。`session_shutdown` の reason が `quit` なら、見つかった自分のファイルをすべて消す。
 
-`--verbose` の argv はこの行とは別である。子の stderr を tail するのは `--verbose` か子の失敗のときだけである。
+`--verbose` の argv はこの行とは別である。サブエージェントの stderr を tail するのは `--verbose` かサブエージェントの失敗のときだけである。
 
 ### Cursor / Claude Code
 
 `dispatch.sh` と、`dispatch.sh` が書く状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。一覧の slug そのものではない。
 
-ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）から子のタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致する子を消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
+ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）からサブエージェントのタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致するサブエージェントを消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
 
-セッションの slug が決まると、親と子のどちらの表示でも、`CC - <dir>` の代わりにセッションの slug を出す。書く側は pi と同じ `session-claim.sh` で、ファイルは `.pistack/tmp/titles/claude-<id>` か `.pistack/tmp/titles/cursor-<id>` である。hook は入力の `session_id`（Cursor は `conversation_id`）のファイルだけを、入力の作業ディレクトリ、次に `CLAUDE_PROJECT_DIR` から上へ探す。読む条件は pi と同じである。取り込み済みのものより古いファイルは使わない。`agent_id` がある hook は読まない。読んだ slug は hook の状態ファイルに残すので、見つからないときも前の slug を出す。`SessionEnd` で自分のファイルを消す。
+セッションの slug が決まると、親とサブエージェントのどちらの表示でも、`CC - <dir>` の代わりにセッションの slug を出す。書く側は pi と同じ `session-claim.sh` で、ファイルは `.pistack/tmp/titles/claude-<id>` か `.pistack/tmp/titles/cursor-<id>` である。hook は入力の `session_id`（Cursor は `conversation_id`）のファイルだけを、入力の作業ディレクトリ、次に `CLAUDE_PROJECT_DIR` から上へ探す。読む条件は pi と同じである。取り込み済みのものより古いファイルは使わない。`agent_id` がある hook は読まない。読んだ slug は hook の状態ファイルに残すので、見つからないときも前の slug を出す。`SessionEnd` で自分のファイルを消す。
 
-先頭の記号は、実行中が `●`、最初の子の起動か、PdM が自分でやるステップの開始の合図からターンが完了、質問、中断、API エラーのどれかで終わるまで（自律走行）が `▶`、完了が `✓` である。質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。Claude Code で API エラーにより終わったターンも、`StopFailure` で `?` になる（裏の子が残る間は、その表示の記号が先である。実機では未確認）。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は実行中の記号（自律走行中なら `▶`）である。裏の子が終わったあとの自動の再開では `▶` を続け、`UserPromptSubmit` の `prompt` の先頭（`<task-notification>` か `<agent-message>`）でユーザの入力と見分ける。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。API エラーには `StopFailure` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は `docs/title-marks.md` の「記号の決まり方」にある。タイトルを書く仕組みは `docs/title.md` にある。
+先頭の記号は、実行中が `●`、最初のサブエージェントの起動か、PdM が自分でやるステップの開始の合図からターンが完了、質問、中断、API エラーのどれかで終わるまで（自律走行）が `▶`、完了が `✓` である。質問で終わったターンと、答えを待つ許可確認やダイアログの表示中に `?` になる。Claude Code で API エラーにより終わったターンも、`StopFailure` で `?` になる（裏のサブエージェントが残る間は、その表示の記号が先である。実機では未確認）。質問かどうかは最後の応答の末尾の文からの近似で、Claude Code は `Stop` の `last_assistant_message`、Cursor は `afterAgentResponse` の `text` を見る。Claude Code で裏のタスクが残る `Stop` は、残りがシェルだけの質問なら `?`、それ以外は実行中の記号（自律走行中なら `▶`）である。裏のサブエージェントが終わったあとの自動の再開では `▶` を続け、`UserPromptSubmit` の `prompt` の先頭（`<task-notification>` か `<agent-message>`）でユーザの入力と見分ける。許可確認とダイアログは Claude Code だけで、`PermissionRequest`、`PostToolBatch`、`Notification`（`permission_prompt`）、`Elicitation`、`ElicitationResult`、`Interrupt` を使う。API エラーには `StopFailure` を使う。Cursor には表示を知らせる hook が無いので検知できない。どれも `scripts/link.sh` が登録する。記号の優先順と制約は `docs/title-marks.md` の「記号の決まり方」にある。タイトルを書く仕組みは `docs/title.md` にある。
 
 ### 委譲の一言
 
-子を起動する直前に PdM が出す一文（ichy-mode の SKILL.md「委譲の一言」）の値も、報告と同じ書式・同じ取り方に従う。その起動に実際に渡す値であり、一覧の値ではない。子が自分で書いたモデルは使わない。
+サブエージェントを起動する直前に PdM が出す一文（ichy-mode の SKILL.md「委譲の一言」）の値も、報告と同じ書式・同じ取り方に従う。その起動に実際に渡す値であり、一覧の値ではない。サブエージェントが自分で書いたモデルは使わない。
 
-- pi: 子を起動する前に、起動と同じ引数（`--title` / `--task` など）と、同じ前置の環境変数（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）で `dispatch.sh --dry-run` を1回実行し、出力の `provider=` / `model=` / `thinking=` を読む。`--dry-run` は子を起動せず、stderr の行も状態ファイルも作らない。値は報告の pi の書式で組む（model が空なら `inherit`、provider が空で model があれば `inherit/<model>`、thinking が空なら付けない）。その後、同じ前置で実際に起動する。
+- pi: サブエージェントを起動する前に、起動と同じ引数（`--title` / `--task` など）と、同じ前置の環境変数（`ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`）で `dispatch.sh --dry-run` を1回実行し、出力の `provider=` / `model=` / `thinking=` を読む。`--dry-run` はサブエージェントを起動せず、stderr の行も状態ファイルも作らない。値は報告の pi の書式で組む（model が空なら `inherit`、provider が空で model があれば `inherit/<model>`、thinking が空なら付けない）。その後、同じ前置で実際に起動する。
 - Cursor / Claude Code: Task / `Agent` に渡す model slug（エフォートを替えたあとの値）をそのまま使う。省略したときは `inherit`。effort は付けない。
 
 ### 自分でやるステップの開始の合図
@@ -295,13 +295,13 @@ PdM が自分でやるステップの前に `bash <skill-dir>/scripts/self-step-
 - 一致は、コマンド全体がこのスクリプトの実行（`bash <パス>` か `<パス>`）で、実パスがこのリポジトリのスクリプトのときだけである。引数、連結、リダイレクトがあれば一致しない。
 - スクリプトは何も変えず、何も出力しない。hook が無い環境でも exit 0 である。`ICHY_MODE_SUBAGENT=1` では exit 3 で拒否する。
 
-## 子起動時のエフォート
+## サブエージェント起動時のエフォート
 
 エフォートは設定に保存しない。親がその起動の中身で選んだエフォートだけを、その起動に使う。判断が付かないときは、PdM の開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）を使う。モデルを一覧から選んだあとも同じである（「難易度で一覧から選ぶ」）。一覧の中から選ぶ場合を除き、モデルの族と provider は変えない。`models.conf` は書き換えない。判断の手順は ichy-mode の SKILL.md にある。ここは渡し方だけを書く。
 
 ### pi
 
-その1回の `dispatch.sh` だけ、選んだ値を `ICHY_MODE_THINKING` として命令の前置で付ける。後続の子へ export しない。優先順は、明示 env > 開始時エフォート > 親の `PI_REASONING_LEVEL` である。`dispatch.sh` は前置が無いとき、開始時エフォートを `range` の `baseline_effort=` から読み、`xhigh` / `max` は `high` にして渡し、`off` / `none` なら段を渡さない（実行中に変わった `PI_REASONING_LEVEL` も渡さない）。親の `PI_REASONING_LEVEL` を使うのは、開始時エフォートが記録されていないときだけである。判断が付かずに開始時エフォートを使う起動は、前置しない。選んだ値が、この優先順で付く値と同じときも前置しない。選んだ値も開始時エフォートも親の値も無いときは thinking を足さない。`off` と `none` は前置しない。
+その1回の `dispatch.sh` だけ、選んだ値を `ICHY_MODE_THINKING` として命令の前置で付ける。後続のサブエージェントへ export しない。優先順は、明示 env > 開始時エフォート > 親の `PI_REASONING_LEVEL` である。`dispatch.sh` は前置が無いとき、開始時エフォートを `range` の `baseline_effort=` から読み、`xhigh` / `max` は `high` にして渡し、`off` / `none` なら段を渡さない（実行中に変わった `PI_REASONING_LEVEL` も渡さない）。親の `PI_REASONING_LEVEL` を使うのは、開始時エフォートが記録されていないときだけである。判断が付かずに開始時エフォートを使う起動は、前置しない。選んだ値が、この優先順で付く値と同じときも前置しない。選んだ値も開始時エフォートも親の値も無いときは thinking を足さない。`off` と `none` は前置しない。
 
 ### Cursor / Claude Code
 
@@ -317,7 +317,7 @@ PdM が自分でやるステップの前に `bash <skill-dir>/scripts/self-step-
 
 ### 報告
 
-報告のモデル行は、一覧の値ではなく、その起動に実際に渡した値である。子が自分で書いたモデルは使わない。pi は `dispatch.sh` が stderr に出した label である。前置した `ICHY_MODE_THINKING` は明示 env としてその label に入る。Cursor / Claude Code は Task / `Agent` に渡した slug だけである。effort を別に足さない。省略したときは `inherit`。
+報告のモデル行は、一覧の値ではなく、その起動に実際に渡した値である。サブエージェントが自分で書いたモデルは使わない。pi は `dispatch.sh` が stderr に出した label である。前置した `ICHY_MODE_THINKING` は明示 env としてその label に入る。Cursor / Claude Code は Task / `Agent` に渡した slug だけである。effort を別に足さない。省略したときは `inherit`。
 
 ## コミットとプルリクエスト
 
@@ -331,11 +331,11 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 | それ以外（pi、手元の Cursor、手元の Claude Code） | `resolved` |
 
 - `resolved`: 残0件でセッションを完了したときだけ、`ichy-mode`（PdM）がそのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の origin の取得も、`.pistack/.gitignore` が無ければ作成し、無視されていなければ commit-mode にかかわらずその1ファイルだけを1コミットする（プッシュしない）。それ以外のコミットとプッシュは、依頼があったときだけ行う。ユーザが手元で使う開発環境の既定はこちらである。条件と対象は ichy-mode の SKILL.md「セッション完了のコミット」が正。
-- `none`: PdM と子はコミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットも例外である（プッシュしない）。
-- `pr`: 変更を残した作業が終わったら、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。ブランチ名と PR の作り方は、そのクラウド実行環境が定めるものに従う。子のコミットには `.pistack/claims/` を含めない。`ichy-adr` は commit-mode にかかわらず実行の最後に自身の変更だけを1コミットし、`pr` ではそのコミットもプッシュし、作業ブランチにプルリクエストが無ければ作る。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットはプッシュしない。
-- Issue の番号: 子（`ichy-execute` / `ichy-fix`）は、タスクに `Issue:` の行があり、自分がコミットするときだけ、実装・修正のコミットの件名を `bash <ichy-mode-dir>/scripts/issue-refs.sh subject --subject "<件名>" <番号> ...` の出力にする。件名の末尾に `(refs #65)` が付く（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス。各スキルのディレクトリから見て `../ichy-mode`）。`.pistack/` だけのコミット（着手の前の ASK、レビュー結果、RETRO など）と cleanup の削除コミットには付けない。行が無ければ付けず、番号を聞かず、推測もしない。Issue を閉じるキーワード（closes / fixes など）は使わない。`resolved` の完了の1コミットには、PdM が `session-commit.sh --issue` で付ける。番号の確認と記録は ichy-mode の SKILL.md「Issue の番号」が正。
+- `none`: PdM とサブエージェントはコミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットも例外である（プッシュしない）。
+- `pr`: 変更を残した作業が終わったら、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。ブランチ名と PR の作り方は、そのクラウド実行環境が定めるものに従う。サブエージェントのコミットには `.pistack/claims/` を含めない。`ichy-adr` は commit-mode にかかわらず実行の最後に自身の変更だけを1コミットし、`pr` ではそのコミットもプッシュし、作業ブランチにプルリクエストが無ければ作る。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットはプッシュしない。
+- Issue の番号: サブエージェント（`ichy-execute` / `ichy-fix`）は、タスクに `Issue:` の行があり、自分がコミットするときだけ、実装・修正のコミットの件名を `bash <ichy-mode-dir>/scripts/issue-refs.sh subject --subject "<件名>" <番号> ...` の出力にする。件名の末尾に `(refs #65)` が付く（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス。各スキルのディレクトリから見て `../ichy-mode`）。`.pistack/` だけのコミット（着手の前の ASK、レビュー結果、RETRO など）と cleanup の削除コミットには付けない。行が無ければ付けず、番号を聞かず、推測もしない。Issue を閉じるキーワード（closes / fixes など）は使わない。`resolved` の完了の1コミットには、PdM が `session-commit.sh --issue` で付ける。番号の確認と記録は ichy-mode の SKILL.md「Issue の番号」が正。
 
-`ichy-retrospective` は、今回保存または更新した RETRO が差分にあるときだけ作る。対象が 0 件、またはすべて skip で差分が無いときは作らない。`ichy-execute` も実装の差分があるときだけ作る。例外として、`pr` で `制約` にコミットする ASK のパスが書かれているときは、着手の前にその ASK をコミットしてプッシュする（ichy-mode の SKILL.md「フェーズへの分割」）。`ichy-mode` 自身は、`resolved` のときのセッション完了の1コミットだけを行い、それ以外はコミットしない。`pr` と `none` ではコミットしない（`ichy-adr` をインラインで実行したときの `ichy-adr` 自身のコミットと、ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットを除く）。`ichy-adr` は commit-mode にかかわらず、実行の最後にその実行で変更したパス（`.pistack/adr` 配下、設定があるときの翻訳版と翻訳状態ファイル、削除した RETRO、作ったタスクメモ）だけを1コミットする。`pr` では、ichy-adr が RETRO を消す前に作ったメモだけをコミットしてプッシュし（ichy-adr の SKILL.md の手順7）、最後の1コミットもプッシュして、作業ブランチにプルリクエストが無ければ作る。`none` と `resolved` ではプッシュしない。子は `resolved` でもコミットもプッシュもしない（`ichy-cleanup` が仕様どおり行う削除コミットは除く）。子がコミットするときも `.pistack/claims/` は含めない。`none` と `resolved` のとき、子へ渡す制約は「コミット・プッシュしない」。`pr` のときは「変更をプルリクエストにする」。
+`ichy-retrospective` は、今回保存または更新した RETRO が差分にあるときだけ作る。対象が 0 件、またはすべて skip で差分が無いときは作らない。`ichy-execute` も実装の差分があるときだけ作る。例外として、`pr` で `制約` にコミットする ASK のパスが書かれているときは、着手の前にその ASK をコミットしてプッシュする（ichy-mode の SKILL.md「フェーズへの分割」）。`ichy-mode` 自身は、`resolved` のときのセッション完了の1コミットだけを行い、それ以外はコミットしない。`pr` と `none` ではコミットしない（`ichy-adr` をインラインで実行したときの `ichy-adr` 自身のコミットと、ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットを除く）。`ichy-adr` は commit-mode にかかわらず、実行の最後にその実行で変更したパス（`.pistack/adr` 配下、設定があるときの翻訳版と翻訳状態ファイル、削除した RETRO、作ったタスクメモ）だけを1コミットする。`pr` では、ichy-adr が RETRO を消す前に作ったメモだけをコミットしてプッシュし（ichy-adr の SKILL.md の手順7）、最後の1コミットもプッシュして、作業ブランチにプルリクエストが無ければ作る。`none` と `resolved` ではプッシュしない。サブエージェントは `resolved` でもコミットもプッシュもしない（`ichy-cleanup` が仕様どおり行う削除コミットは除く）。サブエージェントがコミットするときも `.pistack/claims/` は含めない。`none` と `resolved` のとき、サブエージェントへ渡す制約は「コミット・プッシュしない」。`pr` のときは「変更をプルリクエストにする」。
 
 ## 利用上限
 
@@ -343,9 +343,9 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 ### pi
 
-`dispatch.sh` は、`[pi]` の `pool`（一覧）が設定されていて、子の終了が 0 でも 124 でもなく、子の stderr が終端パターンに一致するときだけ exit 5 を返し、stderr に `dispatch: usage limit` を出す。未設定、または値が読めないときは終了コードを変えない。dispatch 自身の 2 / 3 / 4 の意味は変えない。子の終了コードは 0 と 124 以外なら 5 にし得る。`0` と `124` はパターンがあっても変えない。利用上限は exit 5 かつ stderr に `dispatch: usage limit` があるときだけである。行が無い exit 5 は子の失敗であり、再起動しない。
+`dispatch.sh` は、`[pi]` の `pool`（一覧）が設定されていて、サブエージェントの終了が 0 でも 124 でもなく、サブエージェントの stderr が終端パターンに一致するときだけ exit 5 を返し、stderr に `dispatch: usage limit` を出す。未設定、または値が読めないときは終了コードを変えない。dispatch 自身の 2 / 3 / 4 の意味は変えない。サブエージェントの終了コードは 0 と 124 以外なら 5 にし得る。`0` と `124` はパターンがあっても変えない。利用上限は exit 5 かつ stderr に `dispatch: usage limit` があるときだけである。行が無い exit 5 はサブエージェントの失敗であり、再起動しない。
 
-終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's` / `hit your 5-hour limit` / `hit your session limit` / `hit your weekly limit`）も終端とする。rate limit / too many requests / 429 単体は含めない（「接続の中断」で扱う）。unknown model も含めない。dispatch は子 stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
+終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's` / `hit your 5-hour limit` / `hit your session limit` / `hit your weekly limit`）も終端とする。rate limit / too many requests / 429 単体は含めない（「接続の中断」で扱う）。unknown model も含めない。dispatch はサブエージェントの stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
 
 代替の候補は同じ一覧（`[pi]` の `pool`）で、末尾に暗黙の `inherit` がある。並びが探索順。ロール別の代替列は無い。`--role` は強さの幅を選ぶだけで、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`。一覧が未設定なら再起動は起きない。失敗したモデルは除く。代替でも、サブスクを先に採る（「難易度で一覧から選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
@@ -369,9 +369,9 @@ ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback
 
 stderr に `dispatch: subscription-rate-limit` があるときは、上のコマンドに `--subscription-rate-limit` を付ける。
 
-`--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model であり、常に `--resolved-*`（親）である（`models.conf` にロールのモデルは無い）。解決した provider と model が失敗モデルと両方一致するなら停止する。解決した組が state の行（失敗・選択）か `--exclude` で除外済みのときも停止する（親が既に失敗した起動列で、親を再実行しない）。`--effort` は失敗した起動に渡した段で、空なら空にする。`--state` は、その起動列ごとに1つのファイルである。起動列とは、1つのステップの子を最初に起動してから、その子が成功して戻るか止まるまでの再起動の列である。ループの周が変われば、同じ slug の `fix` でも別の起動列である。スクリプトが、失敗したモデルと、この起動列で既に選んだ代替（`inherit` を含む）をそのファイルに追記し、次の `select` で自動で除外する。PdM はこれまでの起動を覚えて `--exclude` に並べない（`--exclude` は互換のために残る）。stdout の最後の行 `attempt=<n>` が、その起動列で選んだ代替の数である。前の起動列の除外と `attempt` を持ち越さないため、PdM はステップの子を最初に起動する前に `bash <skill-dir>/scripts/quota-fallback.sh clear --state "<同じファイル>"` を実行し、そのステップを終えたら（成功、停止、失敗のどれでも）もう一度実行する。省かない。`clear` はファイルが無くても `state=cleared` で exit 0 である。
+`--failed-*` は失敗した起動に実際に渡した値である。空のときは、inherit の解決値を失敗モデルにする。`--resolved-*` は親（`PI_PROVIDER` / `PI_MODEL`）で、空なら空にする。inherit の解決値は、明示の provider と model を付けない再起動で実際に選ばれる provider と model であり、常に `--resolved-*`（親）である（`models.conf` にロールのモデルは無い）。解決した provider と model が失敗モデルと両方一致するなら停止する。解決した組が state の行（失敗・選択）か `--exclude` で除外済みのときも停止する（親が既に失敗した起動列で、親を再実行しない）。`--effort` は失敗した起動に渡した段で、空なら空にする。`--state` は、その起動列ごとに1つのファイルである。起動列とは、1つのステップのサブエージェントを最初に起動してから、そのサブエージェントが成功して戻るか止まるまでの再起動の列である。ループの周が変われば、同じ slug の `fix` でも別の起動列である。スクリプトが、失敗したモデルと、この起動列で既に選んだ代替（`inherit` を含む）をそのファイルに追記し、次の `select` で自動で除外する。PdM はこれまでの起動を覚えて `--exclude` に並べない（`--exclude` は互換のために残る）。stdout の最後の行 `attempt=<n>` が、その起動列で選んだ代替の数である。前の起動列の除外と `attempt` を持ち越さないため、PdM はステップのサブエージェントを最初に起動する前に `bash <skill-dir>/scripts/quota-fallback.sh clear --state "<同じファイル>"` を実行し、そのステップを終えたら（成功、停止、失敗のどれでも）もう一度実行する。省かない。`clear` はファイルが無くても `state=cleared` で exit 0 である。
 
-stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` を命令の前置で付ける。後続の子へ export しない。`models.conf` は書き換えない。stdout が `inherit` のときは、provider と model の明示 env をその1回に付けない。thinking は、失敗した起動に渡した段を維持する。候補が対応しない段のときだけ、stdout の thinking は丸めた段である。難易度は選び直さない。
+stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` を命令の前置で付ける。後続のサブエージェントへ export しない。`models.conf` は書き換えない。stdout が `inherit` のときは、provider と model の明示 env をその1回に付けない。thinking は、失敗した起動に渡した段を維持する。候補が対応しない段のときだけ、stdout の thinking は丸めた段である。難易度は選び直さない。
 
 終了コード: `0` 採用 / `1` 一覧が未設定 / `2` 引数か値の誤り / `3` 前提不足（`pi --list-models` か python3）/ `4` 停止。0 以外は再起動しない。`4` は候補なしの停止、`1` / `2` / `3` は失敗として stderr を報告して止まる。
 
@@ -385,7 +385,7 @@ output 単価は `~/.pi/agent/models-store.json` の provider → models[].cost.
 
 ### Cursor / Claude Code
 
-v1 では検出しない。終了コードも子の再起動も変えない。slug に provider が無く、価格と一覧の照合ができない。
+v1 では検出しない。終了コードもサブエージェントの再起動も変えない。slug に provider が無く、価格と一覧の照合ができない。
 
 ## 接続の中断
 
@@ -393,7 +393,7 @@ v1 では検出しない。終了コードも子の再起動も変えない。sl
 
 ### pi
 
-`dispatch.sh` は、利用上限と同じ条件（一覧が読める、子の終了が 0 でも 124 でもない）で、利用上限に一致しなかった stderr を `quota-fallback.sh interrupted` に渡す。一致したら exit 6 を返し、stderr に `dispatch: provider interrupted (connection)`（接続の中断）か `dispatch: provider interrupted (rate_limit)`（一時的なレート制限）を出す。利用上限の文言が両方にあるときは利用上限を優先する。`ICHY_USAGE_LIMIT_LOG` には書かないので、夜間実行の利用上限の待機は起きない。
+`dispatch.sh` は、利用上限と同じ条件（一覧が読める、サブエージェントの終了が 0 でも 124 でもない）で、利用上限に一致しなかった stderr を `quota-fallback.sh interrupted` に渡す。一致したら exit 6 を返し、stderr に `dispatch: provider interrupted (connection)`（接続の中断）か `dispatch: provider interrupted (rate_limit)`（一時的なレート制限）を出す。利用上限の文言が両方にあるときは利用上限を優先する。`ICHY_USAGE_LIMIT_LOG` には書かないので、夜間実行の利用上限の待機は起きない。
 
 パターンは `quota-fallback.sh` だけが持つ。pi は一時的な失敗を自分で再試行し、直らなかった最後のエラーを stderr の最後に出す。そのため、次の行を除いた末尾 20 行だけを見る: 時刻付きの SDK のログ行（Cursor SDK は、実行に影響しない同期の失敗も `NGHTTP2_INTERNAL_ERROR` として WARN で出す）、`Extension error (`、`Warning: `、`[pi-cursor-sdk:`。`Cancelled: ...` と `... aborted` があるときは中断としない。接続と関係のないサーバエラー（`500` / `503` / overloaded）は対象外である。
 

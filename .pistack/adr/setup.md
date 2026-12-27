@@ -69,14 +69,14 @@ slug: "setup"
 - 理由: 設定値はユーザしか決められず、実装の受け入れ基準（テスト）とは別の作業だから。
 - 影響: pi は commandcode/deepseek/deepseek-v4.1-flash と thinking medium、cursor は composer-2.5-fast、claude は haiku。staff_fallback も reviewer_fallback とは別に持つ。
 
-## ADR-008 難易度選択のプールを持てるのは子の4ロールで、pdm は外す
+## ADR-008 難易度選択のプールを持てるのはサブエージェントの4ロールで、pdm は外す
 
 - id: ADR-008
 - status: superseded
 - superseded-by: ADR-017
 - source: 難易度でプールからモデルを選ぶ D-002
 - 背景: プールを持てるロールの範囲で、ichy-setup の質問と PdM の選択規則の範囲が変わる。
-- 決定: 子の4ロール（implementer / reviewer / techlead / staff）だけがプールを持てる。pdm に `--pool` / `--cursor-pool` / `--claude-pool` を書くと（空文字でも）exit 2 で拒否する。ichy-setup でも pdm は単一選択にする。
+- 決定: サブエージェントの4ロール（implementer / reviewer / techlead / staff）だけがプールを持てる。pdm に `--pool` / `--cursor-pool` / `--claude-pool` を書くと（空文字でも）exit 2 で拒否する。ichy-setup でも pdm は単一選択にする。
 - 理由: pdm は実行中に自分のモデルを替えられないため。
 - 影響: ichy-setup の手順で、プールを空にする操作を pdm に対して実行しない旨を明記する。
 
@@ -185,8 +185,8 @@ slug: "setup"
 - id: ADR-018
 - status: accepted
 - source: ichy-setup-をモデル一覧だけにする D-001 ichy-setup-をモデル一覧だけにする D-002
-- 背景: models.conf がロールごとに単一値、pool、fallback、強さの幅を持ち、設定と解決の経路が多かった。PdM は開始時の基準に対する強さの幅で子のモデルを選ぶので、ロールごとの設定は重複していた。
-- 決定: キーは `[pi] pool`、`[cursor] cursor_pool`、`[claude] claude_pool` の3本だけにする（`inherit` は要素にしない）。`launch` とロール引数は廃止し、`list` を足す。一覧が空か未設定なら、子は全員 PdM のモデルを継承する。`dispatch.sh` は models.conf からモデルもエフォートも解決せず、明示の env、無ければ親を使う。
+- 背景: models.conf がロールごとに単一値、pool、fallback、強さの幅を持ち、設定と解決の経路が多かった。PdM は開始時の基準に対する強さの幅でサブエージェントのモデルを選ぶので、ロールごとの設定は重複していた。
+- 決定: キーは `[pi] pool`、`[cursor] cursor_pool`、`[claude] claude_pool` の3本だけにする（`inherit` は要素にしない）。`launch` とロール引数は廃止し、`list` を足す。一覧が空か未設定なら、サブエージェントは全員 PdM のモデルを継承する。`dispatch.sh` は models.conf からモデルもエフォートも解決せず、明示の env、無ければ親を使う。
 - 理由: 利用者が、未設定なら全員継承すると決めた。dispatch が一覧の先頭を既定に使う案は、ロールの強さの幅を無視するので却下し、PdM が選んだ1件を env で渡す形にした。
 - 影響: 他ホストの slug フラグ、ロールごとのプールと単一値、`launch` に関する決定は無くなる。要素の `@` 以降をモデル ID の一部として読むこと、一覧に effort を持たせないことは変わらない。ADR-015 の「プール」はこの一覧を指す。ロール（ADR-005、ADR-006）は強さの幅を選ぶためだけに残る。
 

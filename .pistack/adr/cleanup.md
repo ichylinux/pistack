@@ -21,7 +21,7 @@ slug: "cleanup"
 - status: accepted
 - source: retro後のcleanup D-002
 - 背景: cleanup へ渡す対象がセッションファイルに固定されておらず、引数なしの `cleanup-reviews.sh --apply` は `.pistack/sessions` 全体の解決済みセッションを消しうる。ループを空で抜けたあとの REVIEW は `review-open` に残らないので、対象はコード差分になりうる。
-- 決定: 実装して・レビューして直して・セッション完了の cleanup --apply では、対象にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。入力レポートは n/a のまま。子はそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` は書かない。テンプレートの対象にも同じパスを書く。cleanup のスクリプトは変えない。
+- 決定: 実装して・レビューして直して・セッション完了の cleanup --apply では、対象にそのセッションの最新 `*-REVIEW.md` または SPEC の絶対パスを書く。入力レポートは n/a のまま。サブエージェントはそのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` は書かない。テンプレートの対象にも同じパスを書く。cleanup のスクリプトは変えない。
 - 理由: 前提は他タイトルを消さないこと。`cleanup-reviews.sh` は引数が空なら `$PWD/.pistack/sessions` を対象にし、ディレクトリモードでは slug で絞らない。明示の SPEC か REVIEW だけが同じ slug のセッション全体になる。
 - 影響: `skills/ichy-mode/SKILL.md` の手順・タスク文・テンプレートの対象。`test-session-cleanup.sh` が絶対パス、引数なしでは実行しない、を固定する。
 
@@ -138,7 +138,7 @@ slug: "cleanup"
 - 背景: pre-commit フックや署名設定でコミットが失敗しうる。
 - 決定: 失敗しても削除は戻さない。stdout に従来の `deleted ...` 行を出し、`committed` 行は出さない。stderr に `cleanup-reviews: commit failed: <git の文言を1行にしたもの>` を出して exit 1。`--no-verify` も `commit.gpgsign` / `user.*` の上書きもしない。
 - 理由: 利用者のフック・署名の方針を cleanup が迂回しない。
-- 影響: ichy-mode 経由では cleanup 子の失敗として表に出る。
+- 影響: ichy-mode 経由では cleanup のサブエージェントの失敗として表に出る。
 
 ## ADR-015 SPEC / REVIEW があるセッションでも、同じ slug の ASK が1件でも `done` でなければ cleanup はセッション全体を残す
 
@@ -157,7 +157,7 @@ slug: "cleanup"
 - source: 振り返りの自動クリーンアップ D-004
 - 背景: D-002 の削除範囲を cleanup に渡す手段が無かった。明示パスは SPEC / REVIEW しか受け付けない。
 - 決定: `--slug` で SPEC / REVIEW / ASK / ARENA と ASK だけのセッションを絞り、指定外の slug は DELETE / KEEP / SKIP（`SKIP [busy]` を含む）のどの行にも出さない。明示パスとの併用、値なし、空値、`-` で始まる値は exit 1。1件も一致しないときは `no session for --slug <slug,...> in <dir>` を出して exit 0。
-- 理由: 明示パスで ASK を受け付けるのは「ASK からセッションを特定させない」既存の規則に反するため。`-` 始まりの拒否と一致なしの文言は、`--slug --apply` が apply せず成功に見え、一致なしが「SPEC / REVIEW が無い」と同じ見た目になると、非対話の cleanup 子では slug の取り違えが成功と区別できないため。slug は作成時に先頭の `-` が除かれるので、正当な slug を拒否しない。
+- 理由: 明示パスで ASK を受け付けるのは「ASK からセッションを特定させない」既存の規則に反するため。`-` 始まりの拒否と一致なしの文言は、`--slug --apply` が apply せず成功に見え、一致なしが「SPEC / REVIEW が無い」と同じ見た目になると、非対話の cleanup のサブエージェントでは slug の取り違えが成功と区別できないため。slug は作成時に先頭の `-` が除かれるので、正当な slug を拒否しない。
 - 影響: CLI にオプションが1つ増えた。既存の引数の意味は変えていない。
 
 ## ADR-017 `abandoned` の ASK を持つセッションも消さず、解除手段を cleanup の SKILL.md に書く

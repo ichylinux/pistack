@@ -54,7 +54,7 @@ printed=""
 count=0
 while IFS= read -r line || [[ -n "$line" ]]; do
   line="${line%$'\r'}"
-  # 子の要約の行頭（例: "RETRO: "）は外す
+  # サブエージェントの要約の行頭（例: "RETRO: "）は外す
   line="${line#*status=}"
   [[ "$line" != "" ]] || continue
   st="" slug="" path=""

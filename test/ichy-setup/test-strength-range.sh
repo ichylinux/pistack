@@ -143,7 +143,7 @@ out="$(bash "$S" range implementer)"
 assert_contains "$out" $'min=weaker\nmax=same\nbaseline=' "range prints the fixed range"
 export ICHY_MODE_PDM_BASELINE_FILE="$snap_env"
 show="$(bash "$S" show)"
-assert_contains "$show" "strength（PdM のモデルを基準にした子の強さの幅" "show has the strength section"
+assert_contains "$show" "strength（PdM のモデルを基準にしたサブエージェントの強さの幅" "show has the strength section"
 assert_contains "$show" "reviewer     same..stronger" "show prints the reviewer range"
 assert_contains "$show" "基準: pp/mm high (snapshot)" "show prints the baseline with effort"
 unset ICHY_MODE_PDM_BASELINE_FILE

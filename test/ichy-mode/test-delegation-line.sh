@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 子を起動するたびに出す「委譲の一言」の契約テスト。
+# サブエージェントを起動するたびに出す「委譲の一言」の契約テスト。
 # 文言は固定しない。ここはスキルの規則（意味・出す条件・値の取り方）と、
 # pi の値の元になる dispatch.sh --dry-run の出力だけを検査する。
 set -euo pipefail
@@ -42,8 +42,8 @@ trap 'rm -rf "$tmpd"' EXIT
 # --- AC-001: 「委譲の一言」節の規則 -----------------------------------------
 delegation="$(section "$skill" '## 委譲の一言')"
 [[ -n "$delegation" ]] || fail "SKILL.md lacks ## 委譲の一言"
-has_text "$delegation" '子を起動するたびに、その直前に PdM はユーザへ1文を出す。' '委譲の一言'
-has_text "$delegation" '対象は `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` の各子の起動、セッショントークの1回の再起動、利用上限の再起動、接続の中断の再起動である。' '委譲の一言'
+has_text "$delegation" 'サブエージェントを起動するたびに、その直前に PdM はユーザへ1文を出す。' '委譲の一言'
+has_text "$delegation" '対象は `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` の各サブエージェントの起動、セッショントークの1回の再起動、利用上限の再起動、接続の中断の再起動である。' '委譲の一言'
 has_text "$delegation" '再起動の直前にも出す。' '委譲の一言'
 has_text "$delegation" '担当ロール名（`implementer` / `reviewer` / `techlead` / `staff`）' '委譲の一言'
 has_text "$delegation" 'ステップ名（`spec` / `execute` / `review` / `fix` / `retro` / `cleanup`）' '委譲の一言'
@@ -52,11 +52,11 @@ has_text "$delegation" '値は、その起動に実際に渡す値である。' 
 has_text "$delegation" '報告のモデル行と同じ書式' '委譲の一言'
 has_text "$delegation" '`inherit`' '委譲の一言'
 has_text "$delegation" '一覧の値そのものではなく、その起動で選んだモデルとエフォートである。' '委譲の一言'
-has_text "$delegation" '子が自分で書いたモデルは使わない。' '委譲の一言'
+has_text "$delegation" 'サブエージェントが自分で書いたモデルは使わない。' '委譲の一言'
 has_text "$delegation" '`HOSTS.md` の「サブエージェントのモデル表示」の「委譲の一言」' '委譲の一言'
 has_text "$delegation" '文言は固定しない。' '委譲の一言'
-has_text "$delegation" 'PdM 自身が行うステップ（子を起動しない）では出さない。' '委譲の一言'
-has_text "$delegation" '最初の子の直前は、先に「席を外せる一言」を出し、続けてこの一文を出す。' '委譲の一言'
+has_text "$delegation" 'PdM 自身が行うステップ（サブエージェントを起動しない）では出さない。' '委譲の一言'
+has_text "$delegation" '最初のサブエージェントの直前は、先に「席を外せる一言」を出し、続けてこの一文を出す。' '委譲の一言'
 has_text "$delegation" '自分でやるステップで「席を外せる一言」を既に出したとき、またはその節の例外に当たるときは、この一文だけを出す。' '委譲の一言'
 has_text "$delegation" 'この一文は、最終の12行報告には入れない。' '委譲の一言'
 lacks_text "$delegation" 'pi' '委譲の一言'
@@ -74,16 +74,16 @@ sess_line="$(line_of '## 未完了セッション')"
 
 # --- AC-002: 各起動箇所が委譲の一言を参照する -------------------------------
 steps="$(section "$skill" '## 手順')"
-has_text "$steps" '子を起動する直前ごとに、下の「委譲の一言」を1文ユーザへ出す。' '手順3'
+has_text "$steps" 'サブエージェントを起動する直前ごとに、下の「委譲の一言」を1文ユーザへ出す。' '手順3'
 gate="$(section "$skill" '## セッショントーク')"
 has_text "$gate" '再起動の直前には「委譲の一言」を出す。' 'セッショントークの再起動'
 limit="$(section "$skill" '## 利用上限')"
 has_text "$limit" '再起動の直前には「委譲の一言」を出す。' '利用上限の再起動'
 has_text "$limit" 'その一文の値は、再起動に実際に渡した値である。' '利用上限の再起動'
-# セッショントークのあとの自分実行（子を起動しない）には出さない旨が、やらないこと側にもある
+# セッショントークのあとの自分実行（サブエージェントを起動しない）には出さない旨が、やらないこと側にもある
 avoid="$(section "$skill" '## やらないこと')"
-has_text "$avoid" '子を起動する直前の「委譲の一言」を省くこと。' 'やらないこと'
-has_text "$avoid" '子を起動しないステップで「委譲の一言」を出すこと。' 'やらないこと'
+has_text "$avoid" 'サブエージェントを起動する直前の「委譲の一言」を省くこと。' 'やらないこと'
+has_text "$avoid" 'サブエージェントを起動しないステップで「委譲の一言」を出すこと。' 'やらないこと'
 
 # 報告フォーマットの項目は増やさない（委譲の一言は12行報告に入れない）
 report="$(section "$skill" '## 報告フォーマット')"
@@ -103,7 +103,7 @@ has_text "$deleg_host" 'provider=' 'hosts 委譲の一言'
 has_text "$deleg_host" 'model=' 'hosts 委譲の一言'
 has_text "$deleg_host" 'thinking=' 'hosts 委譲の一言'
 has_text "$deleg_host" 'ICHY_MODE_THINKING' 'hosts 委譲の一言'
-has_text "$deleg_host" '--dry-run` は子を起動せず' 'hosts 委譲の一言'
+has_text "$deleg_host" '--dry-run` はサブエージェントを起動せず' 'hosts 委譲の一言'
 has_text "$deleg_host" 'model slug' 'hosts 委譲の一言'
 has_text "$deleg_host" '省略したときは `inherit`' 'hosts 委譲の一言'
 has_text "$deleg_host" 'effort は付けない' 'hosts 委譲の一言'

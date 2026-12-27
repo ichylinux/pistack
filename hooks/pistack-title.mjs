@@ -7,23 +7,23 @@
  *   ● CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （実行中）
  *   ✓ CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （完了）
  *   ? CC - pistack · ichy-review anthropic/claude-opus-4-5 high   （質問待ち。許可確認、ダイアログ、API エラーも同じ）
- *   ▶ CC - pistack · ichy-execute sonnet                           （自律走行中。ichy-mode の子の実行中）
- *   ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high      （自律走行中。子と子の間と、自分でやるステップで親が動いている間）
+ *   ▶ CC - pistack · ichy-execute sonnet                           （自律走行中。ichy-mode のサブエージェントの実行中）
+ *   ▶ CC - pistack · ichy-mode anthropic/claude-opus-4-5 high      （自律走行中。サブエージェントとサブエージェントの間と、自分でやるステップで親が動いている間）
  *
  * セッションの slug が決まると（`session-claim.sh` が claim を取ると）、`CC - <dir>` が slug に替わる。
  *
- *   ▶ login-review · ichy-review opus                              （自律走行中。子の実行中）
+ *   ▶ login-review · ichy-review opus                              （自律走行中。サブエージェントの実行中）
  *   ✓ login-review · ichy-mode anthropic/claude-opus-4-5 high      （完了。slug は残し、別の slug の claim で差し替える）
  *
  * slug は `session-claim.sh` が `<cwd>/.pistack/tmp/titles/<host>-<session id>` に書き、hook は自分の ID の
  * ファイルだけを読む。コマンドと claim の一覧からは決めない。SessionEnd で自分のファイルを消す。
  *
- * 自律走行は、pistack の子の起動か、自分でやるステップの開始の合図（`self-step-start.sh` の実行）から、ターンが完了、質問、中断、API エラーのどれかで終わるまでである。
+ * 自律走行は、pistack のサブエージェントの起動か、自分でやるステップの開始の合図（`self-step-start.sh` の実行）から、ターンが完了、質問、中断、API エラーのどれかで終わるまでである。
  *
  * Cursor でも接頭辞は `CC` で、モデルは `cursor/<model>` になる。
  *
  * 1回の hook 呼び出しは1イベントで、stdin に JSON が来る。イベントをまたぐ値
- * （直近のスキル、slug、run 状態、自律走行か、親のモデル、子の一覧、答え待ちの一覧）はセッションごとの状態ファイルに置く。
+ * （直近のスキル、slug、run 状態、自律走行か、親のモデル、サブエージェントの一覧、答え待ちの一覧）はセッションごとの状態ファイルに置く。
  * タイトルは `/dev/tty` に OSC 0 で書く。`/dev/tty` を開けないとき（Claude Code の hook は制御端末を持たない）は、
  * 祖先プロセスが持つ自分の端末デバイスへ書く。stdout には何も書かない（Claude は
  * SessionStart と UserPromptSubmit の stdout を会話の文脈に入れる）。どの失敗でも exit 0。
@@ -41,14 +41,14 @@
  *     次の hook 入力で反映される。
  *   - Claude Code は Agent を既定でバックグラウンド起動する。PostToolUse は起動直後に来て
  *     `tool_response` の `isAsync` / `status: async_launched` がそれを示すので、そのときは
- *     PostToolUse で子の表示を消さず、`SubagentStop` で `agent_id` が一致する子を消す。
+ *     PostToolUse でサブエージェントの表示を消さず、`SubagentStop` で `agent_id` が一致するサブエージェントを消す。
  *     同期の Agent 呼び出しは従来どおり PostToolUse で消す。
  *   - 裏のタスク（シェルなど）が動いたままターンが終わったときは実行中（`●` か `▶`）のままにする。ただし、残りが
  *     シェルだけで質問で終わったときは `?` にする（開発サーバーは終わらず、再開が来ない）。Claude Code は
  *     Stop の入力の `background_tasks` に実行中のものを入れ、終わると再開したターンの Stop で外す。
  *     裏のタスクを手で止めて再開ターンが来ないときは、次の hook まで実行中の記号が残る。
- *   - 裏の子やタスクが終わると、Claude Code は自分で UserPromptSubmit を出して再開する。入力に出どころの
- *     欄は無いので、本文の先頭で見分ける（`isAutomaticPrompt`）。知らない形は `●` に落ち、次の子で `▶` に戻る。
+ *   - 裏のサブエージェントやタスクが終わると、Claude Code は自分で UserPromptSubmit を出して再開する。入力に出どころの
+ *     欄は無いので、本文の先頭で見分ける（`isAutomaticPrompt`）。知らない形は `●` に落ち、次のサブエージェントで `▶` に戻る。
  *   - Claude Code は API エラーで終わったターンで Stop の代わりに StopFailure を出すので、`?` にする。
  *     公式ドキュメントに基づく扱いで、実機での発火、サブエージェントのエラーで来るか、必要な版は未確認である。
  *   - 質問で終わったかは、最後の応答の末尾の文からの近似である（`asksUser`）。
@@ -86,7 +86,7 @@ const STATUS_WAITING = "✓";
 const STATUS_ASKING = "?";
 const TITLE_STACK_PUSH = "\x1b[22t";
 const TITLE_STACK_POP = "\x1b[23t";
-// 子の表示と答え待ちは、終わりのイベントが来なかったとき（中断など）に残りうる。期限で捨てる。
+// サブエージェントの表示と答え待ちは、終わりのイベントが来なかったとき（中断など）に残りうる。期限で捨てる。
 const OVERLAY_MAX_AGE_MS = 6 * 60 * 60 * 1000;
 
 // 最後の応答がユーザの答えを求めて終わっているかの判定。pi の拡張の asksUser と同じ内容に保つ。
@@ -232,7 +232,7 @@ const CURSOR_EVENTS = {
   afterAgentResponse: "AgentResponse",
 };
 
-/** 答え待ちの検知だけに使うイベント。子の中からも来るので、親のモデルと effort を更新しない。 */
+/** 答え待ちの検知だけに使うイベント。サブエージェントの中からも来るので、親のモデルと effort を更新しない。 */
 const WAIT_EVENTS = new Set([
   "PermissionRequest",
   "PostToolBatch",
@@ -551,7 +551,7 @@ function skillFromPrompt(prompt, skills) {
   return skills.has(head) ? head : null;
 }
 
-/** 裏の子やタスクが終わって Claude Code が自分で始めた入力か。ユーザの入力と区別する欄は無い。 */
+/** 裏のサブエージェントやタスクが終わって Claude Code が自分で始めた入力か。ユーザの入力と区別する欄は無い。 */
 function isAutomaticPrompt(prompt) {
   return (
     typeof prompt === "string" &&
@@ -606,7 +606,7 @@ function parentLabel(host, state) {
   return effort ? `${provider}/${model} ${effort}` : `${provider}/${model}`;
 }
 
-/** 先頭の記号。答え待ち、子の表示、実行中、質問で終わったターン、完了の順に見る。 */
+/** 先頭の記号。答え待ち、サブエージェントの表示、実行中、質問で終わったターン、完了の順に見る。 */
 function markFor(state) {
   if (state.waits.length > 0) return STATUS_ASKING;
   if (state.overlays.length > 0 || state.running) return state.autonomous ? STATUS_AUTONOMOUS : STATUS_RUNNING;
@@ -992,7 +992,7 @@ function isAgentTool(name) {
   return name === "Agent" || name === "Task";
 }
 
-/** PostToolUse の tool_response が非同期起動（バックグラウンドの子）を示すか。 */
+/** PostToolUse の tool_response が非同期起動（バックグラウンドのサブエージェント）を示すか。 */
 function isAsyncAgentResponse(value) {
   if (!value || typeof value !== "object") return false;
   if (value.isAsync === true) return true;
@@ -1009,7 +1009,7 @@ function hasBackgroundTasks(input) {
   return Array.isArray(input.background_tasks) && input.background_tasks.length > 0;
 }
 
-/** 残っている裏のタスクがシェルだけか。子などは終わると自動で再開するので、シェルと区別する。 */
+/** 残っている裏のタスクがシェルだけか。サブエージェントなどは終わると自動で再開するので、シェルと区別する。 */
 function onlyShellsLeft(input) {
   return hasBackgroundTasks(input) && input.background_tasks.every((t) => t?.type === "shell");
 }
@@ -1079,7 +1079,7 @@ function update(input, host, event, file, skillsDir, skills) {
   state.waits = state.waits.filter((w) => w.expires > now);
   // 待ちを数える単位。親は空文字
   const agent = sanitize(input.agent_id);
-  // 親のターンの状態は親の hook だけが書く。裏の子は、親が中断や API エラーで止まったあともツールを使う。
+  // 親のターンの状態は親の hook だけが書く。裏のサブエージェントは、親が中断や API エラーで止まったあともツールを使う。
   // Cursor の扱いは変えない
   const resumeParent = () => {
     if (host !== "cursor" && agent) return;
@@ -1087,7 +1087,7 @@ function update(input, host, event, file, skillsDir, skills) {
     state.asked = false;
   };
   // 待ちは確認やダイアログが出ていることだけを示すので、親のターンの状態は書かない。通知と MCP の入力要求は、
-  // 裏の子の分が agent_id なしで来ると親の分と区別できない。表示の ? は待ちの一覧だけで出る
+  // 裏のサブエージェントの分が agent_id なしで来ると親の分と区別できない。表示の ? は待ちの一覧だけで出る
   const beginWait = (kind, name, digest) => {
     state.waits = withoutNotice(state.waits);
     state.waits.push({ agent, kind, name, input: digest, expires: now + OVERLAY_MAX_AGE_MS });
@@ -1117,7 +1117,7 @@ function update(input, host, event, file, skillsDir, skills) {
       // 自律走行の途中の圧縮では、親がそのまま動き続ける
       if (source !== "compact") state.autonomous = false;
       if (!state.autonomous) state.running = false;
-      // 裏の子は圧縮のあとも動き続け、終わりは SubagentStop で来る
+      // 裏のサブエージェントは圧縮のあとも動き続け、終わりは SubagentStop で来る
       state.overlays = source === "compact" ? state.overlays.filter((o) => o.background === true) : [];
       if (source !== "compact") {
         state.asked = false;
@@ -1127,12 +1127,12 @@ function update(input, host, event, file, skillsDir, skills) {
     }
     case "UserPromptSubmit": {
       resumeParent();
-      // 裏の子の許可確認は、親に次のプロンプトが来ても表示されたままである
+      // 裏のサブエージェントの許可確認は、親に次のプロンプトが来ても表示されたままである
       state.waits = withoutNotice(state.waits).filter((w) => w.agent !== "");
-      // 実行中のバックグラウンドの子は残し、起動前に取り残された表示だけ消す
+      // 実行中のバックグラウンドのサブエージェントは残し、起動前に取り残された表示だけ消す
       state.overlays = state.overlays.filter((o) => o.background === true);
-      // ユーザの入力で始まる実行は、裏の子が動いていなければ自律走行ではない。
-      // Cursor は裏の子の終わりを知らせないので、残った表示では判断しない
+      // ユーザの入力で始まる実行は、裏のサブエージェントが動いていなければ自律走行ではない。
+      // Cursor は裏のサブエージェントの終わりを知らせないので、残った表示では判断しない
       if (!inSubagent && !isAutomaticPrompt(input.prompt)) {
         state.autonomous = host !== "cursor" && state.overlays.length > 0;
       }
@@ -1224,9 +1224,9 @@ function update(input, host, event, file, skillsDir, skills) {
       }
       // Cursor の本文は afterAgentResponse で来る。順序は決まらないので、ここでは中断と失敗だけ消す
       else if (input.status === "aborted" || input.status === "error") state.asked = false;
-      // バックグラウンドの子は止まるまで出す。同期の子の残りだけ消す
+      // バックグラウンドのサブエージェントは止まるまで出す。同期のサブエージェントの残りだけ消す
       state.overlays = state.overlays.filter((o) => o.background === true);
-      // 裏の子かタスクが残っていれば、自動の再開まで自律走行を続ける。Cursor は残りが分からないので終える
+      // 裏のサブエージェントかタスクが残っていれば、自動の再開まで自律走行を続ける。Cursor は残りが分からないので終える
       if (host === "cursor" || (!state.running && state.overlays.length === 0)) state.autonomous = false;
       break;
     }

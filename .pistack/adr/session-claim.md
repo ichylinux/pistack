@@ -15,17 +15,17 @@ slug: "session-claim"
 - 理由: ユーザ判断（再開選択だけ、または採番までに留める案ではなく、排他まで含める案を選択）。範囲で claim 基盤の形が変わるため、最初に全体を決めた。
 - 影響: claim 判定を `skills/ichy-cleanup/scripts/claim.sh` の1か所に置き、pick・cleanup・acquire・採番が同じ分類（absent / own / held / stale）を共有する。
 
-## ADR-002 生存判定は pid を近道に、heartbeat TTL 30分を基本にし、子の実行中は失効しても自動で奪わない
+## ADR-002 生存判定は pid を近道に、heartbeat TTL 30分を基本にし、サブエージェントの実行中は失効しても自動で奪わない
 
 - id: ADR-002
 - status: accepted
 - source: セッションの並列状態管理 D-003
 - 背景: 生存信号と TTL、失効時の自動奪取の有無で、誤奪取と永久ロックのどちらを許すかが決まる。
 - 決定: 自分の claim（owner がセッション ID と一致、または同一ホストで pid が自分のエージェント pid）は own。同一ホストで pid が数値なら `kill -0` で判定し、死んでいれば `child_running` に関係なく stale。別ホストや pid 空は heartbeat で判定し、TTL 既定 1800 秒（`ICHY_CLAIM_TTL_SECONDS`）を超えても `child_running=1` なら held のまま。セッション ID は `CURSOR_SESSION_ID` を優先し、空のときだけ `PI_SESSION_ID` を見る。
-- 理由: ユーザ判断（TTL 30分・自動奪取に、子の実行中マーカーによる保護を足す案を選択）。長い子の実行中に TTL 切れで奪われる誤奪取を避けつつ、同一ホストの死んだプロセスは pid で速く解放できる。
-- 影響: 別ホストで子が実行中のまま落ちた claim は自動では外れず、`--steal` が要る。
+- 理由: ユーザ判断（TTL 30分・自動奪取に、サブエージェントの実行中マーカーによる保護を足す案を選択）。長いサブエージェントの実行中に TTL 切れで奪われる誤奪取を避けつつ、同一ホストの死んだプロセスは pid で速く解放できる。
+- 影響: 別ホストでサブエージェントが実行中のまま落ちた claim は自動では外れず、`--steal` が要る。
 
-## ADR-003 未完了がすべて他端末に握られているときは busy で止まり、子を起動しない
+## ADR-003 未完了がすべて他端末に握られているときは busy で止まり、サブエージェントを起動しない
 
 - id: ADR-003
 - status: accepted
@@ -60,9 +60,9 @@ slug: "session-claim"
 - id: ADR-007
 - status: accepted
 - source: セッションの並列状態管理 D-008
-- 背景: pi では cleanup の子が別プロセス・別セッション ID で動くため、親 PdM の claim が held に見え、完了したセッションが常に `SKIP [busy]` になって消えなかった。Cursor の in-process Task はセッション ID を継承する前提なので own になり、ホストで結果が変わっていた。
-- 決定: ichy-mode は cleanup ステップを子に渡す直前に `session-claim.sh release --slug <slug>` を実行し、そのステップの間は claim を持たない。ichy-cleanup 側にも「呼び出し元は release してから渡す」と書く。cleanup のコードに同一実行を渡す経路は作らない。
-- 理由: 他端末のセッションを消さないという範囲の決定（D-001）を保つため、子から見た親 claim は他人のままにした。削除対象は完了済みなので、cleanup の間に作業中の保護は要らない。コードを増やさず手順とテストで閉じられる。
+- 背景: pi では cleanup のサブエージェントが別プロセス・別セッション ID で動くため、親 PdM の claim が held に見え、完了したセッションが常に `SKIP [busy]` になって消えなかった。Cursor の in-process Task はセッション ID を継承する前提なので own になり、ホストで結果が変わっていた。
+- 決定: ichy-mode は cleanup ステップをサブエージェントに渡す直前に `session-claim.sh release --slug <slug>` を実行し、そのステップの間は claim を持たない。ichy-cleanup 側にも「呼び出し元は release してから渡す」と書く。cleanup のコードに同一実行を渡す経路は作らない。
+- 理由: 他端末のセッションを消さないという範囲の決定（D-001）を保つため、サブエージェントから見た親 claim は他人のままにした。削除対象は完了済みなので、cleanup の間に作業中の保護は要らない。コードを増やさず手順とテストで閉じられる。
 - 影響: release から削除までの短い窓に、他端末が同じ完了済みセッションを resume で拾える（未文書・未対処の low として残る）。
 
 ## ADR-008 待ち時間・TTL の環境変数が不正値のときは既定に戻して1行警告する

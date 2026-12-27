@@ -39,7 +39,7 @@ check_autonomous_skill() { # <skill_md> <mode_md>
   [[ -f "$skill_file" && -f "$mode_file" ]] || return 1
 
   grep -qF 'HOSTS.md' "$skill_file" || return 1
-  grep -qF '子を起動しない' "$skill_file" || return 1
+  grep -qF 'サブエージェントを起動しない' "$skill_file" || return 1
   grep -qF 'バックグラウンドプロセスを起動しない' "$skill_file" || return 1
   grep -qF 'claim を解放する' "$skill_file" || return 1
   grep -qF 'run-queue.sh create' "$skill_file" || return 1
@@ -107,10 +107,10 @@ if check_autonomous_skill "$tmpd/no-headings.md" "$MODE"; then
   fail "checker accepted SKILL.md with no referenced ichy-mode headings"
 fi
 
-# 否定検査3: 「子を起動しない」を消したコピーは落ちる
-sed 's/子を起動しない/ワーカーを呼ばない/g' "$SKILL" >"$tmpd/no-child-ban.md"
+# 否定検査3: 「サブエージェントを起動しない」を消したコピーは落ちる
+sed 's/サブエージェントを起動しない/ワーカーを呼ばない/g' "$SKILL" >"$tmpd/no-child-ban.md"
 if check_autonomous_skill "$tmpd/no-child-ban.md" "$MODE"; then
-  fail "checker accepted SKILL.md missing 子を起動しない"
+  fail "checker accepted SKILL.md missing サブエージェントを起動しない"
 fi
 
 # 否定検査4: 「バックグラウンドプロセスを起動しない」を消したコピーは落ちる

@@ -83,7 +83,7 @@ has "$SETUP" '一覧の各要素のモデル名が一致する行に `*` を付�
 has "$SETUP" '同じ要素について聞き直すのは1回だけである' "ichy-setup limits re-asking to once per element"
 has "$SETUP" 'set --<一覧のフラグ> "<要素>, <要素>"' "ichy-setup writes the list through the host's flag"
 has "$SETUP" 'set --<一覧のフラグ> ""' "ichy-setup clears the list for 一覧なし"
-has "$SETUP" '一覧が空か未設定なら、子は全員 PdM のモデルを継承する' "an empty list inherits the PdM"
+has "$SETUP" '一覧が空か未設定なら、サブエージェントは全員 PdM のモデルを継承する' "an empty list inherits the PdM"
 has "$SETUP" '| `list` |' "ichy-setup's script table names list"
 has "$SETUP" '| `candidates [--name N] [--provider P] [--annotate]` |' "ichy-setup's script table names candidates"
 has "$SETUP" '[--cursor-pool LIST]' "ichy-setup's script table names --cursor-pool"
@@ -111,9 +111,9 @@ lacks "$SETUP" '旧形式はここで畳まれる' "path no longer folds"
 has "$MODE" '書式は v1（`version=1`）' "ichy-mode documents the v1 format"
 has "$MODE" '旧形式 v0 は読まれない' "ichy-mode says v0 is not read"
 
-# --- ichy-mode: 子を起動するたびに一覧を幅で絞って1件 ------------------------
+# --- ichy-mode: サブエージェントを起動するたびに一覧を幅で絞って1件 ------------------------
 has "$MODE" 'ホストごとの「利用可能なモデルの一覧」1本から選ぶ' "ichy-mode picks from the one list"
-has "$MODE" '子を起動する直前に、`bash <ichy-setup-dir>/scripts/ichy-models.sh list` で一覧を読む' "ichy-mode reads the list before a launch"
+has "$MODE" 'サブエージェントを起動する直前に、`bash <ichy-setup-dir>/scripts/ichy-models.sh list` で一覧を読む' "ichy-mode reads the list before a launch"
 has "$MODE" 'この起動の難易度で1件を選ぶ' "ichy-mode picks one entry by difficulty"
 has "$MODE" '一覧の外のモデルは選ばない' "ichy-mode never picks outside the list"
 has "$MODE" '判断が付かないときは `inherit` にする（モデルを渡さず親を継承する' "ichy-mode inherits when undecided"
@@ -137,7 +137,7 @@ has "$HOSTS" '`models.conf` はホストごとに「利用可能なモデルの�
 has "$HOSTS" '| pi | `[pi]` の `pool` |' "hosts.md names the pi list"
 has "$HOSTS" '| Cursor | `[cursor]` の `cursor_pool` |' "hosts.md names the Cursor list"
 has "$HOSTS" '| Claude Code | `[claude]` の `claude_pool` |' "hosts.md names the Claude Code list"
-has "$HOSTS" '一覧が空か未設定なら、子は全員 PdM（親）のモデルを継承する' "hosts.md inherits on an empty list"
+has "$HOSTS" '一覧が空か未設定なら、サブエージェントは全員 PdM（親）のモデルを継承する' "hosts.md inherits on an empty list"
 has "$HOSTS" '`dispatch.sh` は `models.conf` からモデルもエフォートも解決しない' "hosts.md: dispatch does not default to the list"
 has "$HOSTS" '書式の互換性' "hosts.md documents the format compatibility"
 has "$HOSTS" 'セクションより前に `version=1` の行を1つ持つ' "hosts.md puts version=1 before sections"
@@ -186,7 +186,7 @@ has "$MODE" '`--judge-from ""` を渡す（`arena.sh` は空の列を exit 3 に
 has "$MODE" '`--judge-from` を省いて一覧全体から選ぶのは `apply=no`（基準が無い）ときだけ' "ichy-mode omits --judge-from only without a baseline"
 has "$HOSTS" 'stderr が `mode=in-range` のときだけその出力を' "hosts.md passes only in-range entries as the judge source"
 lacks "$MODE" '`apply=no` やスクリプトが 0 以外のときは `--judge-from` を省き' "the old 'omit on failure' rule is gone"
-# pi の arena の子: モデルの前置と段
+# pi の arena のサブエージェント: モデルの前置と段
 has "$MODE" '一覧を techlead の幅で絞って選んだ1件を、この1回だけ渡す' "frame takes the picked entry"
 has "$MODE" '一覧を implementer の幅で絞って選んだ1件を、この1回だけ渡す' "graft takes the picked entry"
 has "$MODE" '渡さなければ `arena.sh` が開始時エフォート' "frame / judge / graft fall back to the start effort"

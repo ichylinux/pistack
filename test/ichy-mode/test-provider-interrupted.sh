@@ -211,7 +211,7 @@ picked $'provider=prov-b\nmodel=b1\nthinking=medium\nattempt=2' "prov-a stays ou
 section() { awk '$0 == "## 接続の中断" { f = 1; next } f && /^## / { exit } f' "$1"; }
 mode="$(section "$MODE")"
 for needle in 'dispatch: provider interrupted' '--other-provider' '同じプロバイダでは起動し直さない' \
-  '前の子は、このステップの途中でプロバイダとの接続が切れて終了した' '続きから進める' \
+  '前のサブエージェントは、このステップの途中でプロバイダとの接続が切れて終了した' '続きから進める' \
   '最初からやり直さない' '変更を取り消さない' '新しく作らない' '`spec` / `execute` / `review` / `fix` / `retro` / `cleanup`'; do
   [[ "$mode" == *"$needle"* ]] || fail "SKILL.md interruption section misses: $needle"
 done

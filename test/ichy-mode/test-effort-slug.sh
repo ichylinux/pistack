@@ -165,7 +165,7 @@ for needle in \
   'execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけ' \
   'ロール名だけではエフォートを決めない' \
   'エフォートは設定に保存しない' \
-  '明らかに軽い子は下げる' \
+  '明らかに軽いサブエージェントは下げる' \
   'そのモデルが持つ段の範囲で上げる' \
   '判断が付かないときは開始時エフォート' \
   '何段動かすかの表は作らない' \
@@ -215,7 +215,7 @@ assert_contains "$model_section" \
   "model section says no model or effort is resolved from the config"
 
 effort_section="$(awk '
-  $0 == "## 子起動時のエフォート" { f = 1; next }
+  $0 == "## サブエージェント起動時のエフォート" { f = 1; next }
   f && /^## / { exit }
   f { print }
 ' "$hosts_doc")"

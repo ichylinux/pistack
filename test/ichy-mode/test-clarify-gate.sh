@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# セッショントークのあと、子が question で止まらないことの契約テスト
+# セッショントークのあと、サブエージェントが question で止まらないことの契約テスト
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

@@ -349,7 +349,7 @@ has "$HOSTS" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scri
 has "$MODE" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>' "ichy-mode documents the prefixed range call"
 has "$MODE" 'ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/strength-range.sh filter' "ichy-mode documents the prefixed filter call"
 has "$HOSTS" '基準点に最も近い要素' "hosts.md falls back to the nearest entry"
-has "$HOSTS" '- 子の起動時の選出:' "hosts.md applies the range to list selection"
+has "$HOSTS" '- サブエージェントの起動時の選出:' "hosts.md applies the range to list selection"
 has "$HOSTS" '- arena 候補:' "hosts.md applies the range to arena candidates"
 has "$HOSTS" '- 利用上限（pi）:' "hosts.md applies the range to the usage-limit restart"
 has "$HOSTS" '強さの順序表は持たない' "hosts.md keeps the comparison with the PdM"

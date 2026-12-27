@@ -82,7 +82,7 @@ check_file "$tmp/clean.md" || fail "checker rejected a clean SKILL.md"
 printf '%s\n' \
   'ホスト差分（Task のパラメータ、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。' \
   '- Task の差分は `HOSTS.md` を見る' \
-  '- Task の差分は `HOSTS.md` の「子の起動方法」に従う。  ' >"$tmp/ref-ok.md"
+  '- Task の差分は `HOSTS.md` の「サブエージェントの起動方法」に従う。  ' >"$tmp/ref-ok.md"
 check_file "$tmp/ref-ok.md" || fail "checker rejected a line that only points to HOSTS.md"
 # 日本語が直後に続く禁止語も検出する
 printf 'Cursorの設定を変える\n' >"$tmp/adjacent.md"

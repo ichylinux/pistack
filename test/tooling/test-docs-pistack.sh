@@ -42,7 +42,7 @@ has README.md '対話が終わると同じ `ichy-durable` がそのまま無人�
 has README.en.md 'continues into the unattended run as soon as the session ends'
 lacks README.md 'queue を作って終わる'
 lacks README.en.md 'write the queue, and exit'
-lacks README.md 'この対話では子も実装も起動せず、取得した claim をすべて解放する。'
+lacks README.md 'この対話ではサブエージェントも実装も起動せず、取得した claim をすべて解放する。'
 lacks README.en.md 'This session starts neither workers nor implementation and releases every acquired claim.'
 lacks README.md '## レイアウト'
 lacks README.en.md '## Layout'
@@ -228,7 +228,7 @@ has skills/ichy-cleanup/SKILL.md '*-ASK.md'
 lacks README.md 'レポート保存先: 実行ディレクトリに `tmp/` があれば `tmp/`、なければ `/tmp/`'
 lacks README.md '既定の対象: カレントの `tmp/`（無ければ `/tmp/`）で最新の'
 lacks README.md 'カレントの `tmp/` 配下のみ（`tmp/` が無いときだけ `/tmp/`）'
-lacks README.md '子のレポートはそのディレクトリの `tmp/` に出る'
+lacks README.md 'サブエージェントのレポートはそのディレクトリの `tmp/` に出る'
 lacks README.md '両方から数える'
 lacks README.md '両方を1つの集合として'
 lacks skills/ichy-review/SKILL.md '両方から数える'
@@ -240,7 +240,7 @@ lacks skills/ichy-review/SKILL.md '保存先はカレントの `tmp/` があれ�
 lacks skills/ichy-review/SKILL.md 'レポートは `tmp/` 配下に置く。'
 lacks skills/ichy-fix/SKILL.md 'レポートは `tmp/` 配下のまま。'
 lacks skills/ichy-cleanup/SKILL.md 'レポートはカレントの `tmp/` 配下のみ'
-lacks skills/ichy-mode/SKILL.md '子のレポートはそのディレクトリの `tmp/` に出る'
+lacks skills/ichy-mode/SKILL.md 'サブエージェントのレポートはそのディレクトリの `tmp/` に出る'
 
 has skills/ichy-cleanup/SKILL.md '*-SPEC.md'
 has skills/ichy-mode/SKILL.md '*-SPEC.md'
@@ -387,5 +387,31 @@ if [[ -z "${DOCS_PISTACK_DIAGRAM:-}" ]]; then
   trap - EXIT
   rm -rf "$work"
 fi
+
+# サブエージェントを「子」「子エージェント」と呼ぶ旧表現が戻っていないこと。
+# 別の意味の語、OS の子プロセス、呼び方の規則の文そのものは除いてから探す。
+old_child_wording() { # <file> : 旧表現がある行を出す
+  sed -E \
+    -e 's/「子」「子エージェント」と呼ばない//g' \
+    -e 's/帽子|様子|調子|拡張子|識別子|原子|子孫|子供|入れ子|親子|子プロセス//g' \
+    -e 's/bash ツールが子に注入する|`PI_SESSION_ID` を子に注入する//g' \
+    "$1" | grep -n '子'
+}
+for doc in README.md docs/*.md shared/*.md skills/*/SKILL.md; do
+  if hit="$(old_child_wording "$doc")"; then
+    fail "$doc calls a subagent 子: $hit"
+  fi
+done
+wording_probe="$(mktemp)"
+printf '子エージェントを起動する\n' >"$wording_probe"
+old_child_wording "$wording_probe" >/dev/null || fail "wording check accepted 子エージェント"
+printf '子はユーザに質問できない\n' >"$wording_probe"
+old_child_wording "$wording_probe" >/dev/null || fail "wording check accepted 子"
+printf '子プロセス、子孫、識別子\n' >"$wording_probe"
+if old_child_wording "$wording_probe" >/dev/null; then
+  fail "wording check rejected 子プロセス"
+fi
+rm -f "$wording_probe"
+has skills/ichy-mode/SKILL.md 'サブエージェントは、ユーザへの文、タスク文、レポートでも「サブエージェント」と書き、「子」「子エージェント」と呼ばない。'
 
 echo "test-docs-pistack: OK"

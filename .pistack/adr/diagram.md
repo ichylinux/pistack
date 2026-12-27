@@ -44,8 +44,8 @@ slug: "diagram"
 - id: ADR-007
 - status: accepted
 - source: readmeのセッションの流れをゴールデンルートに D-003
-- 背景: `docs/adr/diagram.md` は accepted の ADR だが、現行 README と既に乖離していた。`scripts/dispatch.sh` は5役割しか起動できず、adr の子を起動する口が無い。
-- 決定: 図の契約を変える依頼の中で、diagram の ADR と索引をインプレースで現行図に合わせる。`ichy-adr` は PdM がインラインで実行し、子の1段原則の外に置く。`scripts/dispatch.sh` に adr 役割は足さない。
+- 背景: `docs/adr/diagram.md` は accepted の ADR だが、現行 README と既に乖離していた。`scripts/dispatch.sh` は5役割しか起動できず、adr のサブエージェントを起動する口が無い。
+- 決定: 図の契約を変える依頼の中で、diagram の ADR と索引をインプレースで現行図に合わせる。`ichy-adr` は PdM がインラインで実行し、サブエージェントの1段原則の外に置く。`scripts/dispatch.sh` に adr 役割は足さない。
 - 理由: 図の契約を変えるなら accepted の ADR を同時に揃えないと、ADR と README が食い違ったまま残る。役割を1つ足すと dispatch の契約とテストが広く変わる。
 - 影響: 変更ファイルは README、テスト、`docs/adr/diagram.md`、`docs/adr/README.md`、SPEC になる。ADR の決定本文は変えず、状態数・辺数・リード文・影響行を数え直す。インラインの ichy-adr を実行する時点は「ADR の運用」ADR-006 に従う。
 

@@ -258,14 +258,14 @@ has() { # <file> <needle>
 mode=skills/ichy-mode/SKILL.md
 has "$mode" '## Issue の番号'
 has "$mode" '番号の指定が無い依頼では、refs を付けず、番号も聞かない。'
-has "$mode" '依頼を受けた時点（origin の取得のあと、セッショントーク、claim の取得、ASK の作成、子の起動より前）に `issue-refs.sh check'
+has "$mode" '依頼を受けた時点（origin の取得のあと、セッショントーク、claim の取得、ASK の作成、サブエージェントの起動より前）に `issue-refs.sh check'
 has "$mode" '止まらず、そのまま refs を付け、報告に「未確認」と書く。'
 has "$mode" 'フェーズに分けたときは、全フェーズの ASK に、slug ごとに `record` を実行する。'
 has "$mode" '使う slug が決まったら `issue-refs.sh show --slug <slug>` を実行する。'
 has "$mode" '番号は cleanup が消す ASK にあるので、`cleanup --apply` のあとでは読めない。'
 has "$mode" '--subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス>'
 has "$mode" '付けないもの: cleanup の削除コミット、レビュー結果、RETRO、ADR、タスクメモ、ASK だけのコミット。'
-has "$mode" 'Issue: <execute と fix で、子がコミットし、Issue の番号があるときだけ。'
+has "$mode" 'Issue: <execute と fix で、サブエージェントがコミットし、Issue の番号があるときだけ。'
 has "$mode" 'closes / fixes など、Issue を閉じるキーワードは使わない。'
 has shared/hosts.md '実装・修正のコミットの件名を `bash <ichy-mode-dir>/scripts/issue-refs.sh subject'
 for skill in skills/ichy-execute/SKILL.md skills/ichy-fix/SKILL.md; do

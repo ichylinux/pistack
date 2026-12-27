@@ -368,8 +368,8 @@ apply="$(cat "$d/apply.out")"
 [[ -f "$d/.pistack/claims/held.claim" ]] || fail "apply deleted the claim file"
 [[ -d "$d/.pistack/claims" ]] || fail "apply removed claims"
 
-# 親の claim（同一ホスト・生きた非シェル pid・別 owner）は子の cleanup から held。
-# 親が release したあと、子の cleanup は削除する。
+# 親の claim（同一ホスト・生きた非シェル pid・別 owner）はサブエージェントの cleanup から held。
+# 親が release したあと、サブエージェントの cleanup は削除する。
 d="$tmpd/parent"
 mkdir -p "$d/.pistack/sessions"
 write_ok "$d/.pistack/sessions/2026-04-02-mine-001-REVIEW.md"

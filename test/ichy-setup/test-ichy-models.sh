@@ -89,7 +89,7 @@ expect_status 2 "an unknown host is refused" host --host nope
 # --- missing config: show / get / list behave, nothing is created ----------
 out="$(bash "$S" show)"
 assert_contains "$out" "status: missing" "show reports a missing config"
-assert_contains "$out" "子は PdM のモデルを継承する" "show says an empty list inherits the PdM"
+assert_contains "$out" "サブエージェントは PdM のモデルを継承する" "show says an empty list inherits the PdM"
 expect_status 1 "get pool is unset" get pool
 expect_status 1 "list is unset" list
 [[ ! -e "$tmpd/models.conf" ]] || fail "read commands do not create the config"

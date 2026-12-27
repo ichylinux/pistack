@@ -713,7 +713,7 @@ show_list() { # <host> <label>
   value="$(read_value "$field" || true)"
   printf '\n[%s] %s（%s）\n' "$host" "$field" "$label"
   if [[ -z "$value" ]]; then
-    printf '  -（未設定。子は PdM のモデルを継承する）\n'
+    printf '  -（未設定。サブエージェントは PdM のモデルを継承する）\n'
     return 0
   fi
   printf '%s\n' "$value" | tr ',' '\n' | awk '{ printf "  %d. %s\n", NR, $0 }'
@@ -1236,7 +1236,7 @@ cmd_range() {
 
 show_strength_section() {
   local role line beffort
-  printf '\nstrength（PdM のモデルを基準にした子の強さの幅。固定。weaker < same < stronger）\n'
+  printf '\nstrength（PdM のモデルを基準にしたサブエージェントの強さの幅。固定。weaker < same < stronger）\n'
   for role in $ROLES; do
     printf '%-12s %s..%s\n' "$role" "$(strength_default "$role" min)" "$(strength_default "$role" max)"
   done

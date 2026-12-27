@@ -32,7 +32,7 @@ slug: "skill-add"
 - status: accepted
 - source: readme英語版 D-001
 - 背景: リポジトリ直下に英語版 README.en.md を置き、日本語版 README.md と並べて保守することになった。README.md を変えたとき英語版が遅れないよう、同期の規則をどこに書くかを決める必要があった。候補は README 自体、README に書いた上で見出し構成の検査を足す、担保しない、docs/adr、AGENTS.md の新設だった。
-- 決定: 同期規則は「README.md を変えるときは、同じ変更で README.en.md も更新する」とする。この規則は外部向けの README.md / README.en.md には書かず、内部文書である .pistack/adr の ADR に残す。.pistack/adr への反映は RETRO から ichy-adr が行い、実装の子は .pistack/adr を直接編集しない。
+- 決定: 同期規則は「README.md を変えるときは、同じ変更で README.en.md も更新する」とする。この規則は外部向けの README.md / README.en.md には書かず、内部文書である .pistack/adr の ADR に残す。.pistack/adr への反映は RETRO から ichy-adr が行い、実装のサブエージェントは .pistack/adr を直接編集しない。
 - 理由: 同期規則は保守者向けの内部の取り決めであり、外部の利用者が読む README に置く内容ではない（ユーザの指摘）。前例として、ADR-001 はスキル追加の寄稿手順を README から外して ADR に残しており、同じ扱いに揃える。
 - 影響: README.md / README.en.md の本文に同期規則の文は入らない。ADR-001 の手順4「この README のスキル一覧に追記」は、README.md と README.en.md の両方のスキル一覧への追記を対象にする（英語版のスキル節の見出しは `## Skills`）。英語版の同期は規則と verify.sh のスキル一覧・相対リンク検査で担保し、両版の見出し構成の一致は機械検査しない。
 
@@ -45,7 +45,7 @@ slug: "skill-add"
 - 背景: `scripts/link.sh` が内部スキル7つも pi / Cursor / Claude Code のユーザースキルディレクトリへリンクしており、`/ichy-` のスラッシュ候補に直接の入口でない内部スキルが並んでいた。入口は `ichy-mode` と `ichy-setup` に一本化済みだった。
 - 決定: スキルリンクの対象を `ichy-mode` と `ichy-setup` だけにし、内部スキルへは新しい symlink を作らない。3ホストで規則を同じにする。
 - 理由: ASK で「2スキルを残す」「配布リンクを外して内部専用にする」が確定した。pi にスキル単位で候補を隠す設定が無く、Cursor / Claude Code でも同様の除外ができないため、リンク自体を外すのが3ホスト共通で一貫した方法である。
-- 影響: 子はユーザースキルディレクトリ経由で内部スキルを読めなくなるので、親から渡すリポジトリ内の SKILL.md 絶対パスで読む契約を維持する必要がある。スキルを追加する手順（skill-add ADR-001）の link.sh 後のスラッシュ確認は、リンクされる入口スキル（ichy-mode / ichy-setup）に限られる。内部スキルは配布リンクされず、子がリポジトリ内の SKILL.md を絶対パスで読む。
+- 影響: サブエージェントはユーザースキルディレクトリ経由で内部スキルを読めなくなるので、親から渡すリポジトリ内の SKILL.md 絶対パスで読む契約を維持する必要がある。スキルを追加する手順（skill-add ADR-001）の link.sh 後のスラッシュ確認は、リンクされる入口スキル（ichy-mode / ichy-setup）に限られる。内部スキルは配布リンクされず、サブエージェントがリポジトリ内の SKILL.md を絶対パスで読む。
 
 ## ADR-004 旧 link.sh が作った内部スキルの symlink は、リポジトリ所有のものだけ link.sh と --unlink で掃除する
 

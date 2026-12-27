@@ -103,7 +103,7 @@ expect_out "$(title "✓ CC - proj · ichy-fix")" "Stop with no background task 
 reset_out
 run_hook "$(claude s1b Stop '"background_tasks":"x"')"
 expect_out "$(title "✓ CC - proj · ichy-fix")" "malformed background_tasks waits"
-# 裏の子と裏のシェルが残る Stop のあと、子だけ止まっても ● のまま親に戻る
+# 裏のサブエージェントと裏のシェルが残る Stop のあと、サブエージェントだけ止まっても ● のまま親に戻る
 run_hook "$(claude s1b PreToolUse '"tool_name":"Agent","tool_use_id":"bgs","tool_input":{"subagent_type":"ichy-execute","run_in_background":true}')"
 run_hook "$(claude s1b PostToolUse '"tool_name":"Agent","tool_use_id":"bgs","tool_input":{"subagent_type":"ichy-execute"},"tool_response":{"isAsync":true,"agentId":"agent-bgs"}')"
 run_hook "$(claude s1b Stop '"background_tasks":[{"id":"b2","type":"shell","status":"running"},{"id":"agent-bgs","type":"subagent","status":"running"}]')"
@@ -169,7 +169,7 @@ expect_out "$(title "▶ CC - proj · ichy-fix inherit")" "run_in_background kee
 reset_out
 run_hook "$(claude s4b SubagentStop '"agent_id":"unknown","agent_type":"ichy-fix"')"
 expect_out "$(title "▶ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "SubagentStop without agentId falls back to skill"
-# 並行するバックグラウンドの子は、1つ止まっても残りを出す
+# 並行するバックグラウンドのサブエージェントは、1つ止まっても残りを出す
 reset_out
 run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg3","tool_input":{"subagent_type":"ichy-execute","model":"sonnet"}')"
 run_hook "$(claude s4b PostToolUse '"tool_name":"Agent","tool_use_id":"bg3","tool_input":{"subagent_type":"ichy-execute"},"tool_response":{"isAsync":true,"status":"async_launched","agentId":"agent-bg3"}')"
@@ -184,7 +184,7 @@ reset_out
 run_hook "$(claude s4b SubagentStop '"agent_id":"agent-bg4","agent_type":"ichy-fix"')"
 expect_out "$(title "▶ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "all background children stopped"
 
-# バックグラウンドの子は Stop と次のプロンプトでも残り、SubagentStop で親に戻る
+# バックグラウンドのサブエージェントは Stop と次のプロンプトでも残り、SubagentStop で親に戻る
 reset_out
 run_hook "$(claude s4b PreToolUse '"tool_name":"Agent","tool_use_id":"bg5","tool_input":{"subagent_type":"ichy-execute"}')"
 reset_out
@@ -221,7 +221,7 @@ reset_out
 CLAUDE_EFFORT=xhigh CLAUDE_CODE_EFFORT_LEVEL=low run_hook "$(claude s4f UserPromptSubmit '"prompt":"/ichy-fix"')"
 expect_out "$(title "● CC - proj · ichy-fix anthropic/claude-opus-4-5 xhigh")" "CLAUDE_EFFORT fallback"
 
-# AC-004: Agent の起動前と終了後で子の表示を出し、親へ戻す
+# AC-004: Agent の起動前と終了後でサブエージェントの表示を出し、親へ戻す
 run_hook "$(claude s4 SessionStart '"source":"startup","model":"claude-opus-4-5"')"
 run_hook "$(claude s4 UserPromptSubmit '"prompt":"/skill-ichy-mode 実装して"')"
 reset_out
@@ -242,7 +242,7 @@ expect_out "$(title "▶ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "ba
 reset_out
 run_hook "$(claude s4 PreToolUse '"tool_name":"Agent","tool_use_id":"t3","tool_input":{"subagent_type":"Explore"}')"
 expect_out "$(title "▶ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "non-pistack agent"
-# Stop で残った子の表示を消す
+# Stop で残ったサブエージェントの表示を消す
 run_hook "$(claude s4 PreToolUse '"tool_name":"Agent","tool_use_id":"t4","tool_input":{"subagent_type":"ichy-fix"}')"
 reset_out
 run_hook "$(claude s4 Stop '')"
@@ -352,7 +352,7 @@ reset_out
 run_hook "$(claude s11 SessionStart '"source":"resume","model":"claude-opus-4-5"')"
 expect_out "${ESC}[22t" "SessionStart resume push"
 
-# 期限を過ぎた子の表示は無視して親へ戻る（FR-005 の6時間）
+# 期限を過ぎたサブエージェントの表示は無視して親へ戻る（FR-005 の6時間）
 run_hook "$(claude s12 SessionStart '"source":"startup","model":"claude-opus-4-5"')"
 run_hook "$(claude s12 UserPromptSubmit '"prompt":"/ichy-mode"')"
 run_hook "$(claude s12 PreToolUse '"tool_name":"Agent","tool_use_id":"e1","tool_input":{"subagent_type":"ichy-fix","model":"sonnet"}')"
@@ -369,7 +369,7 @@ reset_out
 run_hook "$(claude s12 PreToolUse '"tool_name":"Bash","tool_input":{}')"
 expect_out "$(title "▶ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "expired overlay ignored"
 
-# 並行する hook でも子の表示の追加と除去を失わない
+# 並行する hook でもサブエージェントの表示の追加と除去を失わない
 overlay_count() { # <state file>
   node -e 'console.log(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).overlays.length)' "$1"
 }
@@ -542,7 +542,7 @@ HOOK_PATH="$HOOK" UNIT_DIR="$tmp" node --input-type=module -e '
   }
 ' </dev/null || fail "stale lock reclaim unit checks"
 
-# 古いロックが残った状態から並行する hook が来ても、子の表示の追加を失わない
+# 古いロックが残った状態から並行する hook が来ても、サブエージェントの表示の追加を失わない
 for round in 1 2 3 4 5 6 7 8 9 10; do
   sid="stalepar$round"
   run_hook "$(claude "$sid" SessionStart '"source":"startup","model":"claude-opus-4-5"')"
@@ -636,7 +636,7 @@ step q2 PermissionRequest "$LS" "?" "same input, second"
 step q2 PostToolUse "$LS" "?" "same input, one left"
 step q2 PostToolUse "$LS" "●" "same input, none left"
 
-# 子の中のモデルは、親の表示を変えない
+# サブエージェントの中のモデルは、親の表示を変えない
 step q2 PermissionRequest "$LS,\"agent_id\":\"A\",\"model\":\"child-model\",\"effort\":{\"level\":\"max\"}" "?" "child permission keeps the parent model"
 step q2 PostToolBatch '"agent_id":"A","model":"child-model"' "●" "child batch keeps the parent model"
 
@@ -650,14 +650,14 @@ step q3 PostToolUse "$LS,\"agent_id\":\"A\"" "?" "same command of another agent"
 step q3 PostToolBatch '"agent_id":"A"' "?" "batch of another agent"
 step q3 PostToolBatch '' "●" "own batch"
 
-# 2つの子が待つ
+# 2つのサブエージェントが待つ
 step q3 PermissionRequest "$LS,\"agent_id\":\"A\"" "?" "child A waits"
 step q3 PermissionRequest "$LS,\"agent_id\":\"B\"" "?" "child B waits"
 step q3 PostToolUse "$LS,\"agent_id\":\"A\"" "?" "child A allowed"
 step q3 PostToolBatch '"agent_id":"A"' "?" "child A batch"
 step q3 PostToolBatch '"agent_id":"B"' "●" "child B batch"
 
-# 裏の子の待ちは、親のターンが進んでも残り、その子の終了で消える
+# 裏のサブエージェントの待ちは、親のターンが進んでも残り、そのサブエージェントの終了で消える
 begin q4
 step q4 Stop "$REPORTS,$BG" "●" "background child left"
 step q4 PermissionRequest "$LS,\"agent_id\":\"A\"" "?" "background child waits"
@@ -666,7 +666,7 @@ step q4 Stop "$REPORTS,$BG" "?" "parent Stop keeps the child wait"
 step q4 SubagentStop '"agent_id":"internal","agent_type":""' "?" "internal agent stop keeps the child wait"
 step q4 SubagentStop '"agent_id":"A","agent_type":"x"' "●" "child stop clears its wait"
 
-# 子の表示中は本体を変えず、記号だけ変える
+# サブエージェントの表示中は本体を変えず、記号だけ変える
 begin q5
 run_hook "$(claude q5 PreToolUse '"tool_name":"Agent","tool_use_id":"o1","tool_input":{"subagent_type":"ichy-execute","model":"sonnet"}')"
 reset_out
@@ -675,7 +675,7 @@ expect_out "$(title "? CC - proj · ichy-execute sonnet")" "overlay with a wait"
 reset_out
 run_hook "$(claude q5 PostToolBatch '"agent_id":"A"')"
 expect_out "$(title "▶ CC - proj · ichy-execute sonnet")" "overlay after the wait"
-# 拒否では、裏でない子の表示も消える
+# 拒否では、裏でないサブエージェントの表示も消える
 run_hook "$(claude q5 PermissionRequest "$LS,\"agent_id\":\"A\"")"
 step q5 Interrupt '"source":"user","reason":"permission_denied"' "✓" "denied permission drops the overlay"
 
@@ -760,7 +760,7 @@ done
 
 # --- 自律走行（▶）---------------------------------------------------------
 
-child_start() { # <session> <mark> <label> : 裏の子 A を起動する
+child_start() { # <session> <mark> <label> : 裏のサブエージェント A を起動する
   reset_out
   run_hook "$(claude "$1" PreToolUse '"tool_name":"Agent","tool_use_id":"A1","tool_input":{"subagent_type":"ichy-execute","model":"sonnet"}')"
   expect_out "$(title "$2 CC - proj · ichy-execute sonnet")" "$3"
@@ -771,7 +771,7 @@ NOTIFIED='"prompt":"<task-notification>\n<task-id>A</task-id>\n</task-notificati
 HANDBACK='"prompt":"<agent-message from=\"A\">\nreport\n</agent-message>"'
 HANDBACK_PREFIXED='"prompt":"Another Claude session sent a message:\n<agent-message from=\"A\">\nreport"'
 
-# 子の起動から始まり、子と子の間も続く。記号は U+25B6 と空白1つ
+# サブエージェントの起動から始まり、サブエージェントとサブエージェントの間も続く。記号は U+25B6 と空白1つ
 begin a1
 step a1 PreToolUse '"tool_name":"Agent","tool_use_id":"E","tool_input":{"subagent_type":"Explore"}' "●" "a non-pistack child is not autonomous"
 child_start a1 "▶" "a pistack child starts the autonomous run"
@@ -788,7 +788,7 @@ step a1 SubagentStop "$child_stop" "▶" "autonomous before a question"
 step a1 Stop "$ASKS" "?" "the autonomous run ends with a question"
 step a1 UserPromptSubmit '"prompt":"1"' "●" "the answer starts over"
 
-# 裏の子が残る Stop と、自動の再開では続く
+# 裏のサブエージェントが残る Stop と、自動の再開では続く
 for resume in "$NOTIFIED" "$HANDBACK" "$HANDBACK_PREFIXED"; do
   begin a2
   child_start a2 "▶" "child before a Stop"
@@ -801,7 +801,7 @@ for resume in "$NOTIFIED" "$HANDBACK" "$HANDBACK_PREFIXED"; do
   step a2 UserPromptSubmit "$resume" "●" "a late notification does not start an autonomous run"
 done
 
-# 裏の子が動いている間のユーザの入力では続き、子が無ければ ● に戻る
+# 裏のサブエージェントが動いている間のユーザの入力では続き、サブエージェントが無ければ ● に戻る
 begin a3
 child_start a3 "▶" "child before an input"
 reset_out
@@ -813,7 +813,7 @@ step a3 UserPromptSubmit "$NOTIFIED" "▶" "the shell notification stays autonom
 step a3 Stop "$REPORTS,$SHELL_BG" "▶" "another report with a shell left"
 step a3 UserPromptSubmit '"prompt":"説明して <task-notification>"' "●" "an input with only a shell left starts over"
 
-# 裏の子の実行中に圧縮が入っても、子の表示と自律走行を続ける。同期の子の残りは消す
+# 裏のサブエージェントの実行中に圧縮が入っても、サブエージェントの表示と自律走行を続ける。同期のサブエージェントの残りは消す
 begin a6
 child_start a6 "▶" "child before a compact"
 reset_out
@@ -837,7 +837,7 @@ step a4 SubagentStop "$child_stop" "▶" "child done before a question"
 step a4 Stop "$ASKS,$SHELL_BG" "?" "a question with only a shell left ends the autonomous run"
 step a4 UserPromptSubmit "$NOTIFIED" "●" "the shell notification after a question"
 
-# 中断と拒否で終わる。残った裏の子の表示は ●
+# 中断と拒否で終わる。残った裏のサブエージェントの表示は ●
 begin a5
 child_start a5 "▶" "child before an interrupt"
 step a5 SubagentStop "$child_stop" "▶" "child done before an interrupt"
@@ -877,13 +877,13 @@ begin f2
 child_start f2 "▶" "child before its API error"
 silent f2 StopFailure "$API_ERROR,\"agent_id\":\"a1\",\"agent_type\":\"ichy-execute\"" "an API error inside a subagent"
 
-# 裏の子が残る間は既存の優先順
+# 裏のサブエージェントが残る間は既存の優先順
 reset_out
 run_hook "$(claude f2 StopFailure "$API_ERROR")"
 expect_out "$(title "● CC - proj · ichy-execute sonnet")" "a child left after an API error is not autonomous"
 step f2 SubagentStop "$child_stop" "?" "the child left by an API error ends"
 
-# 親のターンが終わったあとの子のツールと許可確認は、親の終わり方を消さない
+# 親のターンが終わったあとのサブエージェントのツールと許可確認は、親の終わり方を消さない
 child_tool="$LS,\"agent_id\":\"A\""
 child_overlay() { # <session> <event> <extra> <mark> <label>
   reset_out
@@ -911,7 +911,7 @@ child_overlay f6 PreToolUse "$child_tool" "●" "a child tool starts after an in
 child_overlay f6 PostToolUse "$child_tool" "●" "a child tool finishes after an interrupt"
 step f6 SubagentStop "$child_stop" "✓" "child tools keep the interrupt"
 
-# agent_id の無い通知と MCP の入力要求は、裏の子の分でも親の終わり方を消さない
+# agent_id の無い通知と MCP の入力要求は、裏のサブエージェントの分でも親の終わり方を消さない
 NOTICE='"notification_type":"permission_prompt"'
 for end in StopFailure:"?" Interrupt:"✓"; do
   event="${end%%:*}"
@@ -974,7 +974,7 @@ done
 cstep beforeSubmitPrompt '"prompt":"1"' "●" "cursor input after an autonomous run"
 
 # --- 自分でやるステップの開始の合図 -----------------------------------------
-# 合図のスクリプトの実行そのものだけで始まる。終わり方は子の起動で始まったときと同じ
+# 合図のスクリプトの実行そのものだけで始まる。終わり方はサブエージェントの起動で始まったときと同じ
 SELF="$ROOT/skills/ichy-mode/scripts/self-step-start.sh"
 shell_cmd() { # <tool> <command> : tool_name と tool_input の欄を JSON で組む
   node -e 'const [t,c]=process.argv.slice(1);process.stdout.write(JSON.stringify({tool_name:t,tool_input:{command:c}}).slice(1,-1))' "$1" "$2"

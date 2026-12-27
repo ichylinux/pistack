@@ -87,7 +87,7 @@ has_text "$avoid" '`〜なら A、〜なら B` のように散文で並べるこ
 
 # --- 依頼が無いとき：手順1 ---
 has_text "$steps" '引数も直前のユーザ発話も無いとき' '手順1'
-has_text "$steps" '子を起動せず、作業も始めない。' '手順1'
+has_text "$steps" 'サブエージェントを起動せず、作業も始めない。' '手順1'
 has_text "$steps" 'origin の取得のあと' '手順1'
 has_text "$steps" '番号の答えが選んだ依頼、または番号以外の自由記述の依頼を' '手順1'
 has_text "$steps" '次の項目の未完了セッションの自動再開をしない。' '手順1'
@@ -133,7 +133,7 @@ has_text "$choose_row" '行ごとに1番号を振る' 'choose row'
 has_text "$choose_row" '`dirty` または `clean`' 'choose row'
 lacks_item "$choose_row" '[0-9]\. `続き`' 'choose row'
 
-# busy は保持中セッションの引き継ぎ行と、子を起動しない定型
+# busy は保持中セッションの引き継ぎ行と、サブエージェントを起動しない定型
 has_text "$busy_row" '引き継ぐ' 'busy row handoff'
 has_text "$busy_row" 'acquire --slug <slug> --steal' 'busy row steal'
 has_text "$busy_row" '`別の依頼を書く`' 'busy row'
@@ -205,8 +205,8 @@ example_tail="$(fence_n "$choices" 2)"
 example_tail="$(printf '%s\n' "$example_tail" | sed -e '/^$/d')"
 [[ "$example_tail" == '3. `振り返り`' ]] || fail "例のコードブロック: ${example_tail}"
 
-# 一覧の振り返りと、子を起動しない規則の例外は両方必要。片方だけなら fail。
-exception='`振り返り` を選んだときはこの限りでない（子を起動し、セッショントークは始めず、claim は取得しない）'
+# 一覧の振り返りと、サブエージェントを起動しない規則の例外は両方必要。片方だけなら fail。
+exception='`振り返り` を選んだときはこの限りでない（サブエージェントを起動し、セッショントークは始めず、claim は取得しない）'
 list_has_retro=1
 for row_text in "$resume_row" "$choose_row" "$busy_row" "$noopen_row"; do
   if ! grep -qF '`振り返り`' <<<"$row_text"; then
@@ -223,12 +223,12 @@ if ! grep -qF -- "$pointer" <<<"$pick_sec"; then
   rules_have_exception=0
 fi
 if [[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 0 ]]; then
-  fail "手順の規則 busy でも子を起動せず: 一覧に振り返りがあるのに例外が無い"
+  fail "手順の規則 busy でもサブエージェントを起動せず: 一覧に振り返りがあるのに例外が無い"
 fi
 if [[ "$list_has_retro" -eq 0 && "$rules_have_exception" -eq 1 ]]; then
-  fail "手順の規則 busy でも子を起動せず: 例外だけがあり各一覧の振り返りが欠けている"
+  fail "手順の規則 busy でもサブエージェントを起動せず: 例外だけがあり各一覧の振り返りが欠けている"
 fi
-[[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 1 ]] || fail "手順の規則 busy でも子を起動せず: 一覧と例外が揃っていない"
+[[ "$list_has_retro" -eq 1 && "$rules_have_exception" -eq 1 ]] || fail "手順の規則 busy でもサブエージェントを起動せず: 一覧と例外が揃っていない"
 
 require_same_line() { # <text> <rule fragment> <fail label> [<expected>]
   local line want="${4:-$exception}"
@@ -236,33 +236,33 @@ require_same_line() { # <text> <rule fragment> <fail label> [<expected>]
   [[ -n "$line" ]] || fail "$3: 規則の行が無い"
   grep -qF -- "$want" <<<"$line" || fail "$3: 振り返りを選んだときの例外が同じ行に無い"
 }
-require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 busy でも子を起動せず'
+require_same_line "$steps" 'busy` でもサブエージェントを起動せず' '手順の規則 busy でもサブエージェントを起動せず'
 require_same_line "$pick_sec" 'choose` は止まる' '未完了セッションの規則 choose は止まる' "$pointer"
-require_same_line "$pick_sec" '子を起動しない。セッショントークを始めない。未コミットの変更には進まない。' '未完了セッションの規則 busy では子を起動しない' "$pointer"
+require_same_line "$pick_sec" 'サブエージェントを起動しない。セッショントークを始めない。未コミットの変更には進まない。' '未完了セッションの規則 busy ではサブエージェントを起動しない' "$pointer"
 
 # 手順1は振り返りと ADRにまとめる を受け、セッショントークを走らせない
 has_text "$steps" '`振り返り` は、一覧にあるときはその番号で受け、自由記述が `振り返り` のときもその依頼として受ける。' '手順1'
 has_text "$steps" '`ADRにまとめる` は、一覧にあるときはその番号で受け、自由記述が `ADRにまとめる` のときもその依頼として受ける。' '手順1 ADRにまとめる'
 has_text "$steps" '`レビューして` 単独と `cleanup` と `振り返り` ではセッショントークを走らせず、タスクに `判断:` の行を書かない。' '手順1'
-has_text "$steps" '`ADRにまとめる` もセッショントークを走らせない（子を起動しない）。' '手順1 ADRにまとめる セッショントーク'
+has_text "$steps" '`ADRにまとめる` もセッショントークを走らせない（サブエージェントを起動しない）。' '手順1 ADRにまとめる セッショントーク'
 has_text "$steps" '`no open session` で、タスクメモも振り返り対象も残っている RETRO も消せる取りやめた ASK も0件のときは、番号付きの一覧を出さず、依頼を文章で書くよう1行だけ出して待つ' '手順1 0件'
 
 # AC-004 [unit]: 一覧の ADRにまとめる と、choose / busy / ADR 節のインライン実行契約が揃っていること
 adr_sec="$(section "$skill" '## ADR')"
 commit_sec="$(section "$skill" '## セッション完了のコミット')"
 seat_sec="$(section "$skill" '## 席を外せる一言')"
-adr_rule='`ADRにまとめる` を選んだときは、子を起動せず、セッショントークも始めず、claim も取得せず、PdM が `ichy-adr` をパス指定なし（残っている RETRO 全件）でインライン実行する（「ADR」）。'
+adr_rule='`ADRにまとめる` を選んだときは、サブエージェントを起動せず、セッショントークも始めず、claim も取得せず、PdM が `ichy-adr` をパス指定なし（残っている RETRO 全件）でインライン実行する（「ADR」）。'
 adr_pointer='`ADRにまとめる` も手順の1に従う。'
-require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 ADRにまとめる' "$adr_rule"
+require_same_line "$steps" 'busy` でもサブエージェントを起動せず' '手順の規則 ADRにまとめる' "$adr_rule"
 require_same_line "$pick_sec" 'choose` は止まる' '未完了セッション choose ADRにまとめる' "$adr_pointer"
-require_same_line "$pick_sec" '子を起動しない。セッショントークを始めない。未コミットの変更には進まない。' '未完了セッション busy ADRにまとめる' "$adr_pointer"
+require_same_line "$pick_sec" 'サブエージェントを起動しない。セッショントークを始めない。未コミットの変更には進まない。' '未完了セッション busy ADRにまとめる' "$adr_pointer"
 has_text "$pick_sec" '`ADRにまとめる` でも取得しない。' '未完了セッション claim ADRにまとめる'
-has_text "$adr_sec" '依頼が無いときの一覧で `ADRにまとめる` が選ばれたとき（自由記述が `ADRにまとめる` のときも同じ）は、PdM は `ichy-adr` の SKILL.md に従い、パス指定なし（残っている RETRO 全件）で `ichy-adr` をインラインで実行する。子には渡さない。' 'ADR 節 インライン実行'
+has_text "$adr_sec" '依頼が無いときの一覧で `ADRにまとめる` が選ばれたとき（自由記述が `ADRにまとめる` のときも同じ）は、PdM は `ichy-adr` の SKILL.md に従い、パス指定なし（残っている RETRO 全件）で `ichy-adr` をインラインで実行する。サブエージェントには渡さない。' 'ADR 節 インライン実行'
 has_text "$adr_sec" 'このスキルの役割には加えない。' 'ADR 節 役割不追加'
 has_text "$adr_sec" '単独の `ADRにまとめる` では「セッション完了のコミット」は行わない。' 'ADR 節 コミットしない'
 has_text "$commit_sec" '他の依頼（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`、`ADRにまとめる`）でもこのコミットを行わない。' 'セッション完了のコミット ADRにまとめる'
 has_text "$commit_sec" '`ADRにまとめる` でも `ichy-adr` 自身は自身の変更を1コミットする（「ADR」）。' 'セッション完了のコミット ADRにまとめる ichy-adr のコミット'
-has_text "$seat_sec" '`ADRにまとめる` では出さない（子を起動しない）。' '席を外せる一言 ADRにまとめる'
+has_text "$seat_sec" '`ADRにまとめる` では出さない（サブエージェントを起動しない）。' '席を外せる一言 ADRにまとめる'
 
 # 期待するスクリプトが存在する。新規追加の検出はここではない。
 for script_name in dispatch.sh effort-slug.sh fetch-origin.sh quota-fallback.sh session-claim.sh; do
@@ -303,12 +303,12 @@ has_text "$choices" '依頼は `実装して` で、題名はその ASK の `tit
 has_text "$choices" '同じ slug の `status: in-progress` の ASK の続きから進め' 'ASK セッショントークの続き'
 has_text "$choices" 'ASK の行を選んだときは、`busy` と `choose` を含むどの状態でも、その slug を `session-claim.sh acquire --slug <slug>` で取得できたときだけセッショントークを始める（`status: ready` の行では `execute` を起動する）。' 'ASK claim 全状態'
 has_text "$choices" '`--steal` は付けない。' 'ASK busy 奪わない'
-has_text "$choices" '`choose` で ASK の行を選んだときは、`choose` の停止（子を起動しない、セッショントークを始めない）の対象にしない。' 'ASK choose 例外'
+has_text "$choices" '`choose` で ASK の行を選んだときは、`choose` の停止（サブエージェントを起動しない、セッショントークを始めない）の対象にしない。' 'ASK choose 例外'
 has_text "$choices" '番号以外の自由記述は、セッション行の slug か絶対パスに一致するときだけその行を選ぶ。ASK の行は自由記述では選ばず、番号で選ぶ。' 'choose 自由記述と ASK の行'
 has_text "$choices" '件数に上限は設けず、全件出す。' 'ASK 上限'
 has_text "$pick_sec" '`choose` と `busy` では取得しない。ただし ASK の行を選んだときは、どの状態でもその slug を取得する' 'claim の ASK 例外'
 has_text "$gate" 'ASK の行（タスクメモ）を選んだとき（「選択肢の提示」）は、一覧が空かどうかにかかわらず、その ASK に続きを書く。' 'セッショントーク ASK の行（一覧が空）'
-has_text "$gate" '--status ready` か `--status done` を実行し（通常 `ready`）、exit 0 を確かめ、`判断:` にその ASK の絶対パスを渡して子を起動する' 'セッショントーク ASK の行（全問回答済み）'
+has_text "$gate" '--status ready` か `--status done` を実行し（通常 `ready`）、exit 0 を確かめ、`判断:` にその ASK の絶対パスを渡してサブエージェントを起動する' 'セッショントーク ASK の行（全問回答済み）'
 has_text "$gate" '（ASK の行を選んだときは、この段を使わず、下の「ASK の行を選んだとき」に従う）' 'セッショントーク 手順4'
 has_text "$pick_sec" 'ASK の行は、保持の有無にかかわらず一覧に出す。' 'ASK busy 一覧'
 has_text "$pick_sec" 'この停止の対象ではなく「選択肢の提示」の規則に従う。' 'ASK choose 停止'
@@ -346,9 +346,9 @@ adr_only_expected="$(printf '%s\n%s' '依頼が指定されていません。番
 has_text "$choices" '1件以上あるときだけ、全状態の一覧の最後（`ADRにまとめる` があればその次の番号）に `解決済みを掃除して` を足す。' '解決済みを掃除して 追加条件'
 has_text "$choices" '確認の前に `cleanup --apply` を起動しない。' '解決済みを掃除して 確認'
 cleanup_pointer='`解決済みを掃除して` も同じである。'
-require_same_line "$steps" 'busy` でも子を起動せず' '手順の規則 解決済みを掃除して' '`解決済みを掃除して` を選んだときは、どの状態でも、セッショントークを始めず、claim も取得せず、PdM がドライランし、ユーザの確認のあとに `cleanup --apply` の子を起動する。'
+require_same_line "$steps" 'busy` でもサブエージェントを起動せず' '手順の規則 解決済みを掃除して' '`解決済みを掃除して` を選んだときは、どの状態でも、セッショントークを始めず、claim も取得せず、PdM がドライランし、ユーザの確認のあとに `cleanup --apply` のサブエージェントを起動する。'
 require_same_line "$pick_sec" 'choose` は止まる' '未完了セッション choose 解決済みを掃除して' "$cleanup_pointer"
-require_same_line "$pick_sec" '子を起動しない。セッショントークを始めない。未コミットの変更には進まない。' '未完了セッション busy 解決済みを掃除して' "$cleanup_pointer"
+require_same_line "$pick_sec" 'サブエージェントを起動しない。セッショントークを始めない。未コミットの変更には進まない。' '未完了セッション busy 解決済みを掃除して' "$cleanup_pointer"
 has_text "$pick_sec" '`解決済みを掃除して` でも取得しない。' '未完了セッション claim 解決済みを掃除して'
 
 echo "test-numbered-choices: OK"

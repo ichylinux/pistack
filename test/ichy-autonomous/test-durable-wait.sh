@@ -589,7 +589,7 @@ expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0300 + 600)) $conf6"$'\n'"$((T0300 + 
 [[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "$label6: must not sleep"
 [[ "$(switches6)" == "1 1" ]] || fail "$label6: switched $(switches6)"
 
-# wait で始めた試行の証拠は wait の規則で見る（子の記録だけでも上限とみなす）
+# wait で始めた試行の証拠は wait の規則で見る（サブエージェントの記録だけでも上限とみなす）
 run6 "evidence follows the mode of the attempt" 0 A - --payg-after 03:00 <<EOF
 if [[ "\$n" == 1 ]]; then
   printf '%s\n' "$((T0300 + 600))" >"\$FAKE_CLOCK_FILE"

@@ -36,8 +36,8 @@ description: Internal skill started only by bin/ichy-durable, not a direct entry
    - 質問の答えが `別のタスクを選び直す` のときは、そのタスクだけを対象から外す。ASK は `in-progress` のまま残し、claim は解放する。確定済みと未着手のタスクはそのまま残す。出し直した一覧で選んだタスクは、差し替えとして同じ手順で続ける。外した slug は `run-queue.sh create` に渡さない。
 3. **フェーズ分割の順序を保つ**
    - `## フェーズへの分割` に従ってフェーズに分けたときは、今回進めるものとして選んだフェーズを番号順に queue へ入れる（選ばなかった残りのフェーズの ASK は `in-progress` または `ready` のまま残し、queue には入れない）。
-4. **子も実装も動かさず、claim を手放す**
-   - 子を起動しない。実装もしない。
+4. **サブエージェントも実装も動かさず、claim を手放す**
+   - サブエージェントを起動しない。実装もしない。
    - 対話の途中で取得したすべての claim を解放する（終わる前に、取得した slug ごとに `bash <ichy-mode-dir>/scripts/session-claim.sh release --slug "<slug>"` を実行する。残したままだと、このあとの無人ランナーが `busy` で止まる）。
 5. **queue を作って案内し、その場で終わる**
    - 確定した対象 slug を実行順に並べ、次を1回実行する。
@@ -50,6 +50,6 @@ description: Internal skill started only by bin/ichy-durable, not a direct entry
 
 ## やらないこと
 
-- 子を起動すること、コードや SPEC / REVIEW / RETRO を書くこと、削除やコミットを行うこと。
+- サブエージェントを起動すること、コードや SPEC / REVIEW / RETRO を書くこと、削除やコミットを行うこと。
 - `../ichy-mode/SKILL.md` の共通手順をこのファイルへ複写・再定義すること。
 - claim を残したまま終えること、またはスキルの中からランナーやバックグラウンドプロセスを起動すること。

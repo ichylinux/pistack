@@ -80,66 +80,66 @@
 | README セッションの流れ図 | [ADR-004](diagram.md#adr-004-例外枝と、must-fix-が空で-fix-0回の-retro-経路は図に書かない) | 例外枝と、must-fix が空で fix 0回の retro 経路は図に書かない | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-007](diagram.md#adr-007-図の契約を変えるときは、同じ依頼で-adr-の-diagram-と索引も揃える) | 図の契約を変えるときは、同じ依頼で ADR の diagram と索引も揃える | accepted | diagram.md |
 | README セッションの流れ図 | [ADR-008](diagram.md#adr-008-状態の表示名は閲覧側のラベル幅上限190に収まる長さにする) | 状態の表示名は閲覧側のラベル幅上限190に収まる長さにする | accepted | diagram.md |
-| 子の起動と利用上限時の代替モデル | [ADR-001](dispatch.md#adr-001-終端パターンは1ファイルだけが持ち、dispatch-は-fallback-設定時だけ-exit-5-を返す) | 終端パターンは1ファイルだけが持ち、dispatch は fallback 設定時だけ exit 5 を返す | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-002](dispatch.md#adr-002-利用上限の判定は-exit-5-かつ-dispatch-usage-limit-行あり) | 利用上限の判定は exit 5 かつ dispatch: usage limit 行あり | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-003](dispatch.md#adr-003-inherit-の解決値は、明示指定なしの再起動で-dispatch-が実際に解決する値) | inherit の解決値は、明示指定なしの再起動で dispatch が実際に解決する値 | superseded | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-004](dispatch.md#adr-004---failed--が空なら解決値を失敗モデルとして扱う) | --failed-* が空なら解決値を失敗モデルとして扱う | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-005](dispatch.md#adr-005-価格はローカル-json-の-costoutput-を読み、0-をコードに埋めない) | 価格はローカル JSON の cost.output を読み、0 をコードに埋めない | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-006](dispatch.md#adr-006-同じ-provider-の-base-id-が同じ候補は変種として飛ばす) | 同じ provider の base id が同じ候補は変種として飛ばす | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-007](dispatch.md#adr-007-dispatch-は起動時に自分をスナップショットして-exec-する) | dispatch は起動時に自分をスナップショットして exec する | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-008](dispatch.md#adr-008-v1-の利用上限検出と代替列は-pi-だけ) | v1 の利用上限検出と代替列は pi だけ | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-010](dispatch.md#adr-010-非同期の子起動は-arena-専用にせず-dispatchsh-の---async-として持つ) | 非同期の子起動は arena 専用にせず dispatch.sh の `--async` として持つ | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-011](dispatch.md#adr-011-サブスクのレート上限は-failed-provider-が-subscription-のときだけ終端) | サブスクのレート上限は failed provider が subscription のときだけ終端 | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-012](dispatch.md#adr-012-agentsmd-は内部ワーカーとし、skillmd-は親が渡すリポジトリ内の絶対パスだけを読む) | agents/*.md は内部ワーカーとし、SKILL.md は親が渡すリポジトリ内の絶対パスだけを読む | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-013](dispatch.md#adr-013-利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する) | 利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-014](dispatch.md#adr-014-利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す) | 利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-015](dispatch.md#adr-015-接続の中断と一時的なレート制限を-exit-6-で返し、他のプロバイダで続行する) | 接続の中断と一時的なレート制限を exit 6 で返し、他のプロバイダで続行する | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-016](dispatch.md#adr-016-中断後の選出は、失敗したプロバイダを外し、価格を比べない) | 中断後の選出は、失敗したプロバイダを外し、価格を比べない | accepted | dispatch.md |
-| 子の起動と利用上限時の代替モデル | [ADR-017](dispatch.md#adr-017-途中の変更は取り消さず、次の子が続きから進める) | 途中の変更は取り消さず、次の子が続きから進める | accepted | dispatch.md |
-| 子起動時のエフォート | [ADR-001](effort.md#adr-001-保存されたエフォートは子起動の既定であり、固定ではない) | 保存されたエフォートは子起動の既定であり、固定ではない | superseded | effort.md |
-| 子起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
-| 子起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
-| 子起動時のエフォート | [ADR-004](effort.md#adr-004-置換できないときは何もしない) | 置換できないときは何もしない | accepted | effort.md |
-| 子起動時のエフォート | [ADR-005](effort.md#adr-005-親が選ぶエフォートの上限は-high) | 親が選ぶエフォートの上限は high | accepted | effort.md |
-| 子起動時のエフォート | [ADR-006](effort.md#adr-006-子の起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通）) | 子の起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通） | superseded | effort.md |
-| 子起動時のエフォート | [ADR-007](effort.md#adr-007-課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする) | 課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする | accepted | effort.md |
-| 子起動時のエフォート | [ADR-008](effort.md#adr-008-プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通）) | プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通） | accepted | effort.md |
-| 子起動時のエフォート | [ADR-009](effort.md#adr-009-arena-の候補と利用上限の代替列にもサブスク優先を適用する) | arena の候補と利用上限の代替列にもサブスク優先を適用する | accepted | effort.md |
-| 子起動時のエフォート | [ADR-010](effort.md#adr-010-強さは3水準の相対ラベルを-pdm-が起動ごとに付け、順序表を持たない) | 強さは3水準の相対ラベルを PdM が起動ごとに付け、順序表を持たない | accepted | effort.md |
-| 子起動時のエフォート | [ADR-011](effort.md#adr-011-強さの幅は-pi-のロール別-minmax-2フィールドに保存する) | 強さの幅は [pi] のロール別 min/max 2フィールドに保存する | superseded | effort.md |
-| 子起動時のエフォート | [ADR-012](effort.md#adr-012-強さの幅は-arena-では補助スクリプトの出力を---pick-に渡す) | 強さの幅は arena では補助スクリプトの出力を --pick に渡す | superseded | effort.md |
-| 子起動時のエフォート | [ADR-013](effort.md#adr-013-範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける) | 範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける | accepted | effort.md |
-| 子起動時のエフォート | [ADR-014](effort.md#adr-014-基準モデルは実行中のセッションモデル、設定の-pdm-値、適用しないの順で取る) | 基準モデルは実行中のセッションモデル、設定の pdm 値、適用しないの順で取る | superseded | effort.md |
-| 子起動時のエフォート | [ADR-015](effort.md#adr-015-pdm-基準は-ichy-mode-の実行ごとに開始時のモデルとエフォートを-capture-して固定する) | PdM 基準は ichy-mode の実行ごとに開始時のモデルとエフォートを capture して固定する | accepted | effort.md |
-| 子起動時のエフォート | [ADR-016](effort.md#adr-016-pdm-のエフォートは基準点として記録・表示するだけで、幅の判定に使わない) | PdM のエフォートは基準点として記録・表示するだけで、幅の判定に使わない | superseded | effort.md |
-| 子起動時のエフォート | [ADR-017](effort.md#adr-017-基準の取得に-modelsconf-の-pdm-値や実行中の-env-を使わず、スナップショットが無ければ-applyno) | 基準の取得に models.conf の pdm 値や実行中の env を使わず、スナップショットが無ければ apply=no | accepted | effort.md |
-| 子起動時のエフォート | [ADR-018](effort.md#adr-018-セッション-id-の無いホストでは-snapshot-のパスを呼び出しごとに-ichy_mode_pdm_baseline_file-で前置する) | セッション ID の無いホストでは snapshot のパスを呼び出しごとに ICHY_MODE_PDM_BASELINE_FILE で前置する | accepted | effort.md |
-| 子起動時のエフォート | [ADR-019](effort.md#adr-019-cursor-の-capture-は-title-hook-の状態ファイルの-model-を基準にする) | Cursor の capture は title hook の状態ファイルの model を基準にする | accepted | effort.md |
-| 子起動時のエフォート | [ADR-020](effort.md#adr-020-強さの幅はロールごとに固定し、子のエフォートの既定は-pdm-の開始時エフォートにする) | 強さの幅はロールごとに固定し、子のエフォートの既定は PdM の開始時エフォートにする | accepted | effort.md |
-| 子起動時のエフォート | [ADR-021](effort.md#adr-021-arena-の候補は-implementer-の幅の内側だけにし、足りなければ起動しない) | arena の候補は implementer の幅の内側だけにし、足りなければ起動しない | accepted | effort.md |
-| 子起動時のエフォート | [ADR-022](effort.md#adr-022-回帰の再-fix-に限り-implementer-の強さの幅を使わず、pdm-より強いモデルも選べる) | 回帰の再 fix に限り implementer の強さの幅を使わず、PdM より強いモデルも選べる | accepted | effort.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-001](dispatch.md#adr-001-終端パターンは1ファイルだけが持ち、dispatch-は-fallback-設定時だけ-exit-5-を返す) | 終端パターンは1ファイルだけが持ち、dispatch は fallback 設定時だけ exit 5 を返す | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-002](dispatch.md#adr-002-利用上限の判定は-exit-5-かつ-dispatch-usage-limit-行あり) | 利用上限の判定は exit 5 かつ dispatch: usage limit 行あり | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-003](dispatch.md#adr-003-inherit-の解決値は、明示指定なしの再起動で-dispatch-が実際に解決する値) | inherit の解決値は、明示指定なしの再起動で dispatch が実際に解決する値 | superseded | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-004](dispatch.md#adr-004---failed--が空なら解決値を失敗モデルとして扱う) | --failed-* が空なら解決値を失敗モデルとして扱う | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-005](dispatch.md#adr-005-価格はローカル-json-の-costoutput-を読み、0-をコードに埋めない) | 価格はローカル JSON の cost.output を読み、0 をコードに埋めない | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-006](dispatch.md#adr-006-同じ-provider-の-base-id-が同じ候補は変種として飛ばす) | 同じ provider の base id が同じ候補は変種として飛ばす | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-007](dispatch.md#adr-007-dispatch-は起動時に自分をスナップショットして-exec-する) | dispatch は起動時に自分をスナップショットして exec する | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-008](dispatch.md#adr-008-v1-の利用上限検出と代替列は-pi-だけ) | v1 の利用上限検出と代替列は pi だけ | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-010](dispatch.md#adr-010-非同期のサブエージェント起動は-arena-専用にせず-dispatchsh-の---async-として持つ) | 非同期のサブエージェント起動は arena 専用にせず dispatch.sh の `--async` として持つ | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-011](dispatch.md#adr-011-サブスクのレート上限は-failed-provider-が-subscription-のときだけ終端) | サブスクのレート上限は failed provider が subscription のときだけ終端 | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-012](dispatch.md#adr-012-agentsmd-は内部ワーカーとし、skillmd-は親が渡すリポジトリ内の絶対パスだけを読む) | agents/*.md は内部ワーカーとし、SKILL.md は親が渡すリポジトリ内の絶対パスだけを読む | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-013](dispatch.md#adr-013-利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する) | 利用上限の代替は同じ一覧から失敗したモデルを除いて選び直し、最後に親を継承する | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-014](dispatch.md#adr-014-利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す) | 利用上限の状態ファイルは起動列の単位で扱い、開始前と終了後に必ず消す | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-015](dispatch.md#adr-015-接続の中断と一時的なレート制限を-exit-6-で返し、他のプロバイダで続行する) | 接続の中断と一時的なレート制限を exit 6 で返し、他のプロバイダで続行する | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-016](dispatch.md#adr-016-中断後の選出は、失敗したプロバイダを外し、価格を比べない) | 中断後の選出は、失敗したプロバイダを外し、価格を比べない | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-017](dispatch.md#adr-017-途中の変更は取り消さず、次のサブエージェントが続きから進める) | 途中の変更は取り消さず、次のサブエージェントが続きから進める | accepted | dispatch.md |
+| サブエージェント起動時のエフォート | [ADR-001](effort.md#adr-001-保存されたエフォートはサブエージェント起動の既定であり、固定ではない) | 保存されたエフォートはサブエージェント起動の既定であり、固定ではない | superseded | effort.md |
+| サブエージェント起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-004](effort.md#adr-004-置換できないときは何もしない) | 置換できないときは何もしない | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-005](effort.md#adr-005-親が選ぶエフォートの上限は-high) | 親が選ぶエフォートの上限は high | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-006](effort.md#adr-006-サブエージェントの起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通）) | サブエージェントの起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通） | superseded | effort.md |
+| サブエージェント起動時のエフォート | [ADR-007](effort.md#adr-007-課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする) | 課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-008](effort.md#adr-008-プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通）) | プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通） | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-009](effort.md#adr-009-arena-の候補と利用上限の代替列にもサブスク優先を適用する) | arena の候補と利用上限の代替列にもサブスク優先を適用する | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-010](effort.md#adr-010-強さは3水準の相対ラベルを-pdm-が起動ごとに付け、順序表を持たない) | 強さは3水準の相対ラベルを PdM が起動ごとに付け、順序表を持たない | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-011](effort.md#adr-011-強さの幅は-pi-のロール別-minmax-2フィールドに保存する) | 強さの幅は [pi] のロール別 min/max 2フィールドに保存する | superseded | effort.md |
+| サブエージェント起動時のエフォート | [ADR-012](effort.md#adr-012-強さの幅は-arena-では補助スクリプトの出力を---pick-に渡す) | 強さの幅は arena では補助スクリプトの出力を --pick に渡す | superseded | effort.md |
+| サブエージェント起動時のエフォート | [ADR-013](effort.md#adr-013-範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける) | 範囲内で採れる候補が無ければ基準点に最も近い範囲外の候補で起動を続ける | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-014](effort.md#adr-014-基準モデルは実行中のセッションモデル、設定の-pdm-値、適用しないの順で取る) | 基準モデルは実行中のセッションモデル、設定の pdm 値、適用しないの順で取る | superseded | effort.md |
+| サブエージェント起動時のエフォート | [ADR-015](effort.md#adr-015-pdm-基準は-ichy-mode-の実行ごとに開始時のモデルとエフォートを-capture-して固定する) | PdM 基準は ichy-mode の実行ごとに開始時のモデルとエフォートを capture して固定する | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-016](effort.md#adr-016-pdm-のエフォートは基準点として記録・表示するだけで、幅の判定に使わない) | PdM のエフォートは基準点として記録・表示するだけで、幅の判定に使わない | superseded | effort.md |
+| サブエージェント起動時のエフォート | [ADR-017](effort.md#adr-017-基準の取得に-modelsconf-の-pdm-値や実行中の-env-を使わず、スナップショットが無ければ-applyno) | 基準の取得に models.conf の pdm 値や実行中の env を使わず、スナップショットが無ければ apply=no | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-018](effort.md#adr-018-セッション-id-の無いホストでは-snapshot-のパスを呼び出しごとに-ichy_mode_pdm_baseline_file-で前置する) | セッション ID の無いホストでは snapshot のパスを呼び出しごとに ICHY_MODE_PDM_BASELINE_FILE で前置する | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-019](effort.md#adr-019-cursor-の-capture-は-title-hook-の状態ファイルの-model-を基準にする) | Cursor の capture は title hook の状態ファイルの model を基準にする | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-020](effort.md#adr-020-強さの幅はロールごとに固定し、サブエージェントのエフォートの既定は-pdm-の開始時エフォートにする) | 強さの幅はロールごとに固定し、サブエージェントのエフォートの既定は PdM の開始時エフォートにする | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-021](effort.md#adr-021-arena-の候補は-implementer-の幅の内側だけにし、足りなければ起動しない) | arena の候補は implementer の幅の内側だけにし、足りなければ起動しない | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-022](effort.md#adr-022-回帰の再-fix-に限り-implementer-の強さの幅を使わず、pdm-より強いモデルも選べる) | 回帰の再 fix に限り implementer の強さの幅を使わず、PdM より強いモデルも選べる | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-004](ichy-mode.md#adr-004-実装しては仕様作成と初回実装を終えてから-review-に入る) | 実装しては仕様作成と初回実装を終えてから review に入る | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-005](ichy-mode.md#adr-005-席を外せる一言は意味だけをスキルに書き、文言は固定しない) | 席を外せる一言は意味だけをスキルに書き、文言は固定しない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-006](ichy-mode.md#adr-006-席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する) | 席を外せる一言の判定は「そのセッションで最初に子を起動する直前の1回」に一本化する | superseded | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-007](ichy-mode.md#adr-007-席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初の子より後に限る) | 席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初の子より後に限る | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-006](ichy-mode.md#adr-006-席を外せる一言の判定は「そのセッションで最初にサブエージェントを起動する直前の1回」に一本化する) | 席を外せる一言の判定は「そのセッションで最初にサブエージェントを起動する直前の1回」に一本化する | superseded | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-007](ichy-mode.md#adr-007-席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初のサブエージェントより後に限る) | 席を外せる一言を出さない経路は判定より優先する明示の例外とし、範囲を最初のサブエージェントより後に限る | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-008](ichy-mode.md#adr-008-席を外せる一言の条件の正は専用の節だけにし、ほかの箇所は節を指す) | 席を外せる一言の条件の正は専用の節だけにし、ほかの箇所は節を指す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-009](ichy-mode.md#adr-009-席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する) | 席を外せる一文は12行報告に足さず、報告テンプレートは行として固定する | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-010](ichy-mode.md#adr-010-起動直前のそのステップは、効率的なら確認せず-pdm-が自分でやってよい) | 起動直前のそのステップは、効率的なら確認せず PdM が自分でやってよい | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-011](ichy-mode.md#adr-011-自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない) | 自分でやるかの軽重の見方はエフォート判断と同じにし、段の表は作らない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-012](ichy-mode.md#adr-012-自分でやるときも子の成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない) | 自分でやるときも子の成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-012](ichy-mode.md#adr-012-自分でやるときもサブエージェントの成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない) | 自分でやるときもサブエージェントの成果物と完了条件に従い、セッショントーク・代行禁止・ループ条件は動かさない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-013](ichy-mode.md#adr-013-成果物を書かない禁止は、セッショントークのあいだだけに掛ける) | 成果物を書かない禁止は、セッショントークのあいだだけに掛ける | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-014](ichy-mode.md#adr-014-自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す) | 自分でやるときもコミットせず、完了にコミットが含まれるステップは子に渡す | superseded | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-016](ichy-mode.md#adr-016-cleanup-の削除コミットは-commit-modesh-が-none-でも行い、子への制約に例外として明記する) | cleanup の削除コミットは commit-mode.sh が none でも行い、子への制約に例外として明記する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-014](ichy-mode.md#adr-014-自分でやるときもコミットせず、完了にコミットが含まれるステップはサブエージェントに渡す) | 自分でやるときもコミットせず、完了にコミットが含まれるステップはサブエージェントに渡す | superseded | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-016](ichy-mode.md#adr-016-cleanup-の削除コミットは-commit-modesh-が-none-でも行い、サブエージェントへの制約に例外として明記する) | cleanup の削除コミットは commit-mode.sh が none でも行い、サブエージェントへの制約に例外として明記する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-017](ichy-mode.md#adr-017-別セッションの未コミット差分は範囲外とし、変更も評価もしない) | 別セッションの未コミット差分は範囲外とし、変更も評価もしない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-018](ichy-mode.md#adr-018-1周で解消するのは-must-fix-だけにし、low-と-info-は持ち越す) | 1周で解消するのは must-fix だけにし、low と info は持ち越す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-019](ichy-mode.md#adr-019-依頼なし起動の一覧に足す選択肢の名前は-振り返り-とし、掃除は名前に書かずに実行する) | 依頼なし起動の一覧に足す選択肢の名前は `振り返り` とし、掃除は名前に書かずに実行する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-020](ichy-mode.md#adr-020-振り返り-は振り返り対象が1件以上あるときだけ、各一覧の末尾に既存番号の続きで出す) | `振り返り` は振り返り対象が1件以上あるときだけ、各一覧の末尾に既存番号の続きで出す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-021](ichy-mode.md#adr-021-対象判定に新しいフラグやスクリプトを足さず、既存の-list-retro-targetssh-の出力だけを使う) | 対象判定に新しいフラグやスクリプトを足さず、既存の `list-retro-targets.sh` の出力だけを使う | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-022](ichy-mode.md#adr-022-振り返り-は-retro-の保存を確認したら、ユーザに確認せず-cleanup---apply-まで進める) | `振り返り` は RETRO の保存を確認したら、ユーザに確認せず `cleanup --apply` まで進める | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-023](ichy-mode.md#adr-023-busy-と-choose-でも、振り返り-を選んだときだけ「子を起動しない」規則の例外として子を起動する) | `busy` と `choose` でも、`振り返り` を選んだときだけ「子を起動しない」規則の例外として子を起動する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-023](ichy-mode.md#adr-023-busy-と-choose-でも、振り返り-を選んだときだけ「サブエージェントを起動しない」規則の例外としてサブエージェントを起動する) | `busy` と `choose` でも、`振り返り` を選んだときだけ「サブエージェントを起動しない」規則の例外としてサブエージェントを起動する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-024](ichy-mode.md#adr-024-振り返り-の-retro-に渡すタイトルは-振り返り-で固定し、slug-は取得しない) | `振り返り` の retro に渡すタイトルは `振り返り` で固定し、slug は取得しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-025](ichy-mode.md#adr-025-振り返り-の削除範囲は、今回-retro-を作成（created）または追記（appended）したタイトルだけにし、--slug-で渡す) | `振り返り` の削除範囲は、今回 RETRO を作成（created）または追記（appended）したタイトルだけにし、`--slug` で渡す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-026](ichy-mode.md#adr-026-振り返り-では席を外せる一言を出さない) | `振り返り` では席を外せる一言を出さない | accepted | ichy-mode.md |
@@ -169,7 +169,7 @@
 | セッション進行と retro / cleanup | [ADR-050](ichy-mode.md#adr-050-skillmd-の規則は、正本の節を1つ決めて全文を書き、ほかの箇所はその節を指す) | SKILL.md の規則は、正本の節を1つ決めて全文を書き、ほかの箇所はその節を指す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-051](ichy-mode.md#adr-051-大きな要件は、フェーズごとに別の題名の-ask-に分け、1セッションで1フェーズだけを進める) | 大きな要件は、フェーズごとに別の題名の ASK に分け、1セッションで1フェーズだけを進める | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-052](ichy-mode.md#adr-052-フェーズのセッションは、最新の-spec-が-implemented-でなければ蒸留と掃除に進まない) | フェーズのセッションは、最新の SPEC が `implemented` でなければ蒸留と掃除に進まない | accepted | ichy-mode.md |
-| セッション進行と retro / cleanup | [ADR-053](ichy-mode.md#adr-053-pr-では、最初の子が着手の前に全フェーズの-ask-をプッシュし、リモートの同じ内容で確かめる) | `pr` では、最初の子が着手の前に全フェーズの ASK をプッシュし、リモートの同じ内容で確かめる | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-053](ichy-mode.md#adr-053-pr-では、最初のサブエージェントが着手の前に全フェーズの-ask-をプッシュし、リモートの同じ内容で確かめる) | `pr` では、最初のサブエージェントが着手の前に全フェーズの ASK をプッシュし、リモートの同じ内容で確かめる | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-054](ichy-mode.md#adr-054-refs-は対応内容のコミットの件名の末尾にだけ付け、番号は-ask-の前提に残す) | refs は対応内容のコミットの件名の末尾にだけ付け、番号は ASK の前提に残す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-055](ichy-mode.md#adr-055-issue-の実在は依頼を受けた時点で確かめ、確かめられないときは「未確認」として続ける) | Issue の実在は依頼を受けた時点で確かめ、確かめられないときは「未確認」として続ける | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-056](ichy-mode.md#adr-056-消した対象の位置を範囲外のものが占めるときだけ、一時-index-で完了コミットを作る) | 消した対象の位置を範囲外のものが占めるときだけ、一時 index で完了コミットを作る | accepted | ichy-mode.md |
@@ -185,12 +185,12 @@
 | セッション進行と retro / cleanup | [ADR-066](ichy-mode.md#adr-066-written-yes-は-finish-reviewsh-だけが書く) | `written: yes` は `finish-review.sh` だけが書く | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
-| モデル表示 | [ADR-003](model-display.md#adr-003-子を起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | 子を起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
+| モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
 | モデル表示 | [ADR-004](model-display.md#adr-004-委譲の一言は「席を外せる一言」と別の規則にし、席を外せる一言は変えない) | 委譲の一言は「席を外せる一言」と別の規則にし、席を外せる一言は変えない | accepted | model-display.md |
 | モデル表示 | [ADR-005](model-display.md#adr-005-委譲の一言の値は、その起動に実際に渡す値。書式は報告のモデル行と同じ) | 委譲の一言の値は、その起動に実際に渡す値。書式は報告のモデル行と同じ | accepted | model-display.md |
 | モデル表示 | [ADR-006](model-display.md#adr-006-値の取り方はホスト正本にだけ書き、pi-は既存の-dispatchsh---dry-run-を使う) | 値の取り方はホスト正本にだけ書き、pi は既存の dispatch.sh --dry-run を使う | accepted | model-display.md |
 | 起動時の origin 同期 | [ADR-001](origin-sync.md#adr-001-起動時に-fetch-し、originhead-の既定ブランチへ作業ツリーを合わせる) | 起動時に fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる | accepted | origin-sync.md |
-| 起動時の origin 同期 | [ADR-002](origin-sync.md#adr-002-取得に失敗したら止め、子を起動しない) | 取得に失敗したら止め、子を起動しない | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-002](origin-sync.md#adr-002-取得に失敗したら止め、サブエージェントを起動しない) | 取得に失敗したら止め、サブエージェントを起動しない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-003](origin-sync.md#adr-003-合わせられないときは止め、作業ツリーを動かさない) | 合わせられないときは止め、作業ツリーを動かさない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-004](origin-sync.md#adr-004-未追跡の-pistack-だけは-dirty-判定から外す) | 未追跡の .pistack/ だけは dirty 判定から外す | superseded | origin-sync.md |
 | 起動時の origin 同期 | [ADR-005](origin-sync.md#adr-005-先端が-head-の祖先であるときは-dirty-でも止めない) | 先端が HEAD の祖先であるときは dirty でも止めない | accepted | origin-sync.md |
@@ -234,8 +234,8 @@
 | レビューレポートの探索と旧形式 | [ADR-009](review-reports.md#adr-009-テスト観点の「必ず1件以上出す」をやめ、シナリオ基準に揃える) | テスト観点の「必ず1件以上出す」をやめ、シナリオ基準に揃える | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-010](review-reports.md#adr-010-読み取り側スクリプトの判定は変えず、旧レポートの-low--info-を後方互換で読む) | 読み取り側スクリプトの判定は変えず、旧レポートの low / info を後方互換で読む | accepted | review-reports.md |
 | セッションの排他（claim） | [ADR-001](session-claim.md#adr-001-並列対策の範囲は「再開先の選択・採番の衝突防止・排他」のすべてとする) | 並列対策の範囲は「再開先の選択・採番の衝突防止・排他」のすべてとする | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-002](session-claim.md#adr-002-生存判定は-pid-を近道に、heartbeat-ttl-30分を基本にし、子の実行中は失効しても自動で奪わない) | 生存判定は pid を近道に、heartbeat TTL 30分を基本にし、子の実行中は失効しても自動で奪わない | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-003](session-claim.md#adr-003-未完了がすべて他端末に握られているときは-busy-で止まり、子を起動しない) | 未完了がすべて他端末に握られているときは busy で止まり、子を起動しない | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-002](session-claim.md#adr-002-生存判定は-pid-を近道に、heartbeat-ttl-30分を基本にし、サブエージェントの実行中は失効しても自動で奪わない) | 生存判定は pid を近道に、heartbeat TTL 30分を基本にし、サブエージェントの実行中は失効しても自動で奪わない | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-003](session-claim.md#adr-003-未完了がすべて他端末に握られているときは-busy-で止まり、サブエージェントを起動しない) | 未完了がすべて他端末に握られているときは busy で止まり、サブエージェントを起動しない | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-004](session-claim.md#adr-004-名指しの明示指定でも-held-なら止め、奪うには---steal-か-ichy_session_steal1-を要求する) | 名指しの明示指定でも held なら止め、奪うには `--steal` か `ICHY_SESSION_STEAL=1` を要求する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-005](session-claim.md#adr-005-所有者の表示は-pick-resume-sessionsh-だけで出し、list-open-sessionssh-の3列契約は変えない) | 所有者の表示は `pick-resume-session.sh` だけで出し、`list-open-sessions.sh` の3列契約は変えない | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-007](session-claim.md#adr-007-cleanup-は親の-claim-を他人のまま扱い、pdm-が-cleanup-を渡す直前に-release-する) | cleanup は親の claim を他人のまま扱い、PdM が cleanup を渡す直前に release する | accepted | session-claim.md |
@@ -254,7 +254,7 @@
 | ichy-setup のホスト別設定 | [ADR-005](setup.md#adr-005-汎用ロール-staff-を新設し、cleanup-を-staff-に移す) | 汎用ロール staff を新設し、cleanup を staff に移す | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-006](setup.md#adr-006-staff-の入居条件は判断の所在であり、作業の軽重ではない) | staff の入居条件は判断の所在であり、作業の軽重ではない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-007](setup.md#adr-007-ロールを足すときはモデル値も同時に決め、実投入は-pdm-に任せる) | ロールを足すときはモデル値も同時に決め、実投入は PdM に任せる | superseded | setup.md |
-| ichy-setup のホスト別設定 | [ADR-008](setup.md#adr-008-難易度選択のプールを持てるのは子の4ロールで、pdm-は外す) | 難易度選択のプールを持てるのは子の4ロールで、pdm は外す | superseded | setup.md |
+| ichy-setup のホスト別設定 | [ADR-008](setup.md#adr-008-難易度選択のプールを持てるのはサブエージェントの4ロールで、pdm-は外す) | 難易度選択のプールを持てるのはサブエージェントの4ロールで、pdm は外す | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-009](setup.md#adr-009-claude-code-のプールは難易度選択にだけ使い、arena-は起動しないまま) | Claude Code のプールは難易度選択にだけ使い、arena は起動しないまま | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-010](setup.md#adr-010-claude-code-のプールは-claude_pool-として-cursor_pool-と対称に作る) | Claude Code のプールは claude_pool として cursor_pool と対称に作る | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-011](setup.md#adr-011-プールがあるロールの単一値フィールドは、プールの先頭を返す) | プールがあるロールの単一値フィールドは、プールの先頭を返す | superseded | setup.md |
@@ -277,10 +277,10 @@
 | スキルの追加 | [ADR-007](skill-add.md#adr-007-利用者向け-readme-のセットアップ節に開発者向けの手順を置かない) | 利用者向け README のセットアップ節に開発者向けの手順を置かない | accepted | skill-add.md |
 | スキルの追加 | [ADR-008](skill-add.md#adr-008-直接の入口は-ichy-mode、ichy-setup、ichy-autonomous-の3つにし、入口だけをリンクする) | 直接の入口は ichy-mode、ichy-setup、ichy-autonomous の3つにし、入口だけをリンクする | superseded | skill-add.md |
 | スキルの追加 | [ADR-009](skill-add.md#adr-009-配布する入口スキルを-ichy-mode-と-ichy-setup-の2つにし、ichy-autonomous-は-ichy-durable-が---skill-で読み込む内部スキルにする) | 配布する入口スキルを ichy-mode と ichy-setup の2つにし、ichy-autonomous は ichy-durable が --skill で読み込む内部スキルにする | accepted | skill-add.md |
-| pistack タイトル拡張 | [ADR-003](title.md#adr-003-子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する) | 子のタイトル値は状態ファイル経由にし、子の実行中だけ表示する | accepted | title.md |
+| pistack タイトル拡張 | [ADR-003](title.md#adr-003-サブエージェントのタイトル値は状態ファイル経由にし、サブエージェントの実行中だけ表示する) | サブエージェントのタイトル値は状態ファイル経由にし、サブエージェントの実行中だけ表示する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |
-| pistack タイトル拡張 | [ADR-009](title.md#adr-009-タイトルのモデルは、子の-overlay-と同じ-providermodel-effort-で書く) | タイトルのモデルは、子の overlay と同じ provider/model effort で書く | accepted | title.md |
+| pistack タイトル拡張 | [ADR-009](title.md#adr-009-タイトルのモデルは、サブエージェントの-overlay-と同じ-providermodel-effort-で書く) | タイトルのモデルは、サブエージェントの overlay と同じ provider/model effort で書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-010](title.md#adr-010-モデルは実行が落ち着いた後も直近の値を残す) | モデルは実行が落ち着いた後も直近の値を残す | accepted | title.md |
 | pistack タイトル拡張 | [ADR-011](title.md#adr-011-model-と思考レベルの変更は、その場でタイトルへ反映する) | /model と思考レベルの変更は、その場でタイトルへ反映する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-012](title.md#adr-012-親タイトルでは、モデルが欠けたら-inherit-を出さずスキル名だけにする) | 親タイトルでは、モデルが欠けたら inherit を出さずスキル名だけにする | accepted | title.md |
@@ -303,13 +303,13 @@
 | pistack タイトル拡張 | [ADR-032](title.md#adr-032-シェルだけが裏に残る質問は-、ほかの裏のタスクが残る-stop-は-●-にする) | シェルだけが裏に残る質問は `?`、ほかの裏のタスクが残る Stop は `●` にする | accepted | title.md |
 | pistack タイトル拡張 | [ADR-033](title.md#adr-033-cursor-の許可確認と質問ダイアログは検知しない) | Cursor の許可確認と質問ダイアログは検知しない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-034](title.md#adr-034-質問の判定は-hook-と-pi-拡張に1つずつ置き、共通のケースで一致を保つ) | 質問の判定は hook と pi 拡張に1つずつ置き、共通のケースで一致を保つ | accepted | title.md |
-| pistack タイトル拡張 | [ADR-035](title.md#adr-035-自律走行中の実行の記号を-▶-にし、●-は子を起動していない実行中に絞る) | 自律走行中の実行の記号を `▶` にし、`●` は子を起動していない実行中に絞る | superseded | title.md |
+| pistack タイトル拡張 | [ADR-035](title.md#adr-035-自律走行中の実行の記号を-▶-にし、●-はサブエージェントを起動していない実行中に絞る) | 自律走行中の実行の記号を `▶` にし、`●` はサブエージェントを起動していない実行中に絞る | superseded | title.md |
 | pistack タイトル拡張 | [ADR-036](title.md#adr-036-claude-code-の自動の再開は、userpromptsubmit-の本文の先頭で見分けて自律走行を続ける) | Claude Code の自動の再開は、UserPromptSubmit の本文の先頭で見分けて自律走行を続ける | accepted | title.md |
-| pistack タイトル拡張 | [ADR-037](title.md#adr-037-pi-の自律走行は、既存の-tick-が子の状態ファイルを見つけたときに始める) | pi の自律走行は、既存の tick が子の状態ファイルを見つけたときに始める | superseded | title.md |
-| pistack タイトル拡張 | [ADR-038](title.md#adr-038-自律走行-▶-は、最初の子の起動か、pdm-が自分でやるステップの開始の合図から始める) | 自律走行 `▶` は、最初の子の起動か、PdM が自分でやるステップの開始の合図から始める | superseded | title.md |
-| pistack タイトル拡張 | [ADR-039](title.md#adr-039-pi-の自律走行は、tick-が子の状態ファイルを見つけたときか、合図のコマンドの実行で始める) | pi の自律走行は、tick が子の状態ファイルを見つけたときか、合図のコマンドの実行で始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-037](title.md#adr-037-pi-の自律走行は、既存の-tick-がサブエージェントの状態ファイルを見つけたときに始める) | pi の自律走行は、既存の tick がサブエージェントの状態ファイルを見つけたときに始める | superseded | title.md |
+| pistack タイトル拡張 | [ADR-038](title.md#adr-038-自律走行-▶-は、最初のサブエージェントの起動か、pdm-が自分でやるステップの開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、PdM が自分でやるステップの開始の合図から始める | superseded | title.md |
+| pistack タイトル拡張 | [ADR-039](title.md#adr-039-pi-の自律走行は、tick-がサブエージェントの状態ファイルを見つけたときか、合図のコマンドの実行で始める) | pi の自律走行は、tick がサブエージェントの状態ファイルを見つけたときか、合図のコマンドの実行で始める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-040](title.md#adr-040-開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める) | 開始の合図は、コマンド全体がこのリポジトリの実スクリプトの実行であるときだけ認める | accepted | title.md |
-| pistack タイトル拡張 | [ADR-041](title.md#adr-041-自律走行-▶-は、最初の子の起動か、pdm-が自分でやるステップか-adr-のまとめの開始の合図から始める) | 自律走行 `▶` は、最初の子の起動か、PdM が自分でやるステップか ADR のまとめの開始の合図から始める | accepted | title.md |
+| pistack タイトル拡張 | [ADR-041](title.md#adr-041-自律走行-▶-は、最初のサブエージェントの起動か、pdm-が自分でやるステップか-adr-のまとめの開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、PdM が自分でやるステップか ADR のまとめの開始の合図から始める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-042](title.md#adr-042-claude-code-自身のタイトル書き込みは、linksh-が-settingsjson-の-env-で止める) | Claude Code 自身のタイトル書き込みは、link.sh が settings.json の env で止める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-043](title.md#adr-043-devtty-を開けない-hook-は、端末を持つ最初の祖先の、自分が所有する端末だけに書く) | /dev/tty を開けない hook は、端末を持つ最初の祖先の、自分が所有する端末だけに書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-044](title.md#adr-044-claude-code-の-api-エラーで終わったターンは、stopfailure-の-hook-で--にする) | Claude Code の API エラーで終わったターンは、StopFailure の hook で `?` にする | accepted | title.md |

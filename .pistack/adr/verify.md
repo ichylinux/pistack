@@ -31,7 +31,7 @@ slug: "verify"
 - id: ADR-003
 - status: accepted
 - source: ichy-retrospective D-011 fetch-originゲートの緩和 D-005
-- 背景: 実装だけが先に進み、SKILL が旧挙動を説明し続ける期間が複数回あった。子は SKILL を読んで動くので、誤った報告や誤った上書き説明につながる。
+- 背景: 実装だけが先に進み、SKILL が旧挙動を説明し続ける期間が複数回あった。サブエージェントは SKILL を読んで動くので、誤った報告や誤った上書き説明につながる。
 - 決定: 判定語（同一セッションの条件、`--force` の範囲、`skip` の2種、復旧手順の `session_id` の値など）を SKILL と usage に書き、`grep -qF` の doc テストで固定する。新しい文の存在と旧文の不在を両方固定する。SKILL が引用する stderr 文言がスクリプトに実在することも突き合わせる。SKILL.md の契約文は実装と1対1にする。
 - 理由: 文字列契約なら、doc だけが先に変わる drift を `./scripts/verify.sh` で検出できる。
 - 影響: 文言を変えるたびに doc テストも直す必要がある。契約はセッションファイルではなく SKILL / usage にだけ置く。

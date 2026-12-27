@@ -124,7 +124,7 @@ rxr() { local n="$1"; shift; report "2026-12-03-rx-$n-REVIEW.md" "$@"; }
 rxr 001 "R-001 high fixed"
 rxr 002 "R-001 high regression"
 bash "$FR" refix --report "$(rx 002)" --model p/strong
-# 子が落ちて回帰が残ったまま再開しても、使用済みと分かる
+# サブエージェントが落ちて回帰が残ったまま再開しても、使用済みと分かる
 out="$(next_of --request resume --start "$(rx 002)" --latest "$(rx 002)")"
 [[ "$out" == next=stop-regression ]] || fail "a re-fix that crashed is used ($out)"
 # 再 fix が regression を fixed にする

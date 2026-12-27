@@ -40,7 +40,7 @@ need '逐次' 'the sequential default'
 need '/skill-' 'the claude invocation'
 need 'dispatch.sh' 'the pi child spawn'
 need 'Agent' 'the claude child tool'
-need '子のツール集合' 'the child tool set row'
+need 'サブエージェントのツール集合' 'the child tool set row'
 need '--tools' 'the pi child tool policy'
 need '`ichy-mode`、`ichy-setup` の2つだけ' 'the limited skill distribution'
 need '内部スキル8つ' 'the internal skills that are not distributed'
@@ -90,7 +90,7 @@ grep -qF '`cleanup` は `staff`' <<<"$model_res" ||
 if ! grep -F '| `subagent_type` |' "$DOC" | grep -F 'ichy-retrospective' >/dev/null; then
   fail "the subagent_type row must name ichy-retrospective"
 fi
-child_spawn="$(awk '/^## 子の起動方法/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
+child_spawn="$(awk '/^## サブエージェントの起動方法/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
 [[ -n "$child_spawn" ]] || fail "shared/hosts.md is missing the child-spawn section"
 grep -qF 'ichy-retrospective' <<<"$child_spawn" ||
   fail "the child-spawn section must name ichy-retrospective"
@@ -100,7 +100,7 @@ check_summary_table() { # <doc>
 awk '
 function trim(s) { sub(/^[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
 BEGIN {
-  nreq = split("呼び出し記法|子の起動方法|subagent_type|run_in_background|Task 単位の|ネスト禁止の担保|子がユーザに質問できるか|子のツール集合|既定の実行", req, "|")
+  nreq = split("呼び出し記法|サブエージェントの起動方法|subagent_type|run_in_background|Task 単位の|ネスト禁止の担保|サブエージェントがユーザに質問できるか|サブエージェントのツール集合|既定の実行", req, "|")
   for (i = 1; i <= nreq; i++) need[req[i]] = 1
 }
 /^## 一覧/ { in_table = 1; next }
@@ -164,7 +164,7 @@ doc_order="$(signal_order "$DOC" '## ホスト判定' '## ')"
 impl_order="$(signal_order "$MODELS" 'detect_host() {' '}')"
 [[ "$doc_order" == "$impl_order" ]] || fail "host detection order differs from detect_host: doc=[$(printf '%s' "$doc_order" | tr '\n' ' ')] impl=[$(printf '%s' "$impl_order" | tr '\n' ' ')]"
 
-# 判定の正本はコマンド: HOSTS.md の判定節と ichy-mode の子の起動が ichy-models.sh host を要求する。
+# 判定の正本はコマンド: HOSTS.md の判定節と ichy-mode のサブエージェントの起動が ichy-models.sh host を要求する。
 host_section="$(awk 'index($0, "## ホスト判定") == 1 { f = 1; next } f && /^## / { exit } f' "$DOC")"
 [[ "$host_section" == *'bash <ichy-setup-dir>/scripts/ichy-models.sh host'* ]] ||
   fail "shared/hosts.md must make ichy-models.sh host the host detection"
@@ -246,8 +246,8 @@ for name in "${internal_skills[@]}"; do
   [[ -r "$ROOT/skills/$name/HOSTS.md" ]] || fail "missing repository HOSTS.md for $name"
 done
 
-# 子の起動はリポジトリ内の絶対パスを渡し、ユーザースキルディレクトリに依存しない
-grep -qF 'その絶対パスを子に渡す' "$ROOT/skills/ichy-mode/SKILL.md" ||
+# サブエージェントの起動はリポジトリ内の絶対パスを渡し、ユーザースキルディレクトリに依存しない
+grep -qF 'その絶対パスをサブエージェントに渡す' "$ROOT/skills/ichy-mode/SKILL.md" ||
   fail "ichy-mode SKILL.md must pass the worker SKILL.md absolute path to children"
 grep -qF 'Read <absolute SKILL.md path> before anything else.' <<<"$child_spawn" ||
   fail "shared/hosts.md must keep the absolute SKILL.md path instruction for children"
@@ -272,7 +272,7 @@ fi
 # PdM の起動先の段落が3ホストを分岐していること（pi を環境不足にしない）。
 # 検査器自体が旧文面（Task の有無だけで Cursor に寄せる1段落）を拒否できることも確かめる。
 spawn_section() { # <file>
-  awk '/PdM が子の起動先を決めるとき/ { f = 1 } f && /^## / { exit } f { print }' "$1"
+  awk '/PdM がサブエージェントの起動先を決めるとき/ { f = 1 } f && /^## / { exit } f { print }' "$1"
 }
 check_spawn_section() { # <file>
   local s
@@ -301,7 +301,7 @@ check_spawn_section() { # <file>
 }
 
 # 旧文面（Task の有無だけで Cursor に寄せる1段落）は FAIL する
-printf 'PdM が子の起動先を決めるときは、Task があり、subagent_type に4つ揃っているなら Cursor の Task で起動する。揃っていなければ子の作業を代行せず、環境不足として返す。\n' >"$tmp/old-spawn.md"
+printf 'PdM がサブエージェントの起動先を決めるときは、Task があり、subagent_type に4つ揃っているなら Cursor の Task で起動する。揃っていなければサブエージェントの作業を代行せず、環境不足として返す。\n' >"$tmp/old-spawn.md"
 if check_spawn_section "$tmp/old-spawn.md" 2>/dev/null; then
   fail "checker accepted the old single-branch spawn section"
 fi

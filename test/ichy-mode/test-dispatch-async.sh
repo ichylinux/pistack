@@ -25,7 +25,7 @@ unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING ICHY_MODE_TITLE_STAT
 unset PI_MODEL PI_PROVIDER PI_REASONING_LEVEL PI_SESSION_ID ICHY_MODE_RUN_ID ICHY_MODE_SUBAGENT
 
 # スタブ pi: 引数を記録し、STUB_GATE のファイルができるまで待ってから STUB_EXIT で終わる。
-# 秒数で待たないので、テストが先に進む前に子が終わることがない。
+# 秒数で待たないので、テストが先に進む前にサブエージェントが終わることがない。
 # 同時起動の確認のため、起動中に state ファイルの一覧を記録する。
 cat >"$tmpd/pi" <<'STUB'
 #!/usr/bin/env bash
@@ -47,15 +47,15 @@ export STUB_STATES="$tmpd/states.log"
 : >"$STUB_LOG"
 : >"$STUB_STATES"
 
-# AC-001: 即時に戻り、stdout は1行、status は子の終了コード
+# AC-001: 即時に戻り、stdout は1行、status はサブエージェントの終了コード
 out="$(STUB_GATE="$tmpd/gate1" STUB_EXIT=7 bash "$DISPATCH" execute --async --out-dir "$tmpd/run1" --task "hello" 2>"$tmpd/outer.err")" \
   || fail "--async should exit 0 (stderr: $(cat "$tmpd/outer.err"))"
-# 子は gate が開くまで終われない。ここで status が無ければ、子の終了を待たずに戻っている。
+# サブエージェントは gate が開くまで終われない。ここで status が無ければ、サブエージェントの終了を待たずに戻っている。
 [[ ! -e "$tmpd/run1/status" ]] || fail "--async should return before the child ends"
 [[ "$out" == "dispatch-async: $tmpd/run1" ]] || fail "unexpected stdout: $out"
 [[ "$(printf '%s\n' "$out" | wc -l | tr -d ' ')" -eq 1 ]] || fail "stdout should be one line"
 
-# AC-003: dispatch-await.sh は status が揃うまで待つ（待ち始めたあとで子を終わらせる）
+# AC-003: dispatch-await.sh は status が揃うまで待つ（待ち始めたあとでサブエージェントを終わらせる）
 (sleep 0.5; : >"$tmpd/gate1") &
 set +e
 ICHY_AWAIT_INTERVAL=0.2 ICHY_AWAIT_TIMEOUT=30 bash "$AWAIT" "$tmpd/run1" >"$tmpd/await1.out"
@@ -73,7 +73,7 @@ STUB_GATE="$tmpd/gate2" STUB_EXIT=0 bash "$DISPATCH" execute --async --out-dir "
   --label "implementer_pool #1" --task "a" >/dev/null 2>&1
 STUB_GATE="$tmpd/gate2" STUB_EXIT=3 bash "$DISPATCH" execute --async --out-dir "$tmpd/p2" \
   --label "implementer_pool #2" --task "b" >/dev/null 2>&1
-# 2件の state がどちらも見えてから子を終わらせる
+# 2件の state がどちらも見えてからサブエージェントを終わらせる
 i=0
 until grep -q -- '-p1$' "$STUB_STATES" && grep -q -- '-p2$' "$STUB_STATES"; do
   [[ "$i" -lt 200 ]] || break

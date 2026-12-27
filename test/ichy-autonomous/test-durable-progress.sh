@@ -432,7 +432,7 @@ help_out="$("$DURABLE" --help)"
 [[ "$help_out" == *"--no-progress"* ]] || fail "--help lacks --no-progress"
 grep -qE '^#.*--no-progress' "$DURABLE" || fail "the header lacks --no-progress"
 
-# --- 15. 状態ファイル（PdM の baseline と子の title state）から工程とモデルを出す ---
+# --- 15. 状態ファイル（PdM の baseline とサブエージェントの title state）から工程とモデルを出す ---
 STAGE_PI="$tmpd/stage-pi.sh"
 cat >"$STAGE_PI" <<'EOF'
 #!/usr/bin/env bash
