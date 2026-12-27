@@ -20,8 +20,11 @@ fi
 # quota-fallback のテストは python3 を、テストリソースのロックのテストは sqlite を要求する。
 # どちらも nodejs には含まれない。
 # test-hook-title-ancestor.sh は README が案内する `setsid -f` を使う。busybox の setsid には -f が無いので、
-# util-linux 版（util-linux-misc）を入れる。
-exec docker run --rm -v "$ROOT":/repo -w /repo "$IMAGE" sh -c '
-  apk add --no-cache git nodejs python3 sqlite util-linux-misc >/dev/null &&
+# util-linux 版（util-linux-misc）を入れる。同じテストは /proc が無いときの経路として実物の ps も見る。
+# busybox の ps は tty を 136,0 のように出すので、procps を入れる。
+# session-claim は pid 1 を見ない。--init の pid 1 は docker-init、その子の shell も pid を残さないので、
+# verify は python3 の下で動かす。--init は、親が先に死んだ子を回収し、kill -0 が zombie を生存と見ないようにする。
+exec docker run --rm --init -v "$ROOT":/repo -w /repo "$IMAGE" sh -c '
+  apk add --no-cache git nodejs python3 sqlite util-linux-misc procps >/dev/null &&
   git config --global --add safe.directory /repo &&
-  bash ./scripts/verify.sh'
+  python3 -c "import subprocess, sys; sys.exit(subprocess.call([\"bash\", \"./scripts/verify.sh\"]))"'

@@ -10,6 +10,7 @@ jobs:
   verify:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       # 拡張の回帰テスト（test/tooling/test-pistack-title.sh）は node 22.6+ の
@@ -25,6 +26,7 @@ jobs:
   verify-bash32:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       # bash:3.2 は musl ベースで、ランナーがマウントする node (glibc) を実行できない。
@@ -35,6 +37,7 @@ jobs:
   verify-links:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - run: ./scripts/verify.sh --links-only

@@ -291,7 +291,9 @@ expect_out "$(title "▶ CC - proj · ichy-review inherit")" "omitted type"
 run_hook "$(claude g4 PostToolUse "$(general "" r-none x)")"
 # 裏の起動は agent_id で戻す。記録できていないときは汎用の種別で戻す
 run_hook "$(claude g4 PreToolUse "$(general general-purpose b1 "$review_prompt")")"
-run_hook "$(claude g4 PostToolUse "$(general general-purpose b1 x),\"tool_response\":{\"isAsync\":true,\"agentId\":\"agent-g1\"}")"
+async_g1="$(general general-purpose b1 x)"
+async_g1="$async_g1"',"tool_response":{"isAsync":true,"agentId":"agent-g1"}'
+run_hook "$(claude g4 PostToolUse "$async_g1")"
 reset_out
 run_hook "$(claude g4 SubagentStop '"agent_id":"other","agent_type":"general-purpose"')"
 expect_out "$(title "▶ CC - proj · ichy-review inherit")" "an unrelated general SubagentStop keeps the role"
@@ -396,7 +398,8 @@ reset_out
 run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1","tool_input":{"subagent_type":"ichy-fix"}')"
 expect_out "$(title "▶ CC - proj · ichy-review cursor/gpt-5")" "cursor subagent end"
 reset_out
-run_hook "$(cursor preToolUse "\"tool_name\":\"Task\",\"tool_use_id\":\"k1g\",\"tool_input\":{\"subagent_type\":\"generalPurpose\",\"model\":\"gpt-5-high\",\"prompt\":\"Read $ROOT/skills/ichy-fix/SKILL.md before anything else.\"}")"
+cursor_general_fix='"tool_name":"Task","tool_use_id":"k1g","tool_input":{"subagent_type":"generalPurpose","model":"gpt-5-high","prompt":"Read '"$ROOT"'/skills/ichy-fix/SKILL.md before anything else."}'
+run_hook "$(cursor preToolUse "$cursor_general_fix")"
 expect_out "$(title "▶ CC - proj · ichy-fix gpt-5-high")" "cursor general subagent"
 reset_out
 run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1g","tool_input":{"subagent_type":"generalPurpose"}')"
