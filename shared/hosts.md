@@ -25,9 +25,9 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh host
 PdM がサブエージェントの起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
 
 - `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が `[pi] pool` から選んだ1件）、なければ親の `PI_*`。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
-- `cursor`: Task があり、`subagent_type` に `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` が揃っているとき Task で起動する。モデルは `ICHY_MODE_CURSOR_MODEL` > PdM が `cursor_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
-- `claude`: Task（別名 `Agent`）があり、同じ5つのワーカー定義が揃っているとき `Agent` で起動する。モデルは `ICHY_MODE_CLAUDE_MODEL` > PdM が `claude_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
-- `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、またはワーカー定義が揃わないときは、サブエージェントの作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
+- `cursor`: Task があり、`subagent_type` に組み込みの `generalPurpose` があるとき Task で起動する。役割（`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup`）は、プロンプトの先頭で渡す SKILL.md の絶対パスで決まる。モデルは `ICHY_MODE_CURSOR_MODEL` > PdM が `cursor_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
+- `claude`: Task（別名 `Agent`）があり、`subagent_type` に組み込みの `general-purpose` があるとき `Agent` で起動する。役割の決め方は `cursor` と同じである。モデルは `ICHY_MODE_CLAUDE_MODEL` > PdM が `claude_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
+- `cursor` / `claude` で、対応するツール（Task / `Agent`）が無い、または組み込みの汎用の種別が無いときは、サブエージェントの作業を代行せず環境不足として返す。この規則は `pi` には掛からない。
 
 ### セッション ID
 
@@ -41,13 +41,13 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 | --- | --- | --- | --- |
 | 呼び出し記法 | `/skill:<name> <依頼>` | `/<name> <依頼>` | `/skill-<name> <依頼>` |
 | スキルのリンク先 | `~/.agents/skills/<name>`（`PI_SKILLS_DIR`） | `~/.cursor/skills/<name>`（`CURSOR_SKILLS_DIR`） | `~/.claude/skills/<name>`（`CLAUDE_SKILLS_DIR`） |
-| エージェント定義のリンク先 | 使わない | `~/.cursor/agents/<stem>.md`（`CURSOR_AGENTS_DIR`） | `~/.claude/agents/<stem>.md`（`CLAUDE_AGENTS_DIR`） |
+| サブエージェント定義 | 使わない | 配布しない（旧版のリンクは `link.sh` が `~/.cursor/agents` から外す。`CURSOR_AGENTS_DIR`） | 配布しない（旧版のリンクは `link.sh` が `~/.claude/agents` から外す。`CLAUDE_AGENTS_DIR`） |
 | サブエージェントの起動方法 | `dispatch.sh <role>` でサブエージェントの pi プロセスを起動 | in-process の Task ツール | in-process の `Agent` ツール（`Task` は 2.1.63 以降の別名） |
-| `subagent_type` | 使わない（`dispatch.sh` の role） | `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` | 同左（`agents/*.md` の `name`） |
+| `subagent_type` | 使わない（`dispatch.sh` の role） | 組み込みの `generalPurpose`。役割はプロンプトの先頭の SKILL.md で渡す | 組み込みの `general-purpose`。役割の渡し方は同左 |
 | `run_in_background` | 使わない（`dispatch.sh --async` で並列） | `false`（arena の候補だけ `true`） | `false`（arena の候補だけ `true`。ただし claude は arena を起動しない） |
 | Task 単位の `model` | 使わない（`pi --model`） | 渡せる。省略時は親を継承 | 渡せる。省略時は親を継承 |
-| サブエージェントのツール集合 | `--tools read,bash,edit,write,grep,find,ls` に固定（`dispatch.sh`） | 定義なし。タスク文の指示だけに従う | 全ツール − `Agent`（`disallowedTools: Agent`） |
-| ネスト禁止の担保 | `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否（exit 4） | タスク文で「サブエージェントを起動しない」と渡す | `agents/*.md` の `disallowedTools: Agent` で機械的に禁止 |
+| サブエージェントのツール集合 | `--tools read,bash,edit,write,grep,find,ls` に固定（`dispatch.sh`） | 組み込みの汎用の種別のまま。制限はタスク文の指示だけ | 同左 |
+| ネスト禁止の担保 | `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否（exit 4） | タスク文（「共通の規則」）で「サブエージェントを起動しない」と渡す | 同左（機械的な禁止は無い） |
 | サブエージェントがユーザに質問できるか | できない（`pi -p`） | できない | できない |
 | 既定の実行 | 逐次 | 逐次 | 逐次（arena の候補3件だけ並列） |
 
@@ -65,9 +65,11 @@ origin 取得の初回判定に使うエージェントセッション ID は、
 
 ### Cursor / Claude Code
 
-Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しない。プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とし、続けて「サブエージェントへのタスク文」を置く。最後に「サブエージェントを起動しない」と1行書く。
+Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しない。プロンプトの先頭は `Read <absolute SKILL.md path> before anything else.` とし、続けて「サブエージェントへのタスク文」を置く。最後に、下の「共通の規則」のブロックを置く。
 
-| ステップ | ロール（強さの幅） | `subagent_type` |
+`subagent_type` は、どのステップでも組み込みの汎用の種別である。Cursor は `generalPurpose`、Claude Code は `general-purpose` を明示して渡す。ステップの違いは、プロンプトの先頭で渡す SKILL.md だけで表す。先頭の行は `Read` から `before anything else.` まで形を変えない（タイトルの hook もこの行から役割を読む）。
+
+| ステップ | ロール（強さの幅） | 先頭で渡す `skills/<name>/SKILL.md` |
 | --- | --- | --- |
 | `spec` | `techlead` | `ichy-execute`（タスク文は `今回の範囲: 仕様のみ`） |
 | `execute` | `implementer` | `ichy-execute` |
@@ -78,7 +80,20 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 `run_in_background` は既定 `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。例外は arena の候補（`ichy-mode` の SKILL.md「arena」）だけで、候補ごとの Task / `Agent` を `run_in_background: true` で起動し、全部が戻るまで待つ。候補は採番を使わず、新規の SPEC / REVIEW を作らない。候補はホストの一覧を implementer の幅で絞った最大3件（幅の外で埋めない）で、一覧はホストごとに違う（pi は `[pi]` の `pool`、Cursor は `[cursor]` の `cursor_pool`。「arena」の節の表）。Claude Code には別ベンダーの judge が無いので、arena を起動せず人に返す。pi / Cursor で一覧が2件未満、または親と別ベンダーの judge が無いときも、arena を起動せず人に返す。独立したレビューを並列にするのは引き続き推奨しない。
 
-`subagent_type` が揃っていないときは、サブエージェントの作業をこのプロセスで代行しない。リンク先（この表）にワーカー定義が無いとユーザに伝える。pi の exit 3 と同じ扱い。
+Task / `Agent` が無い、または `subagent_type` に汎用の種別が無いときは、サブエージェントの作業をこのプロセスで代行しない。足りないものをユーザに伝える。pi の exit 3 と同じ扱い。
+
+### 共通の規則
+
+サブエージェント定義を配布しないので、どのサブエージェントにも要る規則は、プロンプトの最後に次のブロックをそのまま書いて渡す。省略も言い換えもしない。arena の prompt でも同じである。pi では `dispatch.sh` がサブエージェントへの指示を付けるので、このブロックは要らない。
+
+```text
+共通の規則:
+- 先頭の行の SKILL.md を、他の作業より先に読む。絶対パスが無い、または読めないときは、作業を始めず、最終メッセージでそのことを返す。ホームのスキルディレクトリは探さない。
+- 親の会話は見えない。足りない事実を作らない。
+- `判断:` の行があるときは質問で止めない。行が無いときだけ、最終メッセージに質問を1つ返す。
+- 返すのは SKILL.md が定める要約だけ。レポートは貼らない。
+- サブエージェントを起動しない。
+```
 
 ## モデル解決の優先順
 
@@ -209,20 +224,18 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 - C0（手順 0）: `arena.sh pick-judge --parent <親 slug> [--judge-from "<reviewer の幅で絞った列>"]`。不発の事前判定だけに使い、ここの `model=` は起動に使わない。exit 3 なら止める。`--judge-from` の列の作り方と、省いて一覧全体から選ぶ条件（`apply=no` のときだけ。`mode=nearest` なら空の `--judge-from ""`）は SKILL.md の手順 0 と同じ。
 - C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug> [--judge-from "<C0 と同じ列>"] [--pick "<implementer の幅で絞った最大3件>"]`。`--judge-from` を付けるか省くかも C0 と同じにする。slug の一覧は全要素が同じ課金種別なので、サブスク優先の入れ替えはしない。
 - エフォート（C3〜C7 の候補・judge・graft すべて）: Task の `model` に渡す slug は、通常の起動と同じく「サブエージェント起動時のエフォート」で接尾辞を替えてから渡す。その起動ごとに判断した段、付かなければ開始時エフォート（`baseline_effort=`）を `effort-slug.sh --slug <slug> --effort <段>` に渡し、stdout の slug を使う。上限 `high`（`…-xhigh` の slug もそのままにせず `high` にする）。報告のモデル行は実際に渡した slug である。
-- C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `ichy-retrospective`、`model`: `cursor_pool` を techlead の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md の絶対パス> before anything else.`。
-- C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `ichy-execute`、`model`: その行の slug の接尾辞を調整した値、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「サブエージェントを起動しない」。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
+- C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `cursor_pool` を techlead の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md の絶対パス> before anything else.`。
+- C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `generalPurpose`、`model`: その行の slug の接尾辞を調整した値、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「共通の規則」のブロック。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
 - C5（手順 4 の判定と 5）: 全候補の Task が戻るまで待つ（全件の完了通知を受けるまで collect しない）。戻ったあと `bash <skill-dir>/scripts/arena.sh verify-main --run <dir>` を実行する。exit 0（`main=unchanged`）のときだけ先へ進む。exit 1（`main=changed` と変わった項目）なら候補が主作業ツリーに書いたので、`collect` と `finish` だけ行って回帰で人に返して止める。PdM は自分で比べない。失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いときである。1件でも失敗の戻りなら、SKILL.md の手順 4 のとおり 6 と 7 を行わず、`collect` と `finish` で止める。全部戻ったら `arena.sh collect --run <dir>`。
-- C6（手順 6）: `arena.sh task judge --run <dir> --arena <ARENA> --title <タイトル>` の出力を、Task（`subagent_type`: `ichy-review`、`model`: `arena.sh show-judge --run <dir>` の `model=`（`prepare` が保存した judge。C0 の値ではない）の接尾辞を調整した値、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-review の SKILL.md の絶対パス> before anything else.`。
-- C7（手順 7）: `arena.sh task graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル> --judgement <なし または ASK の絶対パス>` の出力を、Task（`subagent_type`: `ichy-execute`、`model`: `cursor_pool` を implementer の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`。作業ディレクトリは主作業ツリー。
-- 候補・judge・graft の prompt には「サブエージェントを起動しない」と書く。`run_in_background: true` は候補の Task だけである。
+- C6（手順 6）: `arena.sh task judge --run <dir> --arena <ARENA> --title <タイトル>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `arena.sh show-judge --run <dir>` の `model=`（`prepare` が保存した judge。C0 の値ではない）の接尾辞を調整した値、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-review の SKILL.md の絶対パス> before anything else.`。
+- C7（手順 7）: `arena.sh task graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル> --judgement <なし または ASK の絶対パス>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `cursor_pool` を implementer の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`。作業ディレクトリは主作業ツリー。
+- frame・候補・judge・graft の prompt の最後には「共通の規則」のブロックを書く。`run_in_background: true` は候補の Task だけである。
 
 ## ネスト禁止
 
 - pi: `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否する（exit 4）。環境変数で機械的に止まる。
-- Cursor: サブエージェント起動を止めるキーが無いので、タスク文に「サブエージェントを起動しない」と書く。サブエージェントは Task を呼ばない。
-- Claude Code: `agents/*.md` の `disallowedTools: Agent` で `Agent`（Task）を落とす。サブエージェントは `Agent` を呼べない。
-- 共有の `agents/*.md`: `disallowedTools: Agent` を1行で書く。`tools:` は1行カンマ区切りにしない。Cursor 3.32.10 の frontmatter パーサは各行の最初のコロン右側だけを読み、YAML 配列の `- Read` は捨てる。1行カンマ区切りの `tools:` は Cursor が実際に読んでツールを落としうる。`disallowedTools` は Cursor では未知キーとして捨てられる。
-- 経緯: 当初の判断は「Claude の agent 定義に `tools:` を書く（共有ファイル）」だったが、上の Cursor のパーサ都合で `disallowedTools: Agent` を採用した。判断の記録は履歴として書き換えない。根拠は `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`。
+- Cursor / Claude Code: タスク文の「共通の規則」に「サブエージェントを起動しない」と書く。サブエージェントは Task / `Agent` を呼ばない。機械的な禁止は無い。
+- 経緯: 以前はワーカーごとのサブエージェント定義を配布し、Claude Code のネスト禁止を `disallowedTools: Agent` で機械的に担保していた。当初の判断は「Claude の agent 定義に `tools:` を書く（共有ファイル）」だったが、1行カンマ区切りの `tools:` を実際に読む Cursor のパーサ都合で `disallowedTools: Agent` を採用した。その根拠は `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`。その後、Cursor の `/` の候補が `~/.cursor/agents` と `~/.claude/agents` の定義を全件載せ、定義の側では隠せないため、両ホストで配布をやめた。Claude Code の担保がタスク文だけになることは、ユーザが了承している。
 
 ## サブエージェントの質問
 
@@ -236,12 +249,12 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 | --- | --- | --- | --- |
 | bin | `~/.local/bin/<name>`（`PISTACK_BIN_DIR`） | — | — |
 | skills | `~/.agents/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.cursor/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） | `~/.claude/skills/<name>`（`ichy-mode` / `ichy-setup` のみ） |
-| agents | — | `~/.cursor/agents/<stem>.md` | `~/.claude/agents/<stem>.md` |
 | extensions | `~/.pi/agent/extensions/<file>` | — | — |
 | hooks | — | `~/.cursor/hooks/pistack-title.mjs`（`~/.cursor/hooks.json` に登録） | `~/.claude/hooks/pistack-title.mjs`（`~/.claude/settings.json` の `hooks` に登録） |
 
 - 旧版の `link.sh` が作った古い内部スキルのリンクは、通常のリンク実行と `--unlink` が3つのユーザースキルディレクトリから掃除する。対象は、内部スキル名の位置にある symlink で、リンク先をリンクの置かれたディレクトリ基準で絶対パスにし `.` / `..` を字句的に畳んだときにリポジトリの `skills/<name>` と一致するものだけである（リンク先の実在は問わない）。
 - 内部スキル名の位置に、symlink でない実体や別の場所を指す symlink があるときは削除・上書きしない。通常実行は `skip:` を stderr に出して exit 1、`--unlink` はそれを残して exit 0 にする。`--dry-run` は衝突があれば `skip:` を出して exit 1 になり、何も変更しない。
+- サブエージェント定義は、どのホストにも配布しない。旧版の `link.sh` が `~/.cursor/agents` と `~/.claude/agents` に作った5つのリンク（`ichy-cleanup.md` / `ichy-execute.md` / `ichy-fix.md` / `ichy-retrospective.md` / `ichy-review.md`）は、通常のリンク実行と `--unlink` が外す。判定は上の内部スキルのリンクと同じで、比べる先はリポジトリの `agents/<name>.md`（今は無い）である。この5つの名前の位置に、symlink でない実体や別の場所を指す symlink があるときも削除・上書きしないが、そこには何も置かないので衝突とは扱わない。通常実行と `--dry-run` は `skip:` を stderr に出すだけで終了コードは変えず、`--unlink` は残す。ほかの定義には触らない。
 - `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（10スキルすべて）。配布リンクされる `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
 - サブエージェントは3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む（「サブエージェントの起動方法」の絶対パス指定）。
 
@@ -273,7 +286,7 @@ PdM の最終報告の「モデル」行は、サブエージェントが自分�
 
 `dispatch.sh` と、`dispatch.sh` が書く状態ファイルは使わない。報告の値は Task / `Agent` に渡した model slug である。省略したときは `inherit`。effort は付けない。渡す slug は、その起動でエフォート接尾辞を替えたあとである。一覧の slug そのものではない。
 
-ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で `subagent_type` と `model`（省略は `inherit`）からサブエージェントのタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致するサブエージェントを消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
+ターミナルタイトルは `hooks/pistack-title.mjs` が出す。`Agent`（`Task`）の起動前の hook で、プロンプトの先頭の `Read <SKILL.md の絶対パス> before anything else.` が指すスキルと `model`（省略は `inherit`）からサブエージェントのタイトルを出し、同期の呼び出しは終了後の PostToolUse で、バックグラウンド起動（Claude Code は `tool_response` が `isAsync` / `async_launched`）は `SubagentStop` で `agent_id` が一致するサブエージェントを消して親に戻す。値は報告と同じく、渡した slug である。`SubagentStop` も `scripts/link.sh` が登録する。
 
 セッションの slug が決まると、親とサブエージェントのどちらの表示でも、`CC - <dir>` の代わりにセッションの slug を出す。書く側は pi と同じ `session-claim.sh` で、ファイルは `.pistack/tmp/titles/claude-<id>` か `.pistack/tmp/titles/cursor-<id>` である。hook は入力の `session_id`（Cursor は `conversation_id`）のファイルだけを、入力の作業ディレクトリ、次に `CLAUDE_PROJECT_DIR` から上へ探す。読む条件は pi と同じである。取り込み済みのものより古いファイルは使わない。`agent_id` がある hook は読まない。読んだ slug は hook の状態ファイルに残すので、見つからないときも前の slug を出す。`SessionEnd` で自分のファイルを消す。
 

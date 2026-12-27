@@ -10,14 +10,16 @@
 #   skills (pi):          ${PI_SKILLS_DIR:-$HOME/.agents/skills}
 #   extensions (pi):      ${PI_EXTENSIONS_DIR:-$HOME/.pi/agent/extensions}
 #   skills (cursor):      ${CURSOR_SKILLS_DIR:-$HOME/.cursor/skills}
-#   agents (cursor):      ${CURSOR_AGENTS_DIR:-$HOME/.cursor/agents}
 #   skills (claude):      ${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}
-#   agents (claude):      ${CLAUDE_AGENTS_DIR:-$HOME/.claude/agents}
 #   hooks (claude):       ${CLAUDE_HOOKS_DIR:-$HOME/.claude/hooks}, registered in ${CLAUDE_SETTINGS_FILE:-$HOME/.claude/settings.json}
 #   hooks (cursor):       ${CURSOR_HOOKS_DIR:-$HOME/.cursor/hooks}, registered in ${CURSOR_HOOKS_FILE:-$HOME/.cursor/hooks.json}
+#
+# No subagent definitions are linked. Old links made by earlier versions are removed from:
+#   agents (cursor):      ${CURSOR_AGENTS_DIR:-$HOME/.cursor/agents}
+#   agents (claude):      ${CLAUDE_AGENTS_DIR:-$HOME/.claude/agents}
 set -euo pipefail
 
-# リポジトリの実パス。旧内部スキル symlink のリンク先と字句的に比較する。
+# リポジトリの実パス。旧版が作った symlink のリンク先と字句的に比較する。
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 bin_dir="${PISTACK_BIN_DIR:-$HOME/.local/bin}"
 skills_dir="${PI_SKILLS_DIR:-$HOME/.agents/skills}"
@@ -89,9 +91,7 @@ if [[ "$mode" == "link" ]]; then
   [[ -d "$skills_dir" ]] || mkdir -p "$skills_dir"
   [[ -d "$extensions_dir" ]] || mkdir -p "$extensions_dir"
   [[ -d "$cursor_skills_dir" ]] || mkdir -p "$cursor_skills_dir"
-  [[ -d "$cursor_agents_dir" ]] || mkdir -p "$cursor_agents_dir"
   [[ -d "$claude_skills_dir" ]] || mkdir -p "$claude_skills_dir"
-  [[ -d "$claude_agents_dir" ]] || mkdir -p "$claude_agents_dir"
   [[ -d "$claude_hooks_dir" ]] || mkdir -p "$claude_hooks_dir"
   [[ -d "$cursor_hooks_dir" ]] || mkdir -p "$cursor_hooks_dir"
 fi
@@ -120,9 +120,9 @@ normalize_path() { # <absolute-or-relative-path>
   printf '%s' "${result:-/}"
 }
 
-# 旧版の link.sh が作った内部スキルの symlink だけを外す。
-cleanup_internal_skill() { # <link-path> <skill-name>
-  local link="$1" name="$2" expected="$repo_root/skills/$2"
+# 旧版の link.sh が作った symlink だけを外す。リンク先の実在は問わない。
+cleanup_old_link() { # <link-path> <old-target>
+  local link="$1" expected="$2"
   local target resolved link_dir
 
   if [[ -L "$link" ]]; then
@@ -168,9 +168,17 @@ for skill_md in "$repo_root"/skills/*/SKILL.md; do
   [[ -e "$skill_md" ]] || continue
   skill_name="$(basename "$(dirname "$skill_md")")"
   is_distributed_skill "$skill_name" && continue
-  cleanup_internal_skill "$skills_dir/$skill_name" "$skill_name" || status=1
-  cleanup_internal_skill "$cursor_skills_dir/$skill_name" "$skill_name" || status=1
-  cleanup_internal_skill "$claude_skills_dir/$skill_name" "$skill_name" || status=1
+  cleanup_old_link "$skills_dir/$skill_name" "$repo_root/skills/$skill_name" || status=1
+  cleanup_old_link "$cursor_skills_dir/$skill_name" "$repo_root/skills/$skill_name" || status=1
+  cleanup_old_link "$claude_skills_dir/$skill_name" "$repo_root/skills/$skill_name" || status=1
+done
+
+# サブエージェント定義は配布しない（Cursor の / 候補に全件載り、定義の側では隠せない）。
+# 旧版がリンクした定義はリポジトリに残っていないので、名前はここに固定で持つ。
+# この位置には何も置かないので、実体や別の場所を指すリンクが残っても失敗にしない。
+for agent_name in ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review; do
+  cleanup_old_link "$cursor_agents_dir/$agent_name.md" "$repo_root/agents/$agent_name.md" || true
+  cleanup_old_link "$claude_agents_dir/$agent_name.md" "$repo_root/agents/$agent_name.md" || true
 done
 
 # 配布リンクは is_distributed_skill のスキルだけ。
@@ -184,7 +192,7 @@ for skill_md in "$repo_root"/skills/*/SKILL.md; do
   link_one "$skill_dir" "$claude_skills_dir/$skill_name" || status=1
 done
 
-# bin/* と extensions/*.ts|*.js、agents/*.md をリンクする
+# bin/* と extensions/*.ts|*.js をリンクする
 shopt -s nullglob
 for cmd in "$repo_root"/bin/*; do
   [[ -f "$cmd" || -L "$cmd" ]] || continue
@@ -192,10 +200,6 @@ for cmd in "$repo_root"/bin/*; do
 done
 for ext in "$repo_root"/extensions/*.ts "$repo_root"/extensions/*.js; do
   link_one "$ext" "$extensions_dir/$(basename "$ext")" || status=1
-done
-for agent in "$repo_root"/agents/*.md; do
-  link_one "$agent" "$cursor_agents_dir/$(basename "$agent")" || status=1
-  link_one "$agent" "$claude_agents_dir/$(basename "$agent")" || status=1
 done
 shopt -u nullglob
 

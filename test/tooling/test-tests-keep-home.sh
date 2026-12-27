@@ -58,6 +58,6 @@ while IFS= read -r script; do
   checked=$((checked + 1))
 done < <(find "$ROOT/test" -mindepth 2 -maxdepth 2 -type f -name 'test-*.sh' | sort)
 
-[[ "$checked" -ge 3 ]] || fail "expected at least 3 tests that call link.sh, found $checked"
+[[ "$checked" -ge 2 ]] || fail "expected at least 2 tests that call link.sh, found $checked"
 
 echo "test-tests-keep-home: OK ($checked tests)"

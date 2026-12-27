@@ -4,12 +4,6 @@
 
 ```
 pistack/
-├── agents/
-│   ├── ichy-execute.md
-│   ├── ichy-review.md
-│   ├── ichy-fix.md
-│   ├── ichy-retrospective.md
-│   └── ichy-cleanup.md
 ├── bin/
 │   └── ichy-durable            # 夜間実行のランナー（対話の queue 作成と pi の無人ループ）
 ├── docs/
@@ -26,7 +20,7 @@ pistack/
 ├── shared/
 │   └── hosts.md                # ホスト差分の正本（pi / Cursor / Claude Code）
 ├── scripts/
-│   ├── link.sh                 # skills を3ホストへ、agents と hooks を Cursor と Claude Code へ、extensions と bin をリンク
+│   ├── link.sh                 # skills を3ホストへ、hooks を Cursor と Claude Code へ、extensions と bin をリンク
 │   ├── hook-config.mjs         # タイトルの hook を Claude Code / Cursor の hooks 設定に登録・解除する
 │   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
 ├── extensions/

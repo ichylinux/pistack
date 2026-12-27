@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SKILL.md / agents/*.md にホスト差分が戻っていないこと（drift）と、HOSTS.md を参照していることのテスト。
+# SKILL.md にホスト差分が戻っていないこと（drift）と、HOSTS.md を参照していることのテスト。
 # 検査器は fixture に対しても実行し、違反を検出できること（テスト自体が動くこと）を確かめる。
 set -euo pipefail
 
@@ -122,17 +122,6 @@ for skill_md in "$ROOT"/skills/*/SKILL.md; do
   count=$((count + 1))
 done
 [[ "$count" -eq 10 ]] || fail "expected 10 SKILL.md files, found $count"
-
-# ワーカー定義も同じ検査にかける（ホスト固有の道具名を共有ファイルへ戻さない）
-agent_count=0
-for agent in "$ROOT"/agents/*.md; do
-  [[ -e "$agent" ]] || fail "no worker agents found"
-  rel="${agent#"$ROOT"/}"
-  check_file "$agent" || fail "$rel reintroduced host-specific tokens (move them to HOSTS.md)"
-  grep -q 'HOSTS\.md' "$agent" || fail "$rel must reference HOSTS.md"
-  agent_count=$((agent_count + 1))
-done
-[[ "$agent_count" -gt 0 ]] || fail "no worker agents found"
 
 # AC-007: 判定順は HOSTS.md にあり、ichy-mode がその節を参照する
 grep -q '## ホスト判定' "$ROOT/shared/hosts.md" || fail "shared/hosts.md lacks the host detection section"

@@ -27,13 +27,13 @@ need 'subagent_type' 'the Task subagent type'
 need 'run_in_background' 'the background flag'
 need '`model`' 'the per-task model'
 need 'CLAUDECODE' 'the claude host env'
-need 'disallowedTools: Agent' 'the nesting guard'
 need 'ICHY_MODE_CURSOR_MODEL' 'the cursor model env'
 need 'ICHY_MODE_CLAUDE_MODEL' 'the claude model env'
 need 'cursor_pool' 'the cursor model list field'
 need 'claude_pool' 'the claude model list field'
 need '~/.claude/skills' 'the claude skills directory'
-need '~/.claude/agents' 'the claude agents directory'
+need '~/.claude/agents' 'the old claude agent links'
+need '~/.cursor/agents' 'the old cursor agent links'
 need '~/.agents/skills' 'the pi skills directory'
 need '~/.cursor/skills' 'the cursor skills directory'
 need '逐次' 'the sequential default'
@@ -87,13 +87,29 @@ model_res="$(awk '/^## モデル解決の優先順/ { f = 1; next } f && /^## / 
 grep -qF '`cleanup` は `staff`' <<<"$model_res" ||
   fail "model resolution must map cleanup to staff"
 # grep -q は一致した時点で終了する。pipefail だと書き手の SIGPIPE が失敗になる。
-if ! grep -F '| `subagent_type` |' "$DOC" | grep -F 'ichy-retrospective' >/dev/null; then
-  fail "the subagent_type row must name ichy-retrospective"
+type_row="$(grep -F '| `subagent_type` | 使わない' "$DOC" || true)"
+[[ "$type_row" == *'`generalPurpose`'*'`general-purpose`'* ]] ||
+  fail "the subagent_type row must name the built-in general types of Cursor and Claude Code"
+# 配布していた定義の名前を、起動の種別として渡さない
+if grep -nE 'subagent_type`?: ?`?ichy-' "$DOC"; then
+  fail "shared/hosts.md must not launch a distributed subagent definition"
 fi
 child_spawn="$(awk '/^## サブエージェントの起動方法/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
 [[ -n "$child_spawn" ]] || fail "shared/hosts.md is missing the child-spawn section"
 grep -qF 'ichy-retrospective' <<<"$child_spawn" ||
   fail "the child-spawn section must name ichy-retrospective"
+# 定義が持っていた共通の規則は、プロンプトの最後に置くブロックで渡す
+common_rules="$(awk '/^### 共通の規則/ { f = 1; next } f && /^```text$/ { b = 1; next } b && /^```$/ { exit } b { print }' "$DOC")"
+for needle in 'SKILL.md を、他の作業より先に読む' '作業を始めず' 'ホームのスキルディレクトリは探さない' '足りない事実を作らない' \
+  '質問で止めない' 'SKILL.md が定める要約だけ' 'サブエージェントを起動しない'; do
+  grep -qF -- "$needle" <<<"$common_rules" || fail "the common rules block is missing: $needle"
+done
+grep -qF '「共通の規則」のとおりにブロックをそのまま置く' "$ROOT/skills/ichy-mode/SKILL.md" ||
+  fail "ichy-mode SKILL.md must append the common rules block to the child prompt"
+for step in C3 C4 C6 C7; do
+  grep -F -- "- ${step}（" "$DOC" | grep -F '`subagent_type`: `generalPurpose`' >/dev/null ||
+    fail "the Cursor arena ${step} must use generalPurpose"
+done
 
 # 一覧表: pi / Cursor / Claude Code の3列がヘッダにあり、必須項目の行がすべて埋まっている。
 check_summary_table() { # <doc>

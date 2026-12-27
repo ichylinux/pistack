@@ -84,23 +84,14 @@ for dir in "$PI_SKILLS_DIR" "$CURSOR_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
     [[ ! -e "$dir/$skill" && ! -L "$dir/$skill" ]] || fail "internal skill should not be linked: $dir/$skill"
   done
 done
-for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
-  agent_link="$CURSOR_AGENTS_DIR/$stem.md"
-  agent_src="$ROOT/agents/$stem.md"
-  [[ -L "$agent_link" ]] || fail "$agent_link is not a symlink"
-  [[ "$(readlink "$agent_link")" == "$agent_src" ]] || fail "unexpected agent target: $(readlink "$agent_link")"
-done
+# サブエージェント定義は配布せず、ディレクトリも作らない
+[[ ! -e "$CURSOR_AGENTS_DIR" ]] || fail "link.sh created $CURSOR_AGENTS_DIR"
+[[ ! -e "$CLAUDE_AGENTS_DIR" ]] || fail "link.sh created $CLAUDE_AGENTS_DIR"
 
-# claude: skills と agents を ~/.claude の代わりのディレクトリへリンクする
+# claude: skills を ~/.claude の代わりのディレクトリへリンクする
 for skill in "${distributed_skills[@]}"; do
   [[ -L "$CLAUDE_SKILLS_DIR/$skill" ]] || fail "claude skill link missing: $skill"
   [[ "$(readlink "$CLAUDE_SKILLS_DIR/$skill")" == "$ROOT/skills/$skill" ]] || fail "unexpected claude skill target: $(readlink "$CLAUDE_SKILLS_DIR/$skill")"
-done
-for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
-  agent_link="$CLAUDE_AGENTS_DIR/$stem.md"
-  agent_src="$ROOT/agents/$stem.md"
-  [[ -L "$agent_link" ]] || fail "$agent_link is not a symlink"
-  [[ "$(readlink "$agent_link")" == "$agent_src" ]] || fail "unexpected claude agent target: $(readlink "$agent_link")"
 done
 
 # hook: 両ホストの hooks ディレクトリへリンクし、設定ファイルに登録する
@@ -203,12 +194,6 @@ for skill in "${distributed_skills[@]}"; do
   [[ -e "$CURSOR_SKILLS_DIR/$skill" || -L "$CURSOR_SKILLS_DIR/$skill" ]] && fail "unlink left $CURSOR_SKILLS_DIR/$skill"
   [[ -e "$CLAUDE_SKILLS_DIR/$skill" || -L "$CLAUDE_SKILLS_DIR/$skill" ]] && fail "unlink left $CLAUDE_SKILLS_DIR/$skill"
 done
-for stem in ichy-execute ichy-review ichy-fix ichy-retrospective ichy-cleanup; do
-  agent_link="$CURSOR_AGENTS_DIR/$stem.md"
-  [[ -e "$agent_link" || -L "$agent_link" ]] && fail "unlink left $agent_link"
-  agent_link="$CLAUDE_AGENTS_DIR/$stem.md"
-  [[ -e "$agent_link" || -L "$agent_link" ]] && fail "unlink left $agent_link"
-done
 for skill in "${distributed_skills[@]}"; do
   [[ -e "$CLAUDE_SKILLS_DIR/$skill" || -L "$CLAUDE_SKILLS_DIR/$skill" ]] && fail "unlink left claude skill $skill"
 done
@@ -229,24 +214,6 @@ if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
 fi
 grep -qF "skip: $ext_link" <<<"$out" || fail "missing skip message: $out"
 rm -f "$ext_link"
-
-agent_real="$CURSOR_AGENTS_DIR/ichy-execute.md"
-rm -f "$agent_real"
-printf 'not a symlink\n' >"$agent_real"
-if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
-  fail "link.sh should exit 1 when $agent_real exists and is not a symlink"
-fi
-grep -qF "skip: $agent_real" <<<"$out" || fail "missing agent skip message: $out"
-rm -f "$agent_real"
-
-claude_agent_real="$CLAUDE_AGENTS_DIR/ichy-review.md"
-rm -f "$claude_agent_real"
-printf 'not a symlink\n' >"$claude_agent_real"
-if out="$("$ROOT/scripts/link.sh" 2>&1)"; then
-  fail "link.sh should exit 1 when $claude_agent_real exists and is not a symlink"
-fi
-grep -qF "skip: $claude_agent_real" <<<"$out" || fail "missing claude agent skip message: $out"
-rm -f "$claude_agent_real"
 
 # 設定ファイルが無いまま --unlink しても、設定ファイルを作らない
 nocfg_claude="$tmp/nocfg/claude-settings.json"
@@ -488,6 +455,87 @@ for host in pi cursor claude; do
   [[ ! -e "$base/claude-settings.json" ]] || fail "other-target dry-run $host: created claude settings"
   [[ ! -e "$base/cursor-hooks" ]] || fail "other-target dry-run $host: created cursor-hooks dir"
   [[ ! -e "$base/cursor-hooks.json" ]] || fail "other-target dry-run $host: created cursor hooks file"
+done
+
+# 旧版が作ったサブエージェント定義の symlink は、通常実行と --unlink が両ホストから外す。
+# リポジトリに agents/ は無いので、リンク先は存在しない。
+agent_stems=(ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
+seed_agents() { # <base>
+  local base="$1" dir stem
+  mkdir -p "$base/home" "$base/other-target"
+  printf 'other\n' >"$base/other-target/gsd.md"
+  for dir in cursor-agents claude-agents; do
+    mkdir -p "$base/$dir"
+    for stem in "${agent_stems[@]}"; do
+      ln -s "$ROOT/agents/$stem.md" "$base/$dir/$stem.md"
+    done
+    # ほかの定義: 別の場所へのリンク、実体、このリポジトリを指すが配布していなかった名前
+    ln -s "$base/other-target/gsd.md" "$base/$dir/gsd-planner.md"
+    printf 'mine\n' >"$base/$dir/mine.md"
+    ln -s "$ROOT/agents/custom.md" "$base/$dir/custom.md"
+  done
+}
+assert_other_agents() { # <base> <label>
+  local dir
+  for dir in cursor-agents claude-agents; do
+    [[ "$(readlink "$1/$dir/gsd-planner.md")" == "$1/other-target/gsd.md" ]] || fail "$2: gsd-planner.md changed in $dir"
+    [[ "$(cat "$1/$dir/mine.md")" == "mine" ]] || fail "$2: mine.md changed in $dir"
+    [[ -L "$1/$dir/custom.md" ]] || fail "$2: custom.md was removed in $dir"
+  done
+}
+base="$tmp/agents-dry"
+seed_agents "$base"
+out="$(run_link_base "--dry-run" "$base")" || fail "agents dry-run: should exit 0"
+for dir in cursor-agents claude-agents; do
+  for stem in "${agent_stems[@]}"; do
+    grep -qF "would unlink $base/$dir/$stem.md" <<<"$out" || fail "agents dry-run: missing would unlink for $dir/$stem.md: $out"
+    [[ -L "$base/$dir/$stem.md" ]] || fail "agents dry-run: removed $dir/$stem.md"
+  done
+done
+assert_other_agents "$base" "agents dry-run"
+for mode in "" --unlink; do
+  base="$tmp/agents-run${mode}"
+  seed_agents "$base"
+  run_link_base "$mode" "$base" >/dev/null || fail "agents ${mode:-link}: should exit 0"
+  for dir in cursor-agents claude-agents; do
+    for stem in "${agent_stems[@]}"; do
+      [[ ! -e "$base/$dir/$stem.md" && ! -L "$base/$dir/$stem.md" ]] || fail "agents ${mode:-link}: left $dir/$stem.md"
+    done
+  done
+  assert_other_agents "$base" "agents ${mode:-link}"
+  run_link_base "$mode" "$base" >/dev/null || fail "agents ${mode:-link}: second run should exit 0"
+done
+
+# 相対リンクと、. / .. を含むリンクも、字句的に畳んで比べる
+base="$rel_parent/relative-agents"
+mkdir -p "$base/home" "$base/cursor-agents" "$base/claude-agents"
+target="$(relative_target "$base/cursor-agents" x)"
+ln -s "${target%/skills/x}/agents/ichy-fix.md" "$base/cursor-agents/ichy-fix.md"
+ln -s "$ROOT/skills/.././agents/ichy-fix.md" "$base/claude-agents/ichy-fix.md"
+run_link_base "" "$base" >/dev/null || fail "relative agents: link.sh should exit 0"
+for dir in cursor-agents claude-agents; do
+  [[ ! -L "$base/$dir/ichy-fix.md" ]] || fail "relative agents: old link was not removed in $dir"
+done
+
+# 同じ名前の位置の実体と別の場所を指す symlink には触らない。通常実行と --dry-run は skip を出して exit 0、--unlink も exit 0
+for dir in cursor-agents claude-agents; do
+  base="$tmp/agents-conflict-$dir"
+  mkdir -p "$base/home" "$base/$dir" "$base/agents"
+  printf 'real\n' >"$base/$dir/ichy-review.md"
+  ln -s "$base/agents/ichy-execute.md" "$base/$dir/ichy-execute.md"
+  for mode in --dry-run "" --unlink; do
+    status=0
+    run_link_base "$mode" "$base" >/dev/null 2>"$base/err" || status=$?
+    [[ "$status" -eq 0 ]] || fail "agents conflict $dir ${mode:-link}: should exit 0: $(cat "$base/err")"
+    if [[ "$mode" != "--unlink" ]]; then
+      for stem in ichy-review ichy-execute; do
+        grep -qF "skip: $base/$dir/$stem.md" "$base/err" || fail "agents conflict $dir ${mode:-link}: missing skip for $stem: $(cat "$base/err")"
+      done
+    fi
+    [[ "$(cat "$base/$dir/ichy-review.md")" == "real" ]] || fail "agents conflict $dir ${mode:-link}: the real file changed"
+    [[ "$(readlink "$base/$dir/ichy-execute.md")" == "$base/agents/ichy-execute.md" ]] ||
+      fail "agents conflict $dir ${mode:-link}: the other symlink changed"
+  done
 done
 
 # docs/setup.md に拡張とコマンドの置き場所とターゲットが書かれている

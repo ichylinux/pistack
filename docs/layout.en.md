@@ -4,12 +4,6 @@ Repository directory layout and the placement of `.pistack/`. This is internal d
 
 ```
 pistack/
-├── agents/
-│   ├── ichy-execute.md
-│   ├── ichy-review.md
-│   ├── ichy-fix.md
-│   ├── ichy-retrospective.md
-│   └── ichy-cleanup.md
 ├── bin/
 │   └── ichy-durable            # unattended runner (interactive queue intake + unattended Pi loop)
 ├── docs/
@@ -26,7 +20,7 @@ pistack/
 ├── shared/
 │   └── hosts.md                # source of truth for host differences (Pi / Cursor / Claude Code)
 ├── scripts/
-│   ├── link.sh                 # links skills to all three hosts, agents and hooks to Cursor and Claude Code, extensions and bin
+│   ├── link.sh                 # links skills to all three hosts, hooks to Cursor and Claude Code, extensions and bin
 │   ├── hook-config.mjs         # registers / unregisters the title hook in Claude Code / Cursor hook settings
 │   └── verify.sh               # machine checks: README lists, ignore rules, links, test/*/test-*.sh
 ├── extensions/

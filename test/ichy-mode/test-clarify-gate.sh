@@ -50,10 +50,7 @@ lacks skills/ichy-fix/SKILL.md 'セッショントークを通った'
 
 has skills/ichy-ask/SKILL.md 'セッショントークは PdM がインラインで実行する'
 
-has agents/ichy-execute.md '判断があるときは質問で止めない'
-has agents/ichy-review.md '判断があるときは質問で止めない'
-has agents/ichy-fix.md '判断があるときは質問で止めない'
-lacks agents/ichy-cleanup.md '判断があるときは質問で止めない'
+has shared/hosts.md '`判断:` の行があるときは質問で止めない。行が無いときだけ、最終メッセージに質問を1つ返す。'
 
 lacks skills/ichy-mode/SKILL.md '対象が曖昧なら1問だけ確認する'
 lacks skills/ichy-mode/SKILL.md '判断待ち（`question`）は要約してユーザに返す。PdM が勝手に決めない。'

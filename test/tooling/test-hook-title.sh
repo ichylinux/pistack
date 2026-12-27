@@ -248,6 +248,61 @@ reset_out
 run_hook "$(claude s4 Stop '')"
 expect_out "$(title "✓ CC - proj · ichy-mode anthropic/claude-opus-4-5")" "Stop clears overlays"
 
+# 組み込みの汎用の種別では、プロンプトの先頭の SKILL.md から役割を決める
+general() { # <type field or ""> <tool_use_id> <prompt> [extra tool_input fields]
+  printf '"tool_name":"Agent","tool_use_id":"%s","tool_input":{%s"prompt":"%s"%s}' "$2" "${1:+\"subagent_type\":\"$1\",}" "$3" "${4:+,$4}"
+}
+OPUS_PARENT="CC - proj · ichy-mode anthropic/claude-opus-4-5"
+review_prompt="Read $ROOT/skills/ichy-review/SKILL.md before anything else.\n\n目的: x"
+run_hook "$(claude g4 SessionStart '"source":"startup","model":"claude-opus-4-5"')"
+run_hook "$(claude g4 UserPromptSubmit '"prompt":"/skill-ichy-mode 実装して"')"
+# pistack と無関係な汎用サブエージェントは役割とせず、自律走行にもしない
+other_repo="$tmp/other/skills/ichy-review"
+mkdir -p "$other_repo"
+printf 'x\n' >"$other_repo/SKILL.md"
+n=0
+for prompt in \
+  "Find the callers of foo" \
+  "Summarize the repo. Read $ROOT/skills/ichy-review/SKILL.md before anything else." \
+  "Read $ROOT/skills/ichy-review/SKILL.md and explain it" \
+  "Read $ROOT/README.md before anything else." \
+  "Read $ROOT/skills/no-such/SKILL.md before anything else." \
+  "Read $other_repo/SKILL.md before anything else."; do
+  n=$((n + 1))
+  reset_out
+  run_hook "$(claude g4 PreToolUse "$(general general-purpose "o$n" "$prompt")")"
+  expect_out "$(title "● $OPUS_PARENT")" "unrelated general subagent: $prompt"
+done
+reset_out
+run_hook "$(claude g4 PreToolUse "$(general Explore ox "$review_prompt")")"
+expect_out "$(title "● $OPUS_PARENT")" "another agent type is not a pistack role"
+# 5つの役割。種別の省略も汎用である
+for role in execute review fix retrospective cleanup; do
+  reset_out
+  run_hook "$(claude g4 PreToolUse "$(general general-purpose "r-$role" "Read $ROOT/skills/ichy-$role/SKILL.md before anything else.\n\n目的: x" '"model":"sonnet"')")"
+  expect_out "$(title "▶ CC - proj · ichy-$role sonnet")" "general subagent role: $role"
+  reset_out
+  run_hook "$(claude g4 PostToolUse "$(general general-purpose "r-$role" x)")"
+  expect_out "$(title "▶ $OPUS_PARENT")" "general subagent end: $role"
+done
+reset_out
+run_hook "$(claude g4 PreToolUse "$(general "" r-none "$review_prompt")")"
+expect_out "$(title "▶ CC - proj · ichy-review inherit")" "omitted type"
+run_hook "$(claude g4 PostToolUse "$(general "" r-none x)")"
+# 裏の起動は agent_id で戻す。記録できていないときは汎用の種別で戻す
+run_hook "$(claude g4 PreToolUse "$(general general-purpose b1 "$review_prompt")")"
+run_hook "$(claude g4 PostToolUse "$(general general-purpose b1 x),\"tool_response\":{\"isAsync\":true,\"agentId\":\"agent-g1\"}")"
+reset_out
+run_hook "$(claude g4 SubagentStop '"agent_id":"other","agent_type":"general-purpose"')"
+expect_out "$(title "▶ CC - proj · ichy-review inherit")" "an unrelated general SubagentStop keeps the role"
+reset_out
+run_hook "$(claude g4 SubagentStop '"agent_id":"agent-g1","agent_type":"general-purpose"')"
+expect_out "$(title "▶ $OPUS_PARENT")" "general SubagentStop returns to parent"
+run_hook "$(claude g4 PreToolUse "$(general general-purpose b2 "$review_prompt" '"run_in_background":true')")"
+reset_out
+run_hook "$(claude g4 SubagentStop '"agent_id":"unknown","agent_type":"general-purpose"')"
+expect_out "$(title "▶ $OPUS_PARENT")" "general SubagentStop without agentId"
+
 # AC-005: SessionEnd で pop。clear では push も pop もしない
 reset_out
 run_hook "$(claude s4 SessionEnd '"reason":"prompt_input_exit"')"
@@ -340,6 +395,12 @@ expect_out "$(title "▶ CC - proj · ichy-fix gpt-5-high")" "cursor subagent"
 reset_out
 run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1","tool_input":{"subagent_type":"ichy-fix"}')"
 expect_out "$(title "▶ CC - proj · ichy-review cursor/gpt-5")" "cursor subagent end"
+reset_out
+run_hook "$(cursor preToolUse "\"tool_name\":\"Task\",\"tool_use_id\":\"k1g\",\"tool_input\":{\"subagent_type\":\"generalPurpose\",\"model\":\"gpt-5-high\",\"prompt\":\"Read $ROOT/skills/ichy-fix/SKILL.md before anything else.\"}")"
+expect_out "$(title "▶ CC - proj · ichy-fix gpt-5-high")" "cursor general subagent"
+reset_out
+run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1g","tool_input":{"subagent_type":"generalPurpose"}')"
+expect_out "$(title "▶ CC - proj · ichy-review cursor/gpt-5")" "cursor general subagent end"
 reset_out
 run_hook "$(cursor stop '"status":"completed"')"
 expect_out "$(title "✓ CC - proj · ichy-review cursor/gpt-5")" "cursor stop"

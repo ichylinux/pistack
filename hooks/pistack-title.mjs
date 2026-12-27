@@ -360,6 +360,7 @@ function readState(file) {
         .map((o) => {
           const overlay = { key: o.key, skill: o.skill, model: o.model };
           if (typeof o.agentId === "string" && o.agentId) overlay.agentId = o.agentId;
+          if (typeof o.agentType === "string" && o.agentType) overlay.agentType = o.agentType;
           if (o.background === true) overlay.background = true;
           if (typeof o.expires === "number") overlay.expires = o.expires;
           return overlay;
@@ -992,6 +993,27 @@ function isAgentTool(name) {
   return name === "Agent" || name === "Task";
 }
 
+/** `Agent` / `Task` の種別が、組み込みの汎用か（Claude Code は `general-purpose`、Cursor は `generalPurpose`）。省略も汎用である。 */
+function isGeneralAgentType(type) {
+  return type === undefined || type === "" || type === "general-purpose" || type === "generalPurpose";
+}
+
+/** サブエージェントのプロンプトの先頭。`shared/hosts.md` の「サブエージェントの起動方法」が決める形である。 */
+const CHILD_PROMPT = /^\s*Read[ \t]+[`"']?([^\n`"']+?\/SKILL\.md)[`"']?[ \t]+before anything else\b/;
+
+/**
+ * 起動するサブエージェントの pistack の役割（スキル名）。pistack のサブエージェントでなければ null。
+ * 汎用の種別は pistack 以外でも使うので、プロンプトの先頭がこのリポジトリの SKILL.md を指すときだけ役割とする。
+ * 種別がスキル名の起動は、配布していた定義を読み込んだまま動いているセッションのものである。
+ */
+function childSkill(toolInput, cwd, skillsDir, skills) {
+  const type = toolInput.subagent_type;
+  if (typeof type === "string" && skills.has(type)) return type;
+  if (!isGeneralAgentType(type) || typeof toolInput.prompt !== "string") return null;
+  const match = CHILD_PROMPT.exec(toolInput.prompt);
+  return match ? skillFromReadPath({ file_path: match[1] }, cwd, skillsDir, skills) : null;
+}
+
 /** PostToolUse の tool_response が非同期起動（バックグラウンドのサブエージェント）を示すか。 */
 function isAsyncAgentResponse(value) {
   if (!value || typeof value !== "object") return false;
@@ -1148,11 +1170,13 @@ function update(input, host, event, file, skillsDir, skills) {
       if (tool === "Skill" && !inSubagent && typeof toolInput.skill === "string" && skills.has(toolInput.skill)) {
         state.active = toolInput.skill;
       }
-      if (isAgentTool(tool) && typeof toolInput.subagent_type === "string" && skills.has(toolInput.subagent_type)) {
+      const child = isAgentTool(tool) ? childSkill(toolInput, cwd, skillsDir, skills) : null;
+      if (child) {
         const model = sanitize(toolInput.model) || "inherit";
         const key = toolUseKey(input);
         state.overlays = state.overlays.filter((o) => o.key !== key);
-        const overlay = { key, skill: toolInput.subagent_type, model, expires: now + OVERLAY_MAX_AGE_MS };
+        const overlay = { key, skill: child, model, expires: now + OVERLAY_MAX_AGE_MS };
+        overlay.agentType = sanitize(toolInput.subagent_type) || "general-purpose";
         if (toolInput.run_in_background === true) overlay.background = true;
         state.overlays.push(overlay);
         state.autonomous = true;
@@ -1201,11 +1225,11 @@ function update(input, host, event, file, skillsDir, skills) {
       if (agentId) state.waits = state.waits.filter((w) => w.agent !== agentId);
       const before = state.overlays.length;
       if (agentId) state.overlays = state.overlays.filter((o) => o.agentId !== agentId);
-      // PostToolUse より先に SubagentStop が来た起動待ち（agentId 未記録）は、同じ skill のものだけ落とす
+      // PostToolUse より先に SubagentStop が来た起動待ち（agentId 未記録）は、同じ種別のものを1つだけ落とす
       if (state.overlays.length === before && agentType) {
         for (let i = state.overlays.length - 1; i >= 0; i -= 1) {
           const o = state.overlays[i];
-          if (o.background === true && !o.agentId && o.skill === agentType) {
+          if (o.background === true && !o.agentId && (o.agentType ?? o.skill) === agentType) {
             state.overlays.splice(i, 1);
             break;
           }
