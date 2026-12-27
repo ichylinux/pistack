@@ -290,7 +290,7 @@ mkdir -p "$d/tmp"
 (cd "$d" && "$NF" "topic 2" >/dev/null)
 (cd "$d" && "$NF" "topic 2" >/dev/null)
 # 書き終えていない雛形は残るので、最新を指摘なしで書き終えた状態にする
-bash "$ROOT/skills/ichy-fix/scripts/list-findings.sh" "$d/.pistack/sessions/$(date +%Y-%m-%d)-topic-2-002-REVIEW.md" --sync-frontmatter >/dev/null
+bash "$ROOT/skills/ichy-review/scripts/finish-review.sh" "$d/.pistack/sessions/$(date +%Y-%m-%d)-topic-2-002-REVIEW.md" >/dev/null
 seed_retro "$d"
 out="$(cd "$d" && "$CR" --keep-latest --apply)"
 [[ ! -e "$d/.pistack/sessions/$(date +%Y-%m-%d)-topic-2-001-REVIEW.md" ]] || fail "new-review-file and cleanup should agree on the slug"

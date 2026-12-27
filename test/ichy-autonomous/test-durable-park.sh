@@ -413,7 +413,7 @@ for state in stuck ask-open; do
   if [[ "$state" == stuck ]]; then
     rm .pistack/sessions/*alpha*-ASK.md
     review="$(REVIEW_DIR='' bash "$ROOT/skills/ichy-review/scripts/new-review-file.sh" Alpha)"
-    sed -i.bak 's/^status: open$/status: ok/' "$review" && rm -f "$review.bak"
+    bash "$ROOT/skills/ichy-review/scripts/finish-review.sh" "$review" >/dev/null
   else
     sed -i.bak 's/^status: ready$/status: in-progress/' .pistack/sessions/*alpha*-ASK.md
     rm -f .pistack/sessions/*.bak

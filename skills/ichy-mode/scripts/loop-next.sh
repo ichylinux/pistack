@@ -173,7 +173,7 @@ must_fix="$(printf '%s\n' "$state_line" | tr '\t' '\n' | sed -n 's/^must_fix=//p
 
 case "$state" in
   unclosed) emit stop-unclosed "an HTML comment or code fence is left open in the latest REVIEW" ;;
-  unfinished) emit stop-unfinished "the latest REVIEW is not finished (no findings and template placeholders left)" ;;
+  unfinished) emit stop-unfinished "the latest REVIEW is not finished; continue the review before any fix" ;;
   regression)
     if [[ -n "$used" ]]; then
       emit stop-regression "the latest REVIEW has a regression finding and the re-fix was already used"

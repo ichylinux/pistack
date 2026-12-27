@@ -16,6 +16,8 @@
 # A timeout exits non-zero and creates no file.
 # Legacy names in that directory do not affect the sequence.
 # Run it from the project root; do not cd elsewhere.
+# The front matter starts with "written: no": the report is not finished until
+# finish-review.sh changes it to yes.
 #
 # --supersede-previous (a re-review): the previous report is the newest REVIEW
 # of the same slug whose status is not superseded, by session-classify.sh
@@ -189,8 +191,9 @@ fi
 
 reviewer="$(fold_ws "${REVIEWER:-${PI_AGENT_NAME:-agent}}")"
 
-# target / scope の TBD と要約の案内文は、session-classify.sh の
-# has_review_placeholder が書きかけの印として読む。変えるときは両方を合わせる。
+# written: no は書きかけの印で、finish-review.sh が yes にする。session-classify.sh の
+# is_review_unfinished が読む。target / scope の TBD と要約の案内文は、written 行の無い
+# 古い REVIEW の判定に has_review_placeholder が使う。変えるときは両方を合わせる。
 number_lock_confirm || {
   echo "new-review-file: numbering lock lost" >&2
   exit 1
@@ -206,6 +209,7 @@ target: TBD
 scope: TBD
 severity: { critical: 0, high: 0, medium: 0 }
 status: open
+written: no
 supersedes: $supersedes
 ---
 

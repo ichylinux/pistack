@@ -141,16 +141,39 @@ has_review_placeholder() {
   ' "$1"
 }
 
-# 書き終えていない REVIEW か: status: open で指摘が0件、かつ雛形の記入欄が残っている。
-# 書き終えた指摘なしの REVIEW（ok、または記入欄の残らない open）は当たらない。
-# 同じ slug のより新しい REVIEW があれば、それが置き換えているので、書きかけとは見ない。
+# フロントマターの written の値（小文字）。行が無ければ exit 1。
+# new-review-file.sh が no で作り、finish-review.sh が yes にする。
+review_written_mark() {
+  awk '
+    NR == 1 && /^---\r?$/ { in_fm = 1; next }
+    !in_fm || /^---\r?$/ { exit }
+    /^written:/ {
+      v = $0
+      sub(/\r$/, "", v); sub(/^written:/, "", v); gsub(/["\047 \t]/, "", v)
+      print tolower(v)
+      found = 1
+      exit
+    }
+    END { exit(found ? 0 : 1) }
+  ' "$1"
+}
+
+# 書き終えていない REVIEW か。written 行があれば、それだけで決める: yes 以外は、指摘の有無や
+# status にかかわらず書きかけである。written 行の無い古い REVIEW は、status: open で指摘が0件、
+# かつ雛形の記入欄が残っているときだけ書きかけとする。
+# superseded は置き換え済みなので当たらない。同じ slug のより新しい REVIEW があれば、それが置き換えているので、書きかけとは見ない。
 # サブシェルで動かし、呼び出し側の SESSION_* を変えない。
 is_review_unfinished() (
   f="$1"
-  [[ "$(report_status "$f")" == "open" ]] || exit 1
-  read -r total _open unclosed _blocking <<<"$(findings_summary "$f")"
-  [[ "${unclosed:-0}" == "0" && "${total:-0}" == "0" ]] || exit 1
-  has_review_placeholder "$f" || exit 1
+  st="$(report_status "$f")"
+  if mark="$(review_written_mark "$f")"; then
+    [[ "$mark" != "yes" && "$st" != "superseded" ]] || exit 1
+  else
+    [[ "$st" == "open" ]] || exit 1
+    read -r total _open unclosed _blocking <<<"$(findings_summary "$f")"
+    [[ "${unclosed:-0}" == "0" && "${total:-0}" == "0" ]] || exit 1
+    has_review_placeholder "$f" || exit 1
+  fi
   slug="$(slug_of "$f")" || exit 0
   for other in "$(dirname "$f")"/*-REVIEW.md; do
     parse_session "$other" || continue

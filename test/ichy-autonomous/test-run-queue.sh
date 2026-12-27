@@ -40,7 +40,7 @@ mkdir -p "$w2"
 spec2="$(cd "$w2" && bash "$NEW_SPEC" "Beta Task")"
 sed -i 's/^status: draft$/status: implemented/' "$spec2"
 rev2="$(cd "$w2" && bash "$NEW_REV" "Beta Task")"
-sed -i 's/^status: open$/status: ok/' "$rev2"
+bash "$ROOT/skills/ichy-review/scripts/finish-review.sh" "$rev2" >/dev/null
 st2="$(cd "$w2" && bash "$RQ" state --slug beta-task)"
 assert_eq $'resume\t'"$spec2" "$st2" "state 2: resolved review + implemented spec returns resume on SPEC"
 
@@ -48,7 +48,7 @@ assert_eq $'resume\t'"$spec2" "$st2" "state 2: resolved review + implemented spe
 w3="$tmpd/w3"
 mkdir -p "$w3"
 rev3="$(cd "$w3" && bash "$NEW_REV" "Gamma Task")"
-sed -i 's/^status: open$/status: ok/' "$rev3"
+bash "$ROOT/skills/ichy-review/scripts/finish-review.sh" "$rev3" >/dev/null
 st3="$(cd "$w3" && bash "$RQ" state --slug gamma-task)"
 assert_eq $'stuck\t'"$rev3" "$st3" "state 3: resolved review without spec returns stuck"
 

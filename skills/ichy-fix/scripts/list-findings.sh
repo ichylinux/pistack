@@ -19,6 +19,7 @@
 # open or question; open when nothing is fixed, wontfix, or question; partial
 # otherwise. --sync-frontmatter writes the severity counts and that status into
 # the front matter (a superseded status is kept) and prints the same line. It
+# never changes the written line: only finish-review.sh marks a review finished. It
 # needs a report file with a status line in its front matter, or exits 1.
 # An empty stdout means those severities are the only open rows, or none are open.
 #
