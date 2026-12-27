@@ -6,9 +6,10 @@ reviewer: "agent"
 target: "コミット 09bf411（bin/ichy-durable、test/ichy-autonomous/test-durable-signal.sh）と 002-SPEC"
 scope: "全件。比較の基準は 5b29837。bash 3.2.57 と bash 5.2.21 で実行して確認"
 severity: { critical: 0, high: 1, medium: 0 }
-status: open
+status: fixed
 written: yes
 supersedes: []
+fix_model: "-"
 ---
 
 # REVIEW: ichy-durable の exec {fd} を bash 3.2 で動く書き方に直す
@@ -62,7 +63,7 @@ supersedes: []
   - 複製で下の修正案を当てると、bash 5.2 で signal（1a を含む）、summary、park、progress がすべて成功した。bash 3.2.57 でも signal、park、progress が成功した。
 - 修正案: bash 4 以降の `read` の間だけ、既にある `HOLD_SIGNALS` で信号を記録だけにし、`read` を抜けてから処理する。`read -r -t "$interval" -u 8 _ || true` の直前に `HOLD_SIGNALS=1`、直後に `release_signals` を置く。プロセスは増えず、待ちの間隔も変わらない（NFR-001 を保つ）。理由（`read -t` の期限切れが実行中の trap を打ち切る）を短いコメントで残す。SPEC の実装メモの「原因は特定していない」も直す。
 - 確認方法: bash 5.2 と bash 3.2.57 の両方で `test-durable-signal.sh`、`test-durable-summary.sh`、`test-durable-park.sh`、`test-durable-progress.sh` が成功する。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -98,3 +99,17 @@ supersedes: []
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+### 2026-12-27 / R-001 / fixed
+
+- 照合: 指摘は現在のコードで成立していた。
+- 対応: `wait_current_pi` の `read -t` の間だけ `HOLD_SIGNALS=1` にし、直後の `release_signals` で記録した信号を処理する。理由をコメントに残した。SPEC の実装メモに原因と結果を追記した。
+- 入れ子: `wait_current_pi` の呼び出しは main の1か所だけで、その直前に `release_signals` で保留が解かれている。`stage_poll` と `progress_tick` は保留を使わない。`park_or_stop` と `restore_parked_changes` の保留とは重ならない。
+- 取りこぼし: 同じ形の最小スクリプトに、`read` の期限の前後で INT / TERM を 400 回送り、400 回とも trap の最後まで進んで終了した（bash 5.2.21）。保留を外すと 24 回とも trap が打ち切られた。
+- 保ったこと: `sleep` を使わない、プロセスを増やさない、待ちの間隔（0.1 秒 / 端末 0.5 秒）、子が INT を受けない。bash 3.2 の経路は変えていない。
+- 検証（timeout 付き。すべて exit 0）:
+  - bash 5.2.21: `test-durable-signal.sh`、`test-durable-summary.sh`、`test-durable-park.sh`、`test-durable-progress.sh`。signal と park はさらに 3 回ずつ成功。
+  - bash 5.2.21: `./scripts/verify.sh` で durable、durable-wait、park-worktree、run-queue、skill-doc、docs-pistack、hosts-doc、link。
+  - bash 3.2.57（docker。git と python3 などは手元のものをマウント）: 上の4件と `test-durable-wait.sh`。
+- 未確認: 全件（CI が実行する）、`test-pistack-layout.sh`（手元に sqlite3 が無い）、bash 4.x、端末につないだときの実行。
+- 触ったファイル: `bin/ichy-durable`、002-SPEC

@@ -94,10 +94,11 @@ supersedes: []
   - 失敗（変更前のコードでも同じ失敗）: `test-durable-signal.sh` と `test-durable-summary.sh` は TERM のあと ``wait: `': not a pid`` で exit 1。`test-durable-park.sh` は 250 秒で終わらない。`test-claude-usage.sh` は HTTP 401、`test-pistack-layout.sh` は sqlite3 が無いため。
   - 追加した 1a だけを抜き出して実行すると、bash 5.2 では変更前のコードでも変更後でも失敗する（INT で止まらない）。
 - 未確認: bash 3.2 での全件（115 件中 10 件だけ実行）。CI の `verify-bash32` で確かめる。
-- 残課題（範囲外）: 上の bash 5.2 の失敗。pi の実行中の待ちで INT / TERM の trap（`on_signal`）が動いても `exit` で終わらず、待ちの後の処理へ戻っている。python3 で待つ bash 3.2 では起きないので、`read -t` の途中で trap が動くことが関係すると見られるが、原因は特定していない。別のタスクメモ「test-durable-park.sh がまれに終わらない原因を直す」の手がかりになる。
+- 上の bash 5.2 の失敗のうち signal、summary、park の原因: `read -t` の実行中に `on_signal` が動くと、`read` の期限切れが trap の残りを捨て、待ちの後の処理へ戻る。python3 で待つ bash 3.2 では起きない。`read` の間だけ `HOLD_SIGNALS` で信号を記録だけにし、`read` を抜けてから処理するように直した。直した後は、bash 5.2.21 と 3.2.57 の両方で signal、summary、park、progress が成功した。
 
 ## 10. 変更履歴
 
 | 日付 | 版 | 変更 |
 | --- | --- | --- |
 | 2026-12-27 | 002 | 初版。実装と検証の結果を追記 |
+| 2026-12-27 | 002 | レビューの指摘に対応し、bash 5.2 の失敗の原因と修正を実装メモに追記 |
