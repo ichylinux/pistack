@@ -296,6 +296,14 @@ commit_gitignore 'sessions/'
 make_changes
 expect_save_blocked head-moved
 
+new_repo "gitignore commit is a merge"
+git checkout -qb side
+commit_gitignore
+git checkout -q main
+git merge -q --no-ff side -m merge
+make_changes
+expect_save_blocked head-moved
+
 new_repo "gitignore was changed, not added"
 commit_gitignore 'sessions/'
 baseline

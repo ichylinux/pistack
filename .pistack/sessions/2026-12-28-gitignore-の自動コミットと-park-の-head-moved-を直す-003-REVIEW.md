@@ -6,9 +6,10 @@ reviewer: "agent"
 target: "PR #93 / git diff origin/main...HEAD (6498908)"
 scope: "全件（仕様書 002-SPEC、park-worktree.sh、テスト、README、shared/hosts.md、001-ASK）"
 severity: { critical: 0, high: 0, medium: 2 }
-status: open
+status: fixed
 written: yes
 supersedes: []
+fix_model: "-"
 ---
 
 # REVIEW: gitignore の自動コミットと park の head-moved を直す
@@ -33,7 +34,7 @@ supersedes: []
 - 根拠: 002-SPEC の「やること」は「park の停止条件を書いた文書の更新」。差分は README の日英と shared/hosts.md だけを直している。
 - 修正案: docs/durable.md:10 と docs/durable.en.md:10 の「タスクがコミットした」に、README と同じ除外の括弧書きを足す。
 - 確認方法: `grep -rn 'タスクがコミット\|made a commit' README* docs` の全行に例外があること。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [medium] テストケース不十分: 親が2つのコミット（マージ）を許さない条件が未テスト
 - 観点: tests
@@ -43,7 +44,7 @@ supersedes: []
 - 根拠: スクラッチの複製で `/HEAD^2/d` を適用して `test-park-worktree.sh` を実行すると `test-park-worktree: OK`、exit 0。
 - 修正案: unit のケースを足す。baseline のあとに、枝で `commit_gitignore` し、元のブランチへ `git merge --no-ff` してから `make_changes`、`expect_save_blocked head-moved`。
 - 確認方法: 追加したケースが現行のコードで pass し、`HEAD^2` の行を消すと fail すること。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -72,3 +73,7 @@ supersedes: []
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+- 2026-12-28 / R-001 / docs/durable.md:10 と docs/durable.en.md:10 の「タスクがコミットした」に、起動時の `.pistack/.gitignore` の自動コミットを除く括弧書きを足した。`grep -rn 'タスクがコミット\|made a commit' README* docs` の4行すべてに例外があることを確認した。触ったファイル: docs/durable.md、docs/durable.en.md
+- 2026-12-28 / R-002 / unit ケース「gitignore commit is a merge」を足した。現行のコードで `test-park-worktree` は pass。`park-worktree.sh` の `HEAD^2` の行を一時的に消すと同ケースで fail（save exited 0、期待は 1）することを確認し、元に戻した。触ったファイル: test/ichy-autonomous/test-park-worktree.sh
+- 2026-12-28 / 検証 / `./scripts/verify.sh` に `test-park-worktree.sh` `test-durable-park.sh` `test-skill-doc.sh`（ichy-autonomous）を指定し、3件と軽い検査が pass（全 117 件のうち関連分だけ。README のリンク先の取得は省略）。
