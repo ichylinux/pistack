@@ -297,9 +297,15 @@
 | ichy-setup のホスト別設定 | [ADR-016](setup.md#adr-016-使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する) | 使える要素が1件も残らないプールは、プールが無いものとして単一値から解決する | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-017](setup.md#adr-017-modelsconf-の-pdm_-を移行で削除し、ichy-setup-から-pdm-ロールを外す) | models.conf の pdm_* を移行で削除し、ichy-setup から pdm ロールを外す | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-018](setup.md#adr-018-モデル設定はホストごとの一覧1本だけにし、ロールごとの設定を全廃する) | モデル設定はホストごとの一覧1本だけにし、ロールごとの設定を全廃する | accepted | setup.md |
-| ichy-setup のホスト別設定 | [ADR-019](setup.md#adr-019-modelsconf-に書式バージョン-v1-を入れ、旧形式は互換なしで読まず、移行もしない) | models.conf に書式バージョン v1 を入れ、旧形式は互換なしで読まず、移行もしない | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-019](setup.md#adr-019-modelsconf-に書式バージョン-v1-を入れ、旧形式は互換なしで読まず、移行もしない) | models.conf に書式バージョン v1 を入れ、旧形式は互換なしで読まず、移行もしない | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-020](setup.md#adr-020-設定の読取失敗は未設定と区別して-exit-2-にし、書き込みは1回の-mv-で置き換える) | 設定の読取失敗は未設定と区別して exit 2 にし、書き込みは1回の mv で置き換える | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-021](setup.md#adr-021-モデルの候補は、candidates-が出せたホストでは2段の番号で選び、出せなければ-slug-を書いてもらう) | モデルの候補は、`candidates` が出せたホストでは2段の番号で選び、出せなければ slug を書いてもらう | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-022](setup.md#adr-022-modelsconf-の書式を-git-config-形式の-v2-にする) | models.conf の書式を git config 形式の v2 にする | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-023](setup.md#adr-023-modelsconf-の-v1-は読めるが書けない) | models.conf の v1 は読めるが書けない | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-024](setup.md#adr-024-modelsconf-の-v1-から-v2-への変換は明示の-convert-だけにし、バックアップは作らない) | models.conf の v1 から v2 への変換は明示の `convert` だけにし、バックアップは作らない | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-025](setup.md#adr-025-modelsconf-の解析と編集は-git-に任せ、読み終えた全文を-stdin-で渡す) | models.conf の解析と編集は git に任せ、読み終えた全文を stdin で渡す | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-026](setup.md#adr-026-壊れた-v2-の-modelsconf-は構文エラーの-exit-2-とし、v0-にも未設定にもしない) | 壊れた v2 の models.conf は構文エラーの exit 2 とし、v0 にも未設定にもしない | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-027](setup.md#adr-027-未対応バージョンの-modelsconf-は書かないまま、復旧は確認してから案内の手順で行う) | 未対応バージョンの models.conf は書かないまま、復旧は確認してから案内の手順で行う | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-003](skill-add.md#adr-003-ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない) | ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない | superseded | skill-add.md |
