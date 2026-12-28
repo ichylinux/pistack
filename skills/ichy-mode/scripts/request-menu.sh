@@ -316,8 +316,11 @@ reprompt() {
 }
 
 trimmed="$(printf '%s' "$answer" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-if [[ "$trimmed" =~ ^[0-9]+\.?$ ]]; then
-  n="${trimmed%.}"
+# [[:space:]] が全角空白に一致するかはロケールで変わるので、先に半角へ置き換える。
+wide=$'\xe3\x80\x80'
+numbers="$(printf '%s' "${trimmed//$wide/ }" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+if [[ "$numbers" =~ ^[0-9]+\.?$ ]]; then
+  n="${numbers%.}"
   n=$((10#$n))
   if ((n >= 1 && n <= ${#rows[@]})); then
     IFS="$US" read -r k _label s p <<<"${rows[n - 1]}"
@@ -327,9 +330,6 @@ if [[ "$trimmed" =~ ^[0-9]+\.?$ ]]; then
 fi
 # 複数の番号。ロケールに依らず一致させるため、マルチバイトの区切りは文字クラスに入れない。
 sep='([[:space:]]*(,|，|、|・|と|-|~|〜|～)[[:space:]]*|[[:space:]]+)'
-# [[:space:]] が全角空白に一致するかはロケールで変わるので、先に半角へ置き換える。
-wide=$'\xe3\x80\x80'
-numbers="$(printf '%s' "${trimmed//$wide/ }" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
 if [[ "$numbers" =~ ^[0-9]+\.?(${sep}[0-9]+\.?)+$ ]]; then
   printf 'multiple\n'
   exit 1
