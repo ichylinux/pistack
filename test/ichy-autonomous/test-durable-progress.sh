@@ -722,7 +722,7 @@ for line in open(sys.argv[1], encoding="utf-8"):
     if "\tstage\tslug=alpha attempt=" in line and "anthropic/p[31m1 high" not in line:
         sys.exit("runner.log lacks the sanitized baseline: %r" % line)
 PY
-if locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then
+if grep -qiE '^en_US\.utf-?8$' <<<"$(locale -a 2>/dev/null)"; then
   san_out="$(LC_ALL=en_US.UTF-8 ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; stage_sanitize "$(printf "a\tb\rc\nd\033e\177f")"; printf "%s" "$REPLY"' _ "$DURABLE")"
   [[ "$san_out" == abcdef ]] || fail "case 21: control characters were not stripped under en_US.UTF-8: $(printf '%q' "$san_out")"
 fi
