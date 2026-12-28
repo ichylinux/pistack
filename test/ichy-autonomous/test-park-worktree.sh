@@ -248,6 +248,69 @@ git commit -qam work
 make_changes
 expect_save_blocked head-moved
 
+# --- 起動時の .pistack/.gitignore の自動コミット1つ分は、head-moved にしない ---
+commit_gitignore() { # [内容]
+  printf '%s\n' "${1-tmp/}" >.pistack/.gitignore
+  git add .pistack/.gitignore
+  git commit -qm "chore(pistack): .pistack/.gitignore を追加"
+}
+
+new_repo "gitignore commit"
+commit_gitignore
+make_changes
+save 0
+[[ "$(value stash)" != "" && "$(stash_count)" == 1 ]] || fail "$label: $out"
+
+new_repo "gitignore commit in a subdirectory"
+mkdir -p 'sub dir/.pistack'
+cd 'sub dir'
+baseline
+commit_gitignore
+printf 'x\n' >../file
+save 0
+[[ "$(stash_count)" == 1 ]] || fail "$label: $out"
+
+new_repo "work commit under the gitignore commit"
+printf 'x\n' >file
+git commit -qam work
+commit_gitignore
+make_changes
+expect_save_blocked head-moved
+
+new_repo "work commit over the gitignore commit"
+commit_gitignore
+printf 'x\n' >file
+git commit -qam work
+make_changes
+expect_save_blocked head-moved
+
+new_repo "gitignore commit with another file"
+printf 'x\n' >file
+git add file
+commit_gitignore
+make_changes
+expect_save_blocked head-moved
+
+new_repo "gitignore commit with other content"
+commit_gitignore 'sessions/'
+make_changes
+expect_save_blocked head-moved
+
+new_repo "gitignore commit is a merge"
+git checkout -qb side
+commit_gitignore
+git checkout -q main
+git merge -q --no-ff side -m merge
+make_changes
+expect_save_blocked head-moved
+
+new_repo "gitignore was changed, not added"
+commit_gitignore 'sessions/'
+baseline
+commit_gitignore
+make_changes
+expect_save_blocked head-moved
+
 new_repo "branch-changed"
 git checkout -qb other
 make_changes
@@ -308,6 +371,12 @@ git merge -q --ff-only origin/main
 [[ "$(git rev-parse HEAD)" != "$base_head" ]] || fail "$label: HEAD did not move"
 make_changes
 save 0
+label="gitignore commit after a fast-forward to origin"
+git stash drop -q
+commit_gitignore
+make_changes
+save 0
+git reset -q --hard origin/main
 label="detached at origin"
 git stash drop -q
 git checkout -q --detach origin/main

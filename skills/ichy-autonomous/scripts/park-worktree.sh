@@ -96,9 +96,27 @@ count_lines() { # <text>
   printf '%s\n' "$n"
 }
 
-upstream_contains_head() {
+upstream_contains() { # <commit>
   git rev-parse --verify --quiet refs/remotes/origin/HEAD >/dev/null &&
-    git merge-base --is-ancestor HEAD refs/remotes/origin/HEAD
+    git merge-base --is-ancestor "$1" refs/remotes/origin/HEAD
+}
+
+# The start of ichy-mode commits <cwd>/.pistack/.gitignore when there is none (pistack-layout-lib.sh),
+# inside a task and so after its baseline. True when HEAD is a commit that does only that.
+is_gitignore_commit() {
+  local path="${prefix}.pistack/.gitignore" changed
+  ! git rev-parse --verify --quiet 'HEAD^2' >/dev/null || return 1
+  changed="$(git diff-tree -r -z --name-status --no-renames 'HEAD^' HEAD 2>/dev/null | tr '\0' '\n')" || return 1
+  [[ "$changed" == "A"$'\n'"$path" ]] || return 1
+  [[ "$(git rev-parse "HEAD:$path")" == "$(printf 'tmp/\n' | git hash-object --stdin)" ]]
+}
+
+# HEAD is where the task started, is on the default branch of origin, or is one such commit on either.
+head_is_expected() {
+  [[ "$head" != "$base_head" ]] || return 0
+  ! upstream_contains HEAD || return 0
+  is_gitignore_commit || return 1
+  [[ "$(git rev-parse 'HEAD^')" == "$base_head" ]] || upstream_contains 'HEAD^'
 }
 
 git_in_progress() {
@@ -121,7 +139,7 @@ cmd_save() {
   local default_ref staged entries sha
   require_git
 
-  [[ "$head" == "$base_head" ]] || upstream_contains_head || blocked 1 head-moved
+  head_is_expected || blocked 1 head-moved
   if [[ "$current_ref" != "$base_ref" && "$current_ref" != "-" ]]; then
     default_ref="$(git symbolic-ref -q refs/remotes/origin/HEAD || true)"
     [[ "$default_ref" == refs/remotes/origin/* &&
