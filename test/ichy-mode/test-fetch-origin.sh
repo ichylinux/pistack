@@ -14,8 +14,8 @@ export GIT_AUTHOR_EMAIL=t@example.com
 export GIT_COMMITTER_NAME=t
 export GIT_COMMITTER_EMAIL=t@example.com
 unset ICHY_MODE_SUBAGENT || true
-# 既定の経路は commit-mode none で固定する。pr と resolved の経路は個別に ICHY_COMMIT_MODE を渡す。
-export ICHY_COMMIT_MODE=none
+# 取り込みはクラウド環境（pr）だけなので、既定は pr で固定する。手元（none / resolved）は末尾で個別に渡す。
+export ICHY_COMMIT_MODE=pr
 
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
@@ -140,8 +140,6 @@ stop_needles=(
   '現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。'
   'rebase / merge / cherry-pick の途中は、先端が HEAD の祖先でも先に止める。'
   'checkout blocked'
-  '他 worktree が既定ブランチを checkout しているときの停止は、先端が HEAD の祖先でない移動経路だけで判定する。'
-  '祖先での成功はその停止を見ない。'
   'detached で先端が祖先でないときは止める。'
   'detached HEAD'
   '先端が祖先であるときは `already-aligned` のまま。'
@@ -497,46 +495,7 @@ assert_eq "$(sha "$WORK" main)" "$main_before" "ahead other branch moved main"
 assert_eq "$(cat "$WORK/feat.txt")" "$body" "ahead other branch changed feat.txt"
 git -C "$WORK" cat-file -e "$feature:feat.txt" || fail "feature commit lost feat.txt"
 
-# --- 別ブランチから、origin が新しいときは fast-forward できる ---------------
-
-pair other-ff
-git -C "$WORK" switch -q -c feature
-printf 'feat\n' >"$WORK/feat.txt"
-git -C "$WORK" add feat.txt
-git -C "$WORK" commit -qm feat
-feature="$(sha "$WORK" feature)"
-advance ff-remote 'ff-remote'
-run_at "$WORK"
-assert_eq "$run_status" 0 "checkout ff main"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "ff main stdout"
-assert_eq "$(branch_of "$WORK")" "main" "ff main should land on main"
-assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "ff main missed the tip"
-assert_eq "$(sha "$WORK" main)" "$(sha "$ORIGIN" HEAD)" "ff main did not fast-forward main"
-assert_eq "$(sha "$WORK" feature)" "$feature" "ff main moved feature"
-
-# --- 別ブランチから、ローカル既定は fast-forward できない --------------------
-
-pair other-diverged
-git -C "$WORK" switch -q -c feature
-printf 'feat\n' >"$WORK/feat.txt"
-git -C "$WORK" add feat.txt
-git -C "$WORK" commit -qm feat
-feature="$(sha "$WORK" feature)"
-git -C "$WORK" switch -q main
-printf 'LOCALMAIN\n' >"$WORK/local.txt"
-git -C "$WORK" add local.txt
-git -C "$WORK" commit -qm local-main
-main_sha="$(sha "$WORK" main)"
-advance remote-main 'REMOTEMAIN'
-git -C "$WORK" switch -q feature
-run_at "$WORK"
-assert_eq "$run_status" 0 "detach diverged main"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "diverged main stdout"
-assert_eq "$(branch_of "$WORK")" "DETACHED" "diverged main should detach"
-assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "diverged main missed the tip"
-assert_eq "$(sha "$WORK" main)" "$main_sha" "diverged main moved main"
-assert_eq "$(sha "$WORK" feature)" "$feature" "diverged main moved feature"
-git -C "$WORK" cat-file -e "$main_sha:local.txt" || fail "local main commit was dropped"
+# --- 別ブランチで先端を含むなら動かさない ---------------------------------
 
 pair other-ahead
 git -C "$WORK" switch -q -c feature
@@ -585,23 +544,6 @@ assert_eq "$(sha "$WORK" main)" "$main_before" "ahead worktree moved main"
 assert_eq "$(sha "$other" HEAD)" "$head_other" "ahead worktree moved the other HEAD"
 assert_eq "$(branch_of "$other")" "main" "ahead worktree left the other worktree"
 assert_eq "$(cat "$WORK/feat.txt")" "$body" "ahead worktree changed feat.txt"
-
-# --- ローカルの既定ブランチが無い --------------------------------------------
-
-pair no-local-main
-git -C "$WORK" switch -q -c feature
-printf 'feat\n' >"$WORK/feat.txt"
-git -C "$WORK" add feat.txt
-git -C "$WORK" commit -qm feat
-feature="$(sha "$WORK" feature)"
-git -C "$WORK" branch -D main >/dev/null
-advance created 'created-main'
-run_at "$WORK"
-assert_eq "$run_status" 0 "create main"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "create main stdout"
-assert_eq "$(branch_of "$WORK")" "main" "create main should land on main"
-assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "create main missed the tip"
-assert_eq "$(sha "$WORK" feature)" "$feature" "create main moved feature"
 
 # --- ワーカーは取得しない ----------------------------------------------------
 
@@ -757,7 +699,7 @@ assert_eq "$(sha "$WORK" HEAD)" "$head_before" "ignored overwrite ff moved HEAD"
 assert_eq "$(sha "$WORK" main)" "$head_before" "ignored overwrite ff moved main"
 assert_eq "$(branch_of "$WORK")" "main" "ignored overwrite ff moved branch"
 
-pair ign-co
+pair ign-branch
 printf 'secret.txt\n' >>"$WORK/.git/info/exclude"
 printf 'LOCALSECRET\n' >"$WORK/secret.txt"
 touch -d '2020-01-01 00:00:00' "$WORK/secret.txt"
@@ -772,14 +714,14 @@ printf 'secret\n' >"$ORIGIN/secret.txt"
 git -C "$ORIGIN" add secret.txt
 git -C "$ORIGIN" commit -qm add-secret
 run_at "$WORK"
-assert_eq "$run_status" 1 "ignored overwrite checkout"
-assert_file "$tmpd/stderr.txt" "fetch-origin: ignored file would be overwritten" "ignored overwrite checkout stderr"
-assert_eq "$(cat "$WORK/secret.txt")" "LOCALSECRET" "ignored overwrite checkout replaced the file"
-assert_eq "$(stat -c %Y "$WORK/secret.txt")" "$secret_mtime" "ignored overwrite checkout touched the file"
-assert_eq "$(sha "$WORK" HEAD)" "$feature" "ignored overwrite checkout moved HEAD"
-assert_eq "$(sha "$WORK" feature)" "$feature" "ignored overwrite checkout moved feature"
-assert_eq "$(sha "$WORK" main)" "$main_before" "ignored overwrite checkout moved main"
-assert_eq "$(branch_of "$WORK")" "feature" "ignored overwrite checkout left feature"
+assert_eq "$run_status" 1 "ignored overwrite on a branch"
+assert_file "$tmpd/stderr.txt" "fetch-origin: ignored file would be overwritten" "ignored overwrite on a branch stderr"
+assert_eq "$(cat "$WORK/secret.txt")" "LOCALSECRET" "ignored overwrite on a branch replaced the file"
+assert_eq "$(stat -c %Y "$WORK/secret.txt")" "$secret_mtime" "ignored overwrite on a branch touched the file"
+assert_eq "$(sha "$WORK" HEAD)" "$feature" "ignored overwrite on a branch moved HEAD"
+assert_eq "$(sha "$WORK" feature)" "$feature" "ignored overwrite on a branch moved feature"
+assert_eq "$(sha "$WORK" main)" "$main_before" "ignored overwrite on a branch moved main"
+assert_eq "$(branch_of "$WORK")" "feature" "ignored overwrite on a branch left feature"
 
 pair ign-keep
 printf 'keep.txt\n' >>"$WORK/.git/info/exclude"
@@ -895,71 +837,21 @@ assert_eq "$(sha "$WORK" HEAD)" "$head_before" "pistack plus edit moved HEAD"
 assert_eq "$(cat "$WORK/file.txt")" "$body" "pistack plus edit reverted the file"
 assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "session" "pistack plus edit removed the session"
 
-# 追跡した ASK の未ステージの変更は、resolved のときだけ未コミットに数えない。
-tracked_ask() {
-  pair "$1"
-  mkdir -p "$ORIGIN/.pistack/sessions"
-  printf 'memo\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
-  printf 'review\n' >"$ORIGIN/.pistack/sessions/x-REVIEW.md"
-  git -C "$ORIGIN" add .pistack
-  git -C "$ORIGIN" commit -qm memo
-  git -C "$WORK" pull -q --ff-only
-  printf 'edited\n' >"$WORK/.pistack/sessions/x-ASK.md"
-  head_before="$(sha "$WORK" HEAD)"
-}
-run_resolved() {
-  run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=resolved
-}
-stays_dirty() {
-  assert_eq "$run_status" 1 "$1"
-  assert_file "$tmpd/stderr.txt" "fetch-origin: $2" "$1 stderr"
-  assert_eq "$(sha "$WORK" HEAD)" "$head_before" "$1 moved HEAD"
-  assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "edited" "$1 reverted the ASK"
-}
-
-tracked_ask ask-edited
+# 追跡した ASK の未ステージの変更も未コミットに数える。
+pair ask-edited
+mkdir -p "$ORIGIN/.pistack/sessions"
+printf 'memo\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
+git -C "$ORIGIN" add .pistack
+git -C "$ORIGIN" commit -qm memo
+git -C "$WORK" pull -q --ff-only
+printf 'edited\n' >"$WORK/.pistack/sessions/x-ASK.md"
+head_before="$(sha "$WORK" HEAD)"
 advance ask-edited-remote 'remote'
-run_resolved
-assert_eq "$run_status" 0 "tracked ask"
-assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "tracked ask stdout"
-assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "tracked ask missed the tip"
+run_at "$WORK"
+assert_eq "$run_status" 1 "tracked ask"
+assert_file "$tmpd/stderr.txt" "fetch-origin: uncommitted changes" "tracked ask stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "tracked ask moved HEAD"
 assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "edited" "tracked ask reverted the ASK"
-
-tracked_ask ask-conflict
-printf 'theirs\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
-git -C "$ORIGIN" commit -qam theirs
-run_resolved
-stays_dirty "tracked ask changed at the tip" "checkout failed"
-
-# 既定ブランチ以外から切り替える経路でも、上書きせず ref も動かさない。
-tracked_ask ask-conflict-branch
-git -C "$WORK" switch -q -c topic
-main_before="$(sha "$WORK" refs/heads/main)"
-printf 'theirs\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
-git -C "$ORIGIN" commit -qam theirs
-run_resolved
-stays_dirty "tracked ask on a branch" "checkout failed"
-assert_eq "$(branch_of "$WORK")" "topic" "tracked ask on a branch left the branch"
-assert_eq "$(sha "$WORK" refs/heads/main)" "$main_before" "tracked ask on a branch moved main"
-
-for m in none pr; do
-  tracked_ask "ask-$m"
-  advance "ask-$m-remote" 'remote'
-  run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE="$m"
-  stays_dirty "tracked ask in $m" "uncommitted changes"
-done
-
-tracked_ask ask-staged
-git -C "$WORK" add .pistack
-advance ask-staged-remote 'remote'
-run_resolved
-stays_dirty "staged tracked ask" "uncommitted changes"
-
-tracked_ask ask-review
-printf 'more\n' >>"$WORK/.pistack/sessions/x-REVIEW.md"
-advance ask-review-remote 'remote'
-run_resolved
-stays_dirty "tracked review" "uncommitted changes"
 
 # 追跡した .pistack の削除（ D）は、先端が進んでいると uncommitted changes で止まる。
 pair pistack-deleted
@@ -997,7 +889,7 @@ if git -C "$WORK" ls-files --error-unmatch -- .pistack/sessions/x-ASK.md >/dev/n
   fail "pistack ff clash tracked the session"
 fi
 
-# 未追跡のセッションファイルが先端の同じパスと衝突するときは、ref を戻す。
+# 作業ブランチへのマージで未追跡のセッションファイルが衝突するときは、何も動かさない。
 pair pistack-clash
 mkdir -p "$ORIGIN/.pistack/sessions"
 printf 'upstream\n' >"$ORIGIN/.pistack/sessions/x-ASK.md"
@@ -1013,63 +905,14 @@ mkdir -p "$WORK/.pistack/sessions"
 printf 'local-session\n' >"$WORK/.pistack/sessions/x-ASK.md"
 run_at "$WORK"
 assert_eq "$run_status" 1 "pistack clash"
-assert_file "$tmpd/stderr.txt" "fetch-origin: checkout failed" "pistack clash stderr"
-assert_eq "$(sha "$WORK" main)" "$main_before" "pistack clash left main fast-forwarded"
+assert_file "$tmpd/stderr.txt" "fetch-origin: untracked file would be overwritten" "pistack clash stderr"
+assert_eq "$(sha "$WORK" main)" "$main_before" "pistack clash moved main"
 assert_eq "$(sha "$WORK" feature)" "$feature" "pistack clash moved feature"
 assert_eq "$(sha "$WORK" HEAD)" "$feature" "pistack clash moved HEAD"
 assert_eq "$(branch_of "$WORK")" "feature" "pistack clash left feature"
 assert_eq "$(cat "$WORK/.pistack/sessions/x-ASK.md")" "local-session" "pistack clash replaced the session"
 
-# 作業ツリーが動いたあとに post-checkout が失敗しても、既定ブランチは先端のまま。
-pair hook-ff
-git -C "$WORK" switch -q -c feature
-printf 'feat\n' >"$WORK/feat.txt"
-git -C "$WORK" add feat.txt
-git -C "$WORK" commit -qm feat
-feature="$(sha "$WORK" feature)"
-main_before="$(sha "$WORK" main)"
-advance hook-remote 'from-origin'
-tip="$(sha "$ORIGIN" HEAD)"
-[[ "$main_before" != "$tip" ]] || fail "setup: main should be behind the tip"
-cat >"$WORK/.git/hooks/post-checkout" <<'EOF'
-#!/bin/sh
-exit 1
-EOF
-chmod +x "$WORK/.git/hooks/post-checkout"
-run_at "$WORK"
-assert_eq "$run_status" 0 "post-checkout failure still checks out"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "post-checkout stdout"
-[[ ! -s "$tmpd/stderr.txt" ]] || fail "post-checkout wrote stderr"
-assert_eq "$(sha "$WORK" HEAD)" "$tip" "post-checkout missed the tip"
-assert_eq "$(sha "$WORK" main)" "$tip" "post-checkout left main behind"
-assert_eq "$(sha "$WORK" feature)" "$feature" "post-checkout moved feature"
-assert_eq "$(branch_of "$WORK")" "main" "post-checkout stayed off main"
-cmp -s "$WORK/file.txt" "$ORIGIN/file.txt" || fail "post-checkout did not update the tracked file"
-porcelain="$(git -C "$WORK" -c color.ui=false status --porcelain=v1 -- file.txt)"
-[[ -z "$porcelain" ]] || fail "post-checkout left a staged change (got [$porcelain])"
-
-# --- 他 worktree と rebase の途中では ref を動かさない -----------------------
-
-pair wt-held
-git -C "$WORK" branch feature
-other="$tmpd/wt-held/other"
-git -C "$WORK" worktree add -q "$other" feature
-advance wt-remote 'from-origin'
-main_before="$(sha "$WORK" main)"
-head_main="$(sha "$WORK" HEAD)"
-head_other="$(sha "$other" HEAD)"
-file_main="$(cat "$WORK/file.txt")"
-file_other="$(cat "$other/file.txt")"
-run_at "$other"
-assert_eq "$run_status" 1 "other worktree holds main"
-assert_file "$tmpd/stderr.txt" "fetch-origin: checkout blocked" "other worktree stderr"
-assert_eq "$(sha "$WORK" main)" "$main_before" "other worktree moved main"
-assert_eq "$(sha "$WORK" HEAD)" "$head_main" "other worktree moved the main worktree HEAD"
-assert_eq "$(sha "$other" HEAD)" "$head_other" "other worktree moved the feature HEAD"
-assert_eq "$(branch_of "$WORK")" "main" "other worktree left the main worktree"
-assert_eq "$(branch_of "$other")" "feature" "other worktree left the feature worktree"
-assert_eq "$(cat "$WORK/file.txt")" "$file_main" "other worktree changed the main file"
-assert_eq "$(cat "$other/file.txt")" "$file_other" "other worktree changed the feature file"
+# --- rebase の途中では ref を動かさない -------------------------------------
 
 pair rebase-stop
 git -C "$WORK" switch -q -c feature
@@ -1268,30 +1111,6 @@ assert_eq "$(git -C "$WORK" for-each-ref --format='%(refname) %(objectname)' ref
 git -C "$WORK" cat-file -t "$only" >/dev/null || fail "detached orphan dropped the object"
 assert_eq "$(sha "$WORK" refs/remotes/origin/main)" "$(sha "$ORIGIN" HEAD)" "detached orphan should still fetch"
 
-# --- 別ブランチから、ローカル既定がすでに先端なら checkout する --------------
-
-pair other-def-at-tip
-base="$(sha "$WORK" HEAD)"
-git -C "$WORK" switch -q -c feature
-feature="$(sha "$WORK" feature)"
-[[ "$feature" == "$base" ]] || fail "setup: feature should start at the base"
-advance def-at-tip 'def-at-tip'
-git -C "$WORK" switch -q main
-git -C "$WORK" fetch -q origin
-git -C "$WORK" merge -q --ff-only origin/main
-tip="$(sha "$ORIGIN" HEAD)"
-[[ "$(sha "$WORK" main)" == "$tip" ]] || fail "setup: main should already be the tip"
-git -C "$WORK" switch -q feature
-run_at "$WORK"
-assert_eq "$run_status" 0 "checkout when local main is already the tip"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "def at tip stdout"
-[[ ! -s "$tmpd/stderr.txt" ]] || fail "def at tip wrote stderr"
-assert_eq "$(branch_of "$WORK")" "main" "def at tip should land on main"
-assert_eq "$(sha "$WORK" HEAD)" "$tip" "def at tip missed the tip"
-assert_eq "$(sha "$WORK" main)" "$tip" "def at tip moved main off the tip"
-assert_eq "$(sha "$WORK" feature)" "$feature" "def at tip moved feature"
-git -C "$WORK" cat-file -e "$feature" || fail "def at tip dropped the original commit"
-
 # 親にセッション ID があっても、run_at は外すので already-aligned のまま。
 # 同じ作業ツリーの 2 回目も session-cached にしない。
 pair aligned-env
@@ -1329,7 +1148,10 @@ rm -rf "$sess_tmp"
 
 # --- commit-mode が pr: 作業ブランチに留まり、先端を取り込む -------------------
 
-has skills/ichy-mode/SKILL.md '`scripts/commit-mode.sh` が `pr` のとき（クラウド環境）は、前の2文の checkout をしない。'
+has skills/ichy-mode/SKILL.md 'origin を取得するのはクラウド環境だけである。'
+has skills/ichy-mode/SKILL.md 'fetch-origin: skipped'
+has skills/ichy-mode/SKILL.md '最新の取り込みはユーザの責任である。'
+lacks skills/ichy-mode/SKILL.md '`none` と `resolved` は前の2文のとおり checkout する。'
 has skills/ichy-mode/SKILL.md '作業ブランチに留まり、先端をそのブランチへ取り込む。'
 has skills/ichy-mode/SKILL.md '衝突したら取り込みを取り消し、`merge conflict` で止める。'
 has .pistack/adr/origin-sync.md 'クラウド環境では作業ブランチに留まり、既定ブランチを取り込む'
@@ -1444,32 +1266,101 @@ assert_eq "$run_status" 0 "remote env"
 assert_file "$tmpd/stdout.txt" "fetch-origin: fast-forward" "remote env stdout"
 assert_eq "$(branch_of "$WORK")" "work" "remote env should stay on work"
 
-# none では従来どおり既定ブランチへ checkout する（pr の経路と対になる）。
-pair none-checkout
-git -C "$WORK" switch -q -c work
-advance none-remote 'none-remote'
-run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=none CLAUDE_CODE_REMOTE=true
-assert_eq "$run_status" 0 "none checkout"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "none checkout stdout"
-assert_eq "$(branch_of "$WORK")" "main" "none checkout should switch to main"
+# --- 手元の開発環境: origin を取得せず、作業ツリーも ref も動かさない ----------
 
-# resolved は none と同じ経路で、既定ブランチへ checkout する。
-has skills/ichy-mode/SKILL.md '`none` と `resolved` は前の2文のとおり checkout する。'
-pair resolved-checkout
-git -C "$WORK" switch -q -c work
-advance resolved-remote 'resolved-remote'
-run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE=resolved
-assert_eq "$run_status" 0 "resolved checkout"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "resolved checkout stdout"
-assert_eq "$(branch_of "$WORK")" "main" "resolved checkout should switch to main"
+# 参照、HEAD、index、作業ツリー、FETCH_HEAD をまとめて控える。
+snapshot() {
+  git -C "$1" for-each-ref --format='%(refname) %(objectname) %(symref)'
+  git -C "$1" rev-parse HEAD
+  branch_of "$1"
+  git -C "$1" ls-files -s
+  git -C "$1" -c color.ui=false status --porcelain=v1 --untracked-files=all
+  cat "$1/file.txt"
+  if [[ -e "$1/.git/FETCH_HEAD" ]]; then echo FETCH_HEAD; fi
+}
 
-# ICHY_COMMIT_MODE もクラウドの信号も無い手元の既定（resolved）でも、止めずに checkout する。
-pair local-default-checkout
-git -C "$WORK" switch -q -c work
-advance local-default-remote 'local-default-remote'
-run_at_with_env "$WORK" -u PI_SESSION_ID -u CURSOR_SESSION_ID -u ICHY_COMMIT_MODE -u CURSOR_AGENT -u CLAUDE_CODE_REMOTE
-assert_eq "$run_status" 0 "local default checkout"
-assert_file "$tmpd/stdout.txt" "fetch-origin: checkout" "local default checkout stdout"
-assert_eq "$(branch_of "$WORK")" "main" "local default checkout should switch to main"
+# $1 label, $2 work, 残りは env の引数。$SCRIPT を実行し、何も動かないことを確かめる。
+expect_skipped() {
+  local label="$1" dir="$2" before
+  shift 2
+  before="$(snapshot "$dir")"
+  run_at_with_env "$dir" -u PI_SESSION_ID -u CURSOR_SESSION_ID "$@"
+  assert_eq "$run_status" 0 "$label"
+  assert_file "$tmpd/stdout.txt" "fetch-origin: skipped" "$label stdout"
+  [[ ! -s "$tmpd/stderr.txt" ]] || fail "$label wrote stderr: $(cat "$tmpd/stderr.txt")"
+  assert_eq "$(snapshot "$dir")" "$before" "$label changed the repository"
+}
+
+local_default=(-u ICHY_COMMIT_MODE -u CURSOR_AGENT -u CLAUDE_CODE_REMOTE)
+local_i=0
+for local_env in none resolved default; do
+  case "$local_env" in
+    default) envs=("${local_default[@]}") ;;
+    *) envs=(ICHY_COMMIT_MODE="$local_env") ;;
+  esac
+  local_i=$((local_i + 1))
+
+  # 遅れた作業ブランチ。checkout も fetch もしない。
+  pair "local-behind-$local_i"
+  git -C "$WORK" switch -q -c work
+  advance "local-remote-$local_i" 'remote'
+  expect_skipped "$local_env behind" "$WORK" "${envs[@]}"
+
+  # 取得済みで先行している origin/HEAD にも合わせない。未コミットがあっても止めない。
+  git -C "$WORK" fetch -q origin
+  git -C "$WORK" switch -q main
+  printf 'local\n' >>"$WORK/file.txt"
+  rm -f "$WORK/.git/FETCH_HEAD"
+  expect_skipped "$local_env cached tip and dirty" "$WORK" "${envs[@]}"
+
+  # 到達できない origin と detached HEAD でも止めない。
+  git -C "$WORK" remote set-url origin "$tmpd/does-not-exist"
+  git -C "$WORK" switch -q --detach
+  expect_skipped "$local_env unreachable and detached" "$WORK" "${envs[@]}"
+done
+
+# origin が無くても止めない。
+git init -q -b main "$tmpd/local-no-origin"
+ident "$tmpd/local-no-origin"
+mkdir -p "$tmpd/local-no-origin/.pistack"
+printf 'tmp/\n' >"$tmpd/local-no-origin/.pistack/.gitignore"
+printf 'z\n' >"$tmpd/local-no-origin/file.txt"
+git -C "$tmpd/local-no-origin" add file.txt .pistack/.gitignore
+git -C "$tmpd/local-no-origin" commit -qm z
+expect_skipped "local no origin" "$tmpd/local-no-origin" ICHY_COMMIT_MODE=resolved
+
+# origin/HEAD が無くても設定しない。
+bare_pair_nohead local-nohead
+expect_skipped "local missing origin/HEAD" "$WORK" ICHY_COMMIT_MODE=resolved
+git -C "$WORK" symbolic-ref refs/remotes/origin/HEAD >/dev/null 2>&1 \
+  && fail "local run set origin/HEAD" || true
+
+# merge の途中でも止めず、途中の状態を残す。
+pair local-merge
+git -C "$WORK" switch -q -c feature
+git -C "$WORK" commit --allow-empty -qm c1
+git -C "$WORK" switch -q main
+git -C "$WORK" merge -q --no-ff --no-commit feature >/dev/null 2>&1 || fail "setup: merge did not stop"
+expect_skipped "local merge in progress" "$WORK" ICHY_COMMIT_MODE=resolved
+[[ -f "$WORK/.git/MERGE_HEAD" ]] || fail "local run cleared the merge"
+
+# セッション ID があっても取り込みの記録を残さず、同じ結果になる。
+local_tmp="$tmpd/local-markers"
+mkdir -p "$local_tmp"
+pair local-session
+expect_skipped "local session" "$WORK" ICHY_COMMIT_MODE=resolved TMPDIR="$local_tmp" CURSOR_SESSION_ID=local-sid
+[[ -z "$(ls -A "$local_tmp")" ]] || fail "local run wrote a session marker"
+
+# commit-mode.sh が無いときは手元の開発環境。ICHY_COMMIT_MODE も読まない。
+copy="$tmpd/no-commit-mode"
+mkdir -p "$copy/skills/ichy-mode/scripts" "$copy/skills/ichy-cleanup/scripts"
+cp "$SCRIPT" "$ROOT/skills/ichy-mode/scripts/pistack-layout-lib.sh" "$copy/skills/ichy-mode/scripts/"
+cp "$ROOT/skills/ichy-cleanup/scripts/claim.sh" "$copy/skills/ichy-cleanup/scripts/"
+pair local-no-script
+advance local-no-script-remote 'remote'
+REAL_SCRIPT="$SCRIPT"
+SCRIPT="$copy/skills/ichy-mode/scripts/fetch-origin.sh"
+expect_skipped "no commit-mode.sh" "$WORK" ICHY_COMMIT_MODE=pr
+SCRIPT="$REAL_SCRIPT"
 
 echo "test-fetch-origin: OK"

@@ -109,10 +109,7 @@ check_gitignore_commit() { # <label> <old-head>
 # --- AC-010, AC-011, AC-012: 作成、コミット、無視、3モードと成功経路、2回目 ---------
 
 for mode in none resolved pr; do
-  routes="already cached ff checkout"
-  if [[ "$mode" == "pr" ]]; then
-    routes="already cached ff"
-  fi
+  routes="already cached ff"
   for route in $routes; do
     label="$mode/$route"
     new_pair "a-$mode-$route"
@@ -130,15 +127,9 @@ for mode in none resolved pr; do
         advance ff
         expected_stdout="fetch-origin: fast-forward"
         ;;
-      checkout)
-        git -C "$WORK" switch -q -c feature
-        printf 'feat\n' >"$WORK/feat.txt"
-        git -C "$WORK" add feat.txt
-        git -C "$WORK" commit -qm feat
-        advance checkout-remote
-        expected_stdout="fetch-origin: checkout"
-        ;;
     esac
+    # 手元（none / resolved）は origin を取り込まないので、経路にかかわらず skipped。
+    [[ "$mode" == "pr" ]] || expected_stdout="fetch-origin: skipped"
     old="$(sha "$WORK" HEAD)"
     origin_before="$(sha "$ORIGIN" main)"
     run_fetch "$WORK" "$mode" ${extra[@]+"${extra[@]}"}
@@ -181,7 +172,7 @@ new_pair existing-content
 mkdir -p "$WORK/.pistack"
 printf 'custom/\n' >"$WORK/.pistack/.gitignore"
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "existing content: exit"
 assert_file "$tmpd/out" "fetch-origin: already-aligned" "existing content: stdout"
 [[ ! -s "$tmpd/err" ]] || fail "existing content: stderr: $(cat "$tmpd/err")"
@@ -192,7 +183,7 @@ new_pair existing-empty
 mkdir -p "$WORK/.pistack"
 : >"$WORK/.pistack/.gitignore"
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "existing empty: exit"
 [[ ! -s "$tmpd/err" ]] || fail "existing empty: stderr: $(cat "$tmpd/err")"
 [[ -f "$WORK/.pistack/.gitignore" && ! -s "$WORK/.pistack/.gitignore" ]] || fail "existing empty: file changed"
@@ -202,7 +193,7 @@ new_pair existing-broken-link
 mkdir -p "$WORK/.pistack"
 ln -s missing-target "$WORK/.pistack/.gitignore"
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "broken link: exit"
 [[ ! -s "$tmpd/err" ]] || fail "broken link: stderr: $(cat "$tmpd/err")"
 [[ -L "$WORK/.pistack/.gitignore" ]] || fail "broken link: symlink was replaced"
@@ -217,7 +208,7 @@ mkdir -p "$ORIGIN/.pistack"
 printf 'tmp/\n# custom\n' >"$ORIGIN/.pistack/.gitignore"
 git -C "$ORIGIN" add .pistack/.gitignore
 git -C "$ORIGIN" commit -qm add-gitignore
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "tip gitignore: exit"
 assert_file "$tmpd/out" "fetch-origin: fast-forward" "tip gitignore: stdout"
 [[ ! -s "$tmpd/err" ]] || fail "tip gitignore: stderr: $(cat "$tmpd/err")"
@@ -247,7 +238,7 @@ for pat in '.pistack/' '/.pistack/' '.pistack/*'; do
     ident "$WORK"
     head_before="$(sha "$WORK" HEAD)"
     index_before="$(git -C "$WORK" ls-files -s)"
-    run_fetch "$WORK" none
+    run_fetch "$WORK" pr
     assert_eq "$run_status" "0" "$label: exit"
     assert_file "$tmpd/out" "fetch-origin: already-aligned" "$label: stdout"
     [[ ! -s "$tmpd/err" ]] || fail "$label: stderr: $(cat "$tmpd/err")"
@@ -272,7 +263,7 @@ printf 'c\n' >"$WORK/c.txt"
 status_before="$(git -C "$WORK" status --porcelain=v1)"
 head_before="$(sha "$WORK" HEAD)"
 staged_a="$(sha "$WORK" :a.txt)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "other changes: exit"
 assert_eq "$(git -C "$WORK" show --name-only --format= HEAD)" ".pistack/.gitignore" "other changes: commit files"
 assert_eq "$(sha "$WORK" HEAD^)" "$head_before" "other changes: parent"
@@ -285,7 +276,7 @@ assert_eq "$(sha "$WORK" :a.txt)" "$staged_a" "other changes: staged content cha
 new_pair detached-head
 git -C "$WORK" switch -q --detach
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "detached: exit"
 assert_file "$tmpd/out" "fetch-origin: already-aligned" "detached: stdout"
 assert_file "$tmpd/err" "fetch-origin: .pistack/.gitignore was not committed: detached HEAD" "detached: stderr"
@@ -297,7 +288,7 @@ new_pair hook-failure
 printf '#!/bin/sh\nexit 1\n' >"$WORK/.git/hooks/pre-commit"
 chmod +x "$WORK/.git/hooks/pre-commit"
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "hook failure: exit"
 assert_file "$tmpd/out" "fetch-origin: already-aligned" "hook failure: stdout"
 assert_file "$tmpd/err" "fetch-origin: .pistack/.gitignore was not committed: commit failed" "hook failure: stderr"
@@ -359,7 +350,7 @@ for sig_case in TERM:143 INT:130; do
     esac
     head_expected="$(sha "$ORIGIN" HEAD)"
     marker="$tmpd/commit-$sig-marker-$route"
-    run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker" FAKE_GIT_SIGNAL="$sig"
+    run_fetch "$WORK" pr PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker" FAKE_GIT_SIGNAL="$sig"
     [[ -f "$marker" ]] || fail "$label: fake git did not intercept commit"
     assert_eq "$run_status" "$want" "$label: exit"
     assert_eq "$(sha "$WORK" HEAD)" "$head_expected" "$label: HEAD"
@@ -368,7 +359,7 @@ for sig_case in TERM:143 INT:130; do
     [[ "$route" != "claims" ]] || assert_file "$WORK/.pistack/claims/x.claim" "local" "$label: claim"
     check_no_locks "$label"
     advance "after-$sig"
-    run_fetch "$WORK" none
+    run_fetch "$WORK" pr
     assert_eq "$run_status" "0" "$label next: exit ($(cat "$tmpd/err"))"
     assert_file "$tmpd/out" "fetch-origin: fast-forward" "$label next: stdout"
     assert_eq "$(sha "$WORK" HEAD)" "$(sha "$ORIGIN" HEAD)" "$label next: HEAD"
@@ -379,7 +370,7 @@ for sig_case in TERM:143 INT:130; do
   new_pair "$sig-after-commit"
   old="$(sha "$WORK" HEAD)"
   marker="$tmpd/commit-$sig-marker-after"
-  run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker" FAKE_GIT_SIGNAL="$sig"
+  run_fetch "$WORK" pr PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker" FAKE_GIT_SIGNAL="$sig"
   [[ -f "$marker" ]] || fail "$label: fake git did not intercept commit"
   assert_eq "$run_status" "$want" "$label: exit"
   check_gitignore_commit "$label" "$old"
@@ -387,13 +378,25 @@ for sig_case in TERM:143 INT:130; do
   check_no_locks "$label"
 done
 
+# 手元の開発環境でも旧データを移し、origin が無くても止めない。
+new_pair local-layout
+git -C "$WORK" remote remove origin
+mkdir -p "$WORK/.pistack/runs/20261201-000000-1"
+printf 'old\n' >"$WORK/.pistack/runs/20261201-000000-1/queue"
+old="$(sha "$WORK" HEAD)"
+run_fetch "$WORK" resolved
+assert_eq "$run_status" "0" "local layout: exit"
+assert_file "$tmpd/out" "fetch-origin: skipped" "local layout: stdout"
+has_err "local layout" "fetch-origin: moved .pistack/runs to .pistack/tmp/runs"
+check_gitignore_commit "local layout" "$old"
+
 # --- AC-018: 失敗して止まるときは作らず、旧データも移さない ---------------------
 
 new_pair fetch-fail-layout
 mkdir -p "$WORK/.pistack/runs/20261201-000000-1"
 printf 'old\n' >"$WORK/.pistack/runs/20261201-000000-1/queue"
 git -C "$WORK" remote set-url origin "$tmpd/does-not-exist"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "1" "fetch failure: exit"
 assert_file "$tmpd/err" "fetch-origin: fetch failed" "fetch failure: stderr"
 [[ ! -e "$WORK/.pistack/.gitignore" ]] || fail "fetch failure: .pistack/.gitignore was created"
@@ -405,7 +408,7 @@ advance remote
 mkdir -p "$WORK/.pistack/runs/20261201-000000-1"
 printf 'old\n' >"$WORK/.pistack/runs/20261201-000000-1/queue"
 printf 'local\n' >>"$WORK/file.txt"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "1" "dirty: exit"
 assert_file "$tmpd/err" "fetch-origin: uncommitted changes" "dirty: stderr"
 [[ ! -e "$WORK/.pistack/.gitignore" ]] || fail "dirty: .pistack/.gitignore was created"
@@ -424,7 +427,7 @@ cp "$dbgen/.pistack/tmp/db/locks.db" "$WORK/.pistack/db/locks.db"
 printf 'version=1\npending\t0\told-task\tOld Task\n' >"$WORK/.pistack/runs/20261201-000000-1/queue"
 printf 'hidden\n' >"$WORK/.pistack/runs/.hidden"
 printf -- '---\ntitle: "Old Task"\nstatus: ready\n---\n' >"$WORK/.pistack/sessions/2026-12-01-old-task-001-ASK.md"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "migrate: exit"
 assert_file "$tmpd/out" "fetch-origin: already-aligned" "migrate: stdout"
 has_err "migrate" "fetch-origin: committed .pistack/.gitignore"
@@ -464,7 +467,7 @@ mkdir -p "$WORK/.pistack/tmp/runs/20261201-000000-1" "$WORK/.pistack/runs/202612
 printf 'dest\n' >"$WORK/.pistack/tmp/runs/20261201-000000-1/queue"
 printf 'old\n' >"$WORK/.pistack/runs/20261201-000000-1/queue"
 printf 'other\n' >"$WORK/.pistack/runs/other/queue"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "name exists runs: exit"
 has_err "name exists runs" "fetch-origin: .pistack/runs was not moved: name exists"
 assert_file "$WORK/.pistack/tmp/runs/20261201-000000-1/queue" "dest" "name exists runs: destination changed"
@@ -477,7 +480,7 @@ mkdir -p "$WORK/.pistack/tmp/db" "$WORK/.pistack/db"
 printf 'dest\n' >"$WORK/.pistack/tmp/db/locks.db"
 printf 'old\n' >"$WORK/.pistack/db/locks.db"
 printf 'other\n' >"$WORK/.pistack/db/other"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "name exists db: exit"
 has_err "name exists db" "fetch-origin: .pistack/db was not moved: name exists"
 assert_file "$WORK/.pistack/tmp/db/locks.db" "dest" "name exists db: destination changed"
@@ -493,7 +496,7 @@ mkdir -p "$WORK/.pistack/runs/.acquire-runner.lock" "$WORK/.pistack/runs/r1" "$W
 printf 'pid=%s\nhost=%s\n' "$$" "$HOST" >"$WORK/.pistack/runs/.acquire-runner.lock/meta"
 printf 'q\n' >"$WORK/.pistack/runs/r1/queue"
 printf 'db\n' >"$WORK/.pistack/db/locks.db"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "in use runs: exit"
 has_err "in use runs" "fetch-origin: .pistack/runs was not moved: in use"
 has_err "in use runs" "fetch-origin: moved .pistack/db to .pistack/tmp/db"
@@ -506,7 +509,7 @@ mkdir -p "$WORK/.pistack/db" "$WORK/.pistack/runs/r1"
 printf 'journal\n' >"$WORK/.pistack/db/locks.db-journal"
 printf 'db\n' >"$WORK/.pistack/db/locks.db"
 printf 'q\n' >"$WORK/.pistack/runs/r1/queue"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "in use db: exit"
 has_err "in use db" "fetch-origin: .pistack/db was not moved: in use"
 has_err "in use db" "fetch-origin: moved .pistack/runs to .pistack/tmp/runs"
@@ -526,7 +529,7 @@ git -C "$ORIGIN" commit -qm base
 git clone -q "$ORIGIN" "$WORK"
 ident "$WORK"
 printf 'extra\n' >"$WORK/.pistack/runs/extra.txt"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "tracked files: exit"
 has_err "tracked files" "fetch-origin: .pistack/runs was not moved: tracked files"
 assert_file "$WORK/.pistack/runs/tracked.txt" "tracked" "tracked files: tracked file changed"
@@ -537,7 +540,7 @@ new_pair old-symlink
 mkdir -p "$WORK/.pistack" "$tmpd/old-target"
 printf 'target\n' >"$tmpd/old-target/file"
 ln -s "$tmpd/old-target" "$WORK/.pistack/runs"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "old symlink: exit"
 has_err "old symlink" "fetch-origin: .pistack/runs was not moved: not a directory"
 [[ -L "$WORK/.pistack/runs" ]] || fail "old symlink: link was replaced"
@@ -551,7 +554,7 @@ wait "$dead" || true
 mkdir -p "$WORK/.pistack/runs/.acquire-runner.lock" "$WORK/.pistack/runs/r1"
 printf 'pid=%s\nhost=%s\n' "$dead" "$HOST" >"$WORK/.pistack/runs/.acquire-runner.lock/meta"
 printf 'q\n' >"$WORK/.pistack/runs/r1/queue"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "dead lock: exit"
 has_err "dead lock" "fetch-origin: moved .pistack/runs to .pistack/tmp/runs"
 [[ ! -e "$WORK/.pistack/runs" ]] || fail "dead lock: old runs remains"
@@ -562,7 +565,7 @@ new_pair tmp-symlink
 mkdir -p "$WORK/.pistack/runs/r1" "$tmpd/tmp-target"
 printf 'q\n' >"$WORK/.pistack/runs/r1/queue"
 ln -s "$tmpd/tmp-target" "$WORK/.pistack/tmp"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "tmp symlink: exit"
 has_err "tmp symlink" "fetch-origin: .pistack/runs was not moved: move failed"
 assert_file "$WORK/.pistack/runs/r1/queue" "q" "tmp symlink: old data changed"

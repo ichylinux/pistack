@@ -1,35 +1,38 @@
 #!/usr/bin/env bash
-# origin を取得し、作業ツリーを既定ブランチ origin/HEAD の先端に合わせる。
+# クラウド環境（commit-mode が pr）では、origin を取得して作業ツリーを既定ブランチ origin/HEAD の先端に合わせる。
+# 手元の開発環境（commit-mode が resolved / none、または commit-mode.sh が無い）では origin を取り込まない。
+# git fetch、git remote set-head、merge、switch をせず、そのための停止条件も適用しない。origin が無くてもよい。
+# 手元の取り込み（git pull など）はユーザが行う。
 #
 #   fetch-origin.sh
 #
 # プロジェクトルートで、引数なしで実行する。
 # 成功時の stdout は次のどれか1行。
-#   fetch-origin: already-aligned
+#   fetch-origin: skipped          手元の開発環境
+#   fetch-origin: already-aligned  以下はクラウド環境
 #   fetch-origin: session-cached
 #   fetch-origin: fast-forward
-#   fetch-origin: checkout
 #   fetch-origin: merge
-# commit-mode が pr のとき（クラウド環境）は、既定ブランチ以外の作業ブランチに留まり、
-# 先端をそのブランチへ取り込む（fast-forward できれば fast-forward、できなければマージコミット）。
-# commit-mode が none と resolved のときは、既定ブランチへ checkout する同じ経路である。
+# 既定ブランチ以外の作業ブランチでは、そのブランチに留まって先端を取り込む
+# （fast-forward できれば fast-forward、できなければマージコミット）。既定ブランチの ref は動かさない。
 # .pistack/claims/ の未コミット変更（競合を除く）は停止条件から外し、先端へ合わせる前後で退避・復元して手元の内容を保つ。
 # 先端が HEAD の祖先であるときは、未コミットがあっても作業ツリーも index もローカルブランチの ref も動かさない。
-# 成功時は続けて .pistack/.gitignore（tmp/）の自動作成・1コミットと、旧 .pistack/{runs,db} の .pistack/tmp/ への移動を行う。
+# 成功時は環境にかかわらず、続けて .pistack/.gitignore（tmp/）の自動作成・1コミットと、
+# 旧 .pistack/{runs,db} の .pistack/tmp/ への移動を行う。
 # 中止の stderr は1行。中止のときは作業ツリーもローカルブランチの ref も動かさない。
 # Exit: 0 成功 / 1 中止 / 2 引数誤り
 set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Fetch origin and align the work tree to origin/HEAD.
+In a cloud environment, fetch origin and align the work tree to origin/HEAD.
 
   fetch-origin.sh
 
 Run from the project root. No arguments.
 When commit-mode is pr, stay on the current branch and merge the tip into it.
-none and resolved take the same checkout path.
-Exit: 0 aligned / 1 stop / 2 usage
+Otherwise (local environment) origin is not fetched and nothing is aligned.
+Exit: 0 success / 1 stop / 2 usage
 EOF
 }
 
@@ -58,27 +61,6 @@ operation_in_progress() {
       return 0
     fi
   done
-  return 1
-}
-
-# 他の worktree が既定ブランチを checkout している。
-other_worktree_has_default() {
-  local current line path want
-  current="$(git rev-parse --show-toplevel)"
-  want="refs/heads/$def"
-  path=""
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    case "$line" in
-      worktree\ *)
-        path="${line#worktree }"
-        ;;
-      branch\ *)
-        if [[ "${line#branch }" == "$want" && "$path" != "$current" ]]; then
-          return 0
-        fi
-        ;;
-    esac
-  done < <(git worktree list --porcelain 2>/dev/null)
   return 1
 }
 
@@ -226,10 +208,6 @@ CLAIMS_RELS=()
 CLAIMS_STATES=()
 ALIGN_TRAPS_INSTALLED=0
 ALIGN_MERGE_ACTIVE=0
-ALIGN_DEF_REF=""
-ALIGN_DEF_OLD=""
-ALIGN_DEF_NEW=""
-ALIGN_DEF_HEAD_BEFORE=""
 
 claims_add_unique_sorted() {
   local target="$1" i j n="${#CLAIMS_LOCK_SLUGS[@]}" LC_ALL=C
@@ -351,20 +329,13 @@ align_install_traps() {
 }
 
 align_rollback() {
-  local merge_head now_oid
+  local merge_head
   if (( ALIGN_MERGE_ACTIVE == 1 )); then
     ALIGN_MERGE_ACTIVE=0
     merge_head="$(git rev-parse --path-format=absolute --git-path MERGE_HEAD 2>/dev/null || true)"
     if [[ -n "$merge_head" && -f "$merge_head" ]]; then
       git merge --abort >/dev/null 2>&1 || true
     fi
-  fi
-  if [[ -n "$ALIGN_DEF_REF" ]]; then
-    now_oid="$(git rev-parse --verify HEAD 2>/dev/null || true)"
-    if [[ "$now_oid" == "$ALIGN_DEF_HEAD_BEFORE" ]]; then
-      git update-ref "$ALIGN_DEF_REF" "$ALIGN_DEF_OLD" "$ALIGN_DEF_NEW" >/dev/null 2>&1 || true
-    fi
-    ALIGN_DEF_REF=""
   fi
 }
 
@@ -529,6 +500,15 @@ if [[ "$(git rev-parse --is-inside-work-tree 2>/dev/null || true)" != "true" ]];
   die "not a git repository"
 fi
 
+commit_mode="$(resolve_commit_mode)" || die "commit-mode failed"
+
+# 手元の開発環境では origin を取り込まない。ローカルの後処理だけを行う。
+if [[ "$commit_mode" != "pr" ]]; then
+  pistack_layout_apply
+  printf '%s\n' "fetch-origin: skipped"
+  exit 0
+fi
+
 if ! git remote get-url origin >/dev/null 2>&1; then
   die "origin is missing"
 fi
@@ -536,8 +516,6 @@ fi
 repo_root="$(git rev-parse --show-toplevel)"
 repo_root="$(cd "$repo_root" && pwd -P)"
 work_prefix="$(git rev-parse --show-prefix)"
-
-commit_mode="$(resolve_commit_mode)" || die "commit-mode failed"
 
 agent_session_key="$(origin_agent_session_key)"
 if [[ -n "$agent_session_key" && "${ICHY_ORIGIN_FORCE_FETCH:-}" != "1" ]]; then
@@ -602,9 +580,6 @@ if ! git -c color.ui=false status --porcelain=v1 --untracked-files=normal >/dev/
 fi
 # 未追跡の .pistack はセッションファイルなので未コミットに数えない。
 # <cwd>/.pistack/claims/ 配下の変更も、未解決の競合を除き commit-mode に関係なく数えない。
-# commit-mode が resolved のときは、セッション完了のコミットで追跡された ASK に回答や
-# 取りやめを書くことがあるので、その未ステージの変更も数えない。先端が同じ ASK を
-# 変えているときは、merge --ff-only と switch が拒むので上書きしない。
 # ステージ済み、ほかの追跡ファイルの変更、それ以外の未追跡は止める。
 dirty=0
 while IFS= read -r -d '' entry || [[ -n "${entry:-}" ]]; do
@@ -628,11 +603,6 @@ while IFS= read -r -d '' entry || [[ -n "${entry:-}" ]]; do
   if [[ "$xy" == "??" ]]; then
     case "$path" in
       .pistack | .pistack/ | .pistack/*) continue ;;
-    esac
-  fi
-  if [[ "$commit_mode" == "resolved" && "$xy" == " M" ]]; then
-    case "$path" in
-      .pistack/sessions/*-ASK.md) continue ;;
     esac
   fi
   dirty=1
@@ -679,111 +649,45 @@ if [[ -z "$branch" ]]; then
   die "detached HEAD"
 fi
 
-# クラウド環境（commit-mode が pr）では、作業ブランチに留まって先端を取り込む。
-# 既定ブランチの ref は動かさない。衝突したら取り込みを取り消して止める。
-if [[ "$commit_mode" == "pr" ]]; then
-  refuse_ignored_overwrite
-  claims_prepare_for_align
-  align_install_traps
-  if [[ -z "$head" ]] || git merge-base --is-ancestor "$head" "$tip" >/dev/null 2>&1; then
-    if ! git merge --quiet --ff-only "$tip" >/dev/null 2>&1; then
-      if untracked_pistack_would_overwrite; then
-        die "untracked file would be overwritten"
-      fi
-      die "merge failed"
-    fi
-    finish "fast-forward"
-  fi
-  ALIGN_MERGE_ACTIVE=1
-  if ! git merge --quiet --no-ff --no-edit \
-    -m "Merge origin/$def into $branch" "$tip" >/dev/null 2>&1; then
-    conflicted=0
-    if [[ -f "$(git rev-parse --path-format=absolute --git-path MERGE_HEAD)" ]]; then
-      conflicted=1
-      git merge --abort >/dev/null 2>&1 || true
-    fi
-    now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
-    [[ "$now" == "$head" ]] || die "merge failed"
-    if [[ "$conflicted" -eq 1 ]]; then
-      die "merge conflict"
-    fi
+# 作業ブランチに留まって先端を取り込む。既定ブランチの ref は動かさない。衝突したら取り込みを取り消して止める。
+refuse_ignored_overwrite
+claims_prepare_for_align
+align_install_traps
+if [[ -z "$head" ]] || git merge-base --is-ancestor "$head" "$tip" >/dev/null 2>&1; then
+  if ! git merge --quiet --ff-only "$tip" >/dev/null 2>&1; then
     if untracked_pistack_would_overwrite; then
       die "untracked file would be overwritten"
     fi
     die "merge failed"
   fi
-  ALIGN_MERGE_ACTIVE=0
+  finish "fast-forward"
+fi
+ALIGN_MERGE_ACTIVE=1
+if ! git merge --quiet --no-ff --no-edit \
+  -m "Merge origin/$def into $branch" "$tip" >/dev/null 2>&1; then
+  conflicted=0
+  if [[ -f "$(git rev-parse --path-format=absolute --git-path MERGE_HEAD)" ]]; then
+    conflicted=1
+    git merge --abort >/dev/null 2>&1 || true
+  fi
   now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
-  now_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
-  [[ "$now_branch" == "$branch" ]] || die "merge failed"
-  git merge-base --is-ancestor "$tip" "$now" >/dev/null 2>&1 || die "merge failed"
-  git merge-base --is-ancestor "$head" "$now" >/dev/null 2>&1 || die "merge failed"
-  claims_restore_and_unlock 1 || exit 1
-  pistack_layout_apply
-  origin_sync_mark_success
-  printf '%s\n' "fetch-origin: merge"
-  exit 0
-fi
-
-# 他の worktree が既定ブランチを持っているときは、ref も作業ツリーも動かさない。
-if ! git worktree list --porcelain >/dev/null 2>&1 || other_worktree_has_default; then
-  die "checkout blocked"
-fi
-
-refuse_ignored_overwrite
-claims_prepare_for_align
-align_install_traps
-
-# 今いるブランチの ref は動かさない。コミットはそのブランチに残す。
-prev_oid=""
-if [[ -n "$branch" ]]; then
-  prev_oid="$(git rev-parse --verify --quiet "refs/heads/$branch" || true)"
-fi
-
-keep_prev() {
-  local now_oid
-  [[ -n "$prev_oid" ]] || return 0
-  now_oid="$(git rev-parse --verify --quiet "refs/heads/$branch" || true)"
-  [[ "$now_oid" == "$prev_oid" ]] || die "checkout failed"
-}
-
-if git show-ref --verify --quiet "refs/heads/$def"; then
-  def_oid="$(git rev-parse --verify "refs/heads/$def")"
-  if [[ "$def_oid" == "$tip" ]]; then
-    git switch --quiet --no-overwrite-ignore -- "$def" >/dev/null 2>&1 || die "checkout failed"
-    keep_prev
-    finish "checkout"
+  [[ "$now" == "$head" ]] || die "merge failed"
+  if [[ "$conflicted" -eq 1 ]]; then
+    die "merge conflict"
   fi
-  if git merge-base --is-ancestor "$def_oid" "$tip" >/dev/null 2>&1; then
-    # 作業ツリーが先端へ動いたあとの失敗では、既定ブランチを先端のままにする。
-    # HEAD が動いていないときだけ、実行前の oid に戻す。
-    ALIGN_DEF_REF="refs/heads/$def"
-    ALIGN_DEF_OLD="$def_oid"
-    ALIGN_DEF_NEW="$tip"
-    ALIGN_DEF_HEAD_BEFORE="$head"
-    git update-ref "refs/heads/$def" "$tip" "$def_oid" >/dev/null 2>&1 || die "cannot fast-forward"
-    if ! git switch --quiet --no-overwrite-ignore -- "$def" >/dev/null 2>&1; then
-      now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
-      if [[ "$now" == "$tip" ]]; then
-        ALIGN_DEF_REF=""
-        keep_prev
-        finish "checkout"
-      fi
-      if [[ "$now" == "$head" ]]; then
-        git update-ref "refs/heads/$def" "$def_oid" "$tip" >/dev/null 2>&1 || die "checkout failed"
-      fi
-      ALIGN_DEF_REF=""
-      die "checkout failed"
-    fi
-    ALIGN_DEF_REF=""
-    keep_prev
-    finish "checkout"
+  if untracked_pistack_would_overwrite; then
+    die "untracked file would be overwritten"
   fi
-  git switch --quiet --no-overwrite-ignore --detach "$tip" >/dev/null 2>&1 || die "checkout failed"
-  keep_prev
-  finish "checkout"
+  die "merge failed"
 fi
-
-git switch --quiet --no-overwrite-ignore -c "$def" -- "$tip" >/dev/null 2>&1 || die "checkout failed"
-keep_prev
-finish "checkout"
+ALIGN_MERGE_ACTIVE=0
+now="$(git rev-parse --verify HEAD 2>/dev/null || true)"
+now_branch="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+[[ "$now_branch" == "$branch" ]] || die "merge failed"
+git merge-base --is-ancestor "$tip" "$now" >/dev/null 2>&1 || die "merge failed"
+git merge-base --is-ancestor "$head" "$now" >/dev/null 2>&1 || die "merge failed"
+claims_restore_and_unlock 1 || exit 1
+pistack_layout_apply
+origin_sync_mark_success
+printf '%s\n' "fetch-origin: merge"
+exit 0
