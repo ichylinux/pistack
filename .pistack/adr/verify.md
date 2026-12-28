@@ -286,3 +286,53 @@ slug: "verify"
 - 理由: hook はこの値があるときそのファイルだけに書き、ほかの端末を探さない。書かれたことを検査すれば、上書きが効かなくなった回帰を検出できる。hook の側では、余分な段を別のプロセスが積んだ段と区別できない。
 - 影響: 実 hook を起動するテストは、それぞれが書き込み先を指定する必要がある。hook と pi 拡張の動作は変わらない。
 
+## ADR-036 検証コンテナに procps 版の ps を入れ、BusyBox の ps には対応しない
+
+- id: ADR-036
+- status: accepted
+- source: bash-3.2-の-ci-でタイトル-hook-のテストが失敗する D-001
+- 背景: verify-bash32 のコンテナの ps は BusyBox 版で、端末を pts/0 ではなく 136,0 と出す。実物の ps の検査が必ず失敗していた。
+- 決定: コンテナに procps-ng を入れる。hook の読み取りも検査も変えない。
+- 理由: hook が ps を使うのは /proc の無い環境（macOS など）だけで、BusyBox の ps は使わない。読めるようにしても使われないコードになり、検査を飛ばすと bash 3.2 での検査が減る。
+- 影響: コンテナの依存が1つ増える。
+
+## ADR-037 GitHub Actions の action 参照はメジャータグ @v7 にし、node-version: 22 は維持する
+
+- id: ADR-037
+- status: accepted
+- source: github-actions-の-node-20-警告を解消 D-001
+- 背景: ランナーが Node.js 24 で動くようになり、Node 20 向けにビルドされた actions/checkout@v4 / actions/setup-node@v4 が CI ログに非推奨警告を出していた。将来のランナー更新で破損しうる状態だった。
+- 決定: verify.yml の actions/checkout 3 箇所と actions/setup-node 1 箇所を @v7 に更新する。node-version: 22 は変えない。v6 は採用しない。
+- 理由: 両 action の v7 の action.yml は runs.using: node24 で、タグも実在する（git ls-remote と raw.githubusercontent.com の action.yml で確認）。リポジトリの従来どおりメジャータグでピンする。v6 はタスクが v7 を指定していたため。
+- 影響: 変更は verify.yml と test/tooling/test-verify.sh に限定。verify ジョブの手順・条件・スクリプト、他のワークフローは触らない。test-title-stack.sh が Node 22.6+ の TypeScript stripping に依存するため、Node 22 を外す変更は静的テストが検出する。
+
+## ADR-038 verify のテスト1本ごとに時間の上限を入れる
+
+- id: ADR-038
+- status: accepted
+- source: ci-の-verify-ジョブが終わらない原因を直す D-001
+- 背景: verify ジョブが結果を出さずに走り続けた run で、止まったテストの名前がログに出なかった。verify.sh はテストの終了後にしか名前も出力も出さない。原因の修正とジョブの timeout-minutes は、このセッションの前に済んでいた。
+- 決定: scripts/verify.sh がテスト1本ごとに上限（VERIFY_TEST_TIMEOUT、既定 600 秒）を持ち、超えたら止めて名前とそこまでの出力を出して失敗にする。
+- 理由: ジョブや step の timeout-minutes では止まったテストの名前が出る保証が無い。step の上限は手元にも効かない。600 秒は、CI のジョブ全体が 3〜5 分なので正常なテストは掛からず、ジョブの上限 30 分より十分前に止まる。
+- 影響: 上限超過は timed out after Ns と出る。1〜99999 の整数でない指定はテスト開始前に exit 1。テストが自分で別のプロセスグループに移した子は残りうる。
+
+## ADR-039 上限の監視は verify.sh 内の python3 スクリプトで行う
+
+- id: ADR-039
+- status: accepted
+- source: ci-の-verify-ジョブが終わらない原因を直す D-002
+- 背景: bash 3.2 と bash 4 以上の両方で動く必要があり、中断（INT / TERM / HUP）の既存の契約も保つ。
+- 決定: verify.sh の変数に持つ python3 の監視がテストを別のプロセスグループで起動し、シグナルを転送し、上限で TERM、5 秒後に KILL する。上限超過はマーカーファイルで判定する。
+- 理由: coreutils の timeout は macOS に無く BusyBox と挙動が違う。bash の背景監視は SIGINT の扱いが変わり、bash の版ごとの信号処理の差を踏む。骨格 repo は verify.sh だけをコピーするので別ファイルにしない。終了コード 124 だけではテスト自身の exit 124 と区別できない。
+- 影響: verify.sh は python3 が無いと開始前に失敗する。監視がシグナルを転送しないと、中断でテストが残る。
+
+## ADR-040 まれなシグナル取りこぼしの回帰は、動作ではなく書き方の検査で防ぐ
+
+- id: ADR-040
+- status: accepted
+- source: ichy-durable-の停止シグナルの取りこぼしを直す D-002
+- 背景: 失う時刻の幅が狭く、直す前でも数百から数千回に1回しか起きない。
+- 決定: test-durable-park.sh で、待つ間に毎回通る関数を declare -f で取り出し、continue / break とコマンド置換が無いこと、wait_current_pi がバックグラウンドのジョブと wait で待つことを調べる。
+- 理由: 動作で確かめるテストは、頻度が低いため CI では安定しない。書き方の検査は、修正前の版で必ず失敗する。
+- 影響: 検査する関数名はテストの一覧に手で書いてある。待ちのループから新しい関数を呼ぶときは、一覧にも足さないと検査から漏れる。
+
