@@ -119,7 +119,7 @@ flowchart LR
 2. The same `ichy-durable` continues into the unattended run as soon as the session ends, and works through the tasks in order
 3. Check the result in `.pistack/tmp/runs/<id>/summary.txt`: the state of each task, why it stopped, the question it asked, and how to continue
 
-To stop it, press `Ctrl-C` in the terminal where it runs. The next launch of the same queue resumes from the task that was stopped.
+To stop it, press `Ctrl-C` in the terminal where it runs (exit 130), or send `kill <pid>` from another terminal (exit 143). It stops the running `pi` and its descendant processes, cleans up, and exits. The running task goes back to `pending` in the queue, and the next launch of the same queue resumes from that task (except when the session files of the task are already gone).
 
 Main options (see `ichy-durable --help` for all of them):
 
