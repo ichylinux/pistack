@@ -767,9 +767,11 @@ grep -F 'wait "$WAIT_SLEEP_PID"' <<<"$body" >/dev/null || fail "wait_current_pi 
 # ジョブが終わる瞬間にシグナルが届くと、bash 5.3 は回収済みのジョブの wait から戻らず、pi も止まらない。
 # これも滅多に当たらないので、書き方で確かめる
 label="stop does not wait for the poll job"
+body="$(ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; declare -f teardown_attempt' _ "$DURABLE")"
+grep -F 'kill -TERM "$WAIT_SLEEP_PID"' <<<"$body" >/dev/null || fail "teardown_attempt does not stop the poll job: $body"
+! grep -E '(^|[^[:alnum:]_])wait .*WAIT_SLEEP_PID' <<<"$body" >/dev/null || fail "teardown_attempt waits for the poll job: $body"
 body="$(ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; declare -f stop_for_signal' _ "$DURABLE")"
-grep -F 'kill -TERM "$WAIT_SLEEP_PID"' <<<"$body" >/dev/null || fail "stop_for_signal does not stop the poll job: $body"
-! grep -E '(^|[^[:alnum:]_])wait .*WAIT_SLEEP_PID' <<<"$body" >/dev/null || fail "stop_for_signal waits for the poll job: $body"
+grep -w teardown_attempt <<<"$body" >/dev/null || fail "stop_for_signal does not call teardown_attempt: $body"
 
 # --- 終了処理が途中で捨てられても、やり直して終わる ---
 drop="$tmpd/drop-stop.sh"
