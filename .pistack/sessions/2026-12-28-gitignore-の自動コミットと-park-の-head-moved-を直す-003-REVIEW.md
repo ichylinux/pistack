@@ -6,7 +6,7 @@ reviewer: "agent"
 target: "PR #93 / git diff origin/main...HEAD (6498908)"
 scope: "全件（仕様書 002-SPEC、park-worktree.sh、テスト、README、shared/hosts.md、001-ASK）"
 severity: { critical: 0, high: 0, medium: 2 }
-status: fixed
+status: superseded
 written: yes
 supersedes: []
 fix_model: "-"
