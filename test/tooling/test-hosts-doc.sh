@@ -39,6 +39,12 @@ need '~/.cursor/skills' 'the cursor skills directory'
 need '逐次' 'the sequential default'
 need '/skill-' 'the claude invocation'
 need 'dispatch.sh' 'the pi child spawn'
+need '同じ skill と label と role を状態ファイルへ書く' 'the title state write includes role'
+need '1行目が skill、2行目が label、3行目が期限（epoch 秒。`--timeout` + 60秒）、4行目が role' 'the four title state lines'
+need '`bin/ichy-durable` は、4行目の role が `spec` なら skill が `ichy-execute` でも工程を `spec` にする' 'durable distinguishes the spec stage from role'
+if grep -qF -- '3行目が期限（epoch 秒。`--timeout` + 60秒）。書けないときは' "$DOC"; then
+  fail "shared/hosts.md must not stop the title state description at the third line"
+fi
 need 'Agent' 'the claude child tool'
 need 'サブエージェントのツール集合' 'the child tool set row'
 need '--tools' 'the pi child tool policy'
