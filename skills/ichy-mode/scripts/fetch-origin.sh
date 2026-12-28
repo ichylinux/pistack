@@ -2,7 +2,7 @@
 # クラウド環境（commit-mode が pr）では、origin を取得して作業ツリーを既定ブランチ origin/HEAD の先端に合わせる。
 # 手元の開発環境（commit-mode が resolved / none、または commit-mode.sh が無い）では origin を取り込まない。
 # git fetch、git remote set-head、merge、switch をせず、そのための停止条件も適用しない。origin が無くてもよい。
-# 手元の取り込み（git pull など）はユーザが行う。
+# 手元の取り込み（git pull など）はユーザが行う。PdM は手元でこのスクリプトを呼ばず、pistack-layout.sh を呼ぶ。
 #
 #   fetch-origin.sh
 #
@@ -17,8 +17,9 @@
 # （fast-forward できれば fast-forward、できなければマージコミット）。既定ブランチの ref は動かさない。
 # .pistack/claims/ の未コミット変更（競合を除く）は停止条件から外し、先端へ合わせる前後で退避・復元して手元の内容を保つ。
 # 先端が HEAD の祖先であるときは、未コミットがあっても作業ツリーも index もローカルブランチの ref も動かさない。
-# 成功時は環境にかかわらず、続けて .pistack/.gitignore（tmp/）の自動作成・1コミットと、
-# 旧 .pistack/{runs,db} の .pistack/tmp/ への移動を行う。
+# クラウド環境の成功時は、続けて .pistack/.gitignore（tmp/）の自動作成・1コミットと、
+# 旧 .pistack/{runs,db} の .pistack/tmp/ への移動を行う（pistack-layout.sh と同じ処理）。
+# 手元の開発環境では origin を取り込まず skip するだけで、レイアウトの後始末は行わない。
 # 中止の stderr は1行。中止のときは作業ツリーもローカルブランチの ref も動かさない。
 # Exit: 0 成功 / 1 中止 / 2 引数誤り
 set -euo pipefail
@@ -31,7 +32,7 @@ In a cloud environment, fetch origin and align the work tree to origin/HEAD.
 
 Run from the project root. No arguments.
 When commit-mode is pr, stay on the current branch and merge the tip into it.
-Otherwise (local environment) origin is not fetched and nothing is aligned.
+Otherwise (local environment) origin is not fetched, nothing is aligned, and layout is not applied.
 Exit: 0 success / 1 stop / 2 usage
 EOF
 }
@@ -124,6 +125,7 @@ untracked_pistack_would_overwrite() {
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # shellcheck source=../../ichy-cleanup/scripts/claim.sh
 source "$script_dir/../../ichy-cleanup/scripts/claim.sh"
+PISTACK_LAYOUT_PREFIX="fetch-origin"
 # shellcheck source=./pistack-layout-lib.sh
 source "$script_dir/pistack-layout-lib.sh"
 
@@ -502,9 +504,8 @@ fi
 
 commit_mode="$(resolve_commit_mode)" || die "commit-mode failed"
 
-# 手元の開発環境では origin を取り込まない。ローカルの後処理だけを行う。
+# 手元の開発環境では origin を取り込まない。レイアウトの後始末は pistack-layout.sh が行う。
 if [[ "$commit_mode" != "pr" ]]; then
-  pistack_layout_apply
   printf '%s\n' "fetch-origin: skipped"
   exit 0
 fi

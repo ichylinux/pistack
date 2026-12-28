@@ -43,4 +43,4 @@ pistack/
         └── scripts/            # 任意（テストは test/ へ）
 ```
 
-セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に、リポジトリに入れない実行データ（夜間実行の queue とログの `tmp/runs/`、テストリソースのロックの DB の `tmp/db/`、ロックの `tmp/locks/`、利用上限の状態の `tmp/state/`、ターミナルのタイトルに出す slug の `tmp/titles/`）は `tmp/` 配下に置く。`ichy-mode` の起動時に `.pistack/.gitignore`（内容は `tmp/`）が無ければ自動作成し、無視されていなければその1ファイルだけをコミットする。`.pistack/` 全体を Git に入れない利用者は、自分でルート `.gitignore` に `.pistack/` を書く。名前空間の根を他の pistack ディレクトリと共有しない。
+セッションファイルは `sessions/` に置き、RETRO はその兄弟の `retrospecives/` に置く。実行中の所有者は同じ根の `claims/` に、リポジトリに入れない実行データ（夜間実行の queue とログの `tmp/runs/`、テストリソースのロックの DB の `tmp/db/`、ロックの `tmp/locks/`、利用上限の状態の `tmp/state/`、ターミナルのタイトルに出す slug の `tmp/titles/`）は `tmp/` 配下に置く。`ichy-mode` の起動時に（手元の開発環境では `pistack-layout.sh`、クラウド環境では `fetch-origin.sh` が）`.pistack/.gitignore`（内容は `tmp/`）が無ければ自動作成し、無視されていなければその1ファイルだけをコミットする。`.pistack/` 全体を Git に入れない利用者は、自分でルート `.gitignore` に `.pistack/` を書く。名前空間の根を他の pistack ディレクトリと共有しない。

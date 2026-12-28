@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# fetch-origin.sh による .pistack/.gitignore の作成・1コミットと、旧 .pistack/{runs,db} の .pistack/tmp/ への移動。
+# fetch-origin.sh（クラウド）と pistack-layout.sh（手元）による .pistack/.gitignore の作成・1コミットと、
+# 旧 .pistack/{runs,db} の .pistack/tmp/ への移動。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT="$ROOT/skills/ichy-mode/scripts/fetch-origin.sh"
+LAYOUT="$ROOT/skills/ichy-mode/scripts/pistack-layout.sh"
 DURABLE="$ROOT/bin/ichy-durable"
 RL="$ROOT/skills/ichy-mode/scripts/resource-lock.sh"
 CLAIM="$ROOT/skills/ichy-cleanup/scripts/claim.sh"
@@ -35,6 +37,18 @@ run_fetch() { # <work> <commit-mode> [env assignments...]
   : >"$tmpd/out"
   : >"$tmpd/err"
   if (cd "$work" && env -u PI_SESSION_ID -u CURSOR_SESSION_ID ICHY_COMMIT_MODE="$mode" "$@" bash "$SCRIPT" >"$tmpd/out" 2>"$tmpd/err"); then
+    run_status=0
+  else
+    run_status=$?
+  fi
+}
+
+run_layout() { # <work> [env assignments...]
+  local work="$1"
+  shift
+  : >"$tmpd/out"
+  : >"$tmpd/err"
+  if (cd "$work" && env -u PI_SESSION_ID -u CURSOR_SESSION_ID "$@" bash "$LAYOUT" >"$tmpd/out" 2>"$tmpd/err"); then
     run_status=0
   else
     run_status=$?
@@ -108,44 +122,61 @@ check_gitignore_commit() { # <label> <old-head>
 
 # --- AC-010, AC-011, AC-012: 作成、コミット、無視、3モードと成功経路、2回目 ---------
 
-for mode in none resolved pr; do
-  routes="already cached ff"
-  for route in $routes; do
-    label="$mode/$route"
-    new_pair "a-$mode-$route"
-    marker_tmp="$tmpd/markers-$mode-$route"
-    extra=()
-    expected_stdout="fetch-origin: already-aligned"
-    case "$route" in
-      already) ;;
-      cached)
-        seed_session_marker "$WORK" "$marker_tmp" "sid-$mode-$route"
-        extra=(TMPDIR="$marker_tmp" CURSOR_SESSION_ID="sid-$mode-$route")
-        expected_stdout="fetch-origin: session-cached"
-        ;;
-      ff)
-        advance ff
-        expected_stdout="fetch-origin: fast-forward"
-        ;;
-    esac
-    # 手元（none / resolved）は origin を取り込まないので、経路にかかわらず skipped。
-    [[ "$mode" == "pr" ]] || expected_stdout="fetch-origin: skipped"
-    old="$(sha "$WORK" HEAD)"
-    origin_before="$(sha "$ORIGIN" main)"
-    run_fetch "$WORK" "$mode" ${extra[@]+"${extra[@]}"}
-    assert_eq "$run_status" "0" "$label: exit"
-    assert_file "$tmpd/out" "$expected_stdout" "$label: stdout"
-    has_err "$label" "fetch-origin: committed .pistack/.gitignore"
-    check_gitignore_commit "$label" "$old"
-    assert_eq "$(sha "$ORIGIN" main)" "$origin_before" "$label: origin must not move"
-    # 2回目は HEAD を動かさず、stderr も空
-    head_after="$(sha "$WORK" HEAD)"
-    run_fetch "$WORK" "$mode" ${extra[@]+"${extra[@]}"}
-    assert_eq "$run_status" "0" "$label second: exit"
-    assert_eq "$(sha "$WORK" HEAD)" "$head_after" "$label second: HEAD moved"
-    [[ ! -s "$tmpd/err" ]] || fail "$label second: stderr should be empty: $(cat "$tmpd/err")"
-    [[ "$(wc -l <"$tmpd/out" | tr -d ' ')" == "1" ]] || fail "$label second: stdout must be one line"
-  done
+for route in already cached ff; do
+  mode=pr
+  label="$mode/$route"
+  new_pair "a-$mode-$route"
+  marker_tmp="$tmpd/markers-$mode-$route"
+  extra=()
+  expected_stdout="fetch-origin: already-aligned"
+  case "$route" in
+    already) ;;
+    cached)
+      seed_session_marker "$WORK" "$marker_tmp" "sid-$mode-$route"
+      extra=(TMPDIR="$marker_tmp" CURSOR_SESSION_ID="sid-$mode-$route")
+      expected_stdout="fetch-origin: session-cached"
+      ;;
+    ff)
+      advance ff
+      expected_stdout="fetch-origin: fast-forward"
+      ;;
+  esac
+  old="$(sha "$WORK" HEAD)"
+  origin_before="$(sha "$ORIGIN" main)"
+  run_fetch "$WORK" "$mode" ${extra[@]+"${extra[@]}"}
+  assert_eq "$run_status" "0" "$label: exit"
+  assert_file "$tmpd/out" "$expected_stdout" "$label: stdout"
+  has_err "$label" "fetch-origin: committed .pistack/.gitignore"
+  check_gitignore_commit "$label" "$old"
+  assert_eq "$(sha "$ORIGIN" main)" "$origin_before" "$label: origin must not move"
+  # 2回目は HEAD を動かさず、stderr も空
+  head_after="$(sha "$WORK" HEAD)"
+  run_fetch "$WORK" "$mode" ${extra[@]+"${extra[@]}"}
+  assert_eq "$run_status" "0" "$label second: exit"
+  assert_eq "$(sha "$WORK" HEAD)" "$head_after" "$label second: HEAD moved"
+  [[ ! -s "$tmpd/err" ]] || fail "$label second: stderr should be empty: $(cat "$tmpd/err")"
+  [[ "$(wc -l <"$tmpd/out" | tr -d ' ')" == "1" ]] || fail "$label second: stdout must be one line"
+done
+
+# 手元（none / resolved）は PdM が pistack-layout.sh を呼ぶ。origin は取得しない。
+for mode in none resolved; do
+  label="$mode/layout"
+  new_pair "a-$mode-layout"
+  advance "local-$mode-remote"
+  old="$(sha "$WORK" HEAD)"
+  origin_before="$(sha "$ORIGIN" main)"
+  run_layout "$WORK" ICHY_COMMIT_MODE="$mode"
+  assert_eq "$run_status" "0" "$label: exit"
+  [[ ! -s "$tmpd/out" ]] || fail "$label: stdout should be empty: $(cat "$tmpd/out")"
+  has_err "$label" "pistack-layout: committed .pistack/.gitignore"
+  check_gitignore_commit "$label" "$old"
+  assert_eq "$(sha "$ORIGIN" main)" "$origin_before" "$label: origin must not move"
+  head_after="$(sha "$WORK" HEAD)"
+  run_layout "$WORK" ICHY_COMMIT_MODE="$mode"
+  assert_eq "$run_status" "0" "$label second: exit"
+  assert_eq "$(sha "$WORK" HEAD)" "$head_after" "$label second: HEAD moved"
+  [[ ! -s "$tmpd/err" ]] || fail "$label second: stderr should be empty: $(cat "$tmpd/err")"
+  [[ ! -s "$tmpd/out" ]] || fail "$label second: stdout should be empty"
 done
 
 # merge 経路（pr で分岐したブランチへ取り込む）
@@ -378,17 +409,70 @@ for sig_case in TERM:143 INT:130; do
   check_no_locks "$label"
 done
 
-# 手元の開発環境でも旧データを移し、origin が無くても止めない。
+# 手元の開発環境では pistack-layout.sh が旧データを移し、origin が無くても止めない。
 new_pair local-layout
 git -C "$WORK" remote remove origin
 mkdir -p "$WORK/.pistack/runs/20261201-000000-1"
 printf 'old\n' >"$WORK/.pistack/runs/20261201-000000-1/queue"
 old="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" resolved
+run_layout "$WORK"
 assert_eq "$run_status" "0" "local layout: exit"
-assert_file "$tmpd/out" "fetch-origin: skipped" "local layout: stdout"
-has_err "local layout" "fetch-origin: moved .pistack/runs to .pistack/tmp/runs"
+[[ ! -s "$tmpd/out" ]] || fail "local layout: stdout should be empty"
+has_err "local layout" "pistack-layout: moved .pistack/runs to .pistack/tmp/runs"
 check_gitignore_commit "local layout" "$old"
+
+# fetch-origin.sh を手元で直接実行しても、origin は取得せずレイアウトも行わない。
+new_pair local-fetch-skip
+mkdir -p "$WORK/.pistack/runs/20261201-000000-1"
+printf 'old\n' >"$WORK/.pistack/runs/20261201-000000-1/queue"
+old="$(sha "$WORK" HEAD)"
+run_fetch "$WORK" resolved
+assert_eq "$run_status" "0" "local fetch skip: exit"
+assert_file "$tmpd/out" "fetch-origin: skipped" "local fetch skip: stdout"
+[[ ! -s "$tmpd/err" ]] || fail "local fetch skip: stderr should be empty: $(cat "$tmpd/err")"
+[[ ! -e "$WORK/.pistack/.gitignore" ]] || fail "local fetch skip: .pistack/.gitignore was created"
+assert_file "$WORK/.pistack/runs/20261201-000000-1/queue" "old" "local fetch skip: old data moved"
+assert_eq "$(sha "$WORK" HEAD)" "$old" "local fetch skip: HEAD moved"
+
+# pistack-layout.sh 経由のコミット中の TERM / INT: ステージもロックも残さず、次の起動を止めない
+for sig_case in TERM:143 INT:130; do
+  sig="${sig_case%%:*}"
+  want="${sig_case#*:}"
+  label="$sig in layout commit"
+  new_pair "$sig-in-layout-commit"
+  printf '#!/bin/sh\nkill -%s "$PPID"\nsleep 1\nexit 1\n' "$sig" >"$WORK/.git/hooks/pre-commit"
+  chmod +x "$WORK/.git/hooks/pre-commit"
+  head_before="$(sha "$WORK" HEAD)"
+  marker="$tmpd/commit-$sig-marker-layout"
+  run_layout "$WORK" PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_MARKER="$marker" FAKE_GIT_SIGNAL="$sig"
+  [[ -f "$marker" ]] || fail "$label: fake git did not intercept commit"
+  assert_eq "$run_status" "$want" "$label: exit"
+  assert_eq "$(sha "$WORK" HEAD)" "$head_before" "$label: HEAD"
+  assert_eq "$(git -C "$WORK" status --porcelain=v1 --untracked-files=all)" "?? .pistack/.gitignore" "$label: status"
+  assert_file "$WORK/.pistack/.gitignore" "tmp/" "$label: content"
+  [[ -z "$(git -C "$WORK" diff --cached --name-only)" ]] || fail "$label: file should not stay staged"
+  check_no_locks "$label"
+done
+
+# サブエージェントからは実行しない。
+new_pair layout-subagent
+head_before="$(sha "$WORK" HEAD)"
+run_layout "$WORK" ICHY_MODE_SUBAGENT=1
+assert_eq "$run_status" "1" "layout subagent: exit"
+assert_file "$tmpd/err" "pistack-layout: refusing nested layout" "layout subagent: stderr"
+assert_eq "$(sha "$WORK" HEAD)" "$head_before" "layout subagent: HEAD moved"
+[[ ! -e "$WORK/.pistack/.gitignore" ]] || fail "layout subagent: .pistack/.gitignore was created"
+
+# pistack-layout.sh の引数とリポジトリ外。
+mkdir -p "$tmpd/empty"
+run_layout "$tmpd/empty"
+assert_eq "$run_status" "1" "layout not a repo"
+assert_file "$tmpd/err" "pistack-layout: not a git repository" "layout not a repo stderr"
+(cd "$WORK" && bash "$LAYOUT" --bogus >"$tmpd/out" 2>"$tmpd/err") && fail "layout bad arg accepted" || ec=$?
+assert_eq "$ec" "2" "layout bad arg"
+assert_file "$tmpd/err" "pistack-layout: usage" "layout bad arg stderr"
+(cd "$WORK" && bash "$LAYOUT" -h >"$tmpd/out" 2>"$tmpd/err") || fail "layout help failed"
+grep -qF 'pistack-layout.sh' "$tmpd/out" || fail "layout help should show the command"
 
 # --- AC-018: 失敗して止まるときは作らず、旧データも移さない ---------------------
 

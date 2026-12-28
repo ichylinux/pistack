@@ -108,7 +108,18 @@ branch_of() {
 # --- 手順の文言 -------------------------------------------------------------
 
 has skills/ichy-mode/SKILL.md '## origin の取得'
-has skills/ichy-mode/SKILL.md '起動直後に行う。再開でも新規でも `fetch-origin.sh` は毎回実行する。未完了セッションの判定、セッショントーク、サブエージェントの起動より前である。'
+has skills/ichy-mode/SKILL.md '起動時の処理は、再開でも新規でも毎回、起動直後に、未完了セッションの判定、セッショントーク、サブエージェントの起動より前に、PdM がプロジェクトルートで行う。'
+has skills/ichy-mode/SKILL.md '最初にクラウド環境かどうかを判定する。'
+has skills/ichy-mode/SKILL.md '`pr` ならクラウド環境、`resolved` と `none`、`commit-mode.sh` が無いときは手元の開発環境とする。'
+has skills/ichy-mode/SKILL.md '`pr` のときだけ `fetch-origin.sh` を実行し、手元の開発環境では `fetch-origin.sh` を呼ばず `pistack-layout.sh` だけを実行する。'
+has skills/ichy-mode/SKILL.md '手元の開発環境では `fetch-origin.sh` を呼ばず、`git fetch`'
+has skills/ichy-mode/SKILL.md 'bash <skill-dir>/scripts/pistack-layout.sh'
+has skills/ichy-mode/SKILL.md 'PdM は手元の開発環境で「origin の取得を行います」など、origin を取得する案内や作業ツリーを合わせる案内をしない。'
+has skills/ichy-mode/SKILL.md '手元の開発環境で `fetch-origin.sh` を呼ぶこと。'
+lacks skills/ichy-mode/SKILL.md '起動直後に `fetch-origin.sh` を実行する。'
+has shared/hosts.md 'レイアウトの後始末'
+has docs/layout.md 'pistack-layout.sh'
+
 has skills/ichy-mode/SKILL.md 'fetch-origin.sh'
 has skills/ichy-mode/SKILL.md 'git fetch origin'
 has shared/hosts.md 'CURSOR_SESSION_ID'

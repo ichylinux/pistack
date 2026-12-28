@@ -1,7 +1,19 @@
 # Create .pistack/.gitignore and migrate legacy .pistack/{runs,db} into .pistack/tmp/.
-# Sourced only by fetch-origin.sh after claim.sh.
+# Sourced by fetch-origin.sh and pistack-layout.sh after claim.sh.
 
 PISTACK_GITIGNORE_STAGING=0
+PISTACK_LAYOUT_PREFIX="${PISTACK_LAYOUT_PREFIX:-pistack-layout}"
+
+layout_log() {
+  printf '%s: %s\n' "$PISTACK_LAYOUT_PREFIX" "$*" >&2
+}
+
+layout_logf() {
+  local fmt="$1"
+  shift
+  # shellcheck disable=SC2059
+  printf "%s: ${fmt}\n" "$PISTACK_LAYOUT_PREFIX" "$@" >&2
+}
 
 # HEAD にあればその内容に、無ければ index から外す。コミット済みなら何も変わらない。
 pistack_unstage_gitignore() {
@@ -33,23 +45,23 @@ pistack_ensure_gitignore() {
   fi
 
   if [[ -L "$ns" || ( -e "$ns" && ! -d "$ns" ) ]]; then
-    printf 'fetch-origin: cannot create .pistack/.gitignore\n' >&2
+    layout_log 'cannot create .pistack/.gitignore'
     return 0
   fi
   if [[ ! -d "$ns" ]]; then
     if ! mkdir "$ns" 2>/dev/null; then
       if [[ ! -d "$ns" || -L "$ns" ]]; then
-        printf 'fetch-origin: cannot create .pistack/.gitignore\n' >&2
+        layout_log 'cannot create .pistack/.gitignore'
         return 0
       fi
     elif ! chmod 700 "$ns" 2>/dev/null; then
-      printf 'fetch-origin: cannot create .pistack/.gitignore\n' >&2
+      layout_log 'cannot create .pistack/.gitignore'
       return 0
     fi
   fi
 
   if ! ( umask 022; set -C; printf 'tmp/\n' >"$gi" ) 2>/dev/null; then
-    printf 'fetch-origin: cannot create .pistack/.gitignore\n' >&2
+    layout_log 'cannot create .pistack/.gitignore'
     return 0
   fi
 
@@ -69,7 +81,7 @@ pistack_ensure_gitignore() {
   fi
 
   if ! git symbolic-ref --quiet HEAD >/dev/null 2>&1; then
-    printf 'fetch-origin: .pistack/.gitignore was not committed: detached HEAD\n' >&2
+    layout_log '.pistack/.gitignore was not committed: detached HEAD'
     return 0
   fi
 
@@ -80,19 +92,19 @@ pistack_ensure_gitignore() {
 
   if ! git --literal-pathspecs add -- "$gi" >/dev/null 2>&1; then
     PISTACK_GITIGNORE_STAGING=0
-    printf 'fetch-origin: .pistack/.gitignore was not committed: commit failed\n' >&2
+    layout_log '.pistack/.gitignore was not committed: commit failed'
     return 0
   fi
 
   if git --literal-pathspecs commit -q -m "chore(pistack): .pistack/.gitignore を追加" -- "$gi" >/dev/null 2>&1; then
     PISTACK_GITIGNORE_STAGING=0
-    printf 'fetch-origin: committed .pistack/.gitignore\n' >&2
+    layout_log 'committed .pistack/.gitignore'
     return 0
   fi
 
   pistack_unstage_gitignore
   PISTACK_GITIGNORE_STAGING=0
-  printf 'fetch-origin: .pistack/.gitignore was not committed: commit failed\n' >&2
+  layout_log '.pistack/.gitignore was not committed: commit failed'
   return 0
 }
 
@@ -107,12 +119,12 @@ pistack_migrate_old_dir() {
   fi
 
   if [[ -L "$old" || ! -d "$old" ]]; then
-    printf 'fetch-origin: .pistack/%s was not moved: not a directory\n' "$kind" >&2
+    layout_logf '.pistack/%s was not moved: not a directory' "$kind"
     return 0
   fi
 
   if [[ -n "$(git --literal-pathspecs ls-files -- "$old" 2>/dev/null)" ]]; then
-    printf 'fetch-origin: .pistack/%s was not moved: tracked files\n' "$kind" >&2
+    layout_logf '.pistack/%s was not moved: tracked files' "$kind"
     return 0
   fi
 
@@ -122,18 +134,18 @@ pistack_migrate_old_dir() {
       rmdir "$old/.acquire-runner.lock.steal" 2>/dev/null || true
     fi
     if [[ -e "$old/.acquire-runner.lock" || -L "$old/.acquire-runner.lock" ]]; then
-      printf 'fetch-origin: .pistack/runs was not moved: in use\n' >&2
+      layout_log '.pistack/runs was not moved: in use'
       return 0
     fi
   fi
 
   if [[ "$kind" == "db" && ( -e "$old/locks.db-journal" || -L "$old/locks.db-journal" ) ]]; then
-    printf 'fetch-origin: .pistack/db was not moved: in use\n' >&2
+    layout_log '.pistack/db was not moved: in use'
     return 0
   fi
 
-  if ! claim_ensure_tmp_dir "$ns" "$kind" "fetch-origin" >/dev/null 2>&1; then
-    printf 'fetch-origin: .pistack/%s was not moved: move failed\n' "$kind" >&2
+  if ! claim_ensure_tmp_dir "$ns" "$kind" "$PISTACK_LAYOUT_PREFIX" >/dev/null 2>&1; then
+    layout_logf '.pistack/%s was not moved: move failed' "$kind"
     return 0
   fi
 
@@ -157,7 +169,7 @@ pistack_migrate_old_dir() {
   done
 
   if (( had_exists == 0 && had_fail == 0 )) && rmdir "$old" 2>/dev/null; then
-    printf 'fetch-origin: moved .pistack/%s to .pistack/tmp/%s\n' "$kind" "$kind" >&2
+    layout_logf 'moved .pistack/%s to .pistack/tmp/%s' "$kind" "$kind"
     return 0
   fi
 
@@ -168,7 +180,7 @@ pistack_migrate_old_dir() {
   else
     reason="move failed"
   fi
-  printf 'fetch-origin: .pistack/%s was not moved: %s\n' "$kind" "$reason" >&2
+  layout_logf '.pistack/%s was not moved: %s' "$kind" "$reason"
   return 0
 }
 

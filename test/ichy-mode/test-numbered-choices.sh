@@ -92,7 +92,7 @@ has_text "$avoid" '`〜なら A、〜なら B` のように散文で並べるこ
 # --- 依頼が無いとき：手順1 ---
 has_text "$steps" '引数も直前のユーザ発話も無いとき' '手順1'
 has_text "$steps" 'サブエージェントを起動せず、作業も始めない。' '手順1'
-has_text "$steps" 'origin の取得のあと' '手順1'
+has_text "$steps" '起動時の処理のあと' '手順1'
 has_text "$steps" '番号の答えが選んだ依頼、または番号以外の自由記述の依頼を' '手順1'
 has_text "$steps" '次の項目の未完了セッションの自動再開をしない。' '手順1'
 has_text "$steps" '番号以外の自由記述の依頼を、以降のこの手順の依頼として扱う。' '手順1 free text'
@@ -269,7 +269,7 @@ has_text "$commit_sec" '`ADRにまとめる` でも `ichy-adr` 自身は自身�
 has_text "$seat_sec" '`ADRにまとめる` では出さない（サブエージェントを起動しない）。' '席を外せる一言 ADRにまとめる'
 
 # 期待するスクリプトが存在する。新規追加の検出はここではない。
-for script_name in dispatch.sh effort-slug.sh fetch-origin.sh quota-fallback.sh session-claim.sh; do
+for script_name in dispatch.sh effort-slug.sh fetch-origin.sh pistack-layout.sh quota-fallback.sh session-claim.sh; do
   [[ -f "skills/ichy-mode/scripts/$script_name" ]] || fail "missing ichy-mode script: $script_name"
 done
 
