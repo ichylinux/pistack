@@ -4,7 +4,7 @@ slug: "cloud-models-conf-の通知が-list-get-の-stdout"
 number: 001
 date: 2026-12-28
 interviewer: "agent"
-status: ready
+status: done
 ---
 
 # ASK: cloud-models-conf の通知が list / get の stdout に混ざるのを直す
