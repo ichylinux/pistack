@@ -493,8 +493,12 @@ stage_name_of() {
 if [[ -n "${STAGE_ENV_LOG:-}" ]]; then
   printf '%s\t%s\n' "${ICHY_MODE_TITLE_STATE:-}" "${ICHY_MODE_PDM_BASELINE_FILE:-}" >>"$STAGE_ENV_LOG"
 fi
+# 状態ファイルは別名で書いてから mv する。直接書くと、runner が書きかけを読んでモデルの無い工程を記録し、
+# モデル付きの状態行が出ないまま次の工程へ進むことがある。
+state_tmp="${ICHY_MODE_PDM_BASELINE_FILE}.tmp"
 if [[ "${STAGE_WRITE_BASELINE:-1}" == "1" ]]; then
-  printf 'baseline=%s\neffort=%s\n' "${STAGE_BASELINE:-anthropic/pdm-1}" "${STAGE_EFFORT-high}" >"${ICHY_MODE_PDM_BASELINE_FILE}"
+  printf 'baseline=%s\neffort=%s\n' "${STAGE_BASELINE:-anthropic/pdm-1}" "${STAGE_EFFORT-high}" >"$state_tmp"
+  mv -f "$state_tmp" "$ICHY_MODE_PDM_BASELINE_FILE"
 fi
 wait_stage 0 PdM
 from_line="$LAST_STAGE_LINE"
@@ -502,7 +506,8 @@ if [[ -n "${STAGE_SKILL:-}" ]]; then
   tpath="${ICHY_MODE_TITLE_STATE}"
   if [[ "${STAGE_TITLE_SUFFIX:-0}" == "1" ]]; then tpath="${tpath}-run1"; fi
   expires="${STAGE_EXPIRES:-$(( $(date +%s) + 3600 ))}"
-  printf '%s\n%s\n%s\n' "$STAGE_SKILL" "${STAGE_LABEL:-}" "$expires" >"$tpath"
+  printf '%s\n%s\n%s\n' "$STAGE_SKILL" "${STAGE_LABEL:-}" "$expires" >"$state_tmp"
+  mv -f "$state_tmp" "$tpath"
   now="$(date +%s)"
   if [[ "$expires" =~ ^[0-9]+$ ]] && (( expires <= now )); then
     # Expired on purpose: keep the file long enough for at least one poll, then remove it.
