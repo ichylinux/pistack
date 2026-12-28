@@ -217,20 +217,22 @@
 | モデル表示 | [ADR-004](model-display.md#adr-004-委譲の一言は「席を外せる一言」と別の規則にし、席を外せる一言は変えない) | 委譲の一言は「席を外せる一言」と別の規則にし、席を外せる一言は変えない | accepted | model-display.md |
 | モデル表示 | [ADR-005](model-display.md#adr-005-委譲の一言の値は、その起動に実際に渡す値。書式は報告のモデル行と同じ) | 委譲の一言の値は、その起動に実際に渡す値。書式は報告のモデル行と同じ | accepted | model-display.md |
 | モデル表示 | [ADR-006](model-display.md#adr-006-値の取り方はホスト正本にだけ書き、pi-は既存の-dispatchsh---dry-run-を使う) | 値の取り方はホスト正本にだけ書き、pi は既存の dispatch.sh --dry-run を使う | accepted | model-display.md |
-| 起動時の origin 同期 | [ADR-001](origin-sync.md#adr-001-起動時に-fetch-し、originhead-の既定ブランチへ作業ツリーを合わせる) | 起動時に fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-001](origin-sync.md#adr-001-起動時に-fetch-し、originhead-の既定ブランチへ作業ツリーを合わせる) | 起動時に fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる | superseded | origin-sync.md |
 | 起動時の origin 同期 | [ADR-002](origin-sync.md#adr-002-取得に失敗したら止め、サブエージェントを起動しない) | 取得に失敗したら止め、サブエージェントを起動しない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-003](origin-sync.md#adr-003-合わせられないときは止め、作業ツリーを動かさない) | 合わせられないときは止め、作業ツリーを動かさない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-004](origin-sync.md#adr-004-未追跡の-pistack-だけは-dirty-判定から外す) | 未追跡の .pistack/ だけは dirty 判定から外す | superseded | origin-sync.md |
 | 起動時の origin 同期 | [ADR-005](origin-sync.md#adr-005-先端が-head-の祖先であるときは-dirty-でも止めない) | 先端が HEAD の祖先であるときは dirty でも止めない | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-006](origin-sync.md#adr-006-無視ファイルを上書きしうるときは成功扱いにしない) | 無視ファイルを上書きしうるときは成功扱いにしない | accepted | origin-sync.md |
-| 起動時の origin 同期 | [ADR-007](origin-sync.md#adr-007-ref-は-switch-が成功してから進め、失敗したら戻す) | ref は switch が成功してから進め、失敗したら戻す | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-007](origin-sync.md#adr-007-ref-は-switch-が成功してから進め、失敗したら戻す) | ref は switch が成功してから進め、失敗したら戻す | superseded | origin-sync.md |
 | 起動時の origin 同期 | [ADR-008](origin-sync.md#adr-008-detached-で先端が祖先でないときは止める) | detached で先端が祖先でないときは止める | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-009](origin-sync.md#adr-009-エージェントセッションごとの-fetch-は初回だけ) | エージェントセッションごとの fetch は初回だけ | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-010](origin-sync.md#adr-010-クラウド環境では作業ブランチに留まり、既定ブランチを取り込む) | クラウド環境では作業ブランチに留まり、既定ブランチを取り込む | accepted | origin-sync.md |
-| 起動時の origin 同期 | [ADR-011](origin-sync.md#adr-011-dirty-判定から外すのは、未追跡の-pistack-と、resolved-での追跡された-ask-の未ステージの変更だけにする) | dirty 判定から外すのは、未追跡の .pistack/ と、`resolved` での追跡された ASK の未ステージの変更だけにする | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-011](origin-sync.md#adr-011-dirty-判定から外すのは、未追跡の-pistack-と、resolved-での追跡された-ask-の未ステージの変更だけにする) | dirty 判定から外すのは、未追跡の .pistack/ と、`resolved` での追跡された ASK の未ステージの変更だけにする | superseded | origin-sync.md |
 | 起動時の origin 同期 | [ADR-012](origin-sync.md#adr-012-originhead-が欠落しているときだけ-git-remote-set-head-origin--a-で設定して続ける) | origin/HEAD が欠落しているときだけ `git remote set-head origin -a` で設定して続ける | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-013](origin-sync.md#adr-013-pistack-の追跡は-pistack-側の-pistackgitignore-で制御し、起動時に作ってコミットする) | .pistack/ の追跡は pistack 側の .pistack/.gitignore で制御し、起動時に作ってコミットする | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-014](origin-sync.md#adr-014-origin-に合わせる前に追跡された-claim-を退避し、合わせた後に手元を優先して戻す) | origin に合わせる前に追跡された claim を退避し、合わせた後に手元を優先して戻す | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-015](origin-sync.md#adr-015-origin-の取得と作業ツリーの合わせ込みはクラウド環境だけで行う) | origin の取得と作業ツリーの合わせ込みはクラウド環境だけで行う | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-016](origin-sync.md#adr-016-手元だけが使っていた取り込みの経路は削除する) | 手元だけが使っていた取り込みの経路は削除する | accepted | origin-sync.md |
 | テストリソースのロック | [ADR-001](resource-lock.md#adr-001-テストリソースのロックは再入させず、取得ごとのトークンで持つ) | テストリソースのロックは再入させず、取得ごとのトークンで持つ | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-002](resource-lock.md#adr-002-ロックの持ち主は---pid-で手順のシェルにできるようにする) | ロックの持ち主は --pid で手順のシェルにできるようにする | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-003](resource-lock.md#adr-003-db-全体を握らず、短いトランザクションで行を管理する) | DB 全体を握らず、短いトランザクションで行を管理する | accepted | resource-lock.md |

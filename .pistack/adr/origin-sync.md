@@ -8,7 +8,8 @@ slug: "origin-sync"
 ## ADR-001 起動時に fetch し、origin/HEAD の既定ブランチへ作業ツリーを合わせる
 
 - id: ADR-001
-- status: accepted
+- status: superseded
+- superseded-by: ADR-015
 - source: ichy-mode-origin-fetch D-001
 - 背景: サブエージェントを動かす前の作業ツリーが origin の既定ブランチの先端と違うことがあり、古いソースで判断していた。
 - 決定: 既定ブランチ（origin/HEAD）に作業ツリーを合わせる。`git fetch origin` はエージェントセッション ID（`CURSOR_SESSION_ID` または `PI_SESSION_ID`）ごとに、そのセッションで ichy-mode が初めて動くときだけ行う。同じ ID の再入時は fetch しない。取得スクリプト自体は未完了セッション判定・セッショントーク・サブエージェントの起動より前で、再開でも新規でも毎回実行する。ワーカーは自分では取得しない。3ホスト共通の手順とし、ホスト差分にはしない。
@@ -69,7 +70,8 @@ slug: "origin-sync"
 ## ADR-007 ref は switch が成功してから進め、失敗したら戻す
 
 - id: ADR-007
-- status: accepted
+- status: superseded
+- superseded-by: ADR-016
 - source: ichy-mode-origin-fetch D-007 fetch-originゲートの緩和 D-003
 - 背景: 別ブランチにいるとき、ローカル既定ブランチを `git update-ref` で先に進め、そのあと `git switch` していた。switch が失敗すると exit 1 だが ref だけ先端に残り、他の worktree の HEAD がずれた。
 - 決定: 他の worktree が既定ブランチを checkout しているとき、または rebase / merge / cherry-pick の途中のときは、ref も作業ツリーも動かさず exit 1。switch が成功したときだけ ref を進め、失敗したら実行前の oid に戻す。post-checkout の失敗でも作業ツリーを戻して再実行できる状態にする。他 worktree による停止は移動経路だけで判定し、sequencer は祖先でも常に先に止める。
@@ -109,7 +111,8 @@ slug: "origin-sync"
 ## ADR-011 dirty 判定から外すのは、未追跡の .pistack/ と、`resolved` での追跡された ASK の未ステージの変更だけにする
 
 - id: ADR-011
-- status: accepted
+- status: superseded
+- superseded-by: ADR-016
 - source: 申し送りのメモをセッション完了のコミットに含める D-002
 - 背景: 引き継ぎの ASK が完了コミットで追跡ファイルになると、あとで回答や `abandoned` を書いた変更が作業ツリーに残る。ADR-004 は追跡ファイルの変更をすべて止めるので、origin が進むと `uncommitted changes` で止まった（レビューで再現）。
 - 決定: 未追跡の `.pistack/` とその配下は、これまでどおり判定から外す。加えて commit-mode が `resolved` のときだけ、追跡された `.pistack/sessions/*-ASK.md` の未ステージの変更を外す。ステージ済み、ほかの追跡ファイルの変更、`.pistack/` 外の未追跡は止める。`pr` と `none` は変えない。
@@ -145,4 +148,24 @@ slug: "origin-sync"
 - 決定: 先端と blob が違う claim だけを、取得ロックを取ってから退避し、合わせた後に手元を優先して戻す。
 - 理由: 判定から外すだけでは、手元で消した claim が fast-forward で黙って復活し、手元と先端の両方が変えた claim では git が拒んで止まる。git stash は利用者や夜間実行の退避に混ざり、skip-worktree は先端が消した場合と本物のマージで手元を守れない。
 - 影響: ステージの状態は保たず内容だけを保つ。中断時は claim に加えて、開始したマージと進めた ref も戻す必要がある。
+
+## ADR-015 origin の取得と作業ツリーの合わせ込みはクラウド環境だけで行う
+
+- id: ADR-015
+- status: accepted
+- source: 手元の環境では-origin-を取得しない D-001
+- 背景: ichy-mode の起動時の git fetch と合わせ込みが、手元の開発環境でサンドボックスを有効に使う妨げになる。
+- 決定: scripts/commit-mode.sh が `pr` のときだけ、起動時に origin を取得して作業ツリーを origin/HEAD の先端に合わせる。fetch はエージェントセッション ID ごとに初回だけ行う（ADR-009）。取得は未完了セッション判定・セッショントーク・サブエージェントの起動より前で、ワーカーは取得しない。`resolved`、`none`、commit-mode.sh が無いときは、fetch、set-head、merge、switch とその停止条件を行わず、`fetch-origin: skipped` で exit 0 とする。手元の git pull はユーザが行う。
+- 理由: 開発環境でサンドボックスを有効に使うため。利用者の開発環境で最新を取り込む責任は、利用者自身が持つ。
+- 影響: 手元では、遅れたブランチ、未コミット、origin への不達、detached、origin や origin/HEAD の欠落、merge の途中でも止まらず、古いソースで作業しうる。このジャンルの取得、停止条件、合わせ込みの ADR（ADR-002、003、005、006、008、009、010、012、014）はクラウド環境だけに適用される。ADR-006 の git switch の経路は無い。ADR-010 の `none` は従来どおりという記述は、この決定に置き換わる。.pistack/.gitignore の作成と1コミット（ADR-013）は手元でも続く。
+
+## ADR-016 手元だけが使っていた取り込みの経路は削除する
+
+- id: ADR-016
+- status: accepted
+- source: 手元の環境では-origin-を取得しない D-002
+- 背景: 手元で取り込みをしなくなり、手元だけが通る処理に呼び出し元が無くなった。
+- 決定: 別ブランチから既定ブランチへの checkout、他 worktree の確認、既定ブランチの ref の更新と巻き戻し、`resolved` の追跡された ASK を未コミットに数えない例外は削除する。クラウド環境では、rebase / merge / cherry-pick の途中なら先端が祖先でも先に止め、未追跡の .pistack/ とその配下は未コミットの判定から外す。commit-mode の判定は origin の確認より前に置く。
+- 理由: 使うのは手元だけだった。削除すれば、手元が ref と作業ツリーを動かす経路が残らない。
+- 影響: クラウド環境の取り込みの振る舞いは変わらない。
 
