@@ -86,7 +86,7 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
 
 - ロール対応（強さの幅を選ぶためだけに使う）: `spec` → `techlead`、`execute` / `fix` → `implementer`、`review` → `reviewer`、`cleanup` → `staff`、`retro` → `techlead`。PdM はこのプロセス自身で、ロールではない。`fix` は実装作業なので `implementer` を使う。`retro` はレビューした本人の自己評価を避けるため `reviewer` と分ける。`spec` は、複雑な要件の仕様だけを書くステップである（「仕様の委譲」）。
 - 一覧の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。サブエージェントを起動するたびに読む一覧は `bash <ichy-setup-dir>/scripts/ichy-models.sh list`（選択中ホストの一覧。未設定は exit 1）。
-- 設定は1つの `pistack/models.conf`。書式は v1（`version=1`）で、`version=1` が無い旧形式 v0 は読まれない。旧形式の一覧は ichy-setup で v1 として作り直す。ホストごとのセクションとキーは `HOSTS.md` のモデル解決の優先順に従う。
+- 設定は1つの `pistack/models.conf`。書式は v2（git config 形式）である。v1 は読めるが、`ichy-setup` で v2 に変換する（ichy-mode は変換しない）。さらに古い形式 v0 は読まれないので、`ichy-setup` で一覧を作り直す。ホストごとのセクションとキーは `HOSTS.md` のモデル解決の優先順に従う。
 - 強さの幅: このプロセス（PdM）のモデルをセッションの基準点とする。サブエージェントのロールごとに、基準から見た強さの下限と上限を `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で持つ。幅は既定値に固定で、設定しない。`reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`。フロンティアか非フロンティアかで区分けしない。幅と基準は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>` で読む（`apply=no` なら幅を適用しない）。例外は「回帰の再 fix」の1回で、通常は `implementer` の幅を使い、直前の `fix` より強いモデルを使った方が直せると判断するときだけ `implementer` の幅（上限 `same`）を使わない。保存先と基準モデルの取り方は `HOSTS.md` の「PdM 基準の強さの幅」に従う。
 - PdM 自身のモデルは設定項目ではない（`models.conf` に `pdm` は無い）。実行中に変えられず、強さの基準は開始時のスナップショットだけである。
 

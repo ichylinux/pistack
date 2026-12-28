@@ -4,6 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 Q="$ROOT/skills/ichy-mode/scripts/quota-fallback.sh"
 MODE="$ROOT/skills/ichy-mode/SKILL.md"
 HOSTS="$ROOT/shared/hosts.md"
@@ -113,7 +114,7 @@ printf '{"models": []}\n' >"$tmpd/cursor.json"
 printf '{}\n' >"$tmpd/auth.json"
 printf '%s\n' 'provider model' 'prov-a a1' 'prov-a a2' 'prov-b b1' 'prov-c c1' 'claude-code s1' >"$tmpd/list.txt"
 state="$tmpd/state/x.state"
-pool() { printf 'version=1\n[pi]\npool=%s\n' "$1" >"$tmpd/models.conf"; }
+pool() { ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool "$1" >/dev/null; }
 sel() { # <failed provider/model or empty> <parent provider/model or empty> [extra...]
   local failed="$1" parent="$2"
   shift 2

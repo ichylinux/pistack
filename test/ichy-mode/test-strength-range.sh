@@ -6,6 +6,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 SR="$ROOT/skills/ichy-mode/scripts/strength-range.sh"
 Q="$ROOT/skills/ichy-mode/scripts/quota-fallback.sh"
 ARENA="$ROOT/skills/ichy-mode/scripts/arena.sh"
@@ -109,7 +110,7 @@ fi
 exit 0
 STUB
 chmod +x "$tmpd/pi"
-printf 'version=1\n[pi]\npool=p/s1,p/w1,p/e1,p/s2,p/w2\n' >"$tmpd/arena.conf"
+ICHY_SETUP_CONFIG="$tmpd/arena.conf" bash "$MODELS_SH" set --pool 'p/s1,p/w1,p/e1,p/s2,p/w2' >/dev/null
 # arena の手順: --count を付けず、mode=in-range の出力の先頭3件を --pick にする
 pick="$(ICHY_SETUP_CONFIG="$tmpd/arena.conf" ICHY_PI="$tmpd/pi" PI_MODEL=pdm bash "$SR" filter \
   --role implementer --entries 'p/s1,p/w1,p/e1,p/s2,p/w2' \
@@ -158,7 +159,7 @@ printf '{"sub-b": {"type": "oauth"}, "pay-a": {"type": "api_key"}}\n' >"$tmpd/au
 sel() { # <model list> [extra args...]; sets qec, qout (inherit is the implicit last entry)
   local fb="$1"
   shift
-  printf 'version=1\n[pi]\npool=%s\n' "$fb" >"$tmpd/fb.conf"
+  ICHY_SETUP_CONFIG="$tmpd/fb.conf" bash "$MODELS_SH" set --pool "$fb" >/dev/null
   set +e
   ICHY_SETUP_CONFIG="$tmpd/fb.conf" ICHY_PI="$tmpd/no-such-pi" \
     bash "$Q" select --role implementer \
@@ -216,7 +217,7 @@ sel 'pay-a/far,pay-a/eq' --strength pay-a/far=same --strength pay-a/eq=stronger
 assert_eq $'provider=pay-a\nmodel=eq\nthinking=high' "$qout" "an unlabelled inherit also waits for the concrete tiers"
 sel 'pay-a/far' --strength pay-a/far=same --strength inherit=same
 assert_eq inherit "$qout" "inherit only when no concrete entry can be taken"
-printf 'version=1\n[pi]\npool=pay-a/far\n' >"$tmpd/fb.conf"
+ICHY_SETUP_CONFIG="$tmpd/fb.conf" bash "$MODELS_SH" set --pool 'pay-a/far' >/dev/null
 set +e
 ICHY_SETUP_CONFIG="$tmpd/fb.conf" ICHY_PI="$tmpd/no-such-pi" \
   bash "$Q" select --role implementer \
@@ -236,7 +237,7 @@ assert_eq 2 "$qec" "a label for an entry not in the list is a usage error"
 sel_missing() { # <fallback> [extra args...]; sets qec, qout
   local fb="$1"
   shift
-  printf 'version=1\n[pi]\npool=%s\n' "$fb" >"$tmpd/fb.conf"
+  ICHY_SETUP_CONFIG="$tmpd/fb.conf" bash "$MODELS_SH" set --pool "$fb" >/dev/null
   set +e
   ICHY_SETUP_CONFIG="$tmpd/fb.conf" ICHY_PI="$tmpd/no-such-pi" \
     bash "$Q" select --role implementer \

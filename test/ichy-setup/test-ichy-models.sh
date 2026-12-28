@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# ichy-models.sh の契約テスト。ホストごとのモデル一覧1本の v1 書式の読み書き・検証と、
+# ichy-models.sh の契約テスト。ホストごとのモデル一覧1本の v2 書式（git config 形式）の読み書き・検証と、
 # v0（旧形式）を一覧として読まず移行もせず、読み取り・検証の失敗で設定を失わないことを確認する。
+# v1 の読み取りと convert は test-convert.sh で確かめる。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -55,13 +56,14 @@ expect_status() { # <expected> <msg> -- <args...>
   assert_status "$expected" "$ec" "$msg"
 }
 
-section_of() { # <file> <exact line>; prints the section that holds the line
-  awk -v want="$2" '
-    /^\[pi\]/ { s = "pi" }
-    /^\[cursor\]/ { s = "cursor" }
-    /^\[claude\]/ { s = "claude" }
-    $0 == want { print s }
-  ' "$1"
+models_in() { # <file> <section>; the stored list as git reads it, comma-separated
+  git config -f "$1" --get-all "$2.model" | paste -sd, -
+}
+
+no_leftover() { # <dir> <msg>
+  local left
+  left="$(find "$1" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
+  [[ -z "$left" ]] || fail "$2: $left"
 }
 
 # --- config path resolution ------------------------------------------------
@@ -94,19 +96,34 @@ expect_status 1 "get pool is unset" get pool
 expect_status 1 "list is unset" list
 [[ ! -e "$tmpd/models.conf" ]] || fail "read commands do not create the config"
 
-# --- AC-001 / AC-003: set writes one v1 list per host -----------------------
+# --- set writes a new v2 file, byte for byte ---------------------------------
+new="$tmpd/new-v2.conf"
+ICHY_SETUP_CONFIG="$new" bash "$S" set --pool 'a/b, c/d:tee' --claude-pool opus >/dev/null
+printf '%s\n' '# ichy-setup: model list per host (managed by ichy-models.sh).' \
+  '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = a/b' $'\tmodel = c/d:tee' '[claude]' $'\tmodel = opus' >"$tmpd/new-v2.want"
+cmp "$new" "$tmpd/new-v2.want" || fail "set writes the v2 file"
+assert_eq $'a/b\nc/d:tee' "$(git config -f "$new" --get-all pi.model)" "git reads the pi list"
+assert_eq "a/b,c/d:tee" "$(ICHY_SETUP_CONFIG="$new" bash "$S" get pool 2>&1)" "get pool on v2 prints no notice"
+assert_eq "opus" "$(ICHY_SETUP_CONFIG="$new" bash "$S" list --host claude 2>&1)" "list on claude on v2 prints no notice"
+set +e
+ICHY_SETUP_CONFIG="$new" bash "$S" get cursor_pool >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 1 "$ec" "an unset list in v2 exits 1"
+assert_eq "" "$(cat "$tmpd/last.out" "$tmpd/last.err")" "an unset list in v2 prints nothing"
+
+# --- set writes one list per host ---------------------------------------------
 bash "$S" set --pool 'alpha/a-1, cursor/claude-opus-5.5@300k , beta/b-1' >/dev/null
 assert_eq '# ichy-setup: model list per host (managed by ichy-models.sh).' "$(sed -n 1p "$tmpd/models.conf")" \
   "set writes the header first"
-assert_eq 'version=1' "$(sed -n 2p "$tmpd/models.conf")" "set writes version=1 before the sections"
+assert_eq 2 "$(git config -f "$tmpd/models.conf" pistack.version)" "set writes version 2"
 assert_eq "alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1" "$(bash "$S" get pool)" \
   "pool roundtrip trims spaces and keeps @ in the model id"
-assert_eq "pi" "$(section_of "$tmpd/models.conf" 'pool=alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1')" \
-  "pool lives in the pi section"
+assert_eq "alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1" "$(models_in "$tmpd/models.conf" pi)" "pool is pi.model"
 bash "$S" set --cursor-pool 'gpt-5-high, composer-2' >/dev/null
 bash "$S" set --claude-pool 'claude-opus-5, claude-sonnet-5' >/dev/null
-assert_eq "cursor" "$(section_of "$tmpd/models.conf" 'cursor_pool=gpt-5-high,composer-2')" "cursor_pool lives in [cursor]"
-assert_eq "claude" "$(section_of "$tmpd/models.conf" 'claude_pool=claude-opus-5,claude-sonnet-5')" "claude_pool lives in [claude]"
+assert_eq "gpt-5-high,composer-2" "$(models_in "$tmpd/models.conf" cursor)" "cursor_pool is cursor.model"
+assert_eq "claude-opus-5,claude-sonnet-5" "$(models_in "$tmpd/models.conf" claude)" "claude_pool is claude.model"
 assert_eq "gpt-5-high,composer-2" "$(bash "$S" get cursor_pool)" "get cursor_pool"
 assert_eq "claude-opus-5,claude-sonnet-5" "$(bash "$S" get claude_pool)" "get claude_pool"
 # list follows the selected host
@@ -145,32 +162,266 @@ assert_eq "$before" "$(cksum <"$tmpd/models.conf")" "refused commands do not cha
 # empty values delete the key
 bash "$S" set --claude-pool "" >/dev/null
 expect_status 1 "an empty claude list deletes the key" get claude_pool
-assert_not_contains "$(cat "$tmpd/models.conf")" "claude_pool=" "the claude_pool key is gone"
+assert_eq "" "$(models_in "$tmpd/models.conf" claude)" "the claude list is gone"
+bash "$S" set --claude-pool "" >/dev/null || fail "deleting an unset list succeeds"
 # unset clears only the selected host's list
 bash "$S" unset --host cursor >/dev/null
 expect_status 1 "unset on cursor clears cursor_pool" get cursor_pool
 assert_eq 'openrouter/~z-ai/glm-flash-latest' "$(bash "$S" get pool)" "unset on cursor keeps pool"
 
-# comments, version=1 and unknown keys survive a v1 write
-printf '# note\nversion=1\n[pi]\n# keep\nother=1\npool=a/b\n[cursor]\ncursor_pool=s1\n' >"$tmpd/keep.conf"
-ICHY_SETUP_CONFIG="$tmpd/keep.conf" bash "$S" set --pool 'c/d' >/dev/null
-assert_contains "$(cat "$tmpd/keep.conf")" "# note" "a write keeps comments"
-assert_contains "$(cat "$tmpd/keep.conf")" "version=1" "a write keeps version=1"
-assert_contains "$(cat "$tmpd/keep.conf")" "other=1" "a write keeps unrelated keys"
-assert_contains "$(cat "$tmpd/keep.conf")" "# keep" "a write keeps section comments"
-assert_eq "c/d" "$(ICHY_SETUP_CONFIG="$tmpd/keep.conf" bash "$S" get pool)" "the new pool wins"
-assert_eq "s1" "$(ICHY_SETUP_CONFIG="$tmpd/keep.conf" bash "$S" get cursor_pool)" "the other list stays"
+# a write changes only the model lines of the lists it is given: comments, blank
+# lines (also at the end), unknown keys, sections and subsections stay in order
+keep="$tmpd/keep.conf"
+printf '%s\n' '# top' '' '[pistack]' $'\tversion = 2' '; semi' '[pi]' $'\t# keep pi' $'\tmodel = a/b ; gone with its line' \
+  $'\tother = 1' $'\tmodel = a/c' '' '[pi "sub"]' $'\tmodel = sub/one' '[extra]' $'\tkey = v' '[cursor]' $'\t# keep cursor' \
+  $'\tmodel = s1' $'\tmodel = s2' '[claude]' $'\tmodel = c1' '# end' '' '' >"$keep"
+other_lines() { grep -vE '^[[:space:]]*model = ' "$1"; }
+others="$(other_lines "$keep" && printf .)"
+ICHY_SETUP_CONFIG="$keep" bash "$S" set --pool 'n/1,n/2' >/dev/null
+assert_eq "$others" "$(other_lines "$keep" && printf .)" "set keeps every other line in order"
+assert_eq "n/1,n/2" "$(ICHY_SETUP_CONFIG="$keep" bash "$S" get pool)" "the new pool replaces the old one"
+assert_eq "s1,s2" "$(ICHY_SETUP_CONFIG="$keep" bash "$S" get cursor_pool)" "the cursor list stays"
+assert_eq "c1" "$(ICHY_SETUP_CONFIG="$keep" bash "$S" get claude_pool)" "the claude list stays"
+assert_eq "sub/one" "$(git config -f "$keep" --get-all pi.sub.model)" "a subsection is not the pi list"
+ICHY_SETUP_CONFIG="$keep" bash "$S" unset --host cursor >/dev/null
+for line in '# top' '; semi' $'\t# keep pi' $'\tother = 1' $'\t# keep cursor' '# end' $'\tkey = v'; do
+  grep -qxF -- "$line" "$keep" || fail "unset keeps the line: $line"
+done
+assert_eq "n/1,n/2" "$(ICHY_SETUP_CONFIG="$keep" bash "$S" get pool)" "unset on cursor keeps the pi list"
+assert_eq "c1" "$(ICHY_SETUP_CONFIG="$keep" bash "$S" get claude_pool)" "unset on cursor keeps the claude list"
+for n in 1 2; do
+  ICHY_SETUP_CONFIG="$keep" bash "$S" set --claude-pool "" >/dev/null || fail "deleting the claude list, run $n"
+  assert_eq "n/1,n/2" "$(ICHY_SETUP_CONFIG="$keep" bash "$S" get pool)" "deleting the claude list keeps the pi list ($n)"
+done
+expect_v2_unset() { # <file> <field>
+  local ec=0
+  ICHY_SETUP_CONFIG="$1" bash "$S" get "$2" >/dev/null 2>&1 || ec=$?
+  assert_status 1 "$ec" "$2 is unset"
+}
+expect_v2_unset "$keep" claude_pool
+expect_v2_unset "$keep" cursor_pool
+# the list may sit in several sections: the new order holds
+printf '[pistack]\nversion = 2\n[pi]\nmodel = o/1\n[cursor]\nmodel = s\n[pi]\n# two\nother = 1\n' >"$tmpd/split.conf"
+ICHY_SETUP_CONFIG="$tmpd/split.conf" bash "$S" set --pool n/1,n/2,n/3 >/dev/null
+assert_eq "n/1,n/2,n/3" "$(ICHY_SETUP_CONFIG="$tmpd/split.conf" bash "$S" get pool)" "set keeps the order across split sections"
 
-# headerless keys land in the section that owns them (v1)
-printf 'version=1\npool=a/b\ncursor_pool=s1\nclaude_pool=c1\n' >"$tmpd/flat.conf"
-assert_eq "a/b" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" bash "$S" get pool)" "a headerless pool is [pi]"
-assert_eq "s1" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" bash "$S" get cursor_pool)" "a headerless cursor_pool is [cursor]"
-assert_eq "c1" "$(ICHY_SETUP_CONFIG="$tmpd/flat.conf" bash "$S" get claude_pool)" "a headerless claude_pool is [claude]"
+# --- hand-written v2: git syntax, file order -----------------------------------
+hand="$tmpd/hand.conf"
+printf '%s\r\n' '[PiStack] Version = 2' '[PI]' '  MODEL = "a/b"' $'\tmodel = c/d ; note' '[cursor]' 'model = s1' \
+  '[pi]' 'model = e/f # note' '[pi] model = g/h' >"$hand"
+printf '[pi]\nmodel=i/j:tee' >>"$hand"
+assert_eq "a/b,c/d,e/f,g/h,i/j:tee" "$(ICHY_SETUP_CONFIG="$hand" bash "$S" get pool 2>&1)" "get reads a hand-written v2"
+assert_eq "s1" "$(ICHY_SETUP_CONFIG="$hand" bash "$S" get cursor_pool)" "get reads the other section"
+printf '\357\273\277[pistack]\nversion = 2\n[pi]\nmodel = a/b\n' >"$tmpd/bom.conf"
+assert_eq "a/b" "$(ICHY_SETUP_CONFIG="$tmpd/bom.conf" bash "$S" get pool 2>&1)" "a BOM does not hide the format"
+# repeated entries written by hand are read as they are
+printf '[pistack]\nversion = 2\n[pi]\nmodel = a/b\nmodel = a/b\n' >"$tmpd/dup.conf"
+assert_eq "a/b,a/b" "$(ICHY_SETUP_CONFIG="$tmpd/dup.conf" bash "$S" get pool)" "reading drops no duplicate"
+
+# --- invalid v2 entries ----------------------------------------------------------
+bad="$tmpd/bad-v2.conf"
+while IFS= read -r entry; do
+  printf '[pistack]\nversion = 2\n[pi]\nmodel = ok/one\n%s\n' "$entry" >"$bad"
+  for args in "get pool" "list"; do
+    set +e
+    # shellcheck disable=SC2086
+    ICHY_SETUP_CONFIG="$bad" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
+    ec=$?
+    set -e
+    assert_status 2 "$ec" "$args refuses: $entry"
+    assert_eq "" "$(cat "$tmpd/last.out")" "$args prints nothing for: $entry"
+    assert_contains "$(cat "$tmpd/last.err")" "invalid pool" "$args names the field for: $entry"
+  done
+  set +e
+  ICHY_SETUP_CONFIG="$bad" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "validate refuses: $entry"
+  assert_eq "" "$(cat "$tmpd/last.out")" "validate prints no ok for: $entry"
+  assert_eq 1 "$(grep -c '^invalid pool:' "$tmpd/last.err")" "validate reports one entry for: $entry"
+done <<'ENTRIES'
+model = a/b,c/d
+model =
+model
+model = "a/b\nc/d"
+model = "a/b c/d"
+model = inherit
+model = $(id)
+ENTRIES
+printf '[pistack]\nversion = 2\n[pi]\nmodel =\nmodel = ok/one\nmodel = a/b,c/d\n' >"$bad"
+set +e
+ICHY_SETUP_CONFIG="$bad" bash "$S" validate >/dev/null 2>"$tmpd/last.err"
+set -e
+assert_eq $'invalid pool: \ninvalid pool: a/b,c/d' "$(cat "$tmpd/last.err")" "validate reports every invalid entry"
+out="$(ICHY_SETUP_CONFIG="$bad" bash "$S" show)"
+assert_contains "$out" $'  1. \n  2. ok/one\n  3. a/b,c/d\n' "show prints one line per stored value"
+ICHY_SETUP_CONFIG="$bad" bash "$S" set --pool ok/two >/dev/null || fail "set replaces an invalid list"
+assert_eq "ok/two" "$(ICHY_SETUP_CONFIG="$bad" bash "$S" get pool)" "the replaced list is valid"
+
+# --- a syntax error is not an unset list ------------------------------------------
+for head in '[pistack]\nversion = 2\n' ''; do
+  syn="$tmpd/syntax.conf"
+  # shellcheck disable=SC2059
+  printf "$head"'[pi]\nmodel = a/b\n[cursor\n' >"$syn"
+  sum_syn="$(cksum <"$syn")"
+  for args in "show" "list" "get pool" "get cursor_pool" "validate" "set --claude-pool opus" "unset" "convert"; do
+    set +e
+    # shellcheck disable=SC2086
+    ICHY_SETUP_CONFIG="$syn" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
+    ec=$?
+    set -e
+    assert_status 2 "$ec" "a syntax error fails $args"
+    assert_eq "" "$(cat "$tmpd/last.out")" "$args prints nothing for a syntax error"
+    assert_contains "$(cat "$tmpd/last.err")" "cannot parse $syn: " "$args names the syntax error"
+    case "$args" in
+      set* | unset | convert) assert_contains "$(cat "$tmpd/last.err")" "; nothing was written" "$args says nothing was written" ;;
+    esac
+    assert_eq "$sum_syn" "$(cksum <"$syn")" "$args leaves a file with a syntax error"
+  done
+done
+no_leftover "$tmpd" "a syntax error leaves no temporary file"
+
+# --- a git config file with a missing, repeated or unknown version is refused -------
+ver="$tmpd/version.conf"
+while IFS='|' read -r head shown; do
+  # shellcheck disable=SC2059
+  printf "$head"'[pi]\n\tmodel = a/b\n' >"$ver"
+  sum_ver="$(cksum <"$ver")"
+  set +e
+  ICHY_SETUP_CONFIG="$ver" bash "$S" get pool >"$tmpd/last.out" 2>"$tmpd/last.err"
+  ec=$?
+  set -e
+  assert_status 1 "$ec" "version $shown gives no list"
+  assert_eq "" "$(cat "$tmpd/last.out")" "version $shown prints no list"
+  assert_contains "$(cat "$tmpd/last.err")" "unsupported format version $shown; it is not read" "version $shown warns"
+  for args in "set --claude-pool opus" "unset" "convert" "validate"; do
+    set +e
+    # shellcheck disable=SC2086
+    ICHY_SETUP_CONFIG="$ver" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
+    ec=$?
+    set -e
+    assert_status 2 "$ec" "version $shown fails $args"
+    assert_contains "$(cat "$tmpd/last.err")" "unsupported format version $shown" "$args names version $shown"
+    assert_eq "$sum_ver" "$(cksum <"$ver")" "$args leaves version $shown as it is"
+  done
+done <<'VERSIONS'
+[pistack]\n|missing
+[pistack]\nversion = 0\n|0
+[pistack]\nversion = 1\n|1
+[pistack]\nversion = 3\n|3
+[pistack]\nversion = 2\nversion = 2\n|invalid
+|missing
+VERSIONS
+
+# --- the git settings around the call do not matter ----------------------------------
+iso="$tmpd/iso"
+mkdir -p "$iso/repo/.git" "$iso/plain" "$iso/home" "$iso/none"
+printf '[broken\n' >"$iso/repo/.git/config"
+printf 'ref: refs/heads/main\n' >"$iso/repo/.git/HEAD"
+mkdir -p "$iso/repo/.git/objects" "$iso/repo/.git/refs"
+printf '[broken\n' >"$iso/home/.gitconfig"
+printf '[pi]\n\tmodel = included/one\n' >"$iso/inc.conf"
+printf '[include]\n\tpath = %s\n[pistack]\n\tversion = 2\n[pi]\n\tmodel = a/b\n' "$iso/inc.conf" >"$iso/base.conf"
+cp "$iso/base.conf" "$iso/want.conf"
+(cd "$iso/plain" && ICHY_SETUP_CONFIG="$iso/want.conf" bash "$S" set --cursor-pool s1,s2 >/dev/null)
+iso_check() { # <dir> <env assignment...>
+  local dir="$1" got
+  shift
+  cp "$iso/base.conf" "$iso/m.conf"
+  got="$(cd "$dir" && env "$@" ICHY_SETUP_CONFIG="$iso/m.conf" bash "$S" get pool 2>&1)" || fail "get works in $dir with $*: $got"
+  assert_eq "a/b" "$got" "get is isolated in $dir with $*"
+  (cd "$dir" && env "$@" ICHY_SETUP_CONFIG="$iso/m.conf" bash "$S" set --cursor-pool s1,s2 >/dev/null 2>&1) ||
+    fail "set works in $dir with $*"
+  cmp "$iso/m.conf" "$iso/want.conf" || fail "set is isolated in $dir with $*"
+}
+iso_check "$iso/plain" X=1
+iso_check "$iso/repo" X=1
+iso_check "$iso/plain" HOME="$iso/home"
+iso_check "$iso/plain" GIT_DIR=/nonexistent
+iso_check "$iso/plain" GIT_CONFIG_COUNT=abc
+iso_check "$iso/plain" GIT_CONFIG_PARAMETERS=junk
+iso_check "$iso/plain" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=pi.model GIT_CONFIG_VALUE_0=env/one
+
+# --- without git: exit 3, never an unset list -------------------------------------------
+nogit="$tmpd/nogit"
+mkdir -p "$nogit/bin"
+for tool in bash env cat dirname mktemp mkdir mv rm tr sed awk grep; do
+  ln -s "$(command -v "$tool")" "$nogit/bin/$tool"
+done
+printf '[pistack]\n\tversion = 2\n[pi]\n\tmodel = a/b\n' >"$nogit/v2.conf"
+printf 'version=1\n[pi]\npool=a/b\n' >"$nogit/v1.conf"
+sum_v2="$(cksum <"$nogit/v2.conf")"
+sum_v1="$(cksum <"$nogit/v1.conf")"
+nogit_status() { # <expected> <config> <args...>
+  local expected="$1" conf="$2" ec=0
+  shift 2
+  PATH="$nogit/bin" ICHY_SETUP_CONFIG="$nogit/$conf" bash "$S" "$@" >"$nogit/out" 2>"$nogit/err" || ec=$?
+  assert_status "$expected" "$ec" "without git: $conf $*"
+}
+for args in "v2.conf get pool" "v2.conf list" "v2.conf show" "v2.conf validate" "v2.conf unset" \
+  "v2.conf set --pool n/1" "dir/none.conf set --pool n/1" "v1.conf convert"; do
+  # shellcheck disable=SC2086
+  nogit_status 3 $args
+  assert_eq "" "$(cat "$nogit/out")" "without git nothing is printed: $args"
+  assert_eq "ichy-models: git not found" "$(cat "$nogit/err")" "without git the reason is named: $args"
+done
+[[ ! -e "$nogit/dir" ]] || fail "without git set creates nothing"
+nogit_status 0 v1.conf get pool
+assert_eq "a/b" "$(cat "$nogit/out")" "a v1 list needs no git"
+nogit_status 2 v1.conf set --pool n/1
+nogit_status 0 v2.conf path
+nogit_status 0 v2.conf range reviewer
+assert_eq "$sum_v2$sum_v1" "$(cksum <"$nogit/v2.conf")$(cksum <"$nogit/v1.conf")" "without git no file changes"
+no_leftover "$nogit" "without git no temporary file stays"
+
+# --- a write that git fails leaves the config as it was -----------------------------------
+gf="$tmpd/gitfail"
+mkdir -p "$gf/bin"
+cat >"$gf/bin/git" <<STUB
+#!/usr/bin/env bash
+for a in "\$@"; do
+  case "\$a" in
+    --add | --unset-all)
+      for f in "$gf"/.models.conf.*; do : >"\$f.lock"; done
+      exit 4
+      ;;
+  esac
+done
+exec "$(command -v git)" "\$@"
+STUB
+chmod +x "$gf/bin/git"
+printf '[pistack]\n\tversion = 2\n[pi]\n\tmodel = a/b\n' >"$gf/m.conf"
+sum_gf="$(cksum <"$gf/m.conf")"
+for args in "set --cursor-pool s1 --pool n/1,n/2" "unset"; do
+  set +e
+  # shellcheck disable=SC2086
+  PATH="$gf/bin:$PATH" ICHY_SETUP_CONFIG="$gf/m.conf" bash "$S" $args >"$gf/out" 2>"$gf/err"
+  ec=$?
+  set -e
+  assert_status 2 "$ec" "a failed git write fails $args"
+  assert_contains "$(cat "$gf/err")" "nothing was written" "a failed git write is reported: $args"
+  assert_eq "" "$(cat "$gf/out")" "a failed git write prints no success: $args"
+  assert_eq "$sum_gf" "$(cksum <"$gf/m.conf")" "a failed git write changes nothing: $args"
+  no_leftover "$gf" "a failed git write leaves no temporary or lock file"
+done
+
+# --- a symlinked config: reads follow it, a write replaces the link --------------------------
+sl="$tmpd/symlink"
+mkdir -p "$sl"
+printf '[pistack]\n\tversion = 2\n[pi]\n\tmodel = a/b\n' >"$sl/target.conf"
+sum_sl="$(cksum <"$sl/target.conf")"
+ln -s target.conf "$sl/m.conf"
+assert_eq "a/b" "$(ICHY_SETUP_CONFIG="$sl/m.conf" bash "$S" get pool)" "get follows the link"
+[[ -L "$sl/m.conf" ]] || fail "get keeps the link"
+ICHY_SETUP_CONFIG="$sl/m.conf" bash "$S" set --pool n/1 >/dev/null
+[[ -f "$sl/m.conf" && ! -L "$sl/m.conf" ]] || fail "set replaces the link with a file"
+assert_eq "n/1" "$(ICHY_SETUP_CONFIG="$sl/m.conf" bash "$S" get pool)" "set writes the list through a link"
+assert_eq "$sum_sl" "$(cksum <"$sl/target.conf")" "set leaves the link target"
 
 # --- validate ---------------------------------------------------------------
-printf 'version=1\n[pi]\npool=a/b\n[cursor]\ncursor_pool=s1,s2\n' >"$tmpd/ok.conf"
+ICHY_SETUP_CONFIG="$tmpd/ok.conf" bash "$S" set --pool a/b --cursor-pool s1,s2 >/dev/null
 assert_contains "$(ICHY_SETUP_CONFIG="$tmpd/ok.conf" bash "$S" validate)" "ok:" "validate accepts valid lists"
-printf 'version=1\n[pi]\npool=$(id)\n' >"$tmpd/bad.conf"
+printf '[pistack]\nversion = 2\n[pi]\nmodel = $(id)\n' >"$tmpd/bad.conf"
 set +e
 ICHY_SETUP_CONFIG="$tmpd/bad.conf" bash "$S" validate >/dev/null 2>"$tmpd/bad.err"
 ec=$?
@@ -208,7 +459,7 @@ printf 'provider model context max-out thinking images\n'
 FAKE
 chmod +x "$tmpd/bin/pi-header"
 pf="$tmpd/filter.conf"
-printf 'version=1\n[pi]\npool=alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model\n' >"$pf"
+ICHY_SETUP_CONFIG="$pf" bash "$S" set --pool alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model >/dev/null
 : >"$tmpd/calls"
 assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
   "$(PI_LIST_CALLS="$tmpd/calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" \
@@ -216,7 +467,7 @@ assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
 assert_eq "1" "$(wc -l <"$tmpd/calls" | tr -d ' ')" "get pool reads the model list once"
 assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
   "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" list)" "list drops unlisted entries too"
-assert_contains "$(cat "$pf")" "pool=alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" "reading does not rewrite the stored list"
+assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" "$(models_in "$pf" pi)" "reading does not rewrite the stored list"
 assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" \
   "$(ICHY_PI="$tmpd/bin/pi-fail" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" "a failing list keeps the stored pool"
 assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" \
@@ -266,9 +517,9 @@ expect_status 2 "range pdm is refused" range pdm
 expect_status 2 "range needs a role" range
 
 # --- AC-002: v0 is ignored; no migration and no old-line preservation --------
-# A v0 file has no version=1 before the sections. Reads never rewrite it,
+# A v0 file has no version=1 before the sections and no git config key of v2. Reads never rewrite it,
 # warn once, and return no list. validate reports v0 and exits 2. set replaces
-# the whole file with a fresh v1 holding only the requested list; unset leaves
+# the whole file with a fresh v2 holding only the requested list; unset leaves
 # it alone. Old split files are ignored completely.
 ro="$tmpd/readonly"
 mkdir -p "$ro/bin"
@@ -331,16 +582,17 @@ assert_contains "$(cat "$ro/v.err")" "unsupported format v0 (not read; rebuild t
   "validate names v0 and the path"
 assert_not_contains "$(cat "$ro/v.err")" "implementer_pool" "validate does not inventory v0 keys"
 assert_not_contains "$(cat "$ro/v.out")" "ok:" "validate does not say ok for v0"
-# set replaces v0 with a fresh v1 holding only the requested list
+# set replaces v0 with a fresh v2 holding only the requested list
 cp "$ro/role.conf" "$ro/set.conf"
 ICHY_SETUP_CONFIG="$ro/set.conf" bash "$S" set --pool p/new >"$ro/set.out" 2>"$ro/set.err"
-assert_eq 'version=1' "$(sed -n 2p "$ro/set.conf")" "set on v0 writes version=1"
-assert_contains "$(cat "$ro/set.conf")" "pool=p/new" "set on v0 writes the requested list"
+printf '%s\n' '# ichy-setup: model list per host (managed by ichy-models.sh).' \
+  '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = p/new' >"$ro/set.want"
+cmp "$ro/set.conf" "$ro/set.want" || fail "set on v0 writes a v2 file with only the requested list"
 for gone in implementer_pool pdm_model reviewer_provider reviewer_model 'pool=p/old' 'should/not-join' staff_claude_pool; do
   assert_not_contains "$(cat "$ro/set.conf")" "$gone" "set on v0 discards old content: $gone"
 done
 assert_contains "$(cat "$ro/set.err")" "old format v0" "set on v0 warns"
-assert_eq "p/new" "$(ICHY_SETUP_CONFIG="$ro/set.conf" bash "$S" get pool)" "set on v0 produces a readable v1"
+assert_eq "p/new" "$(ICHY_SETUP_CONFIG="$ro/set.conf" bash "$S" get pool)" "set on v0 produces a readable v2"
 # unset leaves a v0 file untouched
 cp "$ro/role.conf" "$ro/unset.conf"
 out="$(ICHY_SETUP_CONFIG="$ro/unset.conf" bash "$S" unset 2>"$ro/unset.err")"
@@ -375,13 +627,10 @@ ec=$?
 set -e
 assert_status 2 "$ec" "unset refuses an unsupported version"
 assert_eq "$sum_future" "$(cksum <"$ro/future.conf")" "an unsupported version is not changed by writes"
-# a v1 file with old keys ignores them (does not read them as a list)
-printf 'version=1\n[pi]\nimplementer_fallback=old/a\npdm_model=old\npool=p/kept\n' >"$ro/v1old.conf"
-assert_eq "p/kept" "$(ICHY_SETUP_CONFIG="$ro/v1old.conf" bash "$S" get pool 2>/dev/null)" "v1 reads only the list key"
-# a v1 file without old keys prints no format warning
+# a v2 file prints no format warning
 ICHY_SETUP_CONFIG="$tmpd/ok-noroles.conf" bash "$S" set --pool a/b >/dev/null
 ICHY_SETUP_CONFIG="$tmpd/ok-noroles.conf" bash "$S" get pool >/dev/null 2>"$ro/n.err"
-assert_eq "" "$(cat "$ro/n.err")" "a v1 file prints no format warning"
+assert_eq "" "$(cat "$ro/n.err")" "a v2 file prints no format warning"
 # migrate stays retired and changes nothing
 set +e
 ICHY_SETUP_CONFIG="$ro/role.conf" bash "$S" migrate >"$ro/mig.out" 2>"$ro/mig.err"
@@ -390,6 +639,7 @@ set -e
 assert_status 2 "$ec" "migrate is retired (exit 2)"
 assert_contains "$(cat "$ro/mig.err")" "migrate is retired" "migrate says it is retired"
 assert_contains "$(cat "$ro/mig.err")" "rebuild the list with ichy-setup" "migrate points to ichy-setup"
+assert_contains "$(cat "$ro/mig.err")" "ichy-models.sh convert" "migrate points to convert for v1"
 assert_eq "" "$(cat "$ro/mig.out")" "migrate prints nothing on stdout"
 assert_eq "$sum_ro" "$(cksum <"$ro/role.conf")" "migrate leaves the v0 file byte for byte"
 # old split files are ignored completely: no read, write, delete, warning or report
@@ -397,7 +647,7 @@ mig="$tmpd/mig"
 mkdir -p "$mig/pistack" "$mig/bin"
 printf 'reviewer_provider=mp\nreviewer_model=mm\npool=split/pi\n' >"$mig/pistack/models-pi.conf"
 printf 'reviewer_cursor_model=mig-slug\ncursor_pool=split-slug\n' >"$mig/pistack/models-cursor.conf"
-printf 'version=1\n[pi]\npool=keep/me\n' >"$mig/pistack/models.conf"
+printf '[pistack]\nversion = 2\n[pi]\nmodel = keep/me\n' >"$mig/pistack/models.conf"
 cat >"$mig/bin/mv" <<STUB
 #!/usr/bin/env bash
 : >"$mig/mv-called"
@@ -429,7 +679,7 @@ assert_eq "$sum_split" "$(cd "$mig/pistack" && cat models-pi.conf models-cursor.
   "set leaves the split files byte for byte"
 assert_eq "new/choice" "$(mig_env get pool 2>/dev/null)" "set next to split files writes the requested list"
 mig_env validate >"$mig/v.out" 2>"$mig/v.err"
-assert_contains "$(cat "$mig/v.out")" "ok:" "validate ignores split files beside a valid v1 config"
+assert_contains "$(cat "$mig/v.out")" "ok:" "validate ignores split files beside a valid v2 config"
 assert_not_contains "$(cat "$mig/v.err")" "models-pi.conf" "validate does not report split files"
 assert_eq "$sum_split" "$(cd "$mig/pistack" && cat models-pi.conf models-cursor.conf | cksum)" \
   "validate leaves the split files byte for byte"
@@ -450,7 +700,7 @@ leftover="$(find "$dc" -name '.models.conf.*' | head -n 1)"
 # a relative config name with = is a file name, never an awk assignment
 eqd="$tmpd/eqname"
 mkdir -p "$eqd"
-printf 'version=1\n[pi]\n# note\nother=1\npool=keep/me\n[cursor]\ncursor_pool=slug-a\n' >"$eqd/config=test"
+printf '[pistack]\nversion = 2\n[pi]\n# note\nother=1\nmodel = keep/me\n[cursor]\nmodel = slug-a\n' >"$eqd/config=test"
 sum_eq="$(cksum <"$eqd/config=test")"
 for args in "path" "show" "list" "get pool" "validate"; do
   # shellcheck disable=SC2086
@@ -474,7 +724,7 @@ assert_eq "no config: $tmpd/no-such.conf" "$out" "validate accepts a missing con
 if [[ "$(id -u)" -ne 0 ]]; then
   ur="$tmpd/unreadable"
   mkdir -p "$ur"
-  printf 'version=1\n[pi]\npool=keep/me\n' >"$ur/m.conf"
+  printf '[pistack]\nversion = 2\n[pi]\nmodel = keep/me\n' >"$ur/m.conf"
   sum_ur="$(cksum <"$ur/m.conf")"
   chmod 000 "$ur/m.conf"
   set +e
@@ -543,11 +793,11 @@ for shape in blank nonblank; do
   cfg="$rf/$shape.conf"
   prefix="$rf/$shape.prefix"
   if [[ "$shape" == blank ]]; then
-    printf 'version=1\n[pi]\n\npool=keep/me\nimplementer_pool=old/model\n' >"$cfg"
-    printf 'version=1\n[pi]\n\npool=keep/me\n' >"$prefix"
+    printf '[pistack]\nversion = 2\n[pi]\n\nmodel = keep/me\nmodel = keep/too\n' >"$cfg"
+    printf '[pistack]\nversion = 2\n[pi]\n\nmodel = keep/me\n' >"$prefix"
   else
-    printf 'version=1\n[pi]\npool=keep/me\nimplementer_pool=old/model\n' >"$cfg"
-    printf 'version=1\n[pi]\npool=keep/me\n' >"$prefix"
+    printf '[pistack]\nversion = 2\n[pi]\nmodel = keep/me\nmodel = keep/too\n' >"$cfg"
+    printf '[pistack]\nversion = 2\n[pi]\nmodel = keep/me\n' >"$prefix"
   fi
   sum_cfg="$(cksum <"$cfg")"
   for action in set unset; do
@@ -592,16 +842,10 @@ for shape in blank nonblank; do
   done
 done
 
-# trimmed entries around commas
-printf 'version=1\n[cursor]\ncursor_pool=claude-haiku, claude-sonnet ,gpt-5\n[claude]\nclaude_pool= opus , sonnet\n[pi]\npool=a/b , c/d\n' >"$tmpd/spaced.conf"
-assert_eq "claude-haiku,claude-sonnet,gpt-5" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" get cursor_pool)" "get trims a spaced cursor list"
-assert_eq "claude-haiku,claude-sonnet,gpt-5" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" list --host cursor)" "list trims a spaced cursor list"
-assert_eq "opus,sonnet" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" get claude_pool)" "get trims a spaced claude list"
-assert_eq "a/b,c/d" "$(ICHY_SETUP_CONFIG="$tmpd/spaced.conf" bash "$S" get pool)" "get trims a spaced pool without pi"
-
 # --- show -----------------------------------------------------------------
-printf 'version=1\n[pi]\npool=a/b,c/d\n[cursor]\ncursor_pool=s1\n' >"$tmpd/show.conf"
+ICHY_SETUP_CONFIG="$tmpd/show.conf" bash "$S" set --pool a/b,c/d --cursor-pool s1 >/dev/null
 out="$(ICHY_SETUP_CONFIG="$tmpd/show.conf" bash "$S" show)"
+assert_contains "$out" $'\nstatus: found\n' "show reports a v2 config"
 assert_contains "$out" "[pi] pool（このホストで使う一覧）" "show marks the pi list as used on pi"
 assert_contains "$out" "  1. a/b" "show numbers the entries"
 assert_contains "$out" "  2. c/d" "show keeps the order"
@@ -623,7 +867,7 @@ printf '%s\n' "\$n" >"$at/count"
 exec $(command -v mv) "\$@"
 STUB
 chmod +x "$at/bin/mv"
-printf 'version=1\n[pi]\npool=old/a\n[cursor]\ncursor_pool=old-b\n[claude]\nclaude_pool=old-c\n' >"$at/m.conf"
+ICHY_SETUP_CONFIG="$at/m.conf" bash "$S" set --pool old/a --cursor-pool old-b --claude-pool old-c >/dev/null
 # the second mv fails: a set of two lists makes only one, so both land
 rm -f "$at/count"
 FAIL_AT=2 PATH="$at/bin:$PATH" ICHY_SETUP_CONFIG="$at/m.conf" bash "$S" set --pool new/a --cursor-pool new-b >/dev/null 2>&1 ||
@@ -659,19 +903,19 @@ leftover="$(find "$at" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
 [[ -z "$leftover" ]] || fail "a failed first set leaves no temporary file: $leftover"
 ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" set --pool new/choice >/dev/null
 assert_contains "$(cat "$at/new.conf")" "# ichy-setup: model list per host" "a first set writes the header"
-assert_eq 'version=1' "$(sed -n 2p "$at/new.conf")" "a first set writes version=1"
+assert_eq 2 "$(git config -f "$at/new.conf" pistack.version)" "a first set writes version 2"
 assert_eq "new/choice" "$(ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" get pool)" "a first set writes the list"
 
 # --- no lock files: writes take no lock, and an old leftover lock is ignored ---
 lk="$tmpd/nolock"
 mkdir -p "$lk"
-printf 'version=1\n[pi]\nother=ok\npool=keep/me\n' >"$lk/m.conf"
+printf '[pistack]\nversion = 2\n[pi]\nother=ok\nmodel = keep/me\n' >"$lk/m.conf"
 mkdir "$lk/m.conf.lock.d"
 ICHY_SETUP_CONFIG="$lk/m.conf" bash "$S" set --pool new/selected >/dev/null 2>&1 ||
   fail "a leftover lock directory does not block set"
 assert_eq "new/selected" "$(ICHY_SETUP_CONFIG="$lk/m.conf" bash "$S" get pool 2>/dev/null)" "set writes the list next to a leftover lock"
 assert_contains "$(cat "$lk/m.conf")" "other=ok" "set keeps unrelated lines next to a leftover lock"
-assert_contains "$(cat "$lk/m.conf")" "version=1" "set keeps version=1 next to a leftover lock"
+assert_contains "$(cat "$lk/m.conf")" "version = 2" "set keeps the version next to a leftover lock"
 [[ ! -e "$lk/m.conf.lock" ]] || fail "set creates no lock file"
 rmdir "$lk/m.conf.lock.d"
 ICHY_SETUP_CONFIG="$lk/m.conf" bash "$S" set --pool last/one >/dev/null 2>&1

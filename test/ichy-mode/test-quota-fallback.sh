@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 Q="$ROOT/skills/ichy-mode/scripts/quota-fallback.sh"
 D="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
 MODE="$ROOT/skills/ichy-mode/SKILL.md"
@@ -249,7 +250,7 @@ LIST
 
 # The candidates are the [pi] model list; inherit is the implicit last entry.
 write_fb() {
-  printf 'version=1\n[pi]\npool=%s\n' "$1" >"$tmpd/models.conf"
+  ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool "$1" >/dev/null
 }
 
 run_select() {
@@ -266,7 +267,7 @@ run_select() {
 }
 
 # --- AC-006: unset list, implicit inherit ---------------------------------
-printf 'version=1\n[pi]\n' >"$tmpd/models.conf"
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool "" >/dev/null
 run_select --failed-provider prov-a --failed-model model-a \
   --resolved-provider other --resolved-model other-model --effort high
 assert_status 1 "$sec" "an unset list exits 1"
@@ -277,7 +278,7 @@ printf '[pi]\nimplementer_fallback=prov-a/model-close,inherit\n' >"$tmpd/models.
 run_select --failed-provider prov-a --failed-model model-a \
   --resolved-provider other --resolved-model other-model --effort high
 assert_status 1 "$sec" "an old fallback key alone is an unset list"
-# a v0 file (no version=1) is not read as a candidate list, even if it has pool=
+# a v0 file (no version) is not read as a candidate list, even if it has pool=
 printf '[pi]\npool=prov-a/model-close\n' >"$tmpd/models.conf"
 run_select --failed-provider prov-a --failed-model model-a \
   --resolved-provider other --resolved-model other-model --effort high
@@ -435,7 +436,7 @@ run_role() {
   set -e
 }
 
-printf 'version=1\n[pi]\npool=prov-a/model-far\n' >"$tmpd/models.conf"
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool 'prov-a/model-far' >/dev/null
 run_role --failed-provider prov-a --failed-model model-a \
   --resolved-provider prov-a --resolved-model model-a
 assert_status 4 "$sec" "a parent equal to the failed model stops inherit"
@@ -446,14 +447,14 @@ run_role --failed-provider prov-a --failed-model model-a \
 assert_status 0 "$sec" "a different parent adopts inherit"
 assert_eq "inherit" "$(cat "$tmpd/sel.out")" "inherit resolves to the parent"
 
-printf 'version=1\n[pi]\npool=prov-a/model-close\n' >"$tmpd/models.conf"
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool 'prov-a/model-close' >/dev/null
 run_role --failed-provider "" --failed-model "" \
   --resolved-provider prov-a --resolved-model cfg-model --effort high
 assert_status 0 "$sec" "an empty failed pair still prices concrete candidates"
 assert_eq $'provider=prov-a\nmodel=model-close\nthinking=high' "$(cat "$tmpd/sel.out")" \
   "an empty failed pair adopts the close candidate"
 
-printf 'version=1\n[pi]\npool=prov-a/model-far\n' >"$tmpd/models.conf"
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool 'prov-a/model-far' >/dev/null
 run_role --failed-provider "" --failed-model "" \
   --resolved-provider prov-a --resolved-model cfg-model
 assert_status 4 "$sec" "an empty failed pair stops when inherit is that model"
@@ -495,8 +496,7 @@ cursor model-a:fast
 cursor model-a:slow
 openrouter model-close
 LIST
-printf 'version=1\n[pi]\npool=commandcode/model-a:free,cursor/model-a@1m,cursor/model-a@300k,cursor/model-a:fast,cursor/model-a:slow,openrouter/model-close\n' \
-  >"$tmpd/models.conf"
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool 'commandcode/model-a:free,cursor/model-a@1m,cursor/model-a@300k,cursor/model-a:fast,cursor/model-a:slow,openrouter/model-close' >/dev/null
 run_role --failed-provider commandcode --failed-model model-a \
   --resolved-provider other --resolved-model other-model --effort high \
   --models-store "$tmpd/catalog-store.json" --list-models "$tmpd/catalog-list.txt"
@@ -517,7 +517,7 @@ set -e
 assert_status 2 "$sec" "an unknown role exits 2"
 assert_contains "$(cat "$tmpd/sel.err")" "unknown role" "an unknown role names the role"
 assert_contains "$(cat "$tmpd/sel.err")" "staff" "an unknown role lists staff"
-printf 'version=1\n[pi]\npool=prov-a/model-far\n' >"$tmpd/models.conf"
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool 'prov-a/model-far' >/dev/null
 set +e
 ICHY_SETUP_CONFIG="$tmpd/models.conf" ICHY_PI="$tmpd/no-such-pi" \
   bash "$Q" select --role staff \
@@ -578,7 +578,7 @@ chmod +x "$wrapped/rm"
 
 nopy="$tmpd/nopy"
 mkdir -p "$nopy"
-for cmd in bash mktemp sed rm awk dirname cat; do
+for cmd in bash mktemp sed rm awk dirname cat env git tr; do
   cmd_path="$(real_command "$cmd")" || fail "no real $cmd on PATH"
   ln -s "$cmd_path" "$nopy/$cmd"
 done
@@ -655,7 +655,7 @@ for needle in \
   '0 以外は再起動しない' \
   '`1` / `2` / `3` は失敗' \
   '価格ファイルに無い provider' \
-  'pool=<provider>/<model>,<provider>/<model>' \
+  'model = <provider>/<model>' \
   '末尾に暗黙の `inherit`' \
   'v1 では検出しない' \
   'auth.json' \

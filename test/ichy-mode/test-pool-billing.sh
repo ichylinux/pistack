@@ -6,6 +6,7 @@ set -euo pipefail
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 ARENA="$ROOT/skills/ichy-mode/scripts/arena.sh"
 Q="$ROOT/skills/ichy-mode/scripts/quota-fallback.sh"
 MODE="$ROOT/skills/ichy-mode/SKILL.md"
@@ -49,11 +50,8 @@ arena_env() {
   ICHY_SETUP_CONFIG="$tmpd/arena.conf" ICHY_SETUP_HOST=pi ICHY_PI="$tmpd/pi" PI_PROVIDER=openrouter "$@"
 }
 
-cat >"$tmpd/arena.conf" <<'CFG'
-version=1
-[pi]
-pool=openrouter/impl-a,github-copilot/impl-b,openrouter/impl-c,cursor/impl-d,gone/impl-x,github-copilot/impl-e,anthropic/rev-other
-CFG
+ICHY_SETUP_CONFIG="$tmpd/arena.conf" bash "$MODELS_SH" set --pool \
+  'openrouter/impl-a,github-copilot/impl-b,openrouter/impl-c,cursor/impl-d,gone/impl-x,github-copilot/impl-e,anthropic/rev-other' >/dev/null
 
 got="$(arena_env bash "$ARENA" candidates)"
 want="$(printf '%s\n%s\n%s' 'openrouter/impl-a' 'github-copilot/impl-b' 'openrouter/impl-c')"
@@ -84,7 +82,7 @@ got="$(arena_env bash "$ARENA" candidates --pick 'github-copilot/impl-b,cursor/i
 [[ "$got" == "$(printf '%s\n%s' 'github-copilot/impl-b' 'cursor/impl-d')" ]] || fail "two picks from a list of six stay two: $got"
 
 # 2件のプールは2件を選ぶ
-printf 'version=1\n[pi]\npool=openrouter/impl-a,github-copilot/impl-b\n' >"$tmpd/two.conf"
+ICHY_SETUP_CONFIG="$tmpd/two.conf" bash "$MODELS_SH" set --pool 'openrouter/impl-a,github-copilot/impl-b' >/dev/null
 got="$(ICHY_SETUP_CONFIG="$tmpd/two.conf" ICHY_SETUP_HOST=pi ICHY_PI="$tmpd/pi" bash "$ARENA" candidates --pick 'github-copilot/impl-b,openrouter/impl-a')"
 [[ "$got" == "$(printf '%s\n%s' 'github-copilot/impl-b' 'openrouter/impl-a')" ]] || fail "a pool of two takes two picks: $got"
 
@@ -116,11 +114,8 @@ ICHY_SETUP_CONFIG="$tmpd/arena.conf" ICHY_SETUP_HOST=pi bash "$ARENA" finish --r
 git -C "$repo" worktree prune
 
 # cursor の slug プールでも --pick は列の中の slug を受け付ける
-cat >"$tmpd/cursor.conf" <<'CFG'
-version=1
-[cursor]
-cursor_pool=claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,gpt-5-mini
-CFG
+ICHY_SETUP_CONFIG="$tmpd/cursor.conf" bash "$MODELS_SH" set --cursor-pool \
+  'claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,gpt-5-mini' >/dev/null
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor.conf" bash "$ARENA" candidates --pick 'grok-4,gpt-5,claude-sonnet-4')"
 [[ "$got" == "$(printf '%s\n%s\n%s' grok-4 gpt-5 claude-sonnet-4)" ]] || fail "cursor --pick keeps the given slugs: $got"
 
@@ -168,7 +163,7 @@ JSON
 
 # The candidates are the [pi] model list; inherit is the implicit last entry.
 write_fb() {
-  printf 'version=1\n[pi]\npool=%s\n' "$1" >"$tmpd/models.conf"
+  ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool "$1" >/dev/null
 }
 
 sel() { # <auth> [extra args...]

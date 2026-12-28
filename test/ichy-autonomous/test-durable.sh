@@ -685,7 +685,7 @@ set -e
 [[ "$(sed -n '2p' "$proj_max/.pistack/tmp/runs/20261224-050000-500/queue" | cut -f1)" == "stopped" ]] ||
   fail "AC-009: row should be stopped"
 
-# --- AC-014: wait モードの一時 models.conf（サブスクのみ順序保持・通常 models.conf 不変・0件なら exit 2） ---
+# --- AC-014: wait モードの一時 models.conf（サブスクのみ順序保持・元の models.conf は v2 でも v1 でも不変・0件なら exit 2） ---
 mkdir -p "$HOME/.pi/agent"
 cat >"$HOME/.pi/agent/auth.json" <<'JSON'
 {
@@ -699,8 +699,6 @@ seen_cfg="$tmpd/seen-cfg-pool"
 seen_cfg_path="$tmpd/seen-cfg-path"
 proj_wait="$tmpd/proj-wait"
 mkdir -p "$proj_wait"
-IFS=$'\t' read -r w_slug w_ask <<<"$(create_task_ask "$proj_wait" "waitモード設定テスト")"
-(cd "$proj_wait" && ICHY_DURABLE_RUN_ID="20261224-060000-600" bash "$RQ" create --slug "$w_slug" >/dev/null)
 
 cat >"$wait_pi" <<EOF
 #!/usr/bin/env bash
@@ -716,28 +714,43 @@ LIST
 fi
 printf '%s\n' "\${ICHY_SETUP_CONFIG:-}" >"$seen_cfg_path"
 ICHY_PI="$wait_pi" ICHY_SETUP_CONFIG="\${ICHY_SETUP_CONFIG}" bash "$MODELS_SH" get pool >"$seen_cfg"
-rm -f "$w_ask"
+rm -f "\$(cat "$tmpd/wait-ask")"
 exit 0
 EOF
 chmod +x "$wait_pi"
 
-orig_conf="$tmpd/user-models.conf"
-ICHY_PI="$wait_pi" ICHY_SETUP_CONFIG="$orig_conf" \
-  bash "$MODELS_SH" set --pool "anthropic/claude-sonnet-4-5,cursor/composer-2,mysteryprov/m-1,claude-code/claude-opus-4-6" >/dev/null
-cp "$orig_conf" "$tmpd/user-models.conf.before"
+wait_pool="anthropic/claude-sonnet-4-5,cursor/composer-2,mysteryprov/m-1,claude-code/claude-opus-4-6"
+orig_v2="$tmpd/user-models-v2.conf"
+ICHY_PI="$wait_pi" ICHY_SETUP_CONFIG="$orig_v2" bash "$MODELS_SH" set --pool "$wait_pool" >/dev/null
+orig_v1="$tmpd/user-models-v1.conf"
+printf 'version=1\n[pi]\npool=%s\n' "$wait_pool" >"$orig_v1"
 
-(
-  cd "$proj_wait"
-  PATH="$FAKE_BIN:$PATH" ICHY_PI="$wait_pi" ICHY_SETUP_CONFIG="$orig_conf" \
-    "$DURABLE" --mode wait --queue "20261224-060000-600" >/dev/null 2>"$tmpd/wait.err"
-) || fail "AC-014 run failed: $(cat "$tmpd/wait.err")"
+for fmt in v2 v1; do
+  if [[ "$fmt" == v2 ]]; then
+    orig_conf="$orig_v2"; w_run="20261224-060000-600"
+  else
+    orig_conf="$orig_v1"; w_run="20261224-060000-610"
+  fi
+  cp "$orig_conf" "$tmpd/user-models.conf.before"
+  rm -f "$seen_cfg" "$seen_cfg_path"
+  IFS=$'\t' read -r w_slug w_ask <<<"$(create_task_ask "$proj_wait" "waitモード設定テスト $fmt")"
+  printf '%s\n' "$w_ask" >"$tmpd/wait-ask"
+  (cd "$proj_wait" && ICHY_DURABLE_RUN_ID="$w_run" bash "$RQ" create --slug "$w_slug" >/dev/null)
+  (
+    cd "$proj_wait"
+    PATH="$FAKE_BIN:$PATH" ICHY_PI="$wait_pi" ICHY_SETUP_CONFIG="$orig_conf" \
+      "$DURABLE" --mode wait --queue "$w_run" >/dev/null 2>"$tmpd/wait.err"
+  ) || fail "AC-014 run failed ($fmt): $(cat "$tmpd/wait.err")"
 
-[[ "$(cat "$seen_cfg")" == "cursor/composer-2,claude-code/claude-opus-4-6" ]] ||
-  fail "AC-014: expected subscription-only pool in original order, got '$(cat "$seen_cfg")'"
-[[ "$(cat "$seen_cfg_path")" == "$proj_wait/.pistack/tmp/runs/20261224-060000-600/models.conf" ]] ||
-  fail "AC-014: unexpected ICHY_SETUP_CONFIG path: $(cat "$seen_cfg_path")"
-cmp -s "$orig_conf" "$tmpd/user-models.conf.before" ||
-  fail "AC-014: user models.conf was modified"
+  [[ "$(cat "$seen_cfg")" == "cursor/composer-2,claude-code/claude-opus-4-6" ]] ||
+    fail "AC-014: expected subscription-only pool in original order ($fmt), got '$(cat "$seen_cfg")'"
+  run_conf="$proj_wait/.pistack/tmp/runs/$w_run/models.conf"
+  [[ "$(cat "$seen_cfg_path")" == "$run_conf" ]] ||
+    fail "AC-014: unexpected ICHY_SETUP_CONFIG path ($fmt): $(cat "$seen_cfg_path")"
+  [[ "$(git config -f "$run_conf" pistack.version)" == 2 ]] || fail "AC-014: the run models.conf is not v2 ($fmt)"
+  cmp -s "$orig_conf" "$tmpd/user-models.conf.before" ||
+    fail "AC-014: user models.conf was modified ($fmt)"
+done
 
 # サブスクが0件なら exit 2
 payg_only_conf="$tmpd/payg-only.conf"

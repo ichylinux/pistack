@@ -5,6 +5,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 cd "$ROOT"
 D="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
 skill="skills/ichy-mode/SKILL.md"
@@ -114,7 +115,7 @@ bash "$ROOT/test/ichy-mode/test-leave-seat.sh" >/dev/null ||
   fail "test-leave-seat.sh must still pass (席を外せる一言 is unchanged)"
 
 # --- AC-005: dispatch.sh --dry-run が前置の値をそのまま出す（pi の値の元） ----
-printf 'version=1\n[pi]\n' >"$tmpd/empty.conf"
+ICHY_SETUP_CONFIG="$tmpd/empty.conf" bash "$MODELS_SH" set --pool "" >/dev/null
 out="$(env -u PI_MODEL -u PI_PROVIDER -u PI_REASONING_LEVEL \
   ICHY_SETUP_CONFIG="$tmpd/empty.conf" \
   ICHY_MODE_PROVIDER=prov-a ICHY_MODE_MODEL=model-b ICHY_MODE_THINKING=high \

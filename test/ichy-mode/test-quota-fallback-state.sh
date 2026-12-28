@@ -4,6 +4,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 Q="$ROOT/skills/ichy-mode/scripts/quota-fallback.sh"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
@@ -22,7 +23,7 @@ cat >"$tmpd/store.json" <<'JSON'
 JSON
 printf '{"models": []}\n' >"$tmpd/cursor.json"
 printf '%s\n' 'provider model' 'prov-x x1' 'prov-y y1' 'prov-z z1' >"$tmpd/list.txt"
-printf 'version=1\n[pi]\npool=prov-y/y1,prov-x/x1,prov-z/z1\n' >"$tmpd/models.conf"
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool 'prov-y/y1,prov-x/x1,prov-z/z1' >/dev/null
 state="$tmpd/.pistack/tmp/state/fallback-demo-fix.state"
 
 sel() { # <failed provider/model> [extra...]
@@ -107,7 +108,7 @@ grep -qF 'ステップのサブエージェントを最初に起動する前に'
 
 # 親（inherit の解決先）が一覧にあり、最初の起動で落ちた → 別モデルを採る → それも落ちて具体候補が尽きる。
 # 同じ state で、最後の inherit は既に失敗した親を再実行せず exit 4。
-printf 'version=1\n[pi]\npool=prov-x/x1,prov-y/y1\n' >"$tmpd/parent.conf"
+ICHY_SETUP_CONFIG="$tmpd/parent.conf" bash "$MODELS_SH" set --pool 'prov-x/x1,prov-y/y1' >/dev/null
 pstate="$tmpd/.pistack/tmp/state/fallback-parent.state"
 psel() { # <failed provider/model> [extra...]
   local failed="$1"

@@ -40,8 +40,8 @@ ICHY_SETUP_CONFIG="$cfg" ICHY_SETUP_HOST=pi bash "$S" set --claude-pool 'claude-
   fail "set --claude-pool on the pi host"
 ICHY_SETUP_CONFIG="$cfg" ICHY_SETUP_HOST=claude bash "$S" set --cursor-pool 'slug-x, slug-y' >/dev/null ||
   fail "set --cursor-pool on the claude host"
-assert_contains "$(sed -n '/^\[claude\]/,$p' "$cfg")" "claude_pool=claude-a,claude-b" "claude_pool lives in [claude]"
-assert_contains "$(sed -n '/^\[cursor\]/,/^\[claude\]/p' "$cfg")" "cursor_pool=slug-x,slug-y" "cursor_pool lives in [cursor]"
+assert_eq $'claude-a\nclaude-b' "$(git config -f "$cfg" --get-all claude.model)" "claude_pool is claude.model"
+assert_eq $'slug-x\nslug-y' "$(git config -f "$cfg" --get-all cursor.model)" "cursor_pool is cursor.model"
 
 # On Claude Code / Cursor, list prints the host's slug list (the source the PdM picks from).
 out="$(env -i PATH="$PATH" HOME="$tmpd" CLAUDECODE=1 ICHY_SETUP_CONFIG="$cfg" bash "$S" list)"
@@ -76,10 +76,10 @@ assert_eq "$sum_old" "$(cksum <"$old")" "the old claude keys stay as they are"
 
 # validate names a bad hand-written slug list.
 bad="$tmpd/bad.conf"
-printf 'version=1\n[claude]\nclaude_pool=bad,,x\n' >"$bad"
+printf '[pistack]\nversion = 2\n[claude]\nmodel = bad,,x\n' >"$bad"
 run_status 2 "validate rejects a bad claude_pool" -- env ICHY_SETUP_CONFIG="$bad" bash "$S" validate
 assert_contains "$(cat "$tmpd/err")" "invalid claude_pool" "validate names claude_pool"
-printf 'version=1\n[cursor]\ncursor_pool=inherit\n' >"$bad"
+printf '[pistack]\nversion = 2\n[cursor]\nmodel = inherit\n' >"$bad"
 run_status 2 "validate rejects inherit in cursor_pool" -- env ICHY_SETUP_CONFIG="$bad" bash "$S" validate
 assert_contains "$(cat "$tmpd/err")" "invalid cursor_pool" "validate names cursor_pool"
 

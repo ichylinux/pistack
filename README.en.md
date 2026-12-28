@@ -76,7 +76,7 @@ The full procedure is in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md).
 
 Sets the two things below. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup`, and in Claude Code `/skill-ichy-setup`.
 
-- The list of models that subagents may use, one per host. A suitable model is picked from it for each piece of work. With an empty list, subagents use the same model as the session you made the request in. A `models.conf` in the old format is not read; rebuild it with `ichy-setup`.
+- The list of models that subagents may use, one per host. A suitable model is picked from it for each piece of work. With an empty list, subagents use the same model as the session you made the request in. A `models.conf` in the old format v1 (with a `version=1` line) is still read, but convert it to v2 with `ichy-setup` before you change a list. Even older formats are not read; rebuild them with `ichy-setup`.
 - The language of the project's ADRs, and the language and directory of their translation (`.pistack/config`).
 
 The full procedure is in [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md).

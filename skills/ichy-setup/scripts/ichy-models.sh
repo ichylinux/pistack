@@ -10,11 +10,12 @@
 #   ichy-models.sh unset [--host H]
 #   ichy-models.sh range <implementer|reviewer|techlead|staff> [--host H]
 #   ichy-models.sh validate [--host H]
+#   ichy-models.sh convert
 #   ichy-models.sh candidates [--name N] [--provider P] [--annotate] [--host H]
 #   ichy-models.sh pdm-baseline <capture [--slug S] [--effort LEVEL]|show>
 #
-# One file, three sections, one key each: [pi] pool (provider/model entries),
-# [cursor] cursor_pool and [claude] claude_pool (model slugs). Entries are
+# One list per host. The commands name the lists pool (pi: provider/model
+# entries), cursor_pool and claude_pool (model slugs), and take and print them
 # comma-separated, in the order the user picked them, concrete values only
 # (inherit is not an entry). An empty or missing list means every child
 # inherits the PdM (parent) model. Roles have no settings: a child's role only
@@ -25,32 +26,47 @@
 # `pi --list-models` does not list (order kept); without pi or with a failing
 # list they print the stored list as is. A list with no entry left is unset.
 # The model of a pi entry is everything after the first /, so an @ is part of
-# the model id. set writes lists; an empty value deletes the key. --check
+# the model id. set writes lists; an empty value deletes the list. --check
 # looks up every --pool entry in `pi --list-models` (exit 3 without pi).
 # unset deletes the list of the selected host.
 #
 # Config: ${ICHY_SETUP_CONFIG} if set, else
 #         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
-#         A headerless key lands in the section that owns it.
-#         Format v1 has one `version=1` line before the first section. A file
-#         without that line is the old format, v0. v0 has no content
-#         compatibility with v1: v1 never reads v0 as a list and never migrates
-#         or converts it. The old split files (models-pi.conf /
-#         models-cursor.conf) and old keys (role keys, pdm_*) are ignored
-#         entirely: not read, rewritten, deleted, inspected or reported.
-#         - v0 read commands (show, list, get, set, unset) warn once on stderr
-#           and treat the list as unset. validate reports v0 (exit 2).
-#         - set replaces a v0 file with a fresh v1 file holding only the given
-#           lists. unset leaves a v0 file unchanged.
+#         Format v2 is a git config file: pistack.version is 2, and each list is
+#         the multi-valued key pi.model (pool), cursor.model (cursor_pool) or
+#         claude.model (claude_pool), one entry per value, in file order:
+#           [pistack]
+#           	version = 2
+#           [pi]
+#           	model = provider/model-a
+#           	model = provider/model-b
+#         git parses and edits the file; include.path is not followed, and the
+#         git settings around the call do not matter.
+#         - Format v1 (a version=1 line before the first section, and one
+#           comma-separated line per list) is read, never written. show, list
+#           and get name convert once on stderr. set and unset refuse (exit 2),
+#           and validate fails (exit 2).
+#         - convert turns a valid v1 file into v2, all three lists at once, with
+#           the same entries in the same order. Comments stay, and lines v1 did
+#           not read as a list become "# v1: " comments. No other command
+#           converts, and there is no way back.
+#         - A file with neither format is the old format, v0. It is never read
+#           as a list and never converted. Read commands, set and unset warn
+#           once on stderr and treat the list as unset, validate and convert
+#           fail (exit 2), set replaces the file with a fresh v2 file holding
+#           only the given lists, and unset leaves it unchanged. The old split
+#           files (models-pi.conf / models-cursor.conf) are ignored entirely.
 #         - Any other version is unsupported: reads warn and see no list,
-#           set/unset refuse (exit 2), validate fails (exit 2).
+#           set/unset/convert refuse (exit 2), validate fails (exit 2).
+#         - A git config syntax error is not an unset list: every command that
+#           reads the file exits 2 with the path and writes nothing.
 #         - A read error, including an I/O error in the middle of the file, is
 #           never EOF: read commands and validate exit 2 with the path, and
-#           set/unset exit 2 without writing. validate exits 0 only for a
-#           missing config or a valid one.
+#           set/unset/convert exit 2 without writing. validate exits 0 only for
+#           a missing config or a valid one.
 #         - A config path that exists but is not a regular file is refused.
 #         - write commands replace the file through a temporary file and one
-#           mv. Comments, version=1 and unrelated lines stay in place. No lock.
+#           mv. Comments and unrelated lines stay in place. No lock.
 #         - No read command ever replaces or deletes a file.
 #
 # Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then CLAUDECODE
@@ -99,7 +115,8 @@
 # Exit: 0 ok / 1 unset (get, list) / 2 usage or validation error, unsupported
 #       format or unreadable config (validate), or a write that failed
 #       (nothing is written) /
-#       3 prerequisite missing (pi for --check; the list CLI for candidates)
+#       3 prerequisite missing (pi for --check; the list CLI for candidates;
+#       git to read a v2 file or to write one)
 set -euo pipefail
 
 ROLES="implementer reviewer techlead staff"
@@ -108,7 +125,11 @@ HOSTS="pi cursor claude"
 THINKING_LEVELS="off none minimal low medium high xhigh max"
 # A value that means "inherit the parent session". Never a list entry.
 INHERIT="inherit"
-FORMAT_VERSION=1
+FORMAT_VERSION=2
+# Stands for a newline in the records of parse_git_config. No entry may hold it.
+US=$'\037'
+NL=$'\n'
+UTF8_BOM=$'\357\273\277'
 
 usage() {
   awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}" >&2
@@ -197,10 +218,14 @@ is_host() {
 # Resolving or reading the config never writes.
 CONFIG_FILE=""
 CONFIG_CONTENT=""
-CONFIG_STATE="" # "", missing, ok, error, notfile
-CONFIG_VERSION=""
+CONFIG_STATE="" # "", missing, ok, error, notfile, syntax, nogit
+CONFIG_FORMAT="" # v0, v1, v2 or unsupported; set when the state is ok
+CONFIG_VERSION="" # the version as written (missing and invalid included)
+CONFIG_RECORDS="" # v2: the parse_git_config output
+CONFIG_ERROR="" # syntax: what git said
 WARN_ON_LOAD=1
 REBUILD_HINT="rebuild the list with ichy-setup"
+CONVERT_HINT="run: ichy-models.sh convert"
 config_file_path() {
   if [[ -n "$CONFIG_FILE" ]]; then
     printf '%s\n' "$CONFIG_FILE"
@@ -221,9 +246,100 @@ check_config_target() { # <file> <what is left undone>
   fi
 }
 
-# The format version: 0 when no version= line sits before the first section,
-# the value when there is one, invalid when it repeats.
-version_of_contents() { # <contents>
+# git config apart from everything around it: the current repository, the user
+# and system settings, and the settings passed through the environment.
+git_config() { # <args...>
+  env -u GIT_CONFIG -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS LC_ALL=C \
+    GIT_DIR=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null git config "$@"
+}
+
+have_git() {
+  command -v git >/dev/null 2>&1
+}
+
+die_no_git() {
+  printf 'ichy-models: git not found\n' >&2
+  exit 3
+}
+
+# Print one record per line: <key>US<value>, or <key> for a key without a value.
+# A newline inside a value becomes US. git gets the text on stdin: with a path
+# it reports an unreadable file as an unset key. Reading stdin follows
+# include.path unless --no-includes is given (a path does not). On a syntax
+# error git still prints the values before it, so use the output only when this
+# succeeds.
+parse_git_config() { # <contents>
+  printf '%s\n' "$1" | git_config --no-includes -f - -z --list 2>/dev/null | LC_ALL=C tr '\n\000' '\037\n'
+}
+
+git_config_error() { # <contents>; the first line git prints about them
+  printf '%s\n' "$1" | { git_config --no-includes -f - -z --list 2>&1 >/dev/null || true; } | sed -n 1p
+}
+
+# Whether the text must be read as a git config file although its version may be
+# missing or its syntax broken. Such a file is never v0: set discards v0.
+has_pistack_section() { # <contents>
+  local line
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ ! "$line" =~ ^[[:space:]]*\[[Pp][Ii][Ss][Tt][Aa][Cc][Kk] ]] || return 0
+  done <<<"${1#"$UTF8_BOM"}"
+  return 1
+}
+
+has_model_key() { # <contents>
+  local line
+  local re='^[[:space:]]*(\[[^]]*\][[:space:]]*)?[Mm][Oo][Dd][Ee][Ll][[:space:]]*(=.*)?$'
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    [[ ! "$line" =~ $re ]] || return 0
+  done <<<"${1#"$UTF8_BOM"}"
+  return 1
+}
+
+# Set CONFIG_FORMAT and CONFIG_VERSION, and for a git config file
+# CONFIG_RECORDS. A file git cannot parse changes CONFIG_STATE.
+classify_config() { # <contents>
+  local rec count=0
+  CONFIG_RECORDS=""
+  if ! has_pistack_section "$1"; then
+    if CONFIG_VERSION="$(version_of_contents "$1")"; then
+      CONFIG_FORMAT=unsupported
+      if [[ "$CONFIG_VERSION" == 1 ]]; then CONFIG_FORMAT=v1; fi
+      return 0
+    fi
+    if ! has_model_key "$1"; then
+      CONFIG_FORMAT=v0
+      return 0
+    fi
+  fi
+  if ! have_git; then
+    CONFIG_STATE=nogit
+    return 0
+  fi
+  if ! CONFIG_RECORDS="$(parse_git_config "$1")"; then
+    CONFIG_STATE=syntax
+    CONFIG_ERROR="$(git_config_error "$1")"
+    return 0
+  fi
+  CONFIG_VERSION=missing
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == pistack.version ]] || continue
+    count=$((count + 1))
+    CONFIG_VERSION="$(record_value "$rec")"
+  done <<<"$CONFIG_RECORDS"
+  if [[ $count -gt 1 ]]; then CONFIG_VERSION=invalid; fi
+  CONFIG_FORMAT=unsupported
+  if [[ $count -eq 1 && "$CONFIG_VERSION" == "$FORMAT_VERSION" ]]; then CONFIG_FORMAT=v2; fi
+}
+
+record_value() { # <record>; nothing for a key without a value
+  case "$1" in
+    *"$US"*) printf '%s\n' "${1#*"$US"}" ;;
+  esac
+}
+
+# The version of a file that is not git config: the value of the version= line
+# before the first section, invalid when it repeats.
+version_of_contents() { # <contents>; fails when there is no such line
   local line v="" count=0 in_section=0
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
@@ -235,9 +351,8 @@ version_of_contents() { # <contents>
       count=$((count + 1))
     fi
   done <<<"$1"
-  if [[ $count -eq 0 ]]; then
-    printf '0\n'
-  elif [[ $count -eq 1 ]]; then
+  [[ $count -gt 0 ]] || return 1
+  if [[ $count -eq 1 ]]; then
     printf '%s\n' "$v"
   else
     printf 'invalid\n'
@@ -245,7 +360,7 @@ version_of_contents() { # <contents>
 }
 
 warn_unsupported_version() {
-  if [[ "$CONFIG_VERSION" == "0" ]]; then
+  if [[ "$CONFIG_FORMAT" == v0 ]]; then
     printf 'ichy-models: %s has old format v0; it is not read (%s)\n' "$CONFIG_FILE" "$REBUILD_HINT" >&2
   else
     printf 'ichy-models: %s has unsupported format version %s; it is not read (%s)\n' \
@@ -267,23 +382,30 @@ load_config() {
     CONFIG_STATE="missing"
   elif [[ ! -f "$file" ]]; then
     CONFIG_STATE="notfile"
-  elif ! CONFIG_CONTENT="$(cat -- "$file" 2>/dev/null)"; then
+  elif ! CONFIG_CONTENT="$(cat -- "$file" 2>/dev/null && printf .)"; then
     CONFIG_STATE="error"
   else
+    # The dot keeps the blank lines at the end. Only the last newline goes.
+    CONFIG_CONTENT="${CONFIG_CONTENT%.}"
+    CONFIG_CONTENT="${CONFIG_CONTENT%"$NL"}"
     CONFIG_STATE="ok"
-    CONFIG_VERSION="$(version_of_contents "$CONFIG_CONTENT")"
+    classify_config "$CONFIG_CONTENT"
   fi
-  if [[ "$WARN_ON_LOAD" -eq 1 && "$CONFIG_STATE" == "ok" && "$CONFIG_VERSION" != "1" ]]; then
-    warn_unsupported_version
+  if [[ "$WARN_ON_LOAD" -eq 1 && "$CONFIG_STATE" == "ok" ]]; then
+    case "$CONFIG_FORMAT" in
+      v0 | unsupported) warn_unsupported_version ;;
+    esac
   fi
 }
 
-config_readable_or_die() {
+config_readable_or_die() { # [<suffix>]; the suffix says what is left undone
   load_config
   case "$CONFIG_STATE" in
     missing | ok) ;;
-    notfile) die "$CONFIG_FILE is not a regular file" ;;
-    *) die "cannot read $CONFIG_FILE" ;;
+    notfile) die "$CONFIG_FILE is not a regular file${1:-}" ;;
+    syntax) die "cannot parse $CONFIG_FILE: $CONFIG_ERROR${1:-}" ;;
+    nogit) die_no_git ;;
+    *) die "cannot read $CONFIG_FILE${1:-}" ;;
   esac
 }
 
@@ -332,6 +454,10 @@ section_of_field() { # <field>
   esac
 }
 
+key_of_field() { # <field>; the git config key of the list
+  printf '%s.model\n' "$(section_of_field "$1")"
+}
+
 field_of_host() { # <host>
   case "$1" in
     cursor) printf 'cursor_pool\n' ;;
@@ -340,8 +466,8 @@ field_of_host() { # <host>
   esac
 }
 
-# A headerless key lands in the section that owns its field. After a header,
-# the key stays in that section.
+# v1: a headerless key lands in the section that owns its field. After a
+# header, the key stays in that section.
 place_of_key() { # <key> <current-section-or-empty>
   local key="$1" current="$2"
   if [[ -n "$current" ]]; then
@@ -504,11 +630,13 @@ usable_pool() { # <pool>
   printf '%s\n' "$out"
 }
 
-read_value_from_content() { # <field>; fails when unset/empty
-  local field="$1" section current place line k found=""
+# v1: print <line number>:<value> of the line that holds the list. The last
+# line of the field in its section wins, also when its value is empty.
+v1_list_line() { # <field>; fails when there is no such line
+  local field="$1" section current="" place line k n=0 found=""
   section="$(section_of_field "$field")"
-  current=""
   while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
     if [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
       current="${BASH_REMATCH[1]}"
       continue
@@ -518,16 +646,72 @@ read_value_from_content() { # <field>; fails when unset/empty
     [[ "$k" == "$field" ]] || continue
     place="$(place_of_key "$k" "$current")"
     [[ "$place" == "$section" ]] || continue
-    found="${BASH_REMATCH[2]}"
+    found="$n:${BASH_REMATCH[2]}"
   done <<<"$CONFIG_CONTENT"
   [[ -n "$found" ]] || return 1
   printf '%s\n' "$found"
 }
 
-read_value() { # <field>; fails when unset/empty or the format is not v1
+# v2: the stored entries, one per line, unchecked. A key without a value and an
+# empty value print an empty line; a newline inside a value is US.
+v2_entries() { # <field>; fails when the list has no entry
+  local key rec found=1
+  key="$(key_of_field "$1")"
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == "$key" ]] || continue
+    found=0
+    case "$rec" in
+      *"$US"*) printf '%s\n' "${rec#*"$US"}" ;;
+      *) printf '\n' ;;
+    esac
+  done <<<"$CONFIG_RECORDS"
+  return "$found"
+}
+
+valid_entry() { # <field> <entry>
+  if [[ "$1" == "pool" ]]; then
+    valid_pool_entry "$2"
+  else
+    valid_slug_entry "$2"
+  fi
+}
+
+# v2 values are checked one by one: once they are joined, one value a/b,c/d
+# looks like two entries. Prints each invalid entry on one line.
+v2_invalid_entries() { # <field>
+  local entries entry newline='\n'
+  entries="$(v2_entries "$1" && printf .)" || return 0
+  entries="${entries%.}"
+  while [[ -n "$entries" ]]; do
+    entry="${entries%%"$NL"*}"
+    entries="${entries#*"$NL"}"
+    valid_entry "$1" "$entry" || printf '%s\n' "${entry//"$US"/$newline}"
+  done
+}
+
+# get and list never print a v2 list with an invalid entry.
+v2_list_valid_or_die() { # <field>
+  local bad
+  [[ "$CONFIG_FORMAT" == v2 ]] || return 0
+  # The dot keeps an empty entry apart from no output.
+  bad="$(v2_invalid_entries "$1" && printf .)"
+  [[ "$bad" == . ]] || die "invalid $1: ${bad%%"$NL"*}"
+}
+
+read_value() { # <field>; fails when unset/empty or the format is not read
+  local value
   config_readable_or_die
-  [[ "$CONFIG_STATE" == "ok" && "$CONFIG_VERSION" == "1" ]] || return 1
-  read_value_from_content "$1"
+  [[ "$CONFIG_STATE" == "ok" ]] || return 1
+  case "$CONFIG_FORMAT" in
+    v1)
+      value="$(v1_list_line "$1")" || return 1
+      value="${value#*:}"
+      [[ -n "$value" ]] || return 1
+      ;;
+    v2) value="$(v2_entries "$1" | tr '\n' ',')" || return 1 ;;
+    *) return 1 ;;
+  esac
+  printf '%s\n' "${value%,}"
 }
 
 # The list as callers use it: pi drops unlisted entries; an invalid stored
@@ -546,177 +730,194 @@ check_pool_value() { # <value>
   normalize_pool "$1" >/dev/null
 }
 
-# Rewrite src into dst. Drop drop_key only from add_section, and append
-# add_value there when it is non-empty. Every other line (comments, version=1,
-# unknown keys, repeated keys) stays in its section or preamble in order.
-# Every read and write error is returned so a partial read never becomes an
-# empty destination.
-rewrite_file() { # <src> <dst> <drop_key> <add_section> <add_value>
-  local src="$1" dst="$2" drop_key="$3" add_section="$4" add_value="$5"
-  local content line k place current
-  local -a pre_lines=() pi_lines=() cursor_lines=() claude_lines=()
-  current=""
-  [[ -f "$src" && -r "$src" ]] || return 1
-  if ! content="$(cat -- "$src" 2>/dev/null)"; then return 1; fi
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    if [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
-      current="${BASH_REMATCH[1]}"
-      continue
-    fi
-    if [[ -z "$current" && "$line" == version=* ]]; then
-      pre_lines+=("$line")
-      continue
-    fi
-    if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
-      k="${BASH_REMATCH[1]}"
-      place="$(place_of_key "$k" "$current")" || return 1
-      if [[ "$place" == "cursor" ]]; then
-        cursor_lines+=("$line")
-      elif [[ "$place" == "claude" ]]; then
-        claude_lines+=("$line")
-      else
-        pi_lines+=("$line")
-      fi
-      continue
-    fi
-    [[ -n "$line" ]] || continue
-    if [[ -z "$current" ]]; then
-      pre_lines+=("$line")
-    elif [[ "$current" == "cursor" ]]; then
-      cursor_lines+=("$line")
-    elif [[ "$current" == "claude" ]]; then
-      claude_lines+=("$line")
-    else
-      pi_lines+=("$line")
-    fi
-  done <<<"$content"
-
-  : >"$dst" || return 1
-  if [[ ${#pre_lines[@]} -gt 0 ]]; then
-    emit_preamble "$dst" "${pre_lines[@]}" || return 1
-  fi
-  if [[ ${#pi_lines[@]} -gt 0 ]]; then
-    emit_section "$dst" pi "$drop_key" "$add_section" "$add_value" "${pi_lines[@]}" || return 1
-  else
-    emit_section "$dst" pi "$drop_key" "$add_section" "$add_value" || return 1
-  fi
-  if [[ ${#cursor_lines[@]} -gt 0 ]]; then
-    emit_section "$dst" cursor "$drop_key" "$add_section" "$add_value" "${cursor_lines[@]}" || return 1
-  else
-    emit_section "$dst" cursor "$drop_key" "$add_section" "$add_value" || return 1
-  fi
-  if [[ ${#claude_lines[@]} -gt 0 ]]; then
-    emit_section "$dst" claude "$drop_key" "$add_section" "$add_value" "${claude_lines[@]}" || return 1
-  else
-    emit_section "$dst" claude "$drop_key" "$add_section" "$add_value" || return 1
-  fi
+# The temporary file next to the config. git edits it through <file>.lock. Both
+# are gone when the script ends, whatever ended it.
+TMP_CONFIG=""
+remove_tmp_config() {
+  [[ -z "$TMP_CONFIG" ]] || rm -f -- "$TMP_CONFIG" "$TMP_CONFIG.lock"
 }
 
-# Lines are positional arguments. bash 3.2 has no namerefs.
-emit_preamble() { # <dst> [line...]
-  local dst="$1" line
-  shift
-  for line in "$@"; do
-    printf '%s\n' "$line" >>"$dst" || return 1
-  done
-}
-
-emit_section() { # <dst> <name> <drop_key> <add_section> <add_value> [line...]
-  local dst="$1" name="$2" drop_key="$3" add_section="$4" add_value="$5"
-  local line k
-  shift 5
-  printf '[%s]\n' "$name" >>"$dst" || return 1
-  while [[ $# -gt 0 ]]; do
-    line="$1"
-    shift
-    if [[ "$line" =~ ^([A-Za-z0-9_]+)= ]]; then
-      k="${BASH_REMATCH[1]}"
-      if [[ "$k" == "$drop_key" && "$name" == "$add_section" ]]; then continue; fi
-    fi
-    printf '%s\n' "$line" >>"$dst" || return 1
-  done
-  if [[ -n "$drop_key" && "$name" == "$add_section" && -n "$add_value" ]]; then
-    printf '%s=%s\n' "$drop_key" "$add_value" >>"$dst" || return 1
-  fi
-}
-
-# Write every given list in one replacement: the lists are applied one by one
-# to temporary files, and only the last one replaces the config (one mv).
-# A missing config or a v0 file starts from a fresh v1 skeleton; a v0 file's
-# old content is intentionally discarded. A failure leaves the config as it
-# was and removes the temporary files.
-write_lists() { # <field> <value> [<field> <value>...]; an empty value removes the key
-  local file dir src tmp field value
-  local -a tmps=()
-  file="$(config_file_path)"
-  load_config
-  check_config_target "$file" "nothing was written"
-  case "$CONFIG_STATE" in
-    missing | ok) ;;
-    notfile) die "$file is not a regular file; nothing was written" ;;
-    *) die "cannot read $file; nothing was written" ;;
-  esac
-  if [[ "$CONFIG_STATE" == "ok" && "$CONFIG_VERSION" != "1" && "$CONFIG_VERSION" != "0" ]]; then
-    die "unsupported format version $CONFIG_VERSION in $file; nothing was written"
-  fi
-  dir="$(dirname "$file")"
+create_tmp_config() { # <config file>
+  local dir
+  dir="$(dirname "$1")"
   mkdir -p -- "$dir" || die "cannot create $dir; nothing was written"
-  if ! tmp="$(mktemp "$dir/.models.conf.XXXXXX")"; then
-    die "cannot create a temporary file next to $file; nothing was written"
+  trap remove_tmp_config EXIT
+  if ! TMP_CONFIG="$(mktemp "$dir/.models.conf.XXXXXX")"; then
+    die "cannot create a temporary file next to $1; nothing was written"
   fi
-  tmps+=("$tmp")
-  if [[ "$CONFIG_STATE" == "ok" && "$CONFIG_VERSION" == "1" ]]; then
-    if ! printf '%s\n' "$CONFIG_CONTENT" >"$tmp"; then
-      rm -f -- ${tmps[@]+"${tmps[@]}"}
-      die "cannot write a temporary file next to $file; nothing was written"
-    fi
-  else
-    if ! {
-      printf '%s\n' '# ichy-setup: model list per host (managed by ichy-models.sh).'
-      printf 'version=%s\n' "$FORMAT_VERSION"
-    } >"$tmp"; then
-      rm -f -- ${tmps[@]+"${tmps[@]}"}
-      die "cannot write a temporary file next to $file; nothing was written"
-    fi
+}
+
+replace_config() { # <config file>
+  if ! mv -- "$TMP_CONFIG" "$1"; then
+    die "cannot replace $1; nothing was written"
   fi
-  src="$tmp"
-  while [[ $# -ge 2 ]]; do
-    field="$1"
-    value="$2"
-    shift 2
-    if ! tmp="$(mktemp "$dir/.models.conf.XXXXXX")"; then
-      rm -f -- ${tmps[@]+"${tmps[@]}"}
-      die "cannot create a temporary file next to $file; nothing was written"
-    fi
-    tmps+=("$tmp")
-    if ! rewrite_file "$src" "$tmp" "$field" "$(section_of_field "$field")" "$value"; then
-      rm -f -- ${tmps[@]+"${tmps[@]}"}
-      die "cannot read $file or write next to it; nothing was written"
-    fi
-    src="$tmp"
-  done
-  if ! mv -- "$src" "$file"; then
-    rm -f -- ${tmps[@]+"${tmps[@]}"}
-    die "cannot replace $file; nothing was written"
-  fi
-  rm -f -- ${tmps[@]+"${tmps[@]}"}
+  TMP_CONFIG=""
   # Drop the cached read so callers see the new content.
   CONFIG_STATE=""
   CONFIG_CONTENT=""
+  CONFIG_FORMAT=""
   CONFIG_VERSION=""
+  CONFIG_RECORDS=""
   cloud_models_conf_push
 }
 
+# Replace one list in a v2 file; an empty list removes it. The first entry
+# replaces the old ones in place, and the others follow it.
+write_list() { # <file> <field> <list>
+  local key entry rest="$3" option=--replace-all ec=0
+  key="$(key_of_field "$2")"
+  if [[ -z "$rest" ]]; then
+    # 5: there was nothing to remove
+    git_config -f "$1" --unset-all "$key" || ec=$?
+    [[ $ec -eq 0 || $ec -eq 5 ]]
+    return
+  fi
+  while [[ -n "$rest" ]]; do
+    entry="${rest%%,*}"
+    if [[ "$rest" == *","* ]]; then rest="${rest#*,}"; else rest=""; fi
+    git_config -f "$1" "$option" "$key" "$entry" || return 1
+    option=--add
+  done
+}
+
+# Write every given list in one replacement: git edits a temporary file, and
+# one mv replaces the config. A missing config or a v0 file starts from a fresh
+# v2 file; a v0 file's old content is intentionally discarded. A failure leaves
+# the config as it was.
+write_lists() { # <field> <list> [<field> <list>...]; an empty list is removed
+  local file content
+  file="$(config_file_path)"
+  config_readable_or_die "; nothing was written"
+  check_config_target "$file" "nothing was written"
+  if [[ "$CONFIG_STATE" == ok ]]; then
+    case "$CONFIG_FORMAT" in
+      v1) die "$file has old format v1; convert it first ($CONVERT_HINT); nothing was written" ;;
+      unsupported) die "unsupported format version $CONFIG_VERSION in $file; nothing was written" ;;
+    esac
+  fi
+  have_git || die_no_git
+  create_tmp_config "$file"
+  if [[ "$CONFIG_FORMAT" == v2 ]]; then
+    content="$CONFIG_CONTENT"
+  else
+    content='# ichy-setup: model list per host (managed by ichy-models.sh).'
+    content="$content"$'\n[pistack]\n\tversion = '"$FORMAT_VERSION"
+  fi
+  printf '%s\n' "$content" >"$TMP_CONFIG" ||
+    die "cannot write a temporary file next to $file; nothing was written"
+  while [[ $# -ge 2 ]]; do
+    write_list "$TMP_CONFIG" "$1" "$2" ||
+      die "cannot write a temporary file next to $file; nothing was written"
+    shift 2
+  done
+  replace_config "$file"
+}
+
+count_entries() { # <list>
+  if [[ -z "$1" ]]; then
+    printf '0\n'
+  else
+    printf '%s\n' "$1" | awk -F, '{ print NF }'
+  fi
+}
+
+# Print the v1 config as v2. Lines v1 did not read as a list become comments:
+# an old key such as implementer_pool is a syntax error in git config (_).
+v2_from_v1() { # <pool> <cursor_pool> <claude_pool>; the normalized lists
+  local line n=0 in_section=0 field list pool_at cursor_at claude_at
+  local kept=$'^[ \t\r]*([#;].*)?$'
+  pool_at="$(v1_list_line pool || true)"
+  cursor_at="$(v1_list_line cursor_pool || true)"
+  claude_at="$(v1_list_line claude_pool || true)"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    n=$((n + 1))
+    field=""
+    case "$n" in
+      "${pool_at%%:*}") field=pool; list="$1" ;;
+      "${cursor_at%%:*}") field=cursor_pool; list="$2" ;;
+      "${claude_at%%:*}") field=claude_pool; list="$3" ;;
+    esac
+    if [[ -n "$field" ]]; then
+      [[ -n "$list" ]] || continue
+      if [[ $in_section -eq 0 ]]; then printf '[%s]\n' "$(section_of_field "$field")"; fi
+      printf '%s\n' "$list" | tr ',' '\n' | sed $'s/^/\tmodel = /'
+    elif [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
+      in_section=1
+      printf '%s\n' "$line"
+    elif [[ $in_section -eq 0 && "$line" == version=* ]]; then
+      printf '[pistack]\n\tversion = %s\n' "$FORMAT_VERSION"
+    elif [[ "$line" =~ $kept ]]; then
+      printf '%s\n' "$line"
+    else
+      printf '# v1: %s\n' "$line"
+    fi
+  done <<<"$CONFIG_CONTENT"
+}
+
+# Turn a valid v1 config into v2. The new file is read back before it replaces
+# the old one, so the three lists are the same before and after.
+cmd_convert() {
+  local file field value list content
+  local -a lists=()
+  [[ $# -eq 0 ]] || die "convert takes no arguments: $1"
+  config_readable_or_die "; nothing was written"
+  file="$CONFIG_FILE"
+  if [[ "$CONFIG_STATE" == missing ]]; then
+    printf 'no config: %s\n' "$file"
+    return 0
+  fi
+  case "$CONFIG_FORMAT" in
+    v1) ;;
+    v2)
+      printf 'already v2: %s\n' "$file"
+      return 0
+      ;;
+    v0) die "$file has old format v0; it is not converted ($REBUILD_HINT); nothing was written" ;;
+    *) die "unsupported format version $CONFIG_VERSION in $file; nothing was written" ;;
+  esac
+  for field in $LIST_FIELDS; do
+    list=""
+    if value="$(read_value "$field")"; then
+      list="$(normalize_list "$field" "$value")" || die "invalid $field: $value; nothing was written"
+    fi
+    lists+=("$list")
+  done
+  have_git || die_no_git
+  create_tmp_config "$file"
+  content="$(v2_from_v1 "${lists[@]}" && printf .)"
+  printf '%s' "${content%.}" >"$TMP_CONFIG" ||
+    die "cannot write a temporary file next to $file; nothing was written"
+  content="$(cat -- "$TMP_CONFIG")" || die "cannot read $TMP_CONFIG; nothing was written"
+  classify_config "$content"
+  [[ "$CONFIG_STATE" == ok && "$CONFIG_FORMAT" == v2 ]] ||
+    die "the converted $file is not valid format v2; nothing was written"
+  set -- "${lists[@]}"
+  for field in $LIST_FIELDS; do
+    [[ "$(read_value "$field" || true)" == "$1" ]] ||
+      die "the converted $field differs from the one in $file; nothing was written"
+    shift
+  done
+  replace_config "$file"
+  printf 'converted: %s (v1 -> v2)\n' "$file"
+  printf 'models: pool=%s cursor_pool=%s claude_pool=%s\n' "$(count_entries "${lists[0]}")" \
+    "$(count_entries "${lists[1]}")" "$(count_entries "${lists[2]}")"
+}
+
 show_list() { # <host> <label>
-  local host="$1" label="$2" field value
+  local host="$1" label="$2" field value entries=""
   field="$(field_of_host "$host")"
-  value="$(read_value "$field" || true)"
+  # The dot keeps an empty entry apart from no entry.
+  if [[ "$CONFIG_FORMAT" == v2 ]]; then
+    entries="$(v2_entries "$field" && printf .)" || entries=""
+  elif value="$(read_value "$field")"; then
+    entries="$(printf '%s\n' "$value" | tr ',' '\n' && printf .)"
+  fi
   printf '\n[%s] %s（%s）\n' "$host" "$field" "$label"
-  if [[ -z "$value" ]]; then
+  if [[ -z "$entries" ]]; then
     printf '  -（未設定。サブエージェントは PdM のモデルを継承する）\n'
     return 0
   fi
-  printf '%s\n' "$value" | tr ',' '\n' | awk '{ printf "  %d. %s\n", NR, $0 }'
+  printf '%s' "${entries%.}" | awk -v us="$US" '{ gsub(us, "\\n"); printf "  %d. %s\n", NR, $0 }'
 }
 
 cmd_show() {
@@ -728,13 +929,12 @@ cmd_show() {
   case "$CONFIG_STATE" in
     missing) printf 'status: missing (every child inherits the PdM model)\n' ;;
     ok)
-      if [[ "$CONFIG_VERSION" == "1" ]]; then
-        printf 'status: found\n'
-      elif [[ "$CONFIG_VERSION" == "0" ]]; then
-        printf 'status: unsupported format v0 (%s)\n' "$REBUILD_HINT"
-      else
-        printf 'status: unsupported format version %s (%s)\n' "$CONFIG_VERSION" "$REBUILD_HINT"
-      fi
+      case "$CONFIG_FORMAT" in
+        v2) printf 'status: found\n' ;;
+        v1) printf 'status: found (old format v1; %s)\n' "$CONVERT_HINT" ;;
+        v0) printf 'status: unsupported format v0 (%s)\n' "$REBUILD_HINT" ;;
+        *) printf 'status: unsupported format version %s (%s)\n' "$CONFIG_VERSION" "$REBUILD_HINT" ;;
+      esac
       ;;
   esac
   show_list "$HOST" 'このホストで使う一覧'
@@ -749,6 +949,8 @@ cmd_list() {
   local field value
   [[ $# -eq 0 ]] || die "unknown option: $1"
   field="$(field_of_host "$HOST")"
+  config_readable_or_die
+  v2_list_valid_or_die "$field"
   if [[ "$field" == "pool" ]] && read_value pool >/dev/null; then read_model_list || true; fi
   value="$(resolve_list "$field")" || exit 1
   [[ -n "$value" ]] || exit 1
@@ -767,6 +969,8 @@ cmd_get() {
     die "roles have no settings (the model list is one per host; use: get $LIST_FIELDS)"
   fi
   is_list_field "$field" || die "unknown field: $field (expected: $LIST_FIELDS)"
+  config_readable_or_die
+  v2_list_valid_or_die "$field"
   if [[ "$field" == "pool" ]] && read_value pool >/dev/null; then read_model_list || true; fi
   value="$(resolve_list "$field")" || exit 1
   value="$(normalize_list "$field" "$value")" || die "invalid $field: $value"
@@ -860,6 +1064,7 @@ cmd_set() {
   if [[ $cp_set -eq 1 ]]; then writes+=(cursor_pool "$cp"); fi
   if [[ $clp_set -eq 1 ]]; then writes+=(claude_pool "$clp"); fi
   write_lists "${writes[@]}"
+  load_config
   printf 'updated: pool=%s cursor_pool=%s claude_pool=%s\n' \
     "$(read_value pool || printf -- -)" "$(read_value cursor_pool || printf -- -)" \
     "$(read_value claude_pool || printf -- -)"
@@ -873,22 +1078,11 @@ cmd_unset() {
     fi
     die "unexpected argument: $1"
   fi
-  load_config
+  config_readable_or_die "; nothing was written"
   file="$CONFIG_FILE"
-  case "$CONFIG_STATE" in
-    missing)
-      printf 'no settings: %s\n' "$file"
-      return 0
-      ;;
-    notfile) die "$file is not a regular file; nothing was written" ;;
-    error) die "cannot read $file; nothing was written" ;;
-  esac
-  if [[ "$CONFIG_VERSION" == "0" ]]; then
+  if [[ "$CONFIG_STATE" == missing || "$CONFIG_FORMAT" == v0 ]]; then
     printf 'no settings: %s\n' "$file"
     return 0
-  fi
-  if [[ "$CONFIG_VERSION" != "1" ]]; then
-    die "unsupported format version $CONFIG_VERSION in $file; nothing was written"
   fi
   field="$(field_of_host "$HOST")"
   write_lists "$field" ""
@@ -896,7 +1090,7 @@ cmd_unset() {
 }
 
 validate_file() { # <file>
-  local file field value errors=0
+  local file field value bad errors=0
   file="$1"
   case "$CONFIG_STATE" in
     missing)
@@ -911,23 +1105,42 @@ validate_file() { # <file>
       printf 'cannot read %s\n' "$file" >&2
       return 2
       ;;
+    syntax)
+      printf 'cannot parse %s: %s\n' "$file" "$CONFIG_ERROR" >&2
+      return 2
+      ;;
+    nogit) die_no_git ;;
   esac
-  if [[ "$CONFIG_VERSION" == "0" ]]; then
+  if [[ "$CONFIG_FORMAT" == v0 ]]; then
     printf 'unsupported format v0 (not read; %s): %s\n' "$REBUILD_HINT" "$file" >&2
     return 2
   fi
-  if [[ "$CONFIG_VERSION" != "1" ]]; then
+  if [[ "$CONFIG_FORMAT" == unsupported ]]; then
     printf 'unsupported format version %s (not read; %s): %s\n' \
       "$CONFIG_VERSION" "$REBUILD_HINT" "$file" >&2
     return 2
   fi
   for field in $LIST_FIELDS; do
-    value="$(read_value_from_content "$field" || true)"
+    if [[ "$CONFIG_FORMAT" == v2 ]]; then
+      bad="$(v2_invalid_entries "$field" && printf .)"
+      bad="${bad%.}"
+      while [[ -n "$bad" ]]; do
+        printf 'invalid %s: %s\n' "$field" "${bad%%"$NL"*}" >&2
+        bad="${bad#*"$NL"}"
+        errors=$((errors + 1))
+      done
+      continue
+    fi
+    value="$(read_value "$field" || true)"
     if [[ -n "$value" ]] && ! normalize_list "$field" "$value" >/dev/null; then
       printf 'invalid %s: %s\n' "$field" "$value" >&2
       errors=$((errors + 1))
     fi
   done
+  if [[ "$CONFIG_FORMAT" == v1 ]]; then
+    printf 'old format v1 (%s): %s\n' "$CONVERT_HINT" "$file" >&2
+    return 2
+  fi
   [[ $errors -eq 0 ]] || return 2
   printf 'ok: %s\n' "$file"
 }
@@ -1510,17 +1723,25 @@ is_host "$HOST" || die "unknown host: $HOST (expected: $HOSTS)"
 cmd="${1:-}"
 if [[ $# -gt 0 ]]; then shift; fi
 # Commands that read the config load it here, in the main shell, so it is read
-# once and the format warning is printed once. validate reports the format
-# itself.
+# once and the format warning is printed once. validate and convert report the
+# format themselves.
 case "$cmd" in
-  validate) WARN_ON_LOAD=0 ;;
+  validate | convert) WARN_ON_LOAD=0 ;;
 esac
 case "$cmd" in
-  show | list | get | set | unset)
+  show | list | get | set | unset | convert)
     cloud_models_conf_pull
     load_config
     ;;
   validate) load_config ;;
+esac
+case "$cmd" in
+  show | list | get)
+    if [[ "$CONFIG_FORMAT" == v1 ]]; then
+      printf 'ichy-models: %s has old format v1; its lists are read, but set and unset need format v2 (%s)\n' \
+        "$CONFIG_FILE" "$CONVERT_HINT" >&2
+    fi
+    ;;
 esac
 case "$cmd" in
   show) cmd_show ;;
@@ -1533,7 +1754,8 @@ case "$cmd" in
   range) cmd_range "$@" ;;
   pdm-baseline) cmd_pdm_baseline "$@" ;;
   validate) cmd_validate ;;
-  migrate) die "migrate is retired: old format files are not converted ($REBUILD_HINT)" ;;
+  convert) cmd_convert "$@" ;;
+  migrate) die "migrate is retired: format v0 is not converted ($REBUILD_HINT); to turn format v1 into v2, $CONVERT_HINT" ;;
   candidates) cmd_candidates "$@" ;;
   launch) die "launch is retired: roles have no settings (use list)" ;;
   -h | --help)

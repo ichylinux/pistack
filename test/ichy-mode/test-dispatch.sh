@@ -3,6 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 D="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
@@ -110,11 +111,8 @@ assert_contains "$out" $'arg=@' "dry-run task file prompt"
 # --- the model list never picks the child model by itself ------------------
 # models.conf holds one list per host and no role settings. Without explicit
 # ICHY_MODE_* the child inherits the parent, for every step.
-cat >"$tmpd/models.conf" <<'CONF'
-version=1
-[pi]
-pool=list-a/list-model-a,list-b/list-model-b
-CONF
+ICHY_SETUP_CONFIG="$tmpd/models.conf" bash "$MODELS_SH" set --pool \
+  'list-a/list-model-a,list-b/list-model-b' >/dev/null
 
 for case_role in review fix spec execute cleanup retro; do
   case_args=(--task "config run" --dry-run)
@@ -482,7 +480,7 @@ run_timeout_case() { # <name> [VAR=value ...]; writes to-<name>.{out,err,ec}
     >"$tmpd/to-$name.out" 2>"$tmpd/to-$name.err" || ec=$?
   printf '%s\n' "$ec" >"$tmpd/to-$name.ec"
 }
-printf 'version=1\n[pi]\npool=prov-a/model-b\n' >"$tmpd/quota.conf"
+ICHY_SETUP_CONFIG="$tmpd/quota.conf" bash "$MODELS_SH" set --pool 'prov-a/model-b' >/dev/null
 st_to="$tmpd/st-timeout"
 to_pids=()
 run_timeout_case plain FAKE_PI_SLEEP=10 &
@@ -1101,7 +1099,7 @@ grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' "$hosts_doc"
   fail "hosts.md should keep the historical citation"
 
 # --- usage limit: exit 5 only when the [pi] model list is set ---------------
-printf 'version=1\n[pi]\npool=prov-a/model-b\n' >"$tmpd/quota.conf"
+ICHY_SETUP_CONFIG="$tmpd/quota.conf" bash "$MODELS_SH" set --pool 'prov-a/model-b' >/dev/null
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/quota.conf" \
@@ -1112,7 +1110,7 @@ assert_status 5 "$ec" "usage limit with a model list is exit 5"
 assert_contains "$(cat "$tmpd/q.err")" "dispatch: usage limit" "usage limit line"
 assert_contains "$(cat "$tmpd/q.out")" "child summary line" "usage limit keeps stdout"
 
-printf 'version=1\n[pi]\n' >"$tmpd/no-quota.conf"
+ICHY_SETUP_CONFIG="$tmpd/no-quota.conf" bash "$MODELS_SH" set --pool "" >/dev/null
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/no-quota.conf" \
@@ -1130,7 +1128,7 @@ FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
 ec=$?
 set -e
 assert_status 9 "$ec" "an old role fallback does not enable the detection"
-# old format v0: a pool= line without version=1 is not read as a list
+# old format v0: a pool= line without a version is not read as a list
 printf '[pi]\npool=prov-a/model-b\n' >"$tmpd/v0-pool.conf"
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
@@ -1228,7 +1226,7 @@ for role in execute fix cleanup retro; do
     "$role prints the usage-limit line"
 done
 
-printf 'version=1\n[pi]\npool=not valid\n' >"$tmpd/bad-fb.conf"
+printf '[pistack]\nversion = 2\n[pi]\nmodel = not valid\n' >"$tmpd/bad-fb.conf"
 set +e
 FAKE_PI_EXIT=9 FAKE_PI_STDERR='GoUsageLimitError' \
   ICHY_SETUP_CONFIG="$tmpd/bad-fb.conf" \
@@ -1303,7 +1301,7 @@ if [[ "${ICHY_MODE_REAL_PI_TEST:-0}" == "1" ]]; then
 fi
 
 # --- the model list is not a default: without env the parent is used -------
-printf 'version=1\n[pi]\npool=pool-a/pool-model@300k, pool-b/other-model\n' >"$tmpd/pool.conf"
+ICHY_SETUP_CONFIG="$tmpd/pool.conf" bash "$MODELS_SH" set --pool 'pool-a/pool-model@300k, pool-b/other-model' >/dev/null
 (
   unset ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING PI_PROVIDER PI_MODEL PI_REASONING_LEVEL FAKE_PI_LIST
   ICHY_SETUP_CONFIG="$tmpd/pool.conf" \

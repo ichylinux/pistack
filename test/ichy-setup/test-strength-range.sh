@@ -51,32 +51,34 @@ assert_eq weaker "$(range_field implementer min)" "implementer min"
 assert_eq same "$(range_field implementer max)" "implementer max"
 assert_eq weaker "$(range_field staff min)" "staff min"
 assert_eq same "$(range_field staff max)" "staff max"
-# 旧キーは読まない（v0 は読まず、v1 の未知キーも幅に使わない）
+# 旧キーは読まない（v0 は読まず、v1 と v2 の未知キーも幅に使わない）
 printf '[pi]\nreviewer_strength_min=weaker\nimplementer_strength_max=stronger\n' >"$ICHY_SETUP_CONFIG"
 assert_eq same "$(range_field reviewer min)" "a stored reviewer min is ignored"
 assert_eq same "$(range_field implementer max)" "a stored implementer max is ignored"
 bash "$S" path >/dev/null 2>&1
 grep -q 'strength_' "$ICHY_SETUP_CONFIG" || fail "a read leaves the old strength keys in the file"
 bash "$S" set --pool a/b >/dev/null 2>&1
-grep -q 'version=1' "$ICHY_SETUP_CONFIG" || fail "set on v0 writes version=1"
+[[ "$(git config -f "$ICHY_SETUP_CONFIG" pistack.version)" == 2 ]] || fail "set on v0 writes version 2"
 if grep -q 'strength_' "$ICHY_SETUP_CONFIG"; then fail "set on v0 drops the old strength keys"; fi
 assert_eq same "$(range_field reviewer min)" "a stored reviewer min is ignored after set"
 printf 'version=1\n[pi]\nreviewer_strength_min=weaker\nimplementer_strength_max=stronger\n' >"$ICHY_SETUP_CONFIG"
 assert_eq same "$(range_field reviewer min)" "a v1 unknown reviewer min is ignored"
 assert_eq same "$(range_field implementer max)" "a v1 unknown implementer max is ignored"
+printf '[pistack]\nversion = 2\n[pi]\nreviewer-strength-min = weaker\n' >"$ICHY_SETUP_CONFIG"
+assert_eq same "$(range_field reviewer min)" "a v2 unknown reviewer min is ignored"
 # 幅は書けない
 expect_status 2 "--strength-min is retired" set --strength-min same
 expect_status 2 "--strength-max is retired" set --strength-max same
 expect_status 2 "get strength_min is retired" get reviewer strength_min
 
 # --- AC-004: the baseline snapshot ------------------------------------------
-printf 'version=1\n' >"$ICHY_SETUP_CONFIG"
+printf '[pistack]\nversion = 2\n' >"$ICHY_SETUP_CONFIG"
 assert_eq none "$(range_field reviewer baseline)" "no snapshot means no baseline"
 assert_eq no "$(range_field reviewer apply)" "no baseline does not apply the range"
 printf 'version=1\npdm_provider=cp\npdm_model=cm\n' >"$ICHY_SETUP_CONFIG"
 assert_eq none "$(range_field reviewer baseline)" "models.conf pdm is not used"
 assert_eq no "$(range_field reviewer apply)" "config pdm does not apply the range"
-printf 'version=1\n' >"$ICHY_SETUP_CONFIG"
+printf '[pistack]\nversion = 2\n' >"$ICHY_SETUP_CONFIG"
 # env だけでは基準にならない（スナップショットが無いとき、show / range とも）
 export ICHY_MODE_PDM_BASELINE=pp/mm
 export ICHY_MODE_PDM_BASELINE_EFFORT=high

@@ -6,6 +6,7 @@ set -euo pipefail
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+MODELS_SH="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
 ARENA="$ROOT/skills/ichy-mode/scripts/arena.sh"
 NEW_ARENA="$ROOT/skills/ichy-mode/scripts/new-arena-file.sh"
 tmpd="$(mktemp -d)"
@@ -64,11 +65,8 @@ export STUB_LOG="$tmpd/pi.log"
 
 # 設定: ホストの一覧1本（gone/impl-x は pi の一覧に無いので外れる）。@ はモデル ID の一部。
 # 候補は一覧の先頭3件（または --pick）、judge は --judge-from（reviewer の幅で絞った列）の中から親と別 provider。
-cat >"$ICHY_SETUP_CONFIG" <<'CFG'
-version=1
-[pi]
-pool=openai/impl-a,gone/impl-x,anthropic/impl-b@300k,google/impl-c,xai/impl-d,openai/rev-same,anthropic/rev-other@1m
-CFG
+bash "$MODELS_SH" set --pool \
+  'openai/impl-a,gone/impl-x,anthropic/impl-b@300k,google/impl-c,xai/impl-d,openai/rev-same,anthropic/rev-other@1m' >/dev/null
 JUDGE_FROM='openai/rev-same,anthropic/rev-other@1m'
 
 # 一時 git リポジトリ（HEAD あり、.pistack/sessions あり）
@@ -93,7 +91,7 @@ want="$(printf '%s\n%s\n%s' 'openai/impl-a' 'anthropic/impl-b@300k' 'google/impl
 [[ "$got" == "$want" ]] || fail "candidates should be the first 3 entries in order: $got"
 
 # AC-004: 2件未満は exit 1
-printf 'version=1\n[pi]\npool=openai/only\n' >"$tmpd/one.conf"
+ICHY_SETUP_CONFIG="$tmpd/one.conf" bash "$MODELS_SH" set --pool 'openai/only' >/dev/null
 set +e
 ICHY_SETUP_CONFIG="$tmpd/one.conf" bash "$ARENA" candidates >/dev/null 2>&1
 ec=$?
@@ -117,7 +115,7 @@ PI_PROVIDER=openai bash "$ARENA" pick-judge --judge-from 'openai/rev-same' >/dev
 ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "--judge-from with only the parent provider should exit 3 (got $ec)"
-printf 'version=1\n[pi]\npool=openai/a,openai/b\n' >"$tmpd/same.conf"
+ICHY_SETUP_CONFIG="$tmpd/same.conf" bash "$MODELS_SH" set --pool 'openai/a,openai/b' >/dev/null
 set +e
 ICHY_SETUP_CONFIG="$tmpd/same.conf" PI_PROVIDER=openai bash "$ARENA" pick-judge >/dev/null 2>&1
 ec=$?
@@ -126,7 +124,7 @@ set -e
 
 # reviewer の幅に入る要素が無い（filter が mode=nearest）ときは空の --judge-from を渡す。
 # 空は省略と区別され、一覧全体に戻らず exit 3。
-printf 'version=1\n[pi]\npool=alt/weak,parent/weak\n' >"$tmpd/weak.conf"
+ICHY_SETUP_CONFIG="$tmpd/weak.conf" bash "$MODELS_SH" set --pool 'alt/weak,parent/weak' >/dev/null
 cat >"$tmpd/pi-weak" <<'STUB'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--list-models" ]]; then printf 'provider model\nalt weak\nparent weak\n'; exit 0; fi
@@ -170,12 +168,8 @@ set -e
 
 # AC-015: cursor は cursor_pool の slug を候補にし、judge は親と別ベンダーの slug を選ぶ
 cur="$tmpd/cursor.conf"
-cat >"$cur" <<'CFG'
-version=1
-[pi]
-[cursor]
-cursor_pool=claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,claude-haiku-4,gpt-5-mini
-CFG
+ICHY_SETUP_CONFIG="$cur" bash "$MODELS_SH" set --cursor-pool \
+  'claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,claude-haiku-4,gpt-5-mini' >/dev/null
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" candidates)"
 want="$(printf '%s\n%s\n%s' 'claude-sonnet-4' 'gpt-5' 'gemini-2.5-pro')"
 [[ "$got" == "$want" ]] || fail "cursor candidates should be the first 3 slugs: $got"
@@ -207,12 +201,12 @@ set +e
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent gpt-5 >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "cursor judge with --parent gpt-5 should pick a non-openai slug (exit $ec)"
-printf 'version=1\n[cursor]\ncursor_pool=claude-a,claude-b,claude-c\n' >"$tmpd/cursor-noparent.conf"
+ICHY_SETUP_CONFIG="$tmpd/cursor-noparent.conf" bash "$MODELS_SH" set --cursor-pool 'claude-a,claude-b,claude-c' >/dev/null
 set +e
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-noparent.conf" bash "$ARENA" pick-judge >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "unknown parent slug should exit 3 (got $ec)"
-# a hand-written Cursor list with spaces around the commas: the entries are the
+# a hand-written v1 Cursor list with spaces around the commas: the entries are the
 # trimmed slugs, for --pick, --judge-from, and the vendor of the default judge
 printf 'version=1\n[cursor]\ncursor_pool=claude-haiku, claude-sonnet, gpt-5\n' >"$tmpd/cursor-space.conf"
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" candidates --pick 'claude-haiku,gpt-5')" ||
@@ -256,11 +250,11 @@ currun="$(printf '%s\n' "$curprep" | sed -n 's/^run=//p')"
 c0="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent claude-sonnet-4 | sed -n 's/^model=//p')"
 [[ "$c0" == "gpt-5" ]] || fail "cursor C0 picks gpt-5 first: $c0"
 cur2="$tmpd/cursor2.conf"
-printf 'version=1\n[cursor]\ncursor_pool=claude-sonnet-4,gemini-2.5-pro,gpt-5,grok-4\n' >"$cur2"
+ICHY_SETUP_CONFIG="$cur2" bash "$MODELS_SH" set --cursor-pool 'claude-sonnet-4,gemini-2.5-pro,gpt-5,grok-4' >/dev/null
 curprep2="$(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur2" bash "$ARENA" prepare --cwd "$repo" --parent claude-sonnet-4)"
 currun2="$(printf '%s\n' "$curprep2" | sed -n 's/^run=//p')"
 # 保存後に一覧をさらに並べ替えても、記録は変わらない
-printf 'version=1\n[cursor]\ncursor_pool=claude-sonnet-4,grok-4,gpt-5\n' >"$cur2"
+ICHY_SETUP_CONFIG="$cur2" bash "$MODELS_SH" set --cursor-pool 'claude-sonnet-4,grok-4,gpt-5' >/dev/null
 c6="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur2" bash "$ARENA" show-judge --run "$currun2" | sed -n 's/^model=//p')"
 [[ "$c6" == "gemini-2.5-pro" ]] || fail "C6 uses the judge prepare recorded, not C0 or the current list: $c6"
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur2" bash "$ARENA" finish --run "$currun2" --arena "$ARENA_FILE" >/dev/null
@@ -406,7 +400,7 @@ grep -q 'cand-impl-a.txt' "$ARENA_FILE" || fail "ARENA should record the candida
 [[ -f "$repo/base.txt" ]] || fail "main work tree must be untouched"
 
 # 候補が2件未満のとき prepare は何も作らない
-printf 'version=1\n[pi]\npool=openai/only\n' >"$tmpd/one.conf"
+ICHY_SETUP_CONFIG="$tmpd/one.conf" bash "$MODELS_SH" set --pool 'openai/only' >/dev/null
 before="$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')"
 set +e
 ICHY_SETUP_CONFIG="$tmpd/one.conf" bash "$ARENA" prepare --cwd "$repo" >/dev/null 2>&1
@@ -418,7 +412,7 @@ set -e
 # implementer の幅に入る要素が1件だけ（幅外の2件は stronger）。judge は別 provider で確保できる。
 # 手順 2 のとおり --count を付けずに絞ると1件だけが残り、prepare は幅外の候補の worktree も
 # ブランチも作らず exit 1。空の --pick "" も先頭3件に戻らない。
-printf 'version=1\n[pi]\npool=parent/pdm,p1/a,p2/b\n' >"$tmpd/narrow.conf"
+ICHY_SETUP_CONFIG="$tmpd/narrow.conf" bash "$MODELS_SH" set --pool 'parent/pdm,p1/a,p2/b' >/dev/null
 cat >"$tmpd/pi-narrow" <<'STUB'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--list-models" ]]; then printf 'provider model\nparent pdm\np1 a\np2 b\n'; exit 0; fi
@@ -451,7 +445,7 @@ done
 # apply=yes で強さの判断が付かない要素（ラベルなし）が混ざっても、--pick を省かない。
 # 一覧は same・stronger・判断不能の順。絞った列（1件目と3件目）だけが候補になり、
 # 幅外（stronger）の2件目は worktree もブランチも作られない。省くと先頭3件に戻って2件目が入る。
-printf 'version=1\n[pi]\npool=parent/pdm,other/strong,third/unknown\n' >"$tmpd/mixed.conf"
+ICHY_SETUP_CONFIG="$tmpd/mixed.conf" bash "$MODELS_SH" set --pool 'parent/pdm,other/strong,third/unknown' >/dev/null
 cat >"$tmpd/pi-mixed" <<'STUB'
 #!/usr/bin/env bash
 if [[ "${1:-}" == "--list-models" ]]; then printf 'provider model\nparent pdm\nother strong\nthird unknown\n'; exit 0; fi
@@ -475,7 +469,7 @@ mrun="$(printf '%s\n' "$mprep" | sed -n 's/^run=//p')"
 mixed bash "$ARENA" finish --run "$mrun" --arena "$ARENA_FILE" >/dev/null
 
 # no cross-provider judge: prepare exits 3 before it creates a worktree, a branch, or a run dir
-printf 'version=1\n[pi]\npool=openai/a,anthropic/b,openai/x\n' >"$tmpd/nojudge.conf"
+ICHY_SETUP_CONFIG="$tmpd/nojudge.conf" bash "$MODELS_SH" set --pool 'openai/a,anthropic/b,openai/x' >/dev/null
 wt_before="$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
 br_before="$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')"
 tmp_before="$(ls "$TMPDIR" | wc -l | tr -d ' ')"
