@@ -29,11 +29,14 @@ export ICHY_SETUP_CONFIG="$runtime"
 mkdir -p "$(dirname "$store")"
 printf 'version=1\n[cursor]\ncursor_pool=from-store\n' >"$store"
 
-bash "$S" pull >/dev/null
+bash "$S" pull >"$tmpd/pull.out" 2>"$tmpd/pull.err"
+assert_eq "" "$(cat "$tmpd/pull.out")" "pull success prints nothing on stdout"
+assert_contains "$(cat "$tmpd/pull.err")" "cloud-models-conf: pull $store -> $runtime" "pull success notices on stderr"
 assert_eq from-store "$(grep cursor_pool= "$runtime" | cut -d= -f2)" "pull copies store to runtime"
 
 printf 'version=1\n[cursor]\ncursor_pool=from-runtime\n' >"$runtime"
-bash "$S" push >/dev/null
+bash "$S" push >"$tmpd/push.out" 2>"$tmpd/push.err"
+assert_contains "$(cat "$tmpd/push.out")" "cloud-models-conf: push $runtime -> $store" "push success notices on stdout"
 assert_eq from-runtime "$(grep cursor_pool= "$store" | cut -d= -f2)" "push copies runtime to store"
 
 out="$(bash "$S" paths)"
@@ -45,5 +48,39 @@ export ICHY_CLOUD_MODELS_STORE="$tmpd/missing/models.conf"
 if bash "$S" active 2>/dev/null; then
   fail "active should fail when store dir is missing"
 fi
+bash "$S" pull >"$tmpd/skip.out" 2>"$tmpd/skip.err"
+assert_eq "" "$(cat "$tmpd/skip.out")" "pull skip prints nothing on stdout"
+assert_contains "$(cat "$tmpd/skip.err")" "cloud-models-conf: pull skipped (no store file:" "pull skip notices on stderr"
+
+# list / get stdout is the model list only, even when pull copies from the store.
+models="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
+cloud_home="$tmpd/cloud-home"
+cloud_store="$tmpd/cloud-store/pistack/models.conf"
+cloud_runtime="$cloud_home/.config/pistack/models.conf"
+mkdir -p "$(dirname "$cloud_store")" "$cloud_home"
+printf '%s\n' '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = store/pi' '[cursor]' $'\tmodel = from-store' \
+  >"$cloud_store"
+unset ICHY_SETUP_CONFIG ICHY_SETUP_CONFIG_DIR XDG_CONFIG_HOME
+export HOME="$cloud_home"
+export ICHY_CLOUD_MODELS_STORE="$cloud_store"
+export ICHY_CLOUD_MODELS_PULL=1
+export ICHY_SETUP_HOST=cursor
+export ICHY_PI="$tmpd/nope-pi"
+
+bash "$models" list >"$tmpd/list.out" 2>"$tmpd/list.err"
+assert_eq from-store "$(cat "$tmpd/list.out")" "list stdout is the cursor list only"
+assert_eq 1 "$(wc -l <"$tmpd/list.out" | tr -d ' ')" "list stdout is one line"
+[[ "$(cat "$tmpd/list.out")" != *cloud-models-conf:* ]] || fail "list stdout has no pull notice"
+cmp "$cloud_store" "$cloud_runtime" || fail "list still pulls the store into runtime"
+
+bash "$models" get cursor_pool >"$tmpd/get.out" 2>"$tmpd/get.err"
+assert_eq from-store "$(cat "$tmpd/get.out")" "get cursor_pool stdout is the list only"
+assert_eq 1 "$(wc -l <"$tmpd/get.out" | tr -d ' ')" "get cursor_pool stdout is one line"
+[[ "$(cat "$tmpd/get.out")" != *cloud-models-conf:* ]] || fail "get cursor_pool stdout has no pull notice"
+
+bash "$models" get pool >"$tmpd/get-pool.out" 2>"$tmpd/get-pool.err"
+assert_eq store/pi "$(cat "$tmpd/get-pool.out")" "get pool stdout is the list only"
+assert_eq 1 "$(wc -l <"$tmpd/get-pool.out" | tr -d ' ')" "get pool stdout is one line"
+[[ "$(cat "$tmpd/get-pool.out")" != *cloud-models-conf:* ]] || fail "get pool stdout has no pull notice"
 
 printf 'cloud-models-conf tests: OK\n'
