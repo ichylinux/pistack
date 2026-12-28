@@ -225,6 +225,8 @@ CONFIG_RECORDS="" # v2: the parse_git_config output
 CONFIG_ERROR="" # syntax: what git said
 WARN_ON_LOAD=1
 REBUILD_HINT="rebuild the list with ichy-setup"
+# set and unset refuse an unsupported version, so rebuilding alone cannot work.
+VERSION_HINT="set version = 2 under [pistack], or move the file aside and $REBUILD_HINT"
 CONVERT_HINT="run: ichy-models.sh convert"
 config_file_path() {
   if [[ -n "$CONFIG_FILE" ]]; then
@@ -364,7 +366,7 @@ warn_unsupported_version() {
     printf 'ichy-models: %s has old format v0; it is not read (%s)\n' "$CONFIG_FILE" "$REBUILD_HINT" >&2
   else
     printf 'ichy-models: %s has unsupported format version %s; it is not read (%s)\n' \
-      "$CONFIG_FILE" "$CONFIG_VERSION" "$REBUILD_HINT" >&2
+      "$CONFIG_FILE" "$CONFIG_VERSION" "$VERSION_HINT" >&2
   fi
 }
 
@@ -933,7 +935,7 @@ cmd_show() {
         v2) printf 'status: found\n' ;;
         v1) printf 'status: found (old format v1; %s)\n' "$CONVERT_HINT" ;;
         v0) printf 'status: unsupported format v0 (%s)\n' "$REBUILD_HINT" ;;
-        *) printf 'status: unsupported format version %s (%s)\n' "$CONFIG_VERSION" "$REBUILD_HINT" ;;
+        *) printf 'status: unsupported format version %s (%s)\n' "$CONFIG_VERSION" "$VERSION_HINT" ;;
       esac
       ;;
   esac
@@ -1117,7 +1119,7 @@ validate_file() { # <file>
   fi
   if [[ "$CONFIG_FORMAT" == unsupported ]]; then
     printf 'unsupported format version %s (not read; %s): %s\n' \
-      "$CONFIG_VERSION" "$REBUILD_HINT" "$file" >&2
+      "$CONFIG_VERSION" "$VERSION_HINT" "$file" >&2
     return 2
   fi
   for field in $LIST_FIELDS; do

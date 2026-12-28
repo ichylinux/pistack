@@ -346,4 +346,18 @@ case "$(cat "$tmpd/out")" in
 esac
 assert_eq "$sum" "$(cksum <"$store")" "a second convert leaves the store"
 
+# an unsupported version is moved aside: the local file too, or set still refuses it
+local_conf="$tmpd/xdg/pistack/models.conf"
+printf '[pi]\n\tmodel = a/b\n' >"$store"
+ec=0
+cloud get pool >"$tmpd/out" 2>"$tmpd/err" || ec=$?
+assert_eq 1 "$ec" "a store without [pistack] gives no list"
+mv "$store" "$store.bak"
+ec=0
+cloud set --pool e/f >"$tmpd/out" 2>"$tmpd/err" || ec=$?
+assert_eq 2 "$ec" "moving only the store aside leaves the local file"
+mv "$local_conf" "$local_conf.bak"
+cloud set --pool e/f >"$tmpd/out" 2>"$tmpd/err" || fail "set after moving both files aside: $(cat "$tmpd/err")"
+assert_eq "e/f" "$(git config -f "$store" --get-all pi.model)" "the new list reaches the store"
+
 echo "test-convert: OK"

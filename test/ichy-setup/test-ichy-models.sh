@@ -294,6 +294,8 @@ while IFS='|' read -r head shown; do
   assert_status 1 "$ec" "version $shown gives no list"
   assert_eq "" "$(cat "$tmpd/last.out")" "version $shown prints no list"
   assert_contains "$(cat "$tmpd/last.err")" "unsupported format version $shown; it is not read" "version $shown warns"
+  assert_contains "$(cat "$tmpd/last.err")" "set version = 2 under [pistack], or move the file aside" \
+    "version $shown says how to recover"
   for args in "set --claude-pool opus" "unset" "convert" "validate"; do
     set +e
     # shellcheck disable=SC2086
@@ -607,8 +609,9 @@ ICHY_SETUP_CONFIG="$ro/future.conf" bash "$S" get pool >"$ro/f.out" 2>"$ro/f.err
 ec=$?
 set -e
 assert_status 1 "$ec" "an unsupported version gives no list"
-assert_contains "$(cat "$ro/f.err")" "unsupported format version 2; it is not read (rebuild the list with ichy-setup)" \
-  "an unsupported version warns"
+fix_hint="set version = 2 under [pistack], or move the file aside and rebuild the list with ichy-setup"
+assert_contains "$(cat "$ro/f.err")" "unsupported format version 2; it is not read ($fix_hint)" \
+  "an unsupported version warns how to recover"
 set +e
 ICHY_SETUP_CONFIG="$ro/future.conf" bash "$S" validate >"$ro/fv.out" 2>"$ro/fv.err"
 ec=$?
@@ -627,6 +630,18 @@ ec=$?
 set -e
 assert_status 2 "$ec" "unset refuses an unsupported version"
 assert_eq "$sum_future" "$(cksum <"$ro/future.conf")" "an unsupported version is not changed by writes"
+# the same fix is named for a file that lost [pistack]
+printf '[pi]\n\tmodel = a/b\n' >"$ro/nover.conf"
+for args in "get pool" "show" "validate" "set --pool a/b" "unset"; do
+  set +e
+  # shellcheck disable=SC2086
+  ICHY_SETUP_CONFIG="$ro/nover.conf" bash "$S" $args >"$ro/n.out" 2>"$ro/n.err"
+  set -e
+  assert_contains "$(cat "$ro/n.err")" "$fix_hint" "$args says how to recover"
+  if [[ "$args" == show ]]; then
+    assert_contains "$(cat "$ro/n.out")" "status: unsupported format version missing ($fix_hint)" "show says how to recover"
+  fi
+done
 # a v2 file prints no format warning
 ICHY_SETUP_CONFIG="$tmpd/ok-noroles.conf" bash "$S" set --pool a/b >/dev/null
 ICHY_SETUP_CONFIG="$tmpd/ok-noroles.conf" bash "$S" get pool >/dev/null 2>"$ro/n.err"
