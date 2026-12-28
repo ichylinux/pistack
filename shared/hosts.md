@@ -31,7 +31,7 @@ PdM がサブエージェントの起動先を決めるときは、検出した�
 
 ### セッション ID
 
-origin 取得の初回判定に使うエージェントセッション ID は、`CURSOR_SESSION_ID`、次に `PI_SESSION_ID` の順に読む。どちらも無いときは ID なしとして扱い、毎回取得する。claim の `owner` も同じ順で読む。どちらも無いときは空である。
+クラウド環境（commit-mode が `pr`）で、origin 取得の初回判定に使うエージェントセッション ID は、`CURSOR_SESSION_ID`、次に `PI_SESSION_ID` の順に読む。どちらも無いときは ID なしとして扱い、毎回取得する。手元の開発環境では origin を取得しない。claim の `owner` も同じ順で読む。どちらも無いときは空である。
 
 ターミナルタイトルの slug を書くときのセッション ID は、これとは別の規則で `session-claim.sh` が決める。`CURSOR_SESSION_ID`、`PI_SESSION_ID`、`CLAUDE_CODE_SESSION_ID` のうち1つだけがあればそれを使う。pi と Claude Code の両方があるときは `AI_AGENT`（`pi` か、`claude-code` で始まる値）のホストの ID を使う。1つに決められないとき、`ICHY_MODE_SUBAGENT=1` のとき、非対話の Claude Code のときは書かない。別の端末のタイトルを替えないためである。
 
@@ -343,7 +343,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 | 未設定で、`CLAUDE_CODE_REMOTE` が `true` | `pr`（クラウドの Claude Code。main へ入れるにはプルリクエストが必要） |
 | それ以外（pi、手元の Cursor、手元の Claude Code） | `resolved` |
 
-- `resolved`: 残0件でセッションを完了したときだけ、`ichy-mode`（PdM）がそのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の origin の取得も、`.pistack/.gitignore` が無ければ作成し、無視されていなければ commit-mode にかかわらずその1ファイルだけを1コミットする（プッシュしない）。それ以外のコミットとプッシュは、依頼があったときだけ行う。ユーザが手元で使う開発環境の既定はこちらである。条件と対象は ichy-mode の SKILL.md「セッション完了のコミット」が正。
+- `resolved`: 残0件でセッションを完了したときだけ、`ichy-mode`（PdM）がそのセッションの変更を1コミットにする。プッシュもプルリクエストもしない。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の `fetch-origin.sh` も（手元では origin を取得しないが）、`.pistack/.gitignore` が無ければ作成し、無視されていなければ commit-mode にかかわらずその1ファイルだけを1コミットする（プッシュしない）。それ以外のコミットとプッシュは、依頼があったときだけ行う。ユーザが手元で使う開発環境の既定はこちらである。条件と対象は ichy-mode の SKILL.md「セッション完了のコミット」が正。
 - `none`: PdM とサブエージェントはコミットもプッシュもしない。依頼があったときだけ行う。`ICHY_COMMIT_MODE=none` を明示したときだけこの値になる。例外は `ichy-adr` で、commit-mode にかかわらず実行の最後に自身の変更だけを1コミットする（プッシュしない）。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットも例外である（プッシュしない）。
 - `pr`: 変更を残した作業が終わったら、依頼が無くてもコミットし、プッシュし、プルリクエストを作る。差分が無いときは作らない。ブランチ名と PR の作り方は、そのクラウド実行環境が定めるものに従う。サブエージェントのコミットには `.pistack/claims/` を含めない。`ichy-adr` は commit-mode にかかわらず実行の最後に自身の変更だけを1コミットし、`pr` ではそのコミットもプッシュし、作業ブランチにプルリクエストが無ければ作る。ichy-mode の起動時の origin の取得による `.pistack/.gitignore` の1コミットはプッシュしない。
 - Issue の番号: サブエージェント（`ichy-execute` / `ichy-fix`）は、タスクに `Issue:` の行があり、自分がコミットするときだけ、実装・修正のコミットの件名を `bash <ichy-mode-dir>/scripts/issue-refs.sh subject --subject "<件名>" <番号> ...` の出力にする。件名の末尾に `(refs #65)` が付く（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス。各スキルのディレクトリから見て `../ichy-mode`）。`.pistack/` だけのコミット（着手の前の ASK、レビュー結果、RETRO など）と cleanup の削除コミットには付けない。行が無ければ付けず、番号を聞かず、推測もしない。Issue を閉じるキーワード（closes / fixes など）は使わない。`resolved` の完了の1コミットには、PdM が `session-commit.sh --issue` で付ける。番号の確認と記録は ichy-mode の SKILL.md「Issue の番号」が正。

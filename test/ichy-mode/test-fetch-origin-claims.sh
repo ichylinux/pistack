@@ -85,33 +85,31 @@ assert_claim_content() {
   assert_file "$1/.pistack/claims/$2" "$3" "$4"
 }
 
-# --- AC-030: 先端が進み claims/ に5種の変更があっても、3モードで先端に合う ---------
+# --- AC-030: 先端が進み claims/ に5種の変更があっても、先端に合う ---------
 
-for mode in none resolved pr; do
-  label="ac030/$mode"
-  new_pair "ac030-$mode"
-  printf 'remote\n' >"$ORIGIN/file.txt"
-  git -C "$ORIGIN" commit -qam remote
-  printf 'a-local\n' >"$WORK/.pistack/claims/a.claim"
-  rm -f "$WORK/.pistack/claims/b.claim"
-  printf 'c-local\n' >"$WORK/.pistack/claims/c.claim"
-  printf 'd-local\n' >"$WORK/.pistack/claims/d.claim"
-  git -C "$WORK" add .pistack/claims/d.claim
-  printf 'f-local\n' >"$WORK/.pistack/claims/f.claim"
-  git -C "$WORK" add .pistack/claims/f.claim
-  run_fetch "$WORK" "$mode"
-  assert_eq "$run_status" "0" "$label: exit"
-  assert_file "$tmpd/out" "fetch-origin: fast-forward" "$label: stdout"
-  [[ ! -s "$tmpd/err" ]] || fail "$label: stderr should be empty: $(cat "$tmpd/err")"
-  assert_claim_content "$WORK" a.claim "a-local" "$label"
-  assert_claim_absent "$WORK" b.claim "$label"
-  assert_claim_content "$WORK" c.claim "c-local" "$label"
-  assert_claim_content "$WORK" d.claim "d-local" "$label"
-  assert_claim_content "$WORK" f.claim "f-local" "$label"
-  assert_file "$WORK/file.txt" "remote" "$label: file not aligned"
-done
+label="ac030"
+new_pair ac030
+printf 'remote\n' >"$ORIGIN/file.txt"
+git -C "$ORIGIN" commit -qam remote
+printf 'a-local\n' >"$WORK/.pistack/claims/a.claim"
+rm -f "$WORK/.pistack/claims/b.claim"
+printf 'c-local\n' >"$WORK/.pistack/claims/c.claim"
+printf 'd-local\n' >"$WORK/.pistack/claims/d.claim"
+git -C "$WORK" add .pistack/claims/d.claim
+printf 'f-local\n' >"$WORK/.pistack/claims/f.claim"
+git -C "$WORK" add .pistack/claims/f.claim
+run_fetch "$WORK" pr
+assert_eq "$run_status" "0" "$label: exit"
+assert_file "$tmpd/out" "fetch-origin: fast-forward" "$label: stdout"
+[[ ! -s "$tmpd/err" ]] || fail "$label: stderr should be empty: $(cat "$tmpd/err")"
+assert_claim_content "$WORK" a.claim "a-local" "$label"
+assert_claim_absent "$WORK" b.claim "$label"
+assert_claim_content "$WORK" c.claim "c-local" "$label"
+assert_claim_content "$WORK" d.claim "d-local" "$label"
+assert_claim_content "$WORK" f.claim "f-local" "$label"
+assert_file "$WORK/file.txt" "remote" "$label: file not aligned"
 
-# --- AC-031: 先端も変えた claim で手元を残す（3経路、変更・削除・追加） ----------
+# --- AC-031: 先端も変えた claim で手元を残す（2経路、変更・削除・追加） ----------
 
 origin_changes_claims() {
   printf 'a-origin\n' >"$ORIGIN/.pistack/claims/a.claim"
@@ -127,11 +125,11 @@ local_changes_claims() {
   printf 'c-local\n' >"$WORK/.pistack/claims/c.claim"
 }
 
-for route in ff checkout merge; do
+for route in ff merge; do
   label="ac031/$route"
   new_pair "ac031-$route"
   case "$route" in
-    checkout | merge)
+    merge)
       git -C "$WORK" switch -q -c feature
       printf 'feat\n' >"$WORK/feat.txt"
       git -C "$WORK" add feat.txt
@@ -140,15 +138,9 @@ for route in ff checkout merge; do
   esac
   local_changes_claims
   origin_changes_claims
-  mode=none
   expected="fetch-origin: fast-forward"
-  if [[ "$route" == "checkout" ]]; then
-    expected="fetch-origin: checkout"
-  elif [[ "$route" == "merge" ]]; then
-    mode=pr
-    expected="fetch-origin: merge"
-  fi
-  run_fetch "$WORK" "$mode"
+  [[ "$route" != "merge" ]] || expected="fetch-origin: merge"
+  run_fetch "$WORK" pr
   assert_eq "$run_status" "0" "$label: exit"
   assert_file "$tmpd/out" "$expected" "$label: stdout"
   has_err "$label" "fetch-origin: kept local .pistack/claims/a.claim (origin changed it)"
@@ -169,7 +161,7 @@ rm -f "$ORIGIN/.pistack/claims/b.claim"
 printf 'c-origin\n' >"$ORIGIN/.pistack/claims/c.claim"
 git -C "$ORIGIN" add .pistack/claims
 git -C "$ORIGIN" commit -qm origin-claims
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "ac032: exit"
 assert_file "$tmpd/out" "fetch-origin: fast-forward" "ac032: stdout"
 [[ ! -s "$tmpd/err" ]] || fail "ac032: stderr should be empty: $(cat "$tmpd/err")"
@@ -187,7 +179,7 @@ printf 'local\n' >>"$WORK/file.txt"
 status_before="$(git -C "$WORK" status --porcelain=v1)"
 index_before="$(git -C "$WORK" ls-files -s)"
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "1" "ac033/outside: exit"
 assert_file "$tmpd/err" "fetch-origin: uncommitted changes" "ac033/outside: stderr"
 assert_eq "$(git -C "$WORK" status --porcelain=v1)" "$status_before" "ac033/outside: worktree changed"
@@ -204,7 +196,7 @@ git -C "$WORK" add file.txt
 status_before="$(git -C "$WORK" status --porcelain=v1)"
 index_before="$(git -C "$WORK" ls-files -s)"
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" resolved
+run_fetch "$WORK" pr
 assert_eq "$run_status" "1" "ac033/staged: exit"
 assert_file "$tmpd/err" "fetch-origin: uncommitted changes" "ac033/staged: stderr"
 assert_eq "$(git -C "$WORK" status --porcelain=v1)" "$status_before" "ac033/staged: worktree changed"
@@ -212,9 +204,9 @@ assert_eq "$(git -C "$WORK" ls-files -s)" "$index_before" "ac033/staged: index c
 assert_eq "$(sha "$WORK" HEAD)" "$head_before" "ac033/staged: HEAD moved"
 assert_claim_content "$WORK" a.claim "a-local" "ac033/staged"
 
-# --- AC-034: checkout failed / merge conflict / TERM でも claims を戻す ------------
+# --- AC-034: 未追跡の衝突 / merge conflict / TERM でも claims を戻す ------------
 
-new_pair ac034-checkout-failed
+new_pair ac034-untracked
 git -C "$WORK" switch -q -c feature
 printf 'feat\n' >"$WORK/feat.txt"
 git -C "$WORK" add feat.txt
@@ -229,14 +221,14 @@ git -C "$ORIGIN" commit -qm origin
 printf 'a-local\n' >"$WORK/.pistack/claims/a.claim"
 mkdir -p "$WORK/.pistack/sessions"
 printf 'local-session\n' >"$WORK/.pistack/sessions/new.md"
-run_fetch "$WORK" none
-assert_eq "$run_status" "1" "ac034/checkout failed: exit"
-assert_file "$tmpd/err" "fetch-origin: checkout failed" "ac034/checkout failed: stderr"
-assert_claim_content "$WORK" a.claim "a-local" "ac034/checkout failed"
-assert_eq "$(sha "$WORK" HEAD)" "$feature" "ac034/checkout failed: HEAD moved"
-assert_eq "$(sha "$WORK" main)" "$main_before" "ac034/checkout failed: main moved"
-assert_eq "$(git -C "$WORK" symbolic-ref --quiet --short HEAD || true)" "feature" "ac034/checkout failed: branch changed"
-assert_file "$WORK/.pistack/sessions/new.md" "local-session" "ac034/checkout failed: session changed"
+run_fetch "$WORK" pr
+assert_eq "$run_status" "1" "ac034/untracked: exit"
+assert_file "$tmpd/err" "fetch-origin: untracked file would be overwritten" "ac034/untracked: stderr"
+assert_claim_content "$WORK" a.claim "a-local" "ac034/untracked"
+assert_eq "$(sha "$WORK" HEAD)" "$feature" "ac034/untracked: HEAD moved"
+assert_eq "$(sha "$WORK" main)" "$main_before" "ac034/untracked: main moved"
+assert_eq "$(git -C "$WORK" symbolic-ref --quiet --short HEAD || true)" "feature" "ac034/untracked: branch changed"
+assert_file "$WORK/.pistack/sessions/new.md" "local-session" "ac034/untracked: session changed"
 
 new_pair ac034-merge-conflict
 git -C "$WORK" switch -q -c feature
@@ -302,7 +294,7 @@ status_before="$(git -C "$WORK" status --porcelain=v1)"
 index_before="$(git -C "$WORK" ls-files -s)"
 head_before="$(sha "$WORK" HEAD)"
 main_before="$(sha "$WORK" main)"
-run_fetch "$WORK" none ICHY_CLAIM_LOCK_TIMEOUT=1
+run_fetch "$WORK" pr ICHY_CLAIM_LOCK_TIMEOUT=1
 assert_eq "$run_status" "1" "ac035: exit"
 assert_file "$tmpd/err" "fetch-origin: claim is busy" "ac035: stderr"
 assert_eq "$(git -C "$WORK" status --porcelain=v1)" "$status_before" "ac035: worktree changed"
@@ -322,7 +314,7 @@ printf 'a-local\n' >"$WORK/.pistack/claims/a.claim"
 status_before="$(git -C "$WORK" status --porcelain=v1)"
 index_before="$(git -C "$WORK" ls-files -s)"
 head_before="$(sha "$WORK" HEAD)"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "ac036: exit"
 assert_file "$tmpd/out" "fetch-origin: already-aligned" "ac036: stdout"
 [[ ! -s "$tmpd/err" ]] || fail "ac036: stderr should be empty: $(cat "$tmpd/err")"
@@ -338,7 +330,7 @@ printf 'a-origin\n' >"$ORIGIN/.pistack/claims/a.claim"
 git -C "$ORIGIN" commit -qam origin-a
 git -C "$WORK" rm -q --cached .pistack/claims/a.claim
 printf 'LOCAL\n' >"$WORK/.pistack/claims/a.claim"
-run_fetch "$WORK" none
+run_fetch "$WORK" pr
 assert_eq "$run_status" "0" "untracked-in-index: exit"
 assert_file "$tmpd/out" "fetch-origin: fast-forward" "untracked-in-index: stdout"
 assert_claim_content "$WORK" a.claim "LOCAL" "untracked-in-index"
@@ -368,46 +360,10 @@ exec "$REAL_MV" "$@"
 WRAP
 chmod +x "$wrap/mv"
 marker="$tmpd/mv-term-marker"
-run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_MV="$real_mv" FAKE_MV_KILL=1 FAKE_MV_MARKER="$marker"
+run_fetch "$WORK" pr PATH="$wrap:$PATH" REAL_MV="$real_mv" FAKE_MV_KILL=1 FAKE_MV_MARKER="$marker"
 [[ -f "$marker" ]] || fail "term-during-backup: fake mv did not intercept claim backup"
 [[ "$run_status" -eq 143 ]] || fail "term-during-backup: expected exit 143, got $run_status (stderr: $(cat "$tmpd/err"))"
 assert_claim_content "$WORK" a.claim "a-local" "term-during-backup"
-
-# --- update-ref のあと switch の間の TERM で main を戻す -----------------
-
-new_pair term-before-switch
-printf 'a-origin\n' >"$ORIGIN/.pistack/claims/a.claim"
-printf 'remote\n' >"$ORIGIN/file.txt"
-git -C "$ORIGIN" commit -qam origin
-git -C "$WORK" switch -q -c feature
-printf 'feat\n' >"$WORK/feat.txt"
-git -C "$WORK" add feat.txt
-git -C "$WORK" commit -qm feat
-feature="$(sha "$WORK" HEAD)"
-main_before="$(sha "$WORK" main)"
-printf 'a-local\n' >"$WORK/.pistack/claims/a.claim"
-wrap="$tmpd/git-wrap-switch-term"
-mkdir -p "$wrap"
-real_git="$(command -v git)"
-cat >"$wrap/git" <<'WRAP'
-#!/usr/bin/env bash
-if [[ "${FAKE_GIT_KILL:-0}" == "1" && " $* " == *" switch "* && " $* " == *" main"* && ! -e "$FAKE_GIT_MARKER" ]]; then
-  : >"$FAKE_GIT_MARKER"
-  kill -TERM "$PPID"
-  sleep 0.2
-  exit 143
-fi
-exec "$REAL_GIT" "$@"
-WRAP
-chmod +x "$wrap/git"
-marker="$tmpd/switch-term-marker"
-run_fetch "$WORK" none PATH="$wrap:$PATH" REAL_GIT="$real_git" FAKE_GIT_KILL=1 FAKE_GIT_MARKER="$marker"
-[[ -f "$marker" ]] || fail "term-before-switch: fake git did not intercept switch"
-[[ "$run_status" -eq 143 ]] || fail "term-before-switch: expected exit 143, got $run_status (stderr: $(cat "$tmpd/err"))"
-assert_eq "$(sha "$WORK" HEAD)" "$feature" "term-before-switch: HEAD moved"
-assert_eq "$(sha "$WORK" main)" "$main_before" "term-before-switch: main moved"
-assert_eq "$(git -C "$WORK" symbolic-ref --quiet --short HEAD || true)" "feature" "term-before-switch: branch changed"
-assert_claim_content "$WORK" a.claim "a-local" "term-before-switch"
 
 # --- 競合するマージの間の TERM で MERGE_HEAD と競合を残さない ------------
 

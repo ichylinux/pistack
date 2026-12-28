@@ -20,7 +20,7 @@ PdM はユーザの依頼を分解し、`ichy-execute` / `ichy-review` / `ichy-f
 - 受け渡しは**レポートファイル**。PdM はレポート全文をチャットに貼らない。読むのは要約・指摘一覧・残 open まで。
 - 1依頼 = 1 PdM 実行。**レビュータイトルは途中で変えない**（同タイトル＝1セッション。再レビューは同じタイトルで加番）。
 - コミットとプルリクエストは `scripts/commit-mode.sh` の結果に従う（条件は `HOSTS.md`）。`none` のときはコミットもプッシュをしない。ユーザが明示したときだけ、その指示をサブエージェントへの制約として渡す。`resolved` のときも、サブエージェントにはコミットもプッシュもさせない。残0件でセッションを完了したときだけ、PdM がそのセッションの変更を1コミットにする（「セッション完了のコミット」）。`pr` のときは、サブエージェントが変更をプルリクエストにするよう制約に書く。この1コミットを除き、PdM 自身はコミットしない。例外は `ichy-adr` で、commit-mode の `none` / `resolved` / `pr` にかかわらず、実行の最後に自身の変更だけを1コミットする（「ADR」）。起動時の `fetch-origin.sh` が行う `.pistack/.gitignore` の1コミットも例外である（プッシュしない。「origin の取得」）。自分でやるときも、`ichy-adr` を除き、コミットとプッシュはしない。`commit-mode.sh` が `pr` で、そのステップの完了にコミットまたはプルリクエストが含まれるときは、そのステップはサブエージェントに渡す。
-- 起動直後に origin を取得する。失敗したとき、または作業ツリーを既定ブランチへ合わせられないときは、サブエージェントを起動しない。ワーカーは取得しない。手順は「origin の取得」。
+- 起動直後に `fetch-origin.sh` を実行する。origin を取得するのはクラウド環境だけで、手元の開発環境ではユーザが取り込む。exit 0 でないときは、サブエージェントを起動しない。ワーカーは取得しない。手順は「origin の取得」。
 - 他のセッションが並行して動いているのは普通のことである。PdM は自分のセッションの対応分だけを見る。他のセッションやユーザが行ったコミット、プッシュ、未コミットの変更は、経緯を調べず、直さず、ユーザに確認を求めず、問題として報告しない。自分のセッションの変更が他のコミットに一緒に入ったときも、変更が HEAD に残っていれば同じ扱いで、そのまま手順を続ける。残っているかの確認は、経緯の調査に当たらない（「セッション完了のコミット」）。例外は、自分の対応分が失われたとき、または自分の手順を先に進められないときだけで、その事実を `残` に1行書く。
 
 ## ADR
@@ -98,6 +98,8 @@ ADR を更新するのは `ichy-adr` である。このスキルの役割には�
 
 origin の取得は、起動直後に行う。再開でも新規でも `fetch-origin.sh` は毎回実行する。未完了セッションの判定、セッショントーク、サブエージェントの起動より前である。
 ワーカーは取得しない。取得はこのプロセスだけが行う。3ホストで同じ手順である。ホスト差分にはしない。
+origin を取得するのはクラウド環境だけである。クラウド環境は `scripts/commit-mode.sh` が `pr` のときとする。`resolved` と `none`、`commit-mode.sh` が無いときは手元の開発環境とする。commit-mode が判定できないときは `commit-mode failed` で止める。
+手元の開発環境では、`git fetch`、`git remote set-head`、merge、checkout / switch を行わず、そのための停止条件も適用しない。キャッシュ済みの `origin/HEAD` への合わせ込みもしない。origin が無くても止めない。最新の取り込みはユーザの責任である。stdout は `fetch-origin: skipped` で、exit 0 である。PdM は `git fetch` や `git pull` で代わりに取り込まない。
 
 プロジェクトルートで次を実行する。
 
@@ -105,29 +107,27 @@ origin の取得は、起動直後に行う。再開でも新規でも `fetch-or
 bash <skill-dir>/scripts/fetch-origin.sh
 ```
 
-`<skill-dir>` はこのスキルのディレクトリである。`git fetch origin` は、エージェントセッション ID（ホストごとの env 名は `HOSTS.md` の「セッション ID」に従う）ごとに、その ID で ichy-mode が初めて動くときだけ行う。同じ ID の 2 回目以降は fetch せず、キャッシュされた `origin/HEAD` だけで合わせる判定を行う。ID が取れないとき、または `ICHY_ORIGIN_FORCE_FETCH=1` のときは毎回 fetch する。fetch を省略して祖先側にいるときの stdout は `session-cached` である。
-スクリプトは fetch したあと（または省略したあと）、作業ツリーを既定ブランチ `origin/HEAD` の先端に合わせる。
+`<skill-dir>` はこのスキルのディレクトリである。クラウド環境では、`git fetch origin` は、エージェントセッション ID（ホストごとの env 名は `HOSTS.md` の「セッション ID」に従う）ごとに、その ID で ichy-mode が初めて動くときだけ行う。同じ ID の 2 回目以降は fetch せず、キャッシュされた `origin/HEAD` だけで合わせる判定を行う。ID が取れないとき、または `ICHY_ORIGIN_FORCE_FETCH=1` のときは毎回 fetch する。fetch を省略して祖先側にいるときの stdout は `session-cached` である。
+クラウド環境では、スクリプトは fetch したあと（または省略したあと）、作業ツリーを既定ブランチ `origin/HEAD` の先端に合わせる。
 `refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから判定を続ける。fetch を省略したときも同じである。既にあるときは触らない。設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。
-先端が HEAD の祖先でないときだけ合わせる。合わせるのは、未コミットの変更が無く、fast-forward かクリーンな checkout で先端に一致するときだけである。未コミットにはステージ済みと未追跡を含む。未追跡の `.pistack` とその配下だけは未コミットにしない。また `<cwd>/.pistack/claims/` 配下の変更（変更、削除、追加、未追跡、ステージ済み）も、未解決の競合を除き commit-mode にかかわらず未コミットに数えない。commit-mode が `resolved` のときは、追跡された `.pistack/sessions/*-ASK.md` の未ステージの変更も未コミットにしない（先端が同じ ASK を変えているときは `checkout failed` で止まり、上書きしない）。
+先端が HEAD の祖先でないときだけ合わせる。合わせるのは、未コミットの変更が無く、fast-forward かクリーンなマージで先端を取り込めるときだけである。未コミットにはステージ済みと未追跡を含む。未追跡の `.pistack` とその配下だけは未コミットにしない。また `<cwd>/.pistack/claims/` 配下の変更（変更、削除、追加、未追跡、ステージ済み）も、未解決の競合を除き未コミットに数えない。
 合わせる経路では、HEAD と先端で異なる `<cwd>/.pistack/claims/` のファイルを `<cwd>/.pistack/tmp/locks/.acquire-<slug>.lock` の下で一時退避してから合わせ、直後に復元して手元の作業ツリー（手元で消したものは無いまま）を優先して保つ（先端も同じ claim を変えていたときは stderr に `kept local` の行を出す。手元で変えていない claim は先端の内容になる。途中で止まったときや INT / TERM でも元に戻し、ロックが取れなければ何も動かさず `claim is busy` で止める。claim のステージ状態は保たず、先端が HEAD の祖先のときは作業ツリーにも index にも触れない）。
 先端が HEAD の祖先であるとき（一致を含む）は、rebase / merge / cherry-pick の途中を除き、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index もローカルブランチの ref も動かさない。stdout は `already-aligned` である。
 先端が HEAD の祖先でないときに未コミットがあるときは止める。
 先端が HEAD の祖先でなく、先端が追跡されていない無視ファイルと同じパスを持つときは止める。stderr は `ignored file would be overwritten`。衝突しない無視ファイルは止めない。
-rebase / merge / cherry-pick の途中は、先端が HEAD の祖先でも先に止める。stderr は `checkout blocked`。他 worktree が既定ブランチを checkout しているときの停止は、先端が HEAD の祖先でない移動経路だけで判定する。祖先での成功はその停止を見ない。
+rebase / merge / cherry-pick の途中は、先端が HEAD の祖先でも先に止める。stderr は `checkout blocked`。
 detached で先端が祖先でないときは止める。stderr は `detached HEAD`。先端が祖先であるときは `already-aligned` のまま。
 現在ブランチが別の名前でも、先端と同じコミットなら動かさない。
-別ブランチのコミットは消さない。そのブランチに残す。
+別ブランチのコミットは消さない。そのブランチに残す。既定ブランチへの checkout はしない。
 分岐して fast-forward できない現在ブランチは動かさない。
 現在ブランチが既定ブランチで、先端の祖先であるときは fast-forward する。コミットがまだ無い既定ブランチも同じである。
 現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。
-現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、そのブランチの ref を動かさず、クリーンな checkout で先端に合わせる。
-そのとき、ローカルの既定ブランチが fast-forward できないときは、その ref を動かさず、作業ツリーだけを先端にする。
-`scripts/commit-mode.sh` が `pr` のとき（クラウド環境）は、前の2文の checkout をしない。現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward し（stdout `fast-forward`）、できなければマージコミットを作る（stdout `merge`）。既定ブランチの ref は動かさない。衝突したら取り込みを取り消し、`merge conflict` で止める。commit-mode が判定できないときは `commit-mode failed` で止める。`none` と `resolved` は前の2文のとおり checkout する。
+現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないときは、作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward し（stdout `fast-forward`）、できなければマージコミットを作る（stdout `merge`）。既定ブランチの ref は動かさない。衝突したら取り込みを取り消し、`merge conflict` で止める。
 
 exit 0 以外は止める。サブエージェントは起動しない。作業ツリーは動かさない。
-origin が無い、git リポジトリでない、fetch が失敗した、先端が HEAD の祖先でないときに未コミットがある、合わせられない、も同じである。
+git リポジトリでないときも同じである。クラウド環境では、origin が無い、fetch が失敗した、先端が HEAD の祖先でないときに未コミットがある、合わせられない、も同じである。
 `ICHY_MODE_SUBAGENT=1` のときは取得しない。
-合わせる処理が成功したあと（`already-aligned`、`session-cached`、`fast-forward`、`checkout`、`merge` のすべて）、成功の1行を出す前に、`<cwd>/.pistack/.gitignore` が無ければ内容 `tmp/` の1行で作成し、無視されていなければ commit-mode にかかわらず `chore(pistack): .pistack/.gitignore を追加` としてそのファイルだけを1コミットにする（プッシュしない。既存の `.pistack/.gitignore` は symlink を含め書き換えない。detached HEAD やコミット失敗時はファイルを残しステージを外して stderr に1行出し、成功とする）。続けて、旧 `<cwd>/.pistack/runs` と `<cwd>/.pistack/db` があれば直下の項目を `<cwd>/.pistack/tmp/runs` と `<cwd>/.pistack/tmp/db` へ移し、空になった旧ディレクトリを消す（使用中、追跡ファイルあり、同名あり、symlink などは見送り stderr に1行出す）。
+成功するとき（`skipped`、`already-aligned`、`session-cached`、`fast-forward`、`merge` のすべて。手元の開発環境も含む）、成功の1行を出す前に、`<cwd>/.pistack/.gitignore` が無ければ内容 `tmp/` の1行で作成し、無視されていなければ commit-mode にかかわらず `chore(pistack): .pistack/.gitignore を追加` としてそのファイルだけを1コミットにする（プッシュしない。既存の `.pistack/.gitignore` は symlink を含め書き換えない。detached HEAD やコミット失敗時はファイルを残しステージを外して stderr に1行出し、成功とする）。続けて、旧 `<cwd>/.pistack/runs` と `<cwd>/.pistack/db` があれば直下の項目を `<cwd>/.pistack/tmp/runs` と `<cwd>/.pistack/tmp/db` へ移し、空になった旧ディレクトリを消す（使用中、追跡ファイルあり、同名あり、symlink などは見送り stderr に1行出す）。
 stdout が成功の1行であるときだけ、次の手順へ進む。成功時に `fetch-origin.sh` の stderr に出た通知行は、報告の `残` に書く。
 止めたときは、12行の報告に stderr の1行を書き、サブエージェントの結果は書かない。
 
@@ -584,7 +584,7 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<レビュータイ�
 
 ## 標準パターン
 
-どの行でも、その前に「origin の取得」が成功している。取得が失敗したとき、または作業ツリーを既定ブランチへ合わせられないときは、その行へ進まない。サブエージェントは起動しない。
+どの行でも、その前に「origin の取得」が成功している（手元の開発環境では `skipped` が成功である）。`fetch-origin.sh` が exit 0 でないときは、その行へ進まない。サブエージェントは起動しない。
 
 | 依頼 | 動かす順序 | ゲート |
 | --- | --- | --- |
@@ -748,7 +748,7 @@ review と fix の最大3周には数えない。
 - 「ADR」の節の外で ADR を更新すること。
 - 分割案の確認なしにフェーズの ASK を作ること。1つのセッションで次のフェーズまで進めること。フェーズの ASK や再開したセッションを、さらに分割すること。残りのフェーズの ASK を消すこと、または `pr` でプッシュせずに終えること（「フェーズへの分割」）。
 - ADR との乖離をユーザへの報告で終えること。
-- origin の取得が exit 0 でないあとにサブエージェントを起動すること。合わせられない作業ツリーを動かすこと。
+- origin の取得が exit 0 でないあとにサブエージェントを起動すること。合わせられない作業ツリーを動かすこと。手元の開発環境で、PdM やサブエージェントが origin を取得して作業ツリーを合わせること。
 - ワーカーに origin を取得させること。分岐したブランチのコミットを捨てて先端に合わせること。
 - `ichy-ask` をサブエージェントとして起動すること。サブエージェントの起動に `ask` を渡すこと。
 - サブエージェントを起動する直前の「委譲の一言」を省くこと。サブエージェントを起動しないステップで「委譲の一言」を出すこと。委譲の一言に一覧の値をそのまま書くこと、サブエージェントが自分で書いたモデルを書くこと。
