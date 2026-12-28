@@ -320,6 +320,30 @@ blocked_case branch-changed 'git checkout -qb other'
 blocked_case staged-session-files 'git add -- .pistack/sessions'
 blocked_case git-in-progress 'git rev-parse HEAD >"$(git rev-parse --git-path MERGE_HEAD)"'
 
+# --- .pistack/.gitignore が無いリポジトリでは、起動時の後始末が HEAD を進めても park できる ---
+export LAYOUT="$ROOT/skills/ichy-mode/scripts/pistack-layout.sh"
+IGNORE="" new_project "gitignore commit at start" Alpha Beta
+base="$(git rev-parse HEAD)"
+cat >"$PI_HOOK" <<'EOF'
+bash "$LAYOUT"
+[[ "$title" == Alpha ]] || finish
+printf 'x\n' >file
+ask_question
+EOF
+run 8 --on-question park
+expect_rows "parked done"
+[[ "$(git log --format=%s "$base"..HEAD)" == "chore(pistack): .pistack/.gitignore を追加" ]] || fail "no layout commit: $(git log --oneline)"
+[[ "$(stash_count)" == 1 && "$(cat file)" == $'one\ntwo\nthree' ]] || fail "the changes were not parked"
+cat >"$PI_HOOK" <<'EOF'
+bash "$LAYOUT"
+[[ "$(cat file)" == x ]]
+git checkout -q -- file
+finish
+EOF
+run 0 --on-question park
+expect_rows "done done"
+[[ "$(stash_count)" == 0 ]] || fail "the entry is still there"
+
 # --- git のリポジトリでない ---
 new_project "not-git" Alpha Beta
 rm -rf .git

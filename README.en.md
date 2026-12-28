@@ -127,7 +127,7 @@ Main options (see `ichy-durable --help` for all of them):
 - `--payg-after HH:MM`: wait on the subscription limits only until that time, then use pay-as-you-go models as well. The time must be before `--deadline`. It cannot be combined with `--mode payg`
 - `--no-progress`: do not show progress in the terminal
 
-Even with `park`, the whole run stops when the changes cannot be stashed safely (for example, there were changes before the task started, the task made a commit, or the branch changed). On macOS, `park` is not possible once `pi` has run for the task. If the next launch stops because an interrupted task left changes, finish that task with `ichy-mode` in an interactive session first.
+Even with `park`, the whole run stops when the changes cannot be stashed safely (for example, there were changes before the task started, the task made a commit (the automatic commit of `.pistack/.gitignore` at startup does not count), or the branch changed). On macOS, `park` is not possible once `pi` has run for the task. If the next launch stops because an interrupted task left changes, finish that task with `ichy-mode` in an interactive session first.
 
 ## License
 
