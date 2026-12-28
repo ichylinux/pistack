@@ -233,6 +233,8 @@
 | 起動時の origin 同期 | [ADR-014](origin-sync.md#adr-014-origin-に合わせる前に追跡された-claim-を退避し、合わせた後に手元を優先して戻す) | origin に合わせる前に追跡された claim を退避し、合わせた後に手元を優先して戻す | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-015](origin-sync.md#adr-015-origin-の取得と作業ツリーの合わせ込みはクラウド環境だけで行う) | origin の取得と作業ツリーの合わせ込みはクラウド環境だけで行う | accepted | origin-sync.md |
 | 起動時の origin 同期 | [ADR-016](origin-sync.md#adr-016-手元だけが使っていた取り込みの経路は削除する) | 手元だけが使っていた取り込みの経路は削除する | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-017](origin-sync.md#adr-017-起動時に環境を判定し、fetch-originsh-はクラウド環境だけで呼ぶ) | 起動時に環境を判定し、`fetch-origin.sh` はクラウド環境だけで呼ぶ | accepted | origin-sync.md |
+| 起動時の origin 同期 | [ADR-018](origin-sync.md#adr-018-レイアウトの後始末を-pistack-layoutsh-に分け、手元でも起動時に呼ぶ) | レイアウトの後始末を `pistack-layout.sh` に分け、手元でも起動時に呼ぶ | accepted | origin-sync.md |
 | テストリソースのロック | [ADR-001](resource-lock.md#adr-001-テストリソースのロックは再入させず、取得ごとのトークンで持つ) | テストリソースのロックは再入させず、取得ごとのトークンで持つ | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-002](resource-lock.md#adr-002-ロックの持ち主は---pid-で手順のシェルにできるようにする) | ロックの持ち主は --pid で手順のシェルにできるようにする | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-003](resource-lock.md#adr-003-db-全体を握らず、短いトランザクションで行を管理する) | DB 全体を握らず、短いトランザクションで行を管理する | accepted | resource-lock.md |

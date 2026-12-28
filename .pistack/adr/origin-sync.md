@@ -135,7 +135,7 @@ slug: "origin-sync"
 - status: accepted
 - source: 未追跡データを-.pistack-tmp-に移し-gitignore-を自動作成 D-002
 - 背景: 実行データが増えるたびに、利用側のルート .gitignore に行を足していた。
-- 決定: .pistack/.gitignore（内容は tmp/）が無ければ起動時の origin の取得が作り、commit-mode に関係なくそのファイルだけをコミットする（プッシュしない）。.pistack が親の設定で無視されていれば、ファイルは作るが Git 操作はしない。ルート .gitignore の .pistack/claims/・.pistack/runs/・.pistack/db/ の行は消す。
+- 決定: .pistack/.gitignore（内容は tmp/）が無ければ起動時のレイアウトの後始末（手元では `pistack-layout.sh`、クラウドでは `fetch-origin.sh` 経由）が作り、commit-mode に関係なくそのファイルだけをコミットする（プッシュしない）。.pistack が親の設定で無視されていれば、ファイルは作るが Git 操作はしない。ルート .gitignore の .pistack/claims/・.pistack/runs/・.pistack/db/ の行は消す。
 - 理由: .pistack/ 配下の Git 管理は pistack がコントロールする方針である。全体を管理外にしたい利用者は、自分でルート .gitignore に .pistack/ を書くので、その場合に勝手にコミットしない。
 - 影響: 既にある .pistack/.gitignore は書き換えない。作成や移動に失敗しても起動は止めず、通知だけにする（開始を止めるほどの前提ではない）。2台がそれぞれ自動コミットすると分岐し、利用者の rebase が要る。
 
@@ -168,4 +168,24 @@ slug: "origin-sync"
 - 決定: 別ブランチから既定ブランチへの checkout、他 worktree の確認、既定ブランチの ref の更新と巻き戻し、`resolved` の追跡された ASK を未コミットに数えない例外は削除する。クラウド環境では、rebase / merge / cherry-pick の途中なら先端が祖先でも先に止め、未追跡の .pistack/ とその配下は未コミットの判定から外す。commit-mode の判定は origin の確認より前に置く。
 - 理由: 使うのは手元だけだった。削除すれば、手元が ref と作業ツリーを動かす経路が残らない。
 - 影響: クラウド環境の取り込みの振る舞いは変わらない。
+
+## ADR-017 起動時に環境を判定し、`fetch-origin.sh` はクラウド環境だけで呼ぶ
+
+- id: ADR-017
+- status: accepted
+- source: origin-の取得の案内を正確にする D-001
+- 背景: origin の取得はクラウド環境（commit-mode が `pr`）だけで行う決定（ADR-015）があるのに、起動時の手順は `fetch-origin.sh` を常に呼んでいた。手元でも「origin の取得を行います」と案内しうる状態で紛らわしかった。
+- 決定: PdM は起動直後に `scripts/commit-mode.sh` を判定し、`pr` なら `fetch-origin.sh`、それ以外（`resolved` / `none` / スクリプト無し）ならレイアウトの後始末だけを呼ぶ。手元では origin の取得を案内しない。
+- 理由: 案内の文言を環境で言い分けるだけでは、PdM が不要な `fetch-origin.sh` を呼び続ける。
+- 影響: SKILL.md、`shared/hosts.md`、`docs/layout.md` / `docs/layout.en.md` の手順が変わり、文言テストで固定した。`fetch-origin.sh` の手元向け契約（`fetch-origin: skipped` で exit 0）は ADR-015 と既存の契約テストのため残し、手元経路の削除（`pr` 専用化）は却下した。
+
+## ADR-018 レイアウトの後始末を `pistack-layout.sh` に分け、手元でも起動時に呼ぶ
+
+- id: ADR-018
+- status: accepted
+- source: origin-の取得の案内を正確にする D-002
+- 背景: `.pistack/.gitignore` の作成・1コミットと旧 `.pistack/{runs,db}` の移動は `fetch-origin.sh` に同居し、環境にかかわらず行われていた。呼び出しをやめるだけだと手元でこれが失われる。
+- 決定: 後始末を別スクリプト `pistack-layout.sh` に分けて手元の起動時にも呼ぶ。手元の `fetch-origin.sh` はレイアウトをしない。
+- 理由: 手元で今までどおり動くようにする。
+- 影響: 共有ライブラリの通知の接頭辞を可変にした（手元は `pistack-layout:`、クラウドは `fetch-origin:` のまま）。新しい入口は `ICHY_MODE_SUBAGENT=1` を拒否し、シグナル時の後始末もテストする。
 
