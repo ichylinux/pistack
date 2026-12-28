@@ -229,6 +229,25 @@ done
 # 番号1つと、数字を含む文は従来どおり
 out="$(menu resolve none 2 1 --answer '2.')"
 [[ "$out" == kind=ask$'\t'* ]] || fail "one number still selects its row ($out)"
+# 番号1つの前後の全角空白は、ロケールに依らず落としてその番号の行にする
+want2="$(menu resolve none 2 1 --answer 2)"
+want2dot="$(menu resolve none 2 1 --answer '2.')"
+wide=$'\xe3\x80\x80'
+for loc in C "${LC_ALL:-${LANG:-C}}"; do
+  for ans in "${wide}2" "2${wide}" "${wide}2${wide}" " ${wide}2${wide} "; do
+    out="$(LC_ALL="$loc" menu resolve none 2 1 --answer "$ans")"
+    [[ "$out" == "$want2" ]] || fail "fullwidth-padded 2 is row 2 ($loc '$ans' $out)"
+  done
+  out="$(LC_ALL="$loc" menu resolve none 2 1 --answer "${wide}2.")"
+  [[ "$out" == "$want2dot" ]] || fail "fullwidth-padded 2. is row 2 ($loc $out)"
+done
+set +e
+out="$(LC_ALL=C menu resolve resume 0 0 --answer "${wide}9")"
+ec=$?
+set -e
+[[ "$ec" -eq 1 && "$out" == reprompt ]] || fail "fullwidth-padded missing number reprompts ($ec $out)"
+out="$(LC_ALL=C menu resolve none 2 1 --answer ' 2 ')"
+[[ "$out" == "$want2" ]] || fail "halfwidth-padded 2 is still row 2 ($out)"
 for ans in '1,2 の表示を直して' 'ポート 80, 443 を開ける'; do
   out="$(menu resolve none 2 1 --answer "$ans")"
   [[ "$out" == $'kind=free-text\tslug=\tpath=' ]] || fail "text with numbers is a request ('$ans' $out)"
