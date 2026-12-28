@@ -468,11 +468,13 @@ new_project ac020-broken; d="$LAST_PROJECT"
 mkdir -p "$d/.pistack/tmp/db"
 printf 'not a sqlite database\n' >"$d/.pistack/tmp/db/locks.db"
 before_sum="$(cksum <"$d/.pistack/tmp/db/locks.db")"
+# 待たずに終わることを見る。並列実行の負荷で起動だけに数秒かかることがあるので、
+# 待ち時間の上限（30 秒）を長くとり、その半分より早く終われば待っていないとみなす。
 start=$SECONDS
-rl_env "$d" ICHY_TEST_LOCK_TIMEOUT=5 -- acquire --resource db --pid "$$"
+rl_env "$d" ICHY_TEST_LOCK_TIMEOUT=30 -- acquire --resource db --pid "$$"
 elapsed=$((SECONDS - start))
 [[ "$CODE" -eq 1 ]] || fail "AC-020 broken DB exited $CODE: $ERR"
-[[ "$elapsed" -lt 2 ]] || fail "AC-020 broken DB waited ${elapsed}s"
+[[ "$elapsed" -lt 15 ]] || fail "AC-020 broken DB waited ${elapsed}s"
 [[ "$(cksum <"$d/.pistack/tmp/db/locks.db")" == "$before_sum" ]] || fail "AC-020 broken DB was changed"
 
 # パスに busy を含むプロジェクトで、開けないエラーを競合と誤認せずに exit 1
@@ -499,10 +501,10 @@ EOS
 sed -i "s|@SQLITE3@|$SQLITE3_BIN|g" "$b/sqlite3"
 chmod +x "$b/sqlite3"
 start=$SECONDS
-rl_env "$d" ICHY_TEST_LOCK_TIMEOUT=5 PATH="$b:$PATH" -- acquire --resource db --pid "$$"
+rl_env "$d" ICHY_TEST_LOCK_TIMEOUT=30 PATH="$b:$PATH" -- acquire --resource db --pid "$$"
 elapsed=$((SECONDS - start))
 [[ "$CODE" -eq 1 ]] || fail "AC-020 busy path open error exited $CODE: $ERR"
-[[ "$elapsed" -lt 2 ]] || fail "AC-020 busy path open error waited ${elapsed}s"
+[[ "$elapsed" -lt 15 ]] || fail "AC-020 busy path open error waited ${elapsed}s"
 [[ "$ERR" == *"unable to open database file"* ]] || fail "AC-020 busy path open error stderr: $ERR"
 
 # --- AC-021: SKILL.md の手順と実行例 ---
