@@ -133,6 +133,7 @@
 | サブエージェント起動時のエフォート | [ADR-021](effort.md#adr-021-arena-の候補は-implementer-の幅の内側だけにし、足りなければ起動しない) | arena の候補は implementer の幅の内側だけにし、足りなければ起動しない | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-022](effort.md#adr-022-回帰の再-fix-に限り-implementer-の強さの幅を使わず、pdm-より強いモデルも選べる) | 回帰の再 fix に限り implementer の強さの幅を使わず、PdM より強いモデルも選べる | superseded | effort.md |
 | サブエージェント起動時のエフォート | [ADR-023](effort.md#adr-023-回帰の再-fix-のモデルは通常-implementer-の幅で選び、強いと判断するときだけ幅を外す) | 回帰の再 fix のモデルは通常 implementer の幅で選び、強いと判断するときだけ幅を外す | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-024](effort.md#adr-024-spec--execute--review-のモデルとエフォートは、初回レビューで-must-fix-が空になることを目指して選ぶ) | `spec` / `execute` / `review` のモデルとエフォートは、初回レビューで must-fix が空になることを目指して選ぶ | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |
@@ -209,6 +210,7 @@
 | セッション進行と retro / cleanup | [ADR-075](ichy-mode.md#adr-075-要約を添える条件は-ask-の---作業-の行の有無だけにする) | 要約を添える条件は ASK の - 作業: の行の有無だけにする | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-076](ichy-mode.md#adr-076-依頼が無いときの一覧で複数を選んだ答えは指示エラーにし、ichy-durable-を案内する) | 依頼が無いときの一覧で複数を選んだ答えは指示エラーにし、ichy-durable を案内する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-077](ichy-mode.md#adr-077-複数番号の判定は-request-menush-resolve-が行い、専用の結果-multiple-を返す) | 複数番号の判定は request-menu.sh resolve が行い、専用の結果 multiple を返す | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-078](ichy-mode.md#adr-078-進行の発言では、修正が続くことを既定の続きとして予告しない) | 進行の発言では、修正が続くことを既定の続きとして予告しない | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -357,6 +359,7 @@
 | pistack タイトル拡張 | [ADR-059](title.md#adr-059-サブエージェントの役割は、汎用の種別ではプロンプト先頭の-skillmd-の行から読んで-overlay-に出す) | サブエージェントの役割は、汎用の種別ではプロンプト先頭の SKILL.md の行から読んで overlay に出す | accepted | title.md |
 | pistack タイトル拡張 | [ADR-060](title.md#adr-060-自律走行-▶-は、最初のサブエージェントの起動か、席を外せる一言、pdm-が自分でやるステップ、adr-のまとめの前の開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、席を外せる一言、PdM が自分でやるステップ、ADR のまとめの前の開始の合図から始める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-061](title.md#adr-061-祖先の端末は-o_nonblock-で開いて-fstat-で検査し、通った-fd-にだけ書く) | 祖先の端末は `O_NONBLOCK` で開いて fstat で検査し、通った fd にだけ書く | accepted | title.md |
+| pistack タイトル拡張 | [ADR-062](title.md#adr-062-ide-を起動した端末のタイトルが書き換わることは、制限として受け入れて文書に書く) | IDE を起動した端末のタイトルが書き換わることは、制限として受け入れて文書に書く | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
