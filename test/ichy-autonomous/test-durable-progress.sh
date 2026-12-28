@@ -13,7 +13,7 @@ unset ICHY_MODE_SUBAGENT ICHY_MODE_PROVIDER ICHY_MODE_MODEL ICHY_MODE_THINKING \
   ICHY_MODE_PDM_BASELINE_FILE PI_PROVIDER PI_MODEL PI_REASONING_LEVEL \
   ICHY_PI ICHY_SETUP_CONFIG ICHY_CLAUDE_USAGE ICHY_DURABLE_RUN_ID \
   ICHY_DURABLE_ATTEMPT ICHY_USAGE_LIMIT_LOG ICHY_COMMIT_MODE ICHY_DURABLE_PROC \
-  GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE || true
+  GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE TMUX STY || true
 
 tmpd="$(mktemp -d)"
 BG_PIDS=()
@@ -320,6 +320,7 @@ qid8="$(make_queue "$proj8" "$long_title")"
 res8="$(ICHY_PI="$FAKE_PI_T" FAKE_SLEEP=1 python3 "$PTY_RUN" "$tmpd/pty8.out" 60 0 "$proj8" "$DURABLE" --mode payg --queue "$qid8")"
 [[ "$res8" == "rc=0 "* ]] || fail "case 8: terminal run: $res8"
 python3 - "$tmpd/pty8.out" <<'PY' || fail "case 8: the status line does not fit in 60 columns"
+import re
 import sys
 import unicodedata
 
@@ -327,7 +328,8 @@ def width(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 text = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
-pieces = [p.replace("\x1b[K", "").split("\n")[0] for p in text.split("\r")]
+pieces = [re.sub(r"\x1b\]0;[^\x07]*\x07|\x1b\[2[23]t", "", p)
+          .replace("\x1b[K", "").split("\n")[0] for p in text.split("\r")]
 status = [p for p in pieces if "| 経過" in p and "実行中" in p]
 if not status:
     sys.exit("no status line")
@@ -617,6 +619,7 @@ res18b="$(STAGE_TITLE_BY_FRONTMATTER=1 STAGE_SKILL=ichy-execute STAGE_LABEL="ant
   ICHY_PI="$STAGE_PI" python3 "$PTY_RUN" "$tmpd/pty18b.out" 60 0 "$proj18b" "$DURABLE" --mode payg --queue "$qid18b")"
 [[ "$res18b" == "rc=0 "* ]] || fail "case 18b: terminal run: $res18b"
 python3 - "$tmpd/pty18b.out" <<'PY' || fail "case 18b: the status line with the model does not fit in 60 columns"
+import re
 import sys
 import unicodedata
 
@@ -624,7 +627,8 @@ def width(s):
     return sum(2 if unicodedata.east_asian_width(c) in "WF" else 1 for c in s)
 
 text = open(sys.argv[1], "rb").read().decode("utf-8", "replace")
-pieces = [p.replace("\x1b[K", "").split("\n")[0] for p in text.split("\r")]
+pieces = [re.sub(r"\x1b\]0;[^\x07]*\x07|\x1b\[2[23]t", "", p)
+          .replace("\x1b[K", "").split("\n")[0] for p in text.split("\r")]
 status = [p for p in pieces if "| 経過" in p and "実行中" in p]
 if not status:
     sys.exit("no status line")
@@ -718,6 +722,10 @@ for line in open(sys.argv[1], encoding="utf-8"):
     if "\tstage\tslug=alpha attempt=" in line and "anthropic/p[31m1 high" not in line:
         sys.exit("runner.log lacks the sanitized baseline: %r" % line)
 PY
+if locale -a 2>/dev/null | grep -qiE '^en_US\.utf-?8$'; then
+  san_out="$(LC_ALL=en_US.UTF-8 ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; stage_sanitize "$(printf "a\tb\rc\nd\033e\177f")"; printf "%s" "$REPLY"' _ "$DURABLE")"
+  [[ "$san_out" == abcdef ]] || fail "case 21: control characters were not stripped under en_US.UTF-8: $(printf '%q' "$san_out")"
+fi
 
 # --- 22. dispatch.sh spec が書いた状態ファイルから工程 spec を出す（R-001） ---
 DISPATCH="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
@@ -758,5 +766,465 @@ qid22="$(make_queue "$proj22" Alpha)"
 grep -qE '\] \[01/01\] 工程: Alpha spec anthropic/spec-1$' "$tmpd/o22" || fail "case 22: dispatch.sh spec was not shown as spec: $(cat "$tmpd/o22")"
 grep -qF '  stage: spec anthropic/spec-1' "$proj22/.pistack/tmp/runs/$qid22/summary.txt" || fail "case 22: summary lacks the spec stage"
 grep -qF $'\tstage\tslug=alpha attempt='"$qid22"'-01-1 stage=spec model=anthropic/spec-1' "$proj22/.pistack/tmp/runs/$qid22/runner.log" || fail "case 22: runner.log lacks the spec stage"
+
+
+# --- 23. 端末タイトル: 実行中・工程変化・待機中・終了で元に戻す・死んだ記録の復旧・制御文字・tmux 包み ---
+TITLE_CHECK="$tmpd/title-check.py"
+cat >"$TITLE_CHECK" <<'PY'
+import fcntl
+import os
+import pty
+import re
+import select
+import signal
+import stat
+import struct
+import subprocess
+import sys
+import termios
+import time
+
+scenario = sys.argv[1]
+out_path = sys.argv[2]
+durable, cwd, qid, pi = sys.argv[3:7]
+extra_args = sys.argv[7:]
+PUSH, POP = "\x1b[22t", "\x1b[23t"
+
+def stats_term(path):
+    st = os.stat(path)
+    return st.st_dev, st.st_ino
+
+def parse_titles(text):
+    title = "shell"
+    stack = []
+    ops = []
+    for m in re.finditer(r"\x1b\]0;([^\x07]*)\x07|\x1b\[2([23])t", text):
+        if m.group(1) is not None:
+            title = m.group(1)
+            ops.append(("title", title))
+        else:
+            op = "PUSH" if m.group(2) == "2" else "POP"
+            ops.append((op,))
+            if op == "PUSH":
+                stack.append(title)
+            elif stack:
+                title = stack.pop()
+    return title, stack, ops
+
+def wrapped_tmux_payloads(raw):
+    out = b""
+    i = 0
+    while i < len(raw):
+        start = raw.find(b"\x1bPtmux;", i)
+        if start == -1:
+            break
+        end = raw.find(b"\x1b\\", start + 7)
+        if end == -1:
+            break
+        out += raw[start + 7:end].replace(b"\x1b\x1b", b"\x1b")
+        i = end + 2
+    return out
+
+def wrapped_dcs_payloads(raw):
+    out = b""
+    i = 0
+    while i < len(raw):
+        start = raw.find(b"\x1bP", i)
+        if start == -1:
+            break
+        if raw.startswith(b"\x1bPtmux;", start):
+            end = raw.find(b"\x1b\\", start + 7)
+            if end == -1:
+                break
+            out += raw[start + 7:end].replace(b"\x1b\x1b", b"\x1b")
+            i = end + 2
+            continue
+        end = raw.find(b"\x1b\\", start + 2)
+        if end == -1:
+            break
+        out += raw[start + 2:end]
+        i = end + 2
+    return out
+
+def strip_dcs(raw):
+    out = b""
+    i = 0
+    while i < len(raw):
+        start = raw.find(b"\x1bP", i)
+        if start == -1:
+            out += raw[i:]
+            break
+        end = raw.find(b"\x1b\\", start + 2)
+        if end == -1:
+            out += raw[i:]
+            break
+        out += raw[i:start]
+        i = end + 2
+    return out
+
+class Term:
+    def __init__(self):
+        self.master, self.slave = pty.openpty()
+        fcntl.ioctl(self.slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, 100, 0, 0))
+        self.dev, self.ino = stats_term(os.ttyname(self.slave))
+        self.proc = None
+        self.raw = b""
+
+    def spawn(self, env, cmd):
+        self.proc = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=self.slave,
+                                     stdout=self.slave, stderr=subprocess.DEVNULL)
+        os.close(self.slave)
+        self.slave = None
+
+    def read_more(self, timeout=0.1):
+        if select.select([self.master], [], [], timeout)[0]:
+            try:
+                chunk = os.read(self.master, 4096)
+            except OSError:
+                return False
+            if not chunk:
+                return False
+            self.raw += chunk
+        return True
+
+    def run_until_exit(self, env, cmd, deadline=30):
+        self.spawn(env, cmd)
+        limit = time.time() + deadline
+        while time.time() < limit:
+            self.read_more(0.1)
+            if self.proc.poll() is not None:
+                while self.read_more(0.05):
+                    pass
+                break
+        rc = self.proc.wait(timeout=5)
+        os.close(self.master)
+        with open(out_path, "wb") as fh:
+            fh.write(self.raw)
+        return rc
+
+    def close(self):
+        if self.proc is not None and self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        for fd in (self.master, self.slave):
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+def base_env():
+    env = {k: v for k, v in os.environ.items() if k not in ("TMUX", "STY")}
+    env["ICHY_PI"] = pi
+    return env
+
+def records():
+    tmp = os.environ.get("TMPDIR", "/tmp")
+    return [f for f in os.listdir(tmp) if f.startswith("pistack-title-stack-")]
+
+cmd = [durable, "--mode", "payg", "--queue", qid]
+if scenario not in ("signal", "signal_take", "signal_remove"):
+    cmd += extra_args
+
+if scenario == "basic":
+    t = Term()
+    rc = t.run_until_exit(base_env(), cmd)
+    if rc != 0:
+        sys.exit("basic: rc=%d" % rc)
+    text = t.raw.decode("utf-8", "replace")
+    if text.count(PUSH) != 1 or text.count(POP) != 1:
+        sys.exit("basic: push=%d pop=%d" % (text.count(PUSH), text.count(POP)))
+    title, stack, ops = parse_titles(text)
+    if (title, stack) != ("shell", []):
+        sys.exit("basic: final title/stack=%r/%r" % (title, stack))
+    titles = [o[1] for o in ops if o[0] == "title"]
+    if not any(re.search(r"^実行中 \[01/01\] Alpha · execute anthropic/exec-1 high \| 経過 [0-9]+[hms]", x) for x in titles):
+        sys.exit("basic: no running title with stage/model: %r" % titles)
+    if not any(re.search(r"^実行中 \[01/01\] Alpha · PdM anthropic/pdm-1 high \| 経過", x) for x in titles):
+        sys.exit("basic: no running title with PdM stage: %r" % titles)
+    if records():
+        sys.exit("basic: stack record left: %r" % records())
+    kinds = [o[0] for o in ops]
+    if kinds.index("PUSH") > next(i for i, k in enumerate(kinds) if k == "title"):
+        sys.exit("basic: title before push: %r" % kinds[:5])
+    if kinds[-1] != "POP":
+        sys.exit("basic: pop is not the last title operation: %r" % kinds[-5:])
+    t.close()
+
+elif scenario == "wait":
+    t = Term()
+    rc = t.run_until_exit(base_env(), cmd)
+    if rc != 0:
+        sys.exit("wait: rc=%d" % rc)
+    text = t.raw.decode("utf-8", "replace")
+    if not re.search(r"待機中 \[01/01\] Alpha · \d\d:\d\d 再開 \| 経過", text):
+        sys.exit("wait: no waiting title")
+    title, stack, ops = parse_titles(text)
+    if (title, stack) != ("shell", []):
+        sys.exit("wait: final title/stack=%r/%r" % (title, stack))
+    t.close()
+
+elif scenario == "signal":
+    sig = signal.SIGINT if extra_args[0] == "INT" else signal.SIGTERM
+    want = 130 if sig == signal.SIGINT else 143
+    t = Term()
+    t.spawn(base_env(), cmd)
+    deadline = time.time() + 20
+    while time.time() < deadline and "実行中 [01/01] Alpha" not in t.raw.decode("utf-8", "replace"):
+        t.read_more(0.1)
+    if "実行中 [01/01] Alpha" not in t.raw.decode("utf-8", "replace"):
+        sys.exit("signal: no running title before signal")
+    t.proc.send_signal(sig)
+    deadline = time.time() + 20
+    while time.time() < deadline and t.proc.poll() is None:
+        t.read_more(0.1)
+    while t.read_more(0.05):
+        pass
+    rc = t.proc.wait(timeout=5)
+    with open(out_path, "wb") as fh:
+        fh.write(t.raw)
+    if rc != want:
+        sys.exit("signal %s: rc=%d want=%d" % (extra_args[0], rc, want))
+    title, stack, ops = parse_titles(t.raw.decode("utf-8", "replace"))
+    if (title, stack) != ("shell", []):
+        sys.exit("signal %s: final title/stack=%r/%r" % (extra_args[0], title, stack))
+    if sum(1 for o in ops if o == ("POP",)) != 1:
+        sys.exit("signal %s: pop count is not 1: %r" % (extra_args[0], ops))
+    if records():
+        sys.exit("signal %s: stack record left: %r" % (extra_args[0], records()))
+    t.close()
+
+elif scenario == "dead":
+    t = Term()
+    tmp = os.environ.get("TMPDIR", "/tmp")
+    dead_proc = subprocess.Popen(["true"])
+    dead_proc.wait()
+    dead_file = os.path.join(tmp, "pistack-title-stack-%d-%d-%d" % (t.dev, t.ino, dead_proc.pid))
+    with open(dead_file, "w") as fh:
+        fh.write("1\n")
+    live = subprocess.Popen(["sleep", "60"])
+    try:
+        live_file = os.path.join(tmp, "pistack-title-stack-%d-%d-%d" % (t.dev, t.ino, live.pid))
+        with open(live_file, "w") as fh:
+            fh.write("\n")
+        target = os.path.join(tmp, "stack-target")
+        with open(target, "w") as fh:
+            fh.write("1")
+        link = os.path.join(tmp, "pistack-title-stack-%d-%d-%d" % (t.dev, t.ino, dead_proc.pid + 1000000))
+        os.symlink(target, link)
+        rc = t.run_until_exit(base_env(), cmd)
+        if rc != 0:
+            sys.exit("dead: rc=%d" % rc)
+        text = t.raw.decode("utf-8", "replace")
+        title_ops = [o[0] for o in parse_titles(text)[2] if o[0] in ("PUSH", "POP")]
+        if title_ops[:2] != ["POP", "PUSH"]:
+            sys.exit("dead: dead record was not popped before push: %r" % title_ops)
+        if os.path.exists(dead_file):
+            sys.exit("dead: dead record left")
+        if not os.path.exists(live_file):
+            sys.exit("dead: live record was removed")
+        if not os.path.islink(link) or open(target).read() != "1":
+            sys.exit("dead: symlink or target changed")
+        title, stack, _ = parse_titles(text)
+        if (title, stack) != ("shell", []):
+            sys.exit("dead: final title/stack=%r/%r" % (title, stack))
+        if sorted(records()) != sorted([os.path.basename(live_file), os.path.basename(link)]):
+            sys.exit("dead: unexpected records left: %r" % records())
+    finally:
+        live.kill()
+        live.wait()
+    t.close()
+
+elif scenario in ("tmux", "screen"):
+    t = Term()
+    env = base_env()
+    name = scenario
+    if scenario == "tmux":
+        env["TMUX"] = "test-tmux"
+    else:
+        env["STY"] = "test-screen"
+    rc = t.run_until_exit(env, cmd)
+    if rc != 0:
+        sys.exit("%s: rc=%d" % (name, rc))
+    raw = t.raw
+    if scenario == "tmux":
+        if b"\x1bPtmux;" not in raw:
+            sys.exit("tmux: no tmux passthrough")
+        if b"\x1b\x1b]0;" not in raw:
+            sys.exit("tmux: title OSC was not wrapped")
+        payloads = wrapped_tmux_payloads(raw)
+    else:
+        if b"\x1bP\x1b]0;" not in raw:
+            sys.exit("screen: title OSC was not wrapped in DCS")
+        payloads = wrapped_dcs_payloads(raw)
+    raw_only = strip_dcs(raw)
+    for seq in (b"\x1b]0;", PUSH.encode(), POP.encode()):
+        nraw = raw_only.count(seq)
+        nwrap = payloads.count(seq)
+        if nraw == 0 or nraw != nwrap:
+            sys.exit("%s: raw/wrapped count differs for %r: raw=%d wrapped=%d" % (name, seq, nraw, nwrap))
+    for label, data in (("raw", raw_only), ("wrapped", payloads)):
+        title, stack, ops = parse_titles(data.decode("utf-8", "replace"))
+        if (title, stack) != ("shell", []):
+            sys.exit("%s %s: final title/stack=%r/%r" % (name, label, title, stack))
+        titles = [o[1] for o in ops if o[0] == "title"]
+        good = [x for x in titles if "実行中 [01/01] Alpha" in x]
+        if not good:
+            sys.exit("%s %s: no running title: %r" % (name, label, titles))
+        if not any("anthropic/c[31mtrl high" in x for x in good):
+            sys.exit("%s %s: sanitized model is missing: %r" % (name, label, good))
+        if any("\x1b" in x for x in titles):
+            sys.exit("%s %s: control character is left in the title: %r" % (name, label, titles))
+    t.close()
+
+elif scenario in ("signal_take", "signal_remove"):
+    t = Term()
+    env = base_env()
+    marker = env.get("PY_MARKER", "")
+    if not marker:
+        sys.exit("%s: no PY_MARKER" % scenario)
+    t.spawn(env, cmd)
+    deadline = time.time() + 20
+    while time.time() < deadline and not os.path.exists(marker):
+        t.read_more(0.1)
+        if t.proc.poll() is not None:
+            break
+    if not os.path.exists(marker):
+        sys.exit("%s: the delayed python3 was never reached" % scenario)
+    t.proc.send_signal(signal.SIGTERM)
+    deadline = time.time() + 20
+    while time.time() < deadline and t.proc.poll() is None:
+        t.read_more(0.1)
+    while t.read_more(0.05):
+        pass
+    rc = t.proc.wait(timeout=5)
+    with open(out_path, "wb") as fh:
+        fh.write(t.raw)
+    if rc != 143:
+        sys.exit("%s: rc=%d want=143" % (scenario, rc))
+    title, stack, ops = parse_titles(t.raw.decode("utf-8", "replace"))
+    pushes = sum(1 for o in ops if o == ("PUSH",))
+    pops = sum(1 for o in ops if o == ("POP",))
+    if pushes != pops or pushes != 1:
+        sys.exit("%s: push=%d pop=%d want equal and 1" % (scenario, pushes, pops))
+    if (title, stack) != ("shell", []):
+        sys.exit("%s: final title/stack=%r/%r" % (scenario, title, stack))
+    if not ops or ops[-1] != ("POP",):
+        sys.exit("%s: the last title operation is not POP: %r" % (scenario, ops[-5:]))
+    tmp = os.environ.get("TMPDIR", "/tmp")
+    leftover = [f for f in records() if not os.path.islink(os.path.join(tmp, f))]
+    if leftover:
+        sys.exit("%s: stack record left: %r" % (scenario, leftover))
+    t.close()
+
+else:
+    sys.exit("unknown scenario: %s" % scenario)
+PY
+
+# 23a. 実行中・工程変化・元に戻す
+proj23="$tmpd/p23"
+qid23="$(make_queue "$proj23" Alpha)"
+(
+  cd "$proj23"
+  STAGE_SKILL=ichy-execute STAGE_LABEL="anthropic/exec-1 high" STAGE_AFTER_SLEEP=0.3 \
+    python3 "$TITLE_CHECK" basic "$tmpd/title23.out" "$DURABLE" "$proj23" "$qid23" "$STAGE_PI" ||
+    fail "case 23: title basic: $(cat "$tmpd/title23.out" 2>/dev/null || true)"
+) || fail "case 23: exit $?"
+
+# 23b. 待機中のタイトル
+proj23b="$tmpd/p23b"
+qid23b="$(make_queue "$proj23b" Alpha)"
+PATH="$FAKE_BIN:$PATH" PI_FIRST="$tmpd/first23b" \
+  python3 "$TITLE_CHECK" wait "$tmpd/title23b.out" "$DURABLE" "$proj23b" "$qid23b" "$CRASH_ONCE_PI" ||
+  fail "case 23b: title wait: $(cat "$tmpd/title23b.out" 2>/dev/null || true)"
+
+# 23c. SIGINT / SIGTERM で元のタイトルに戻す
+for sig in INT TERM; do
+  proj23c="$tmpd/p23c-$sig"
+  qid23c="$(make_queue "$proj23c" Alpha)"
+  FAKE_SLEEP=5 python3 "$TITLE_CHECK" signal "$tmpd/title23c-$sig.out" \
+    "$DURABLE" "$proj23c" "$qid23c" "$FAKE_PI" "$sig" ||
+    fail "case 23c $sig: title signal: $(cat "$tmpd/title23c-$sig.out" 2>/dev/null || true)"
+done
+
+# 23d. 死んだ記録の復旧と、生きている記録・symlink の保持
+proj23d="$tmpd/p23d"
+qid23d="$(make_queue "$proj23d" Alpha)"
+FAKE_SLEEP=0.2 python3 "$TITLE_CHECK" dead "$tmpd/title23d.out" \
+  "$DURABLE" "$proj23d" "$qid23d" "$FAKE_PI" ||
+  fail "case 23d: title dead record: $(cat "$tmpd/title23d.out" 2>/dev/null || true)"
+
+# 23e. 制御文字を落とし、TMUX ではパススルーで包む
+proj23e="$tmpd/p23e"
+qid23e="$(make_queue "$proj23e" Alpha)"
+(
+  cd "$proj23e"
+  STAGE_SKILL=ichy-execute STAGE_LABEL=$'anthropic/c\033[31mtrl high' STAGE_AFTER_SLEEP=0.2 \
+    python3 "$TITLE_CHECK" tmux "$tmpd/title23e.out" "$DURABLE" "$proj23e" "$qid23e" "$STAGE_PI" ||
+    fail "case 23e: title tmux: $(cat "$tmpd/title23e.out" 2>/dev/null || true)"
+) || fail "case 23e: exit $?"
+
+# 23f. STY（screen）でも生と DCS 包みの両方を書く
+proj23f="$tmpd/p23f"
+qid23f="$(make_queue "$proj23f" Alpha)"
+(
+  cd "$proj23f"
+  STAGE_SKILL=ichy-execute STAGE_LABEL=$'anthropic/c\033[31mtrl high' STAGE_AFTER_SLEEP=0.2 \
+    python3 "$TITLE_CHECK" screen "$tmpd/title23f.out" "$DURABLE" "$proj23f" "$qid23f" "$STAGE_PI" ||
+    fail "case 23f: title screen: $(cat "$tmpd/title23f.out" 2>/dev/null || true)"
+) || fail "case 23f: exit $?"
+
+# 23g / 23h 用: タイトル処理の python3 だけを遅らせるスタブ
+PYWRAP="$tmpd/pywrap"
+REAL_PYTHON3="$(command -v python3)"
+mkdir -p "$PYWRAP"
+cat >"$PYWRAP/python3" <<EOF
+#!/usr/bin/env bash
+set -euo pipefail
+real="$REAL_PYTHON3"
+if [[ "\${1:-}" == "-" ]]; then
+  script="\$(mktemp "\${TMPDIR:-/tmp}/pywrap-script.XXXXXX")"
+  cat >"\$script"
+  mode=""
+  if grep -qF 'print("dead=%d" % dead)' "\$script"; then
+    mode=take
+  elif grep -qF 'os.unlink(path)' "\$script" && grep -qF 'st.st_uid != os.getuid()' "\$script"; then
+    mode=remove
+  fi
+  if [[ "\$mode" == take && -n "\${PY_DELAY_TAKE:-}" ]]; then
+    : >"\${PY_MARKER:?}"
+    sleep "\$PY_DELAY_TAKE"
+  elif [[ "\$mode" == remove && -n "\${PY_DELAY_REMOVE:-}" && ! -e "\${PY_MARKER:?}" ]]; then
+    : >"\${PY_MARKER:?}"
+    sleep "\$PY_DELAY_REMOVE"
+  fi
+  shift
+  exec "\$real" "\$script" "\$@"
+fi
+exec "\$real" "\$@"
+EOF
+chmod +x "$PYWRAP/python3"
+
+# 23g. 最初に積む途中（記録の作成中）に TERM が届いても、push と pop が同数で記録が残らない（R-003）
+proj23g="$tmpd/p23g"
+qid23g="$(make_queue "$proj23g" Alpha)"
+PATH="$PYWRAP:$PATH" PY_DELAY_TAKE=1 PY_MARKER="$tmpd/marker23g" FAKE_SLEEP=5 \
+  python3 "$TITLE_CHECK" signal_take "$tmpd/title23g.out" \
+  "$DURABLE" "$proj23g" "$qid23g" "$FAKE_PI" ||
+  fail "case 23g: signal while activating the title: $(cat "$tmpd/title23g.out" 2>/dev/null || true)"
+
+# 23h. 戻す途中（記録の削除中）に TERM が届いても、pop は1回で記録が残らず、最後の操作は 23t（R-002）
+proj23h="$tmpd/p23h"
+qid23h="$(make_queue "$proj23h" Alpha)"
+PATH="$PYWRAP:$PATH" PY_DELAY_REMOVE=1 PY_MARKER="$tmpd/marker23h" FAKE_SLEEP=0.2 \
+  python3 "$TITLE_CHECK" signal_remove "$tmpd/title23h.out" \
+  "$DURABLE" "$proj23h" "$qid23h" "$FAKE_PI" ||
+  fail "case 23h: signal while resetting the title: $(cat "$tmpd/title23h.out" 2>/dev/null || true)"
+
+# --- 24. docs にタイトルの説明がある ---
+grep -qF 'CSI 22t' docs/durable.md || fail "docs/durable.md lacks the title stack description"
+grep -qF 'CSI 22t' docs/durable.en.md || fail "docs/durable.en.md lacks the title stack description"
+grep -qF -- '--no-progress' docs/durable.md || fail "docs/durable.md lacks --no-progress title behavior"
+grep -qF -- '--no-progress' docs/durable.en.md || fail "docs/durable.en.md lacks --no-progress title behavior"
 
 echo "test-durable-progress: OK"

@@ -18,12 +18,15 @@
 #   6    deadline reached (or next wake time is at/after deadline)
 #   7    another ichy-durable runner holds the lock
 #   8    all other tasks finished, but one or more are parked or waiting for a parked phase
+#   129  hung up (SIGHUP)
 #   130  interrupted (SIGINT)
 #   143  terminated (SIGTERM)
+# Any other way out (bash itself failing) keeps its exit status, after the same cleanup as a stop.
 #
 # The result of the latest run is written to .pistack/tmp/runs/<id>/summary.txt.
 # While it runs, progress goes to stdout: one line per event, and on a terminal also one status line
-# that is redrawn in place. --no-progress turns both off; runner.log and summary.txt are written anyway.
+# that is redrawn in place and the terminal title in a shorter form. --no-progress turns them all off;
+# runner.log and summary.txt are written anyway.
 set -euo pipefail
 
 usage() {
@@ -43,7 +46,8 @@ Options:
                       When a task stops for a person: stop the run (default), or stash its
                       changes and go on with the next task (exit 8 at the end)
   --no-progress       Do not print progress to stdout (the default prints one line per event,
-                      and on a terminal a status line with the current task and its elapsed time)
+                      and on a terminal a status line and the terminal title with the current
+                      task and its elapsed time)
   -h, --help          Show this help and exit 0
 EOF
 }
@@ -113,11 +117,14 @@ PY
 }
 
 # Progress for the person at the terminal, on stdout. One line per event. On a terminal there is also
-# one status line, which is redrawn in place. PROGRESS_ON 0 (--no-progress, or a write that failed)
-# turns off both; the runner log and the summary are not affected. This runs about twice a second while
-# a pi runs, so it starts no process except for the status line's own width check (once per attempt).
+# one status line, which is redrawn in place, and the terminal title carries the same running/waiting
+# state in a shorter form. PROGRESS_ON 0 (--no-progress, or a write that failed) turns off all of
+# them; the runner log and the summary are not affected. This runs about twice a second while a pi
+# runs, so it starts no process except for the status line's own width check (once per status change).
 PROGRESS_ON=0
 PROGRESS_TTY=0
+# 1 while on_exit cleans up: SIGPIPE stays ignored then, so that a reader that has gone cannot cut it off.
+RUNNER_ENDING=0
 PROGRESS_TOTAL="00"
 PROGRESS_STATUS_TEXT=""
 PROGRESS_STATUS_SINCE=0
@@ -127,6 +134,14 @@ PROGRESS_STATUS_PREFIX=""
 PROGRESS_STATUS_TITLE=""
 PROGRESS_STATUS_SUFFIX=""
 PROGRESS_STATUS_COLS=80
+PROGRESS_TITLE_BASE=""
+PROGRESS_TITLE_DRAWN=""
+PROGRESS_TITLE_ACTIVE=0
+PROGRESS_TITLE_RECORD=""
+PROGRESS_TITLE_POPPED=0
+PROGRESS_TITLE_ENDING=0
+TITLE_STACK_DEAD=0
+TITLE_STACK_RECORD=""
 
 # Stage and model of the current attempt, read from the state files under the attempt's stages
 # directory. Empty until the first file appears.
@@ -166,7 +181,267 @@ progress_write() { # <text>
     PROGRESS_STATUS_SHOWN=0
     PROGRESS_STATUS_DRAWN=""
   fi
-  trap - PIPE
+  if (( RUNNER_ENDING == 1 )); then
+    trap '' PIPE
+  else
+    trap - PIPE
+  fi
+  return 0
+}
+
+# Raw terminal sequence (title or title stack), and inside tmux / screen also the wrapped form like
+# hooks/pistack-title.mjs.
+progress_write_seq() { # <raw sequence>
+  local seq="$1" out esc=$'\033'
+  (( PROGRESS_ON == 1 )) || return 0
+  out="$seq"
+  if [[ -n "${TMUX:-}" ]]; then
+    out="${out}${esc}Ptmux;${seq//$esc/$esc$esc}${esc}\\"
+  elif [[ -n "${STY:-}" ]]; then
+    out="${out}${esc}P${seq}${esc}\\"
+  fi
+  progress_write "$out"
+}
+
+# Path of this process's title stack record for the terminal, or empty when stdout is not a tty.
+progress_title_record_path() {
+  local id="" tmp
+  id="$(python3 -c '
+import os
+import stat
+for fd in (9, 1):
+    try:
+        st = os.fstat(fd)
+        if stat.S_ISCHR(st.st_mode):
+            print("%d-%d" % (st.st_dev, st.st_ino))
+            break
+    except OSError:
+        pass
+' 2>/dev/null || true)"
+  REPLY=""
+  [[ -n "$id" ]] || return 0
+  tmp="${TMPDIR:-/tmp}"
+  while [[ "$tmp" == */ ]]; do
+    tmp="${tmp%/}"
+  done
+  [[ -n "$tmp" ]] || tmp="/tmp"
+  REPLY="${tmp}/pistack-title-stack-${id}-$$"
+  return 0
+}
+
+# Find the title stack records of this terminal, drop those whose owner is dead (printing how many),
+# and create our own record. The record format and liveness checks match extensions/pistack-title.ts
+# and hooks/pistack-title.mjs. Runs once when the title is first written.
+progress_title_stack_take() { # <precomputed record path or empty>
+  local out line given="$1"
+  TITLE_STACK_DEAD=0
+  TITLE_STACK_RECORD=""
+  out="$(python3 - "$$" "$given" <<'PY' 2>/dev/null || true
+import os
+import stat
+import subprocess
+import sys
+
+pid = int(sys.argv[1])
+given = sys.argv[2] if len(sys.argv) > 2 else ""
+
+def proc_stat(p):
+    try:
+        data = open("/proc/%d/stat" % p).read()
+        rest = data[data.rfind(")") + 2:].split()
+        return (rest[0] if rest else "", rest[19] if len(rest) > 19 else "")
+    except OSError:
+        return None
+
+def start_time(p):
+    if os.path.exists("/proc/self/stat"):
+        row = proc_stat(p)
+        return row[1] if row else ""
+    try:
+        env = dict(os.environ, LC_ALL="C", TZ="UTC")
+        return subprocess.check_output(
+            ["ps", "-o", "lstart=", "-p", str(p)], env=env, timeout=0.5
+        ).decode().strip()
+    except Exception:
+        return ""
+
+def alive(p, recorded):
+    try:
+        os.kill(p, 0)
+    except OSError:
+        return False
+    row = proc_stat(p)
+    if row and row[0] == "Z":
+        return False
+    if not recorded:
+        return True
+    current = start_time(p)
+    return (not current) or current == recorded
+
+def own_regular(path):
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if not stat.S_ISREG(st.st_mode):
+        return False
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        return False
+    return True
+
+st = None
+# fd 9 is the terminal duplicated in main (for stty); fd 1 here is the command substitution pipe.
+for fd in (9, 1):
+    try:
+        cand = os.fstat(fd)
+        if stat.S_ISCHR(cand.st_mode):
+            st = cand
+            break
+    except OSError:
+        pass
+if st is None:
+    print("dead=0")
+    print("record=")
+    raise SystemExit
+
+tmp = os.environ.get("TMPDIR", "") or "/tmp"
+while tmp.endswith("/"):
+    tmp = tmp[:-1]
+if not tmp:
+    tmp = "/tmp"
+prefix = "pistack-title-stack-%d-%d-" % (st.st_dev, st.st_ino)
+record = given or os.path.join(tmp, prefix + str(pid))
+
+dead = 0
+try:
+    names = os.listdir(tmp)
+except OSError:
+    names = []
+for name in names:
+    if not name.startswith(prefix):
+        continue
+    owner = name[len(prefix):]
+    if not owner.isdigit():
+        continue
+    path = os.path.join(tmp, name)
+    if not own_regular(path):
+        continue
+    try:
+        with open(path) as fh:
+            recorded = fh.readline().strip()
+        if alive(int(owner), recorded):
+            continue
+        os.unlink(path)
+        dead += 1
+    except OSError:
+        pass
+
+created = ""
+try:
+    try:
+        os.lstat(record)
+        exists = True
+    except FileNotFoundError:
+        exists = False
+    if exists and not own_regular(record):
+        raise OSError("refusing foreign record")
+    if exists:
+        os.unlink(record)
+    fd = os.open(record, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        os.write(fd, (start_time(pid) + "\n").encode("utf-8"))
+    finally:
+        os.close(fd)
+    created = record
+except OSError:
+    created = ""
+
+print("dead=%d" % dead)
+print("record=%s" % created)
+PY
+)"
+  while IFS= read -r line; do
+    case "$line" in
+      dead=*) TITLE_STACK_DEAD="${line#dead=}" ;;
+      record=*) TITLE_STACK_RECORD="${line#record=}" ;;
+    esac
+  done <<<"$out"
+  [[ "$TITLE_STACK_DEAD" =~ ^[0-9]+$ ]] || TITLE_STACK_DEAD=0
+  return 0
+}
+
+progress_title_remove_record() { # <path>
+  local path="$1"
+  [[ -n "$path" ]] || return 0
+  python3 - "$path" <<'PY' 2>/dev/null || true
+import os
+import stat
+import sys
+
+path = sys.argv[1]
+try:
+    st = os.lstat(path)
+    if not stat.S_ISREG(st.st_mode):
+        raise SystemExit
+    if hasattr(os, "getuid") and st.st_uid != os.getuid():
+        raise SystemExit
+    os.unlink(path)
+except OSError:
+    pass
+PY
+  return 0
+}
+
+progress_title_activate() {
+  local i=0 prev_hold="$HOLD_SIGNALS" record sig=""
+  (( PROGRESS_TITLE_ACTIVE == 1 )) && return 0
+  (( PROGRESS_TITLE_ENDING == 0 )) || return 0
+  (( PROGRESS_ON == 1 && PROGRESS_TTY == 1 )) || return 0
+  HOLD_SIGNALS=1
+  progress_title_record_path
+  record="$REPLY"
+  progress_title_stack_take "$record"
+  [[ -n "$TITLE_STACK_RECORD" ]] && record="$TITLE_STACK_RECORD"
+  while (( i < TITLE_STACK_DEAD )); do
+    progress_write_seq $'\033[23t'
+    i=$(( i + 1 ))
+  done
+  progress_write_seq $'\033[22t'
+  PROGRESS_TITLE_RECORD="$record"
+  PROGRESS_TITLE_POPPED=0
+  PROGRESS_TITLE_ACTIVE=1
+  HOLD_SIGNALS="$prev_hold"
+  if [[ "$prev_hold" == 0 && -n "$PENDING_SIGNAL" ]]; then
+    sig="$PENDING_SIGNAL"
+    PENDING_SIGNAL=""
+    on_signal "$sig"
+  fi
+  return 0
+}
+
+progress_title_reset() {
+  local prev_hold="$HOLD_SIGNALS" rec sig=""
+  PROGRESS_TITLE_ENDING=1
+  PROGRESS_TITLE_DRAWN=""
+  PROGRESS_TITLE_BASE=""
+  if [[ "$PROGRESS_TITLE_ACTIVE" == 1 && "$PROGRESS_TITLE_POPPED" != 1 ]]; then
+    HOLD_SIGNALS=1
+    PROGRESS_TITLE_POPPED=1
+    PROGRESS_TITLE_ACTIVE=0
+    progress_write_seq $'\033[23t'
+    HOLD_SIGNALS="$prev_hold"
+    if [[ "$prev_hold" == 0 && -n "$PENDING_SIGNAL" ]]; then
+      sig="$PENDING_SIGNAL"
+      PENDING_SIGNAL=""
+      on_signal "$sig"
+    fi
+  fi
+  PROGRESS_TITLE_ACTIVE=0
+  if [[ -n "$PROGRESS_TITLE_RECORD" ]]; then
+    rec="$PROGRESS_TITLE_RECORD"
+    progress_title_remove_record "$rec"
+    [[ "$PROGRESS_TITLE_RECORD" == "$rec" ]] && PROGRESS_TITLE_RECORD=""
+  fi
   return 0
 }
 
@@ -235,6 +510,38 @@ progress_build_status_text() {
   PROGRESS_STATUS_TEXT="$(fit_status_text "$PROGRESS_STATUS_PREFIX" "$PROGRESS_STATUS_TITLE" "$PROGRESS_STATUS_SUFFIX" $(( PROGRESS_STATUS_COLS - 17 )))" || PROGRESS_STATUS_TEXT=""
 }
 
+# Short title suffix: running drops the attempt parenthesis, waiting turns （HH:MM 再開） into
+# · HH:MM 再開. Stage and model stay separated by · from the title.
+progress_title_suffix() { # <prefix> <suffix> ; sets REPLY
+  local prefix="$1" s="$2"
+  if [[ "$prefix" == 待機中* ]]; then
+    s="${s#（}"
+    s="${s%再開）}"
+    if [[ -n "$s" ]]; then REPLY=" · ${s}再開"; else REPLY=""; fi
+  else
+    if [[ "$s" == *"）"* ]]; then
+      s="${s#*）}"
+      s="${s# }"
+    fi
+    if [[ -n "$s" ]]; then REPLY=" · $s"; else REPLY=""; fi
+  fi
+}
+
+progress_build_title_base() {
+  local prefix="$PROGRESS_STATUS_PREFIX" title="$PROGRESS_STATUS_TITLE" suffix
+  progress_title_suffix "$PROGRESS_STATUS_PREFIX" "$PROGRESS_STATUS_SUFFIX"
+  suffix="$REPLY"
+  stage_sanitize "$prefix"
+  prefix="$REPLY"
+  stage_sanitize "$title"
+  title="$REPLY"
+  stage_sanitize "$suffix"
+  suffix="$REPLY"
+  PROGRESS_TITLE_BASE="$(fit_status_text "$prefix" "$title" "$suffix" $(( PROGRESS_STATUS_COLS - 17 )))" || PROGRESS_TITLE_BASE=""
+  PROGRESS_TITLE_DRAWN=""
+  return 0
+}
+
 # Start the status line for an attempt or a wait: "<prefix><title><suffix> | 経過 <time>". The time counts
 # from now, by SECONDS (not date). The width is read from the terminal; 80 if that fails.
 progress_set_status() { # <prefix> <title> <suffix>
@@ -259,6 +566,7 @@ progress_set_status() { # <prefix> <title> <suffix>
   # 17 columns are kept free: " | 経過 " (8), up to 6 for the time, and a margin
   # so the line stays strictly narrower than the terminal.
   progress_build_status_text
+  progress_build_title_base
   progress_tick
   return 0
 }
@@ -267,6 +575,7 @@ progress_set_status_suffix() { # <suffix>
   PROGRESS_STATUS_SUFFIX="$1"
   (( PROGRESS_TTY == 1 )) || return 0
   progress_build_status_text
+  progress_build_title_base
   return 0
 }
 
@@ -280,12 +589,25 @@ progress_clear_status() {
   return 0
 }
 
-# Redraw the status line when its text or its elapsed time changed. Only on a terminal.
+# Redraw the status line and the terminal title when their text or elapsed time changed. Only on a
+# terminal. No process is started here: fmt_duration and stage_sanitize are shell builtins.
 progress_tick() {
-  local line
-  if (( PROGRESS_TTY == 0 )) || [[ -z "$PROGRESS_STATUS_TEXT" ]]; then
+  local line title_line
+  if (( PROGRESS_TTY == 0 )); then
     return 0
   fi
+  if [[ -n "$PROGRESS_TITLE_BASE" ]]; then
+    progress_title_activate
+    fmt_duration $(( SECONDS - PROGRESS_STATUS_SINCE ))
+    title_line="$PROGRESS_TITLE_BASE | 経過 $DUR_TEXT"
+    stage_sanitize "$title_line"
+    title_line="$REPLY"
+    if [[ "$title_line" != "$PROGRESS_TITLE_DRAWN" ]]; then
+      progress_write_seq $'\033]0;'"$title_line"$'\007'
+      PROGRESS_TITLE_DRAWN="$title_line"
+    fi
+  fi
+  [[ -n "$PROGRESS_STATUS_TEXT" ]] || return 0
   fmt_duration $(( SECONDS - PROGRESS_STATUS_SINCE ))
   line="$PROGRESS_STATUS_TEXT | 経過 $DUR_TEXT"
   [[ "$line" != "$PROGRESS_STATUS_DRAWN" ]] || return 0
@@ -298,7 +620,7 @@ progress_tick() {
 }
 
 stage_sanitize() { # <text> ; sets REPLY without control characters
-  local s="$1"
+  local s="$1" LC_ALL=C
   s="${s//[$'\001'-$'\037'$'\177']/}"
   REPLY="$s"
 }
@@ -525,21 +847,23 @@ write_queue_atomic() { # <queue_file>
     echo "ichy-durable: refusing symlink temp file: $tmp" >&2
     return 1
   fi
-  (
+  # Check every step here: on_exit calls this under set +e, and a failed write must not replace the queue.
+  if ! (
     umask 077
     {
-      printf 'version=1\n'
+      printf 'version=1\n' || exit 1
       for (( i = 0; i < ${#QUEUE_STATUSES[@]}; i++ )); do
         printf '%s\t%s\t%s\t%s\n' \
           "${QUEUE_STATUSES[$i]}" \
           "${QUEUE_RESUMES[$i]}" \
           "${QUEUE_SLUGS[$i]}" \
-          "${QUEUE_TITLES[$i]}"
+          "${QUEUE_TITLES[$i]}" || exit 1
       done
     } >"$tmp"
-  )
-  chmod 600 "$tmp"
-  mv -f "$tmp" "$qf"
+  ) || ! chmod 600 "$tmp" || ! mv -f "$tmp" "$qf"; then
+    rm -f "$tmp"
+    return 1
+  fi
 }
 
 reset_unfinished_tasks_for_restart() { # <queue_file>
@@ -861,7 +1185,7 @@ on_signal() { # <130|143>
     PENDING_SIGNAL="$code"
     return 0
   fi
-  trap '' INT TERM
+  trap '' INT TERM HUP
   STOPPING_SIGNAL="$code"
   stop_for_signal "$code"
 }
@@ -872,9 +1196,9 @@ resume_stop() {
   [[ -z "$STOPPING_SIGNAL" ]] || stop_for_signal "$STOPPING_SIGNAL"
 }
 
-# Safe to run again from the start: each step clears its variable when done and skips an empty one.
-stop_for_signal() { # <130|143>
-  local code="$1"
+# Stop the current attempt and put its row back. Safe to run again from the start: each step clears
+# its variable when done and skips an empty one.
+teardown_attempt() {
   progress_clear_status
   # Do not wait for this job. When the signal arrives just as the job ends, inside the wait of a wait
   # loop, bash 5.3 has already reaped it, and a second wait blocks until another child (pi) exits.
@@ -900,6 +1224,12 @@ stop_for_signal() { # <130|143>
     fi
   fi
   CURRENT_TASK_IDX=""
+}
+
+stop_for_signal() { # <130|143>
+  local code="$1"
+  teardown_attempt
+  progress_title_reset
   log_runner_event "end" "signal=$code" || true
   print_continue_hint_if_unfinished || true
   write_final_summary "$code"
@@ -908,9 +1238,41 @@ stop_for_signal() { # <130|143>
   exit "$code"
 }
 
+# The EXIT trap. finish_with_code and stop_for_signal remove it, so this runs only when the shell ends
+# on its own. bash 5.2 can do that when a signal arrives while it parses $(...): parsing the trap fails
+# and set -e ends the shell without running it.
+on_exit() {
+  local ec=$?
+  trap - EXIT
+  trap '' INT TERM HUP PIPE
+  RUNNER_ENDING=1
+  set +e
+  if (( SUMMARY_READY != 1 )); then
+    progress_title_reset
+    release_runner_lock
+    exit "$ec"
+  fi
+  [[ -z "$STOPPING_SIGNAL" ]] || stop_for_signal "$STOPPING_SIGNAL"
+  progress_clear_status
+  progress_title_reset
+  echo "ichy-durable: abnormal exit (status $ec)" >&2
+  teardown_attempt
+  log_runner_event "end" "status=$ec reason=abnormal-exit"
+  print_continue_hint_if_unfinished
+  write_final_summary "abnormal:$ec"
+  release_runner_lock
+  exit "$ec"
+}
+
 finish_with_code() { # <code>
   local code="$1"
+  # The result is decided here. A closed stderr must not turn it into an abnormal exit through the
+  # EXIT trap: ignore SIGPIPE, and let the failed write not end the shell either.
+  RUNNER_ENDING=1
+  trap '' PIPE
+  set +e
   progress_clear_status
+  progress_title_reset
   if (( code != 0 )); then
     print_continue_hint_if_unfinished || true
   fi
@@ -934,7 +1296,9 @@ stop_run() { # <exit code> <pending|running|stopped> <log detail> <message>
   else
     log_runner_event "end" "status=$code $detail"
   fi
-  echo "ichy-durable: $message" >&2
+  RUNNER_ENDING=1
+  trap '' PIPE
+  echo "ichy-durable: $message" >&2 || true
   finish_with_code "$code"
 }
 
@@ -976,6 +1340,7 @@ result_text() { # <running か終了コード>
     8) printf '8 parked tasks remain' ;;
     130) printf '130 interrupted' ;;
     143) printf '143 terminated' ;;
+    abnormal:*) printf '%s abnormal exit' "${1#abnormal:}" ;;
     *) printf '%s' "$1" ;;
   esac
 }
@@ -1624,15 +1989,23 @@ main() {
   PROGRESS_STATUS_SINCE=0
   PROGRESS_STATUS_DRAWN=""
   PROGRESS_STATUS_SHOWN=0
+  PROGRESS_TITLE_BASE=""
+  PROGRESS_TITLE_DRAWN=""
+  PROGRESS_TITLE_ACTIVE=0
+  PROGRESS_TITLE_RECORD=""
+  PROGRESS_TITLE_POPPED=0
+  PROGRESS_TITLE_ENDING=0
 
   if ! claim_mutex_acquire "$runs_dir/.acquire-runner.lock" 1 "ichy-durable: another runner is already active"; then
     print_continue_hint_if_unfinished || true
     exit 7
   fi
   LOCK_HELD=1
-  trap 'release_runner_lock' EXIT
+  trap 'on_exit' EXIT
   trap 'on_signal 130' INT
   trap 'on_signal 143' TERM
+  # Without this trap bash runs the EXIT trap on SIGHUP with $? of the last command, not 129.
+  trap 'exit 129' HUP
 
   claim_ensure_dir "$ACTIVE_RUN_DIR/logs" "ichy-durable" || finish_with_code 2
   require_plain_file "$RUNNER_LOG" || finish_with_code 2
