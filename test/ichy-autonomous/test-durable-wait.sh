@@ -663,4 +663,47 @@ done
 run6 "--payg-after=04:00 --deadline 07:00" 0 A - --payg-after=04:00 --deadline 07:00 <<<'finish a'
 expect6 "$BASE_EPOCH models.conf"
 
+# --- 7. payg-after の案内で SIGPIPE しても、終了コードと summary / log が 141 で一致する ---
+# 進捗表示を使う経路と使わない経路では、PIPE の trap を張る場所が違う
+for args7 in "" --no-progress; do
+  usage6 100 "$T0430" 40 "$((BASE_EPOCH + 300000))"
+  cat >"$PI6_HOOK" <<'EOF'
+[[ "$n" != 1 ]] || limit 5-hour
+finish a
+EOF
+  reset_clock "$BASE_EPOCH"
+  : >"$PI6_LOG"
+  proj7="$(mktemp -d "$tmpd/p7.XXXXXX")"
+  IFS=$'\t' read -r qid7 _ _ <<<"$(make_project_queue "$proj7" "A")"
+  mkfifo "$proj7/run.err"
+  cat "$proj7/run.err" >/dev/null &
+  reader7=$!
+  (
+    cd "$proj7"
+    PATH="$FAKE_BIN:$PATH" REAL_FAKE_PI="$fake_pi6" ICHY_PI="$LIST_MODELS_PI" \
+      ICHY_SETUP_CONFIG="$SUB_MODELS_CONF" ICHY_CLAUDE_USAGE="$tmpd/usage6.sh" \
+      "$DURABLE" --queue "$qid7" --payg-after 03:00 ${args7:+"$args7"} >"$tmpd/o7" 2>"$proj7/run.err"
+  ) &
+  run7=$!
+  j=0
+  rlog7="$proj7/.pistack/tmp/runs/$qid7/runner.log"
+  while ! grep -q $'\twait\t' "$rlog7" 2>/dev/null; do
+    j=$((j + 1))
+    (( j < 1000 )) || fail "SIGPIPE payg-after ${args7:-progress}: runner did not enter wait: $(cat "$proj7/run.err" 2>/dev/null || true)"
+    /bin/sleep 0.01
+  done
+  kill "$reader7" 2>/dev/null || true
+  wait "$reader7" 2>/dev/null || true
+  set +e
+  wait "$run7"
+  ec7=$?
+  set -e
+  [[ "$ec7" -eq 141 ]] || fail "SIGPIPE payg-after ${args7:-progress}: expected exit 141, got $ec7: $(cat "$proj7/run.err" 2>/dev/null || true)"
+  sum7="$proj7/.pistack/tmp/runs/$qid7/summary.txt"
+  grep -qx 'result: 141 abnormal exit' "$sum7" || fail "SIGPIPE payg-after ${args7:-progress}: summary: $(cat "$sum7")"
+  grep -q 'status=141 reason=abnormal-exit' "$rlog7" || fail "SIGPIPE payg-after ${args7:-progress}: runner.log: $(cat "$rlog7")"
+  [[ "$(sed -n '2p' "$proj7/.pistack/tmp/runs/$qid7/queue" | cut -f1)" == "pending" ]] || fail "SIGPIPE payg-after ${args7:-progress}: queue row not pending"
+  [[ ! -e "$proj7/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "SIGPIPE payg-after ${args7:-progress}: lock remained"
+done
+
 echo "test-durable-wait: OK"

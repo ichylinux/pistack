@@ -99,6 +99,9 @@ fi
 [[ ! -e "$proj1/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "runner lock remained after SIGTERM"
 [[ "$(queue_first_status "$proj1/.pistack/tmp/runs/$qid1/queue")" == "pending" ]] ||
   fail "queue row did not return to pending after SIGTERM: $(cat "$proj1/.pistack/tmp/runs/$qid1/queue")"
+if grep -q 'abnormal exit' "$tmpd/r1.err"; then
+  fail "a normal stop was reported as an abnormal exit: $(cat "$tmpd/r1.err")"
+fi
 
 # --- 1a. 実行中の Ctrl-C（プロセスグループ全体への INT）は trap が処理し、待ちの子は INT を受けない ---
 proj1a="$tmpd/proj-exec-int"
@@ -289,12 +292,25 @@ term_after_wait_record() { # <label> <PATH> [<TERM の前に現れるのを待�
   ec=$?
   set -e
   t1="$(date +%s)"
-  [[ "$ec" -eq 143 ]] || fail "$label: expected exit 143, got $ec"
+  if [[ "$ec" -eq 143 ]]; then
+    :
+  elif [[ "$ec" -eq 2 ]] \
+    && grep -q 'unexpected EOF while looking for matching' "$tmpd/r2b.err" \
+    && grep -q 'abnormal exit (status 2)' "$tmpd/r2b.err" \
+    && grep -qx 'result: 2 abnormal exit' "$proj2/.pistack/tmp/runs/$qid2/summary.txt"; then
+    :
+  else
+    fail "$label: expected exit 143 or bash-5.2 abnormal exit 2, got $ec (stderr: $(cat "$tmpd/r2b.err"); summary: $(cat "$proj2/.pistack/tmp/runs/$qid2/summary.txt" 2>/dev/null || echo missing))"
+  fi
   (( t1 - t0 < 10 )) || fail "$label: SIGTERM took $((t1 - t0))s"
+  [[ ! -e "$proj2/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "$label: runner lock remained"
   [[ "$(queue_first_status "$proj2/.pistack/tmp/runs/$qid2/queue")" == "pending" ]] || fail "$label: row is not pending"
 }
 
-for (( trial = 1; trial <= 20; trial++ )); do
+# bash 5.2 の解析の失敗は確率的なので、多数回の確認は手動で ICHY_TEST_TERM_2B_TRIALS=1000 を指定する。
+# 1000 回は verify.sh の1テストの上限を超えるので、このファイルを直接実行する。
+term_2b_trials="${ICHY_TEST_TERM_2B_TRIALS:-20}"
+for (( trial = 1; trial <= term_2b_trials; trial++ )); do
   term_after_wait_record "TERM right after wait record (trial $trial)" "$PATH"
 done
 
@@ -554,5 +570,216 @@ EOF
     fail "$sig during a park: restart failed: $(cat "$tmpd/r5b.err")"
   [[ "$(cat "$tmpd/restored5")" == $'changed\nnew' ]] || fail "$sig during a park: changes did not come back"
 done
+
+# --- 6. 停止と通常の終了を通らない終了でも、pi を残さず、行と summary を残す ---
+# DEBUG trap で一度だけ exit 2 して、trap が壊れて終わる状態を作る。条件の変数は子の bash では空である。
+exit_once() { # <path> <条件>
+  cat >"$1" <<EOF
+set -T
+trap 'if [[ -z "\${exited_once:-}" ]] && $2; then exited_once=1; exit 2; fi' DEBUG
+EOF
+}
+
+check_abnormal_end() { # <label> <dir> <row> [<終了コード>] ; runner を待ち、異常終了の後始末を確かめる
+  local label="$1" dir="$2" row="$3" want="${4:-2}" ec run_dir
+  run_dir="$(dirname "$run_queue")"
+  set +e
+  wait "$run_pid"
+  ec=$?
+  set -e
+  [[ "$ec" -eq "$want" ]] || fail "$label: expected exit $want, got $ec"
+  [[ ! -e "$dir/.pistack/tmp/runs/.acquire-runner.lock" ]] || fail "$label: runner lock remained"
+  [[ "$(queue_first_status "$run_queue")" == "$row" ]] || fail "$label: row is not $row: $(cat "$run_queue")"
+  if [[ -f "$dir/run.err" ]]; then
+    grep -q "ichy-durable: abnormal exit (status $want)" "$dir/run.err" || fail "$label: no abnormal exit message: $(cat "$dir/run.err")"
+  fi
+  grep -q $'\tend\tstatus='"$want"' reason=abnormal-exit' "$run_dir/runner.log" || fail "$label: runner.log: $(cat "$run_dir/runner.log")"
+  grep -qx "result: $want abnormal exit" "$run_dir/summary.txt" || fail "$label: summary: $(cat "$run_dir/summary.txt")"
+}
+
+exit_once "$tmpd/exit-in-exec.bash" \
+  '[[ "$BASH_COMMAND" == progress_tick && -n "${CURRENT_PI_PID:-}" && -e "${EXIT_READY:-}" ]]'
+make_counting_pi "$tmpd/fake-pi-6a.sh" "$tmpd/pi6a.ready" "$tmpd/pi6a.terms" 'exit 143'
+start_term_run "$tmpd/proj-abnormal-exec" "実行中異常終了テスト" "$tmpd/fake-pi-6a.sh" "$tmpd/pi6a.ready" \
+  BASH_ENV="$tmpd/exit-in-exec.bash" EXIT_READY="$tmpd/pi6a.ready"
+check_abnormal_end "abnormal exit during pi" "$tmpd/proj-abnormal-exec" pending
+if kill -0 "$(cat "$tmpd/pi6a.ready")" 2>/dev/null; then
+  fail "abnormal exit during pi: fake pi is still alive"
+fi
+
+exit_once "$tmpd/exit-in-wait.bash" '[[ "$BASH_COMMAND" == progress_tick && -n "${WAIT_STARTED:-}" ]]'
+proj6b="$tmpd/proj-abnormal-wait"
+IFS=$'\t' read -r qid6b _ask6b <<<"$(make_ready_project "$proj6b" "待機中異常終了テスト")"
+run_queue="$proj6b/.pistack/tmp/runs/$qid6b/queue"
+(
+  cd "$proj6b"
+  exec env ICHY_PI="$fake_pi2" BASH_ENV="$tmpd/exit-in-wait.bash" \
+    "$DURABLE" --mode payg --queue "$qid6b" >"$proj6b/run.out" 2>"$proj6b/run.err"
+) &
+run_pid=$!
+BG_PIDS+=("$run_pid")
+check_abnormal_end "abnormal exit during a wait" "$proj6b" pending
+if grep -q '^waiting_until:' "$(dirname "$run_queue")/summary.txt"; then
+  fail "abnormal exit during a wait: summary still says waiting"
+fi
+
+# 停止の処理の途中で終わっても、停止として終える
+exit_once "$tmpd/exit-in-stop.bash" '[[ "${FUNCNAME[0]:-}" == record_wait_end && -n "${STOPPING_SIGNAL:-}" ]]'
+make_counting_pi "$tmpd/fake-pi-6c.sh" "$tmpd/pi6c.ready" "$tmpd/pi6c.terms" 'exit 143'
+start_term_run "$tmpd/proj-abnormal-stop" "停止中異常終了テスト" "$tmpd/fake-pi-6c.sh" "$tmpd/pi6c.ready" \
+  BASH_ENV="$tmpd/exit-in-stop.bash"
+kill -TERM "$run_pid"
+finish_term_run "abnormal exit during a stop" "$(cat "$tmpd/pi6c.ready")" "$tmpd/proj-abnormal-stop" 10
+grep -qx 'result: 143 terminated' "$(dirname "$run_queue")/summary.txt" ||
+  fail "abnormal exit during a stop: summary: $(cat "$(dirname "$run_queue")/summary.txt")"
+
+# セッションファイルが消えていれば行は running のまま残し、次の起動で stopped + exit 1
+proj6d="$tmpd/proj-abnormal-done"
+IFS=$'\t' read -r qid6d ask6d <<<"$(make_ready_project "$proj6d" "完了直前異常終了テスト")"
+cat >"$tmpd/fake-pi-6d.sh" <<EOF
+#!/usr/bin/env bash
+trap 'exit 143' TERM INT
+rm -f "$ask6d"
+printf '%s\n' "\$\$" >"$tmpd/pi6d.ready"
+end=\$((SECONDS + 40))
+while (( SECONDS < end )); do /bin/sleep 0.1; done
+EOF
+chmod +x "$tmpd/fake-pi-6d.sh"
+run_queue="$proj6d/.pistack/tmp/runs/$qid6d/queue"
+(
+  cd "$proj6d"
+  exec env ICHY_PI="$tmpd/fake-pi-6d.sh" BASH_ENV="$tmpd/exit-in-exec.bash" EXIT_READY="$tmpd/pi6d.ready" \
+    "$DURABLE" --mode payg --queue "$qid6d" >"$proj6d/run.out" 2>"$proj6d/run.err"
+) &
+run_pid=$!
+BG_PIDS+=("$run_pid")
+check_abnormal_end "abnormal exit after session files were removed" "$proj6d" running
+set +e
+(cd "$proj6d" && ICHY_PI="$tmpd/fake-pi-6d.sh" "$DURABLE" --mode payg --queue "$qid6d" >/dev/null 2>"$tmpd/r6d.err")
+ec6d=$?
+set -e
+[[ "$ec6d" -eq 1 ]] || fail "restart after abnormal exit should exit 1, got $ec6d"
+[[ "$(queue_first_status "$run_queue")" == "stopped" ]] || fail "restart after abnormal exit should mark the row stopped"
+
+# stderr の読み手が先に終わっていても、後始末を最後まで行う
+proj6e="$tmpd/proj-abnormal-nostderr"
+IFS=$'\t' read -r qid6e _ask6e <<<"$(make_ready_project "$proj6e" "stderr切断異常終了テスト")"
+run_queue="$proj6e/.pistack/tmp/runs/$qid6e/queue"
+make_counting_pi "$tmpd/fake-pi-6e.sh" "$tmpd/pi6e.ready" "$tmpd/pi6e.terms" 'exit 143'
+mkfifo "$proj6e/run.err"
+cat "$proj6e/run.err" >/dev/null &
+reader6e=$!
+BG_PIDS+=("$reader6e")
+(
+  cd "$proj6e"
+  exec env ICHY_PI="$tmpd/fake-pi-6e.sh" BASH_ENV="$tmpd/exit-in-exec.bash" EXIT_READY="$tmpd/go6e" \
+    "$DURABLE" --mode payg --queue "$qid6e" >"$proj6e/run.out" 2>"$proj6e/run.err"
+) &
+run_pid=$!
+BG_PIDS+=("$run_pid")
+i=0
+while [[ ! -s "$tmpd/pi6e.ready" ]]; do
+  i=$((i + 1))
+  (( i < 1000 )) || fail "broken stderr: fake pi did not start"
+  /bin/sleep 0.01
+done
+BG_PIDS+=("$(cat "$tmpd/pi6e.ready")")
+kill "$reader6e"
+wait "$reader6e" 2>/dev/null || true
+: >"$tmpd/go6e"
+check_abnormal_end "abnormal exit with a broken stderr" "$proj6e" pending
+if kill -0 "$(cat "$tmpd/pi6e.ready")" 2>/dev/null; then
+  fail "abnormal exit with a broken stderr: fake pi is still alive"
+fi
+
+# SIGHUP は終了コード 129 で後始末し、summary と log にも 129 を残す
+proj6f="$tmpd/proj-hup"
+IFS=$'\t' read -r qid6f _ask6f <<<"$(make_ready_project "$proj6f" "HUPテスト")"
+run_queue="$proj6f/.pistack/tmp/runs/$qid6f/queue"
+make_counting_pi "$tmpd/fake-pi-6f.sh" "$tmpd/pi6f.ready" "$tmpd/pi6f.terms" 'exit 143'
+(
+  cd "$proj6f"
+  # このテストが HUP を無視して起動されていても、runner には既定の動作で渡す
+  exec python3 -c 'import os, signal, sys; signal.signal(signal.SIGHUP, signal.SIG_DFL); os.execv(sys.argv[1], sys.argv[1:])' \
+    "$(command -v env)" ICHY_PI="$tmpd/fake-pi-6f.sh" "$DURABLE" --mode payg --queue "$qid6f" \
+    >"$proj6f/run.out" 2>"$proj6f/run.err"
+) &
+run_pid=$!
+BG_PIDS+=("$run_pid")
+i=0
+while [[ ! -s "$tmpd/pi6f.ready" ]]; do
+  i=$((i + 1))
+  (( i < 1000 )) || fail "HUP: fake pi did not start: $(cat "$proj6f/run.err")"
+  /bin/sleep 0.01
+done
+BG_PIDS+=("$(cat "$tmpd/pi6f.ready")")
+kill -HUP "$run_pid"
+check_abnormal_end "SIGHUP during pi" "$proj6f" pending 129
+if kill -0 "$(cat "$tmpd/pi6f.ready")" 2>/dev/null; then
+  fail "SIGHUP during pi: fake pi is still alive"
+fi
+
+# stderr の読み手が先に終わっていても、通常の終了と停止の結果を異常終了に書き換えない
+check_broken_stderr_end() { # <label> <name> <pi がセッションファイルを消すか 1/0> <終了コード> <result>
+  local label="$1" proj="$tmpd/proj-nostderr-$2" remove="$3" want="$4" result="$5" qid ask reader ec run_dir i=0
+  IFS=$'\t' read -r qid ask <<<"$(make_ready_project "$proj" "stderr切断終了テスト$2")"
+  cat >"$proj.pi" <<EOF
+#!/usr/bin/env bash
+: >"$proj.ready"
+end=\$((SECONDS + 40))
+while [[ ! -e "$proj.go" ]] && (( SECONDS < end )); do /bin/sleep 0.01; done
+(( $remove == 0 )) || rm -f "$ask"
+exit 0
+EOF
+  chmod +x "$proj.pi"
+  mkfifo "$proj/run.err"
+  cat "$proj/run.err" >/dev/null &
+  reader=$!
+  BG_PIDS+=("$reader")
+  (
+    cd "$proj"
+    exec env ICHY_PI="$proj.pi" "$DURABLE" --mode payg --queue "$qid" >"$proj/run.out" 2>"$proj/run.err"
+  ) &
+  run_pid=$!
+  BG_PIDS+=("$run_pid")
+  while [[ ! -e "$proj.ready" ]]; do
+    i=$((i + 1))
+    (( i < 1000 )) || fail "$label: fake pi did not start"
+    /bin/sleep 0.01
+  done
+  kill "$reader"
+  wait "$reader" 2>/dev/null || true
+  : >"$proj.go"
+  set +e
+  wait "$run_pid"
+  ec=$?
+  set -e
+  run_dir="$proj/.pistack/tmp/runs/$qid"
+  [[ "$ec" -eq "$want" ]] || fail "$label: expected exit $want, got $ec"
+  grep -qx "result: $result" "$run_dir/summary.txt" || fail "$label: summary: $(cat "$run_dir/summary.txt")"
+  if grep -q 'abnormal-exit' "$run_dir/runner.log"; then
+    fail "$label: runner.log: $(cat "$run_dir/runner.log")"
+  fi
+}
+check_broken_stderr_end "completion with a broken stderr" done 1 0 "0 all tasks finished"
+check_broken_stderr_end "stop with a broken stderr" stop 0 1 "1 stopped"
+
+# --- 7. queue の書き込みに失敗したら非 0 を返し、元の queue を残す ---
+# ulimit -f 0 で、ディスク満杯と同じく書き込みを失敗させる。on_exit と同じ set +e で呼ぶ。
+queue7="$tmpd/queue7"
+printf 'version=1\npending\t0\ts\tt\n' >"$queue7"
+cp "$queue7" "$queue7.orig"
+if ICHY_DURABLE_SOURCE_ONLY=1 bash -c '
+  source "$1"
+  set +e
+  QUEUE_STATUSES=(running) QUEUE_RESUMES=(0) QUEUE_SLUGS=(s) QUEUE_TITLES=(t)
+  trap "" XFSZ
+  ulimit -f 0
+  write_queue_atomic "$2" || exit 1
+' _ "$DURABLE" "$queue7" 2>&1 | cat >"$tmpd/r7.err"; then
+  fail "a failed queue write returned 0"
+fi
+cmp -s "$queue7" "$queue7.orig" || fail "a failed queue write changed the queue: $(cat "$queue7")"
+[[ -z "$(find "$tmpd" -maxdepth 1 -name '.queue.tmp.*')" ]] || fail "a failed queue write left its temp file"
 
 echo "test-durable-signal: OK"

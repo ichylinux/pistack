@@ -184,7 +184,7 @@ progress_write() { # <text>
   if (( RUNNER_ENDING == 1 )); then
     trap '' PIPE
   else
-    trap - PIPE
+    trap 'exit 141' PIPE
   fi
   return 0
 }
@@ -2006,6 +2006,7 @@ main() {
   trap 'on_signal 143' TERM
   # Without this trap bash runs the EXIT trap on SIGHUP with $? of the last command, not 129.
   trap 'exit 129' HUP
+  trap 'exit 141' PIPE
 
   claim_ensure_dir "$ACTIVE_RUN_DIR/logs" "ichy-durable" || finish_with_code 2
   require_plain_file "$RUNNER_LOG" || finish_with_code 2
