@@ -328,6 +328,27 @@ case_github_actions_node24_actions() {
     fail "setup-node must keep node-version: 22"
 }
 
+# GitHub Actions は main への push と既存の週次 schedule だけ
+case_github_actions_main_only_triggers() {
+  local wf="$ROOT/.github/workflows/verify.yml"
+  grep -qE '^  pull_request:' "$wf" &&
+    fail "workflow must not trigger on pull_request"
+  grep -qE '^  push:$' "$wf" ||
+    fail "workflow must trigger on push"
+  awk '
+    $0 == "  push:" { in_push=1; next }
+    in_push && /^  [A-Za-z0-9_]+:/ { exit }
+    in_push && $0 == "    branches:" { branches=1 }
+    in_push && $0 == "      - main" { main=1 }
+    in_push && /^      - / && $0 != "      - main" { extra=1 }
+    END { exit (branches && main && !extra) ? 0 : 1 }
+  ' "$wf" || fail "push must be limited to main"
+  grep -qE '^  schedule:$' "$wf" ||
+    fail "schedule must remain"
+  grep -qF 'cron: "0 3 * * 1"' "$wf" ||
+    fail "existing weekly cron must remain"
+}
+
 # 予約名 test/tooling/ は skills/tooling なしで許可される
 case_tooling_reserved() {
   local d="$tmpd/case-tooling"
@@ -1253,5 +1274,6 @@ case_test_timeout_invalid
 case_test_timeout_within_limit
 case_test_timeout_help
 case_timeout_minutes_jobs
+case_github_actions_main_only_triggers
 
 echo "test-verify: all passed"
