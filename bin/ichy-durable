@@ -303,38 +303,41 @@ stage_sanitize() { # <text> ; sets REPLY without control characters
   REPLY="$s"
 }
 
-stage_from_skill() { # <skill name from the title state>
+stage_from_skill() { # <skill name from the title state> ; sets REPLY
   case "$1" in
-    ichy-execute) printf 'execute' ;;
-    ichy-review) printf 'review' ;;
-    ichy-fix) printf 'fix' ;;
-    ichy-retrospective) printf 'retro' ;;
-    ichy-cleanup) printf 'cleanup' ;;
-    spec | execute | review | fix | retro | cleanup | PdM) printf '%s' "$1" ;;
-    *) printf '%s' "$1" ;;
+    ichy-execute) REPLY="execute" ;;
+    ichy-review) REPLY="review" ;;
+    ichy-fix) REPLY="fix" ;;
+    ichy-retrospective) REPLY="retro" ;;
+    ichy-cleanup) REPLY="cleanup" ;;
+    *) REPLY="$1" ;;
   esac
 }
 
 # Newest live title state under the attempt's base path (title or title-<run id>), in REPLY.
-# A file past its third line (expiry epoch) is ignored. No external command, except date on a bash
-# older than 4.2, where printf has no %(fmt)T.
+# A file past its third line (expiry epoch) is ignored. A bash older than 4.2 has no %(fmt)T in printf;
+# the time then comes from SECONDS.
+# Everything that runs at every poll of wait_current_pi must avoid two things that make bash 3.2 lose a
+# signal, so that the runner goes on: continue and break (a trap that becomes due during them runs
+# without executing its commands), and a foreground command or command substitution (an INT that
+# arrives while the shell reaps it can be dropped).
 stage_find_title_file() {
-  local base="$ATTEMPT_TITLE_BASE" f best="" now skill label expires
+  local base="$ATTEMPT_TITLE_BASE" f best="" now="" skill label expires
   REPLY=""
   [[ -n "$base" ]] || return 0
-  printf -v now '%(%s)T' -1 2>/dev/null || now="$(trap '' INT; date +%s)"
   for f in "$base" "$base"-*; do
-    [[ -L "$f" || ! -f "$f" ]] && continue
-    skill=""
-    label=""
-    expires=""
-    { IFS= read -r skill || true; IFS= read -r label || true; IFS= read -r expires || true; } <"$f" 2>/dev/null || continue
-    [[ -n "$skill" ]] || continue
-    if [[ "$expires" =~ ^[0-9]+$ ]] && (( expires <= now )); then
-      continue
-    fi
-    if [[ -z "$best" || "$f" -nt "$best" ]]; then
-      best="$f"
+    if [[ -f "$f" && ! -L "$f" ]]; then
+      skill=""
+      label=""
+      expires=""
+      { IFS= read -r skill || true; IFS= read -r label || true; IFS= read -r expires || true; } <"$f" 2>/dev/null || skill=""
+      if [[ -n "$skill" && "$expires" =~ ^[0-9]+$ ]]; then
+        [[ -n "$now" ]] || printf -v now '%(%s)T' -1 2>/dev/null || now=$((CLOCK_BASE + SECONDS))
+        (( expires > now )) || skill=""
+      fi
+      if [[ -n "$skill" ]] && [[ -z "$best" || "$f" -nt "$best" ]]; then
+        best="$f"
+      fi
     fi
   done
   REPLY="$best"
@@ -428,7 +431,8 @@ stage_poll() {
       if [[ "$role" == "spec" ]]; then
         stage="spec"
       else
-        stage="$(stage_from_skill "$skill")"
+        stage_from_skill "$skill"
+        stage="$REPLY"
       fi
       stage_apply "$stage" "$label"
       return 0
@@ -800,9 +804,10 @@ wait_pi_exit() { # <seconds> ; 0: the current pi exited / 1: still running
 }
 
 # Wait for the current pi and set pi_ec (a variable of main). While it runs, read the stage/model
-# state and, on a terminal, redraw the status line. The wait between polls ignores INT, so that the
-# trap handles it, as in wait_pi_exit. It never starts a sleep command, so a test's sleep stub only
-# sees the real waits of the runner.
+# state and, on a terminal, redraw the status line. The wait between polls is a background job (which
+# ignores INT) and the wait builtin. With a foreground command, bash 3.2 loses an INT that arrives just
+# after the command was reaped. It never starts a sleep command, so a test's sleep stub only sees the
+# real waits of the runner.
 wait_current_pi() {
   local interval=0.1
   if (( PROGRESS_TTY == 1 )); then
@@ -816,7 +821,10 @@ wait_current_pi() {
     resume_stop
     stage_poll || true
     progress_tick
-    (trap '' INT; exec python3 -c 'import sys, time; time.sleep(float(sys.argv[1]))' "$interval") || true
+    python3 -c 'import sys, time; time.sleep(float(sys.argv[1]))' "$interval" &
+    WAIT_SLEEP_PID=$!
+    wait "$WAIT_SLEEP_PID" 2>/dev/null || true
+    WAIT_SLEEP_PID=""
   done
   resume_stop
   stage_poll || true
@@ -1603,6 +1611,7 @@ main() {
   SUMMARY_READY=0
   SUMMARY_WARNED=0
   RUN_STARTED="$(date +%s)"
+  CLOCK_BASE=$((RUN_STARTED - SECONDS)) # epoch seconds at SECONDS=0
   PROGRESS_ON="$progress_on"
   PROGRESS_TTY=0
   if (( PROGRESS_ON == 1 )) && [[ -t 1 ]]; then

@@ -718,6 +718,27 @@ for sig in TERM INT; do
   done
 done
 
+# --- pi を待つ間に毎回通る関数は、bash 3.2 がシグナルを失う書き方をしない ---
+# 失う時刻の幅が狭く、上のように送っても滅多に当たらないので、書き方で確かめる。
+# continue / break の処理中に届いたシグナルは、trap の中身が実行されずに消える
+label="constructs that lose a signal on bash 3.2"
+polled="wait_current_pi resume_stop stage_poll stage_find_title_file stage_read_baseline
+  stage_sanitize stage_apply progress_tick fmt_duration progress_write"
+for fn in $polled; do
+  body="$(ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; declare -f "$2"' _ "$DURABLE" "$fn")" || fail "no function $fn"
+  if grep -E '(^|[^[:alnum:]_])(continue|break)([^[:alnum:]_]|$)' <<<"$body" >/dev/null; then
+    fail "$fn uses continue or break: $body"
+  fi
+  # コマンド置換の子を回収する間の INT も消える。stage_apply の置換は、工程が変わったときだけ通る
+  if [[ "$fn" != stage_apply ]] && grep -E '\$\(([^(]|$)|`' <<<"$body" >/dev/null; then
+    fail "$fn uses a command substitution: $body"
+  fi
+done
+# 前景のコマンドも同じなので、次に見るまでの間は wait で待つ
+body="$(ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; declare -f wait_current_pi' _ "$DURABLE")"
+grep -E 'python3 .* &( |$)' <<<"$body" >/dev/null || fail "wait_current_pi waits for a foreground command: $body"
+grep -F 'wait "$WAIT_SLEEP_PID"' <<<"$body" >/dev/null || fail "wait_current_pi does not use wait: $body"
+
 # --- 終了処理が途中で捨てられても、やり直して終わる ---
 drop="$tmpd/drop-stop.sh"
 cat >"$drop" <<'EOF'
