@@ -337,33 +337,40 @@ assert_claim_content "$WORK" a.claim "LOCAL" "untracked-in-index"
 kept_count="$(grep -cF 'fetch-origin: kept local .pistack/claims/a.claim (origin changed it)' "$tmpd/err" || true)"
 assert_eq "$kept_count" "1" "untracked-in-index: kept local lines"
 
-# --- 退避の mv の間に TERM を受けても手元の claim が残る ---------------------
+# --- 退避の mv の間に TERM / INT を受けても手元の claim が残る ---------------
 
-new_pair term-during-backup
-printf 'a-origin\n' >"$ORIGIN/.pistack/claims/a.claim"
-git -C "$ORIGIN" commit -qam origin-a
-printf 'a-local\n' >"$WORK/.pistack/claims/a.claim"
-wrap="$tmpd/mv-wrap-term"
-mkdir -p "$wrap"
-real_mv="$(command -v mv)"
-cat >"$wrap/mv" <<'WRAP'
+for case_sig in TERM:143 INT:130; do
+  sig="${case_sig%:*}"
+  want="${case_sig#*:}"
+  lower="term"
+  [[ "$sig" != "INT" ]] || lower="int"
+  label="$lower-during-backup"
+  new_pair "$label"
+  printf 'a-origin\n' >"$ORIGIN/.pistack/claims/a.claim"
+  git -C "$ORIGIN" commit -qam origin-a
+  printf 'a-local\n' >"$WORK/.pistack/claims/a.claim"
+  wrap="$tmpd/mv-wrap-$lower"
+  mkdir -p "$wrap"
+  real_mv="$(command -v mv)"
+  cat >"$wrap/mv" <<'WRAP'
 #!/usr/bin/env bash
-if [[ "${FAKE_MV_KILL:-0}" == "1" && "$*" == *pistack-claims* && "$*" == *a.claim* && ! -e "$FAKE_MV_MARKER" ]]; then
+if [[ -n "${FAKE_MV_SIGNAL:-}" && "$*" == *pistack-claims* && "$*" == *a.claim* && ! -e "$FAKE_MV_MARKER" ]]; then
   : >"$FAKE_MV_MARKER"
   "$REAL_MV" "$@"
   rc=$?
-  kill -TERM "$PPID"
+  kill -"$FAKE_MV_SIGNAL" "$PPID"
   sleep 0.2
   exit "$rc"
 fi
 exec "$REAL_MV" "$@"
 WRAP
-chmod +x "$wrap/mv"
-marker="$tmpd/mv-term-marker"
-run_fetch "$WORK" pr PATH="$wrap:$PATH" REAL_MV="$real_mv" FAKE_MV_KILL=1 FAKE_MV_MARKER="$marker"
-[[ -f "$marker" ]] || fail "term-during-backup: fake mv did not intercept claim backup"
-[[ "$run_status" -eq 143 ]] || fail "term-during-backup: expected exit 143, got $run_status (stderr: $(cat "$tmpd/err"))"
-assert_claim_content "$WORK" a.claim "a-local" "term-during-backup"
+  chmod +x "$wrap/mv"
+  marker="$tmpd/mv-$lower-marker"
+  run_fetch "$WORK" pr PATH="$wrap:$PATH" REAL_MV="$real_mv" FAKE_MV_SIGNAL="$sig" FAKE_MV_MARKER="$marker"
+  [[ -f "$marker" ]] || fail "$label: fake mv did not intercept claim backup"
+  [[ "$run_status" -eq "$want" ]] || fail "$label: expected exit $want, got $run_status (stderr: $(cat "$tmpd/err"))"
+  assert_claim_content "$WORK" a.claim "a-local" "$label"
+done
 
 # --- 競合するマージの間の TERM で MERGE_HEAD と競合を残さない ------------
 
