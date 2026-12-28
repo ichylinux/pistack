@@ -58,6 +58,10 @@
 | 夜間の無人実行（ichy-durable） | [ADR-015](autonomous.md#adr-015-ichy-autonomous-で選び直したときは、そのタスクだけを対象から外す) | ichy-autonomous で選び直したときは、そのタスクだけを対象から外す | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-016](autonomous.md#adr-016-子の工程とモデルは、試行ごとのタイトル状態ファイルと-pdm-のスナップショットから読む) | 子の工程とモデルは、試行ごとのタイトル状態ファイルと PdM のスナップショットから読む | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-017](autonomous.md#adr-017-spec-工程は、dispatchsh-がタイトル状態ファイルの4行目に書く-role-で区別する) | `spec` 工程は、`dispatch.sh` がタイトル状態ファイルの4行目に書く role で区別する | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-018](autonomous.md#adr-018-待ちの方法を-bash-の版で分け、bash-4-以降は固定-fd-の-read--t、bash-32-は-python3-で待つ) | 待ちの方法を bash の版で分け、bash 4 以降は固定 fd の read -t、bash 3.2 は python3 で待つ | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-019](autonomous.md#adr-019-read--t-の間は信号を記録だけにし、read-を抜けてから処理する) | read -t の間は信号を記録だけにし、read を抜けてから処理する | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-020](autonomous.md#adr-020-pi-を待つ間に毎回通る処理では、bash-32-がシグナルを失う書き方を使わない) | pi を待つ間に毎回通る処理では、bash 3.2 がシグナルを失う書き方を使わない | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-021](autonomous.md#adr-021-途中で捨てられた終了処理は、待ちのループでやり直す) | 途中で捨てられた終了処理は、待ちのループでやり直す | accepted | autonomous.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
@@ -104,6 +108,8 @@
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-017](dispatch.md#adr-017-途中の変更は取り消さず、次のサブエージェントが続きから進める) | 途中の変更は取り消さず、次のサブエージェントが続きから進める | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-018](dispatch.md#adr-018-サブエージェント定義は配布せず、組み込みの汎用の種別に-skillmd-の絶対パスを読ませて起動する) | サブエージェント定義は配布せず、組み込みの汎用の種別に SKILL.md の絶対パスを読ませて起動する | accepted | dispatch.md |
 | サブエージェントの起動と利用上限時の代替モデル | [ADR-019](dispatch.md#adr-019-claude-code-のネスト禁止は、タスク文の指示だけで担保する) | Claude Code のネスト禁止は、タスク文の指示だけで担保する | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-020](dispatch.md#adr-020-タイトル状態ファイルの書き込み中の-intterm-は記録だけにし、登録後に後始末して-143-で終わる) | タイトル状態ファイルの書き込み中の INT/TERM は記録だけにし、登録後に後始末して 143 で終わる | accepted | dispatch.md |
+| サブエージェントの起動と利用上限時の代替モデル | [ADR-021](dispatch.md#adr-021-タイトル状態の一時パスに何かあれば開かず、警告して続ける) | タイトル状態の一時パスに何かあれば開かず、警告して続ける | accepted | dispatch.md |
 | サブエージェント起動時のエフォート | [ADR-001](effort.md#adr-001-保存されたエフォートはサブエージェント起動の既定であり、固定ではない) | 保存されたエフォートはサブエージェント起動の既定であり、固定ではない | superseded | effort.md |
 | サブエージェント起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
@@ -198,6 +204,11 @@
 | セッション進行と retro / cleanup | [ADR-070](ichy-mode.md#adr-070-残った-ready-の-spec-には、題名を指定した-実装して-から戻る) | 残った `ready` の SPEC には、題名を指定した `実装して` から戻る | superseded | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-071](ichy-mode.md#adr-071-fix-由来の回帰の再-fix-は強いモデルを必須にせず、直せる見込みがあれば1回試す) | fix 由来の回帰の再 fix は強いモデルを必須にせず、直せる見込みがあれば1回試す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-072](ichy-mode.md#adr-072-解決済みの-implementing-の-spec-は、題名指定の実装してから実装のみで続け、蒸留と掃除に進まない) | 解決済みの `implementing` の SPEC は、題名指定の実装してから実装のみで続け、蒸留と掃除に進まない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-073](ichy-mode.md#adr-073-作業の要約を添える規則の正本は-ichy-mode-のセッショントーク手順5に置く) | 作業の要約を添える規則の正本は ichy-mode のセッショントーク手順5に置く | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-074](ichy-mode.md#adr-074-要約は質問文を生成するスクリプトではなく、質問を出すときに-pdm-が作る) | 要約は質問文を生成するスクリプトではなく、質問を出すときに PdM が作る | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-075](ichy-mode.md#adr-075-要約を添える条件は-ask-の---作業-の行の有無だけにする) | 要約を添える条件は ASK の - 作業: の行の有無だけにする | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-076](ichy-mode.md#adr-076-依頼が無いときの一覧で複数を選んだ答えは指示エラーにし、ichy-durable-を案内する) | 依頼が無いときの一覧で複数を選んだ答えは指示エラーにし、ichy-durable を案内する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-077](ichy-mode.md#adr-077-複数番号の判定は-request-menush-resolve-が行い、専用の結果-multiple-を返す) | 複数番号の判定は request-menu.sh resolve が行い、専用の結果 multiple を返す | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -374,3 +385,8 @@
 | 検証と文書契約 | [ADR-033](verify.md#adr-033-改称するのは当該の段を指す表示だけにする) | 改称するのは当該の段を指す表示だけにする | accepted | verify.md |
 | 検証と文書契約 | [ADR-034](verify.md#adr-034-サブエージェントの呼び方は「サブエージェント」に統一し、規則を-ichy-mode-に置いてテストで検査する) | サブエージェントの呼び方は「サブエージェント」に統一し、規則を ichy-mode に置いてテストで検査する | accepted | verify.md |
 | 検証と文書契約 | [ADR-035](verify.md#adr-035-タイトル-hook-の実物を起動するテストは-pistack_title_tty-で書き込み先を渡し、hook-の側では打ち消さない) | タイトル hook の実物を起動するテストは `PISTACK_TITLE_TTY` で書き込み先を渡し、hook の側では打ち消さない | accepted | verify.md |
+| 検証と文書契約 | [ADR-036](verify.md#adr-036-検証コンテナに-procps-版の-ps-を入れ、busybox-の-ps-には対応しない) | 検証コンテナに procps 版の ps を入れ、BusyBox の ps には対応しない | accepted | verify.md |
+| 検証と文書契約 | [ADR-037](verify.md#adr-037-github-actions-の-action-参照はメジャータグ-v7-にし、node-version-22-は維持する) | GitHub Actions の action 参照はメジャータグ @v7 にし、node-version: 22 は維持する | accepted | verify.md |
+| 検証と文書契約 | [ADR-038](verify.md#adr-038-verify-のテスト1本ごとに時間の上限を入れる) | verify のテスト1本ごとに時間の上限を入れる | accepted | verify.md |
+| 検証と文書契約 | [ADR-039](verify.md#adr-039-上限の監視は-verifysh-内の-python3-スクリプトで行う) | 上限の監視は verify.sh 内の python3 スクリプトで行う | accepted | verify.md |
+| 検証と文書契約 | [ADR-040](verify.md#adr-040-まれなシグナル取りこぼしの回帰は、動作ではなく書き方の検査で防ぐ) | まれなシグナル取りこぼしの回帰は、動作ではなく書き方の検査で防ぐ | accepted | verify.md |

@@ -175,3 +175,43 @@ slug: "autonomous"
 - 理由: 残課題として記録するだけでは確定した回答と食い違い、ユーザの合意も無い。既存の読み手は1〜3行目だけを読むので、4行目の追加は壊さない。
 - 影響: 状態ファイルは4行になった。
 
+## ADR-018 待ちの方法を bash の版で分け、bash 4 以降は固定 fd の read -t、bash 3.2 は python3 で待つ
+
+- id: ADR-018
+- status: accepted
+- source: ichy-durable-の-exec-{fd}-を-bash-3.2-で動く書 D-001
+- 背景: bin/ichy-durable の wait_current_pi は exec {wait_fd}<> <(...) と小数の read -t を使っていた。bash 3.2（macOS 既定）はどちらも受け付けず、pi の起動直後に止まっていた。CI の verify-bash32 も test-durable-park.sh と test-durable-progress.sh で失敗していた。
+- 決定: bash 4 以降は fd 8 を固定で開き、read -r -t <小数> -u 8 で待つ。bash 3.2 では、INT を無視したサブシェルの中の python3 で同じ間隔だけ待つ。
+- 理由: bash 3.2 で read -t 1 を使うと、待ちが最長1秒になり、工程の変化を取りこぼす。すべての bash で python3 を使うと、新しい bash でも 0.1 秒ごとにプロセスが増える。python3 での待ちは wait_pi_exit に前例がある。
+- 影響: 待ちの間隔（0.1 秒、端末では 0.5 秒）、sleep コマンドを使わないこと、待ちの子が INT を受けないことは変わらない。fd 8 はこの待ちが使う（fd 9 は端末用）。bash 3.2 では待つたびにプロセスが1つ増える。test-durable-signal.sh の 1a が、pi の実行中の INT を検査する。
+
+## ADR-019 read -t の間は信号を記録だけにし、read を抜けてから処理する
+
+- id: ADR-019
+- status: accepted
+- source: ichy-durable-の-exec-{fd}-を-bash-3.2-で動く書 D-002
+- 背景: bash 5.2 と 5.3 では、read -t の実行中に trap が動くと、read の期限切れが trap の残りを捨てて次の行へ戻る。そのため、pi の実行中の Ctrl-C や TERM で ichy-durable が終了せず、2回目の試行を始めていた。INT と TERM は無視に変わったままなので、もう一度送っても止まらなかった。bash 3.2 への対応より前からある不具合である。
+- 決定: read の直前に HOLD_SIGNALS=1 を置き、直後の release_signals で記録した信号を処理する。
+- 理由: 既にある保留の仕組みで済み、プロセスも待ちの間隔も増えない。read の外で処理すれば、期限切れに打ち切られない。
+- 影響: 信号の処理は、read を抜けるまで最長で待ちの間隔だけ遅れる。wait_current_pi の呼び出しは、保留を解いた状態で行う必要がある（入れ子にしない）。bash 3.2 の経路は変わらない。
+
+## ADR-020 pi を待つ間に毎回通る処理では、bash 3.2 がシグナルを失う書き方を使わない
+
+- id: ADR-020
+- status: accepted
+- source: ichy-durable-の停止シグナルの取りこぼしを直す D-001
+- 背景: bash 3.2 で動く ichy-durable は、pi の実行中に届いた INT / TERM をまれに失い、止まらずに続けた。CI の verify-bash32 では test-durable-park.sh が exit 8, expected 130（または 143）で失敗した。原因は2つある。(1) continue / break の処理中に trap が実行されると、中のコマンドがすべて飛ばされ、シグナルは処理済みになる（INT と TERM）。(2) 前景のコマンドやコマンド置換の子を回収する間に届いた INT は、記録だけされて trap が動かない（INT だけ）。待ちのループは 0.1 秒ごとに両方を通っていた。
+- 決定: wait_current_pi が毎回通る処理から continue / break、前景のコマンド、コマンド置換を除く。間隔はバックグラウンドの python3 と wait で待ち、その pid を WAIT_SLEEP_PID に入れる。関数の結果は REPLY で返し、bash 4.2 より古いときの現在時刻は CLOCK_BASE + SECONDS で求める。例外は stage_apply のコマンド置換で、工程が変わったときだけ通るので残す。
+- 理由: trap の中のコマンドが1つも実行されないので、on_signal の中を直しても効かない。前景の待ちを wait にするだけ、continue を除くだけの版は、計測でどちらもシグナルを失った。テストの再試行や期待値の緩和は、利用者の環境でも起きる不具合を隠す。
+- 影響: bin/ichy-durable の stage_find_title_file、stage_from_skill、stage_poll、wait_current_pi が変わった。待ちのジョブは、既存の stop_for_signal が WAIT_SLEEP_PID で片付ける。タイトル状態ファイルの選び方、終了コード、進捗の表示は変えない。待つ間に毎回は通らない continue / break は対象外で、そこでは今も失われうる。
+
+## ADR-021 途中で捨てられた終了処理は、待ちのループでやり直す
+
+- id: ADR-021
+- status: accepted
+- source: test-durable-park.sh-がまれに終わらない原因を直す D-001
+- 背景: ichy-durable は INT / TERM を届いていても止まらないことがあった。read -t の間に trap が動き、その途中で期限が切れると、bash は trap の残りを捨てる。先頭で INT / TERM を無視にしているため、以後は KILL が要る。直接の原因の read -t は先に消えていたが、捨てられた場合に止まらない分岐は残っていた。
+- 決定: 終了処理の開始を STOPPING_SIGNAL に記録し、resume_stop を待ちのループ（pi の実行中と再開待ち）で呼んで続きをやり直す。新しい試行も wait の記録もせず、行は pending に戻し、INT は 130、TERM は 143 で終わる。
+- 理由: テストの時間上限だけではランナーの弱点が残る。on_signal を記録だけにして処理をすべてループへ移すと、待ち以外で受けた停止が遅れ、変更が大きい。先の待ち方の修正に頼るだけでは、捨てられたときに止まらない。
+- 影響: bin/ichy-durable の on_signal が stop_for_signal と分かれた。やり直しに備え、queue の行は running だけでなく pending でも書き直す。待ち以外の場所（残プロセスの掃除など）で捨てられた場合は、次の待ちに入るまで止まらない（そこで捨てられる例は未確認）。終了コードと行の状態の仕様は変えない。
+
