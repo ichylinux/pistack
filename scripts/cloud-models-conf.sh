@@ -56,7 +56,7 @@ cmd_pull() {
   rdir="$(dirname "$RUNTIME")"
   mkdir -p -- "$rdir"
   cp -- "$STORE" "$RUNTIME"
-  printf 'cloud-models-conf: pull %s -> %s\n' "$STORE" "$RUNTIME"
+  printf 'cloud-models-conf: pull %s -> %s\n' "$STORE" "$RUNTIME" >&2
 }
 
 cmd_push() {

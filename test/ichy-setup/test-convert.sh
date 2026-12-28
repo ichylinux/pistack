@@ -335,9 +335,10 @@ cloud convert >"$tmpd/out" 2>"$tmpd/err" || fail "convert with a store: $(cat "$
 assert_contains "$(cat "$tmpd/out")" "models: pool=2 cursor_pool=0 claude_pool=0" "convert reads the store first"
 assert_eq "a/b,c/d" "$(git config -f "$store" --get-all pi.model | paste -sd, -)" "the store holds v2"
 cloud get pool >"$tmpd/out" 2>"$tmpd/err"
-# pull prints one line of its own on stdout, so look at the last line
-assert_eq "a/b,c/d" "$(tail -n 1 "$tmpd/out")" "get after convert reads v2 from the store"
-assert_eq "" "$(cat "$tmpd/err")" "get after convert prints no notice"
+assert_eq "a/b,c/d" "$(cat "$tmpd/out")" "get after convert reads v2 from the store"
+assert_eq 1 "$(wc -l <"$tmpd/out" | tr -d ' ')" "get after convert prints the list only"
+[[ "$(cat "$tmpd/out")" != *cloud-models-conf:* ]] || fail "get after convert stdout has no pull notice"
+assert_contains "$(cat "$tmpd/err")" "cloud-models-conf: pull " "get after convert notices pull on stderr"
 sum="$(cksum <"$store")"
 cloud convert >"$tmpd/out" 2>/dev/null
 assert_contains "$(cat "$tmpd/out")" "already v2:" "a second convert finds v2"
