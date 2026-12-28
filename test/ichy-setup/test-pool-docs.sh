@@ -117,6 +117,8 @@ has "$SETUP" '`set` に進む前に、次のどちらで直すかをユーザに
 has "$SETUP" '`[pistack]` の `version = 2` を直す' "ichy-setup offers to fix the version line"
 has "$SETUP" 'ファイルを別の名前に退避してから、手順3で一覧を作り直す' "ichy-setup offers to move the file aside"
 has "$SETUP" '承諾なしにファイルを書き換えない、退避しない、消さない' "ichy-setup keeps the file without consent"
+has "$SETUP" '版の行を直すときは、ストアの側のファイルを直す' "ichy-setup fixes the version line in the store"
+has "$SETUP" '退避するときは、ストアの側と手元の両方のファイルを退避する' "ichy-setup moves both files aside with a store"
 lacks "$SETUP" '旧い行を残したまま' "ichy-setup no longer keeps old lines"
 lacks "$SETUP" '旧設定行を保持' "ichy-setup does not promise to preserve old lines"
 lacks "$SETUP" '| `migrate` |' "ichy-setup's script table has no migrate"
