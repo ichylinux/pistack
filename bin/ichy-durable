@@ -876,9 +876,10 @@ resume_stop() {
 stop_for_signal() { # <130|143>
   local code="$1"
   progress_clear_status
+  # Do not wait for this job. When the signal arrives just as the job ends, inside the wait of a wait
+  # loop, bash 5.3 has already reaped it, and a second wait blocks until another child (pi) exits.
   if [[ -n "$WAIT_SLEEP_PID" ]]; then
     kill -TERM "$WAIT_SLEEP_PID" 2>/dev/null || true
-    wait "$WAIT_SLEEP_PID" 2>/dev/null || true
     WAIT_SLEEP_PID=""
   fi
   record_wait_end

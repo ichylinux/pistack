@@ -739,6 +739,14 @@ body="$(ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; declare -f wait_current
 grep -E 'python3 .* &( |$)' <<<"$body" >/dev/null || fail "wait_current_pi waits for a foreground command: $body"
 grep -F 'wait "$WAIT_SLEEP_PID"' <<<"$body" >/dev/null || fail "wait_current_pi does not use wait: $body"
 
+# --- 終了処理は、待ちのジョブを wait しない ---
+# ジョブが終わる瞬間にシグナルが届くと、bash 5.3 は回収済みのジョブの wait から戻らず、pi も止まらない。
+# これも滅多に当たらないので、書き方で確かめる
+label="stop does not wait for the poll job"
+body="$(ICHY_DURABLE_SOURCE_ONLY=1 bash -c 'source "$1"; declare -f stop_for_signal' _ "$DURABLE")"
+grep -F 'kill -TERM "$WAIT_SLEEP_PID"' <<<"$body" >/dev/null || fail "stop_for_signal does not stop the poll job: $body"
+! grep -E '(^|[^[:alnum:]_])wait .*WAIT_SLEEP_PID' <<<"$body" >/dev/null || fail "stop_for_signal waits for the poll job: $body"
+
 # --- 終了処理が途中で捨てられても、やり直して終わる ---
 drop="$tmpd/drop-stop.sh"
 cat >"$drop" <<'EOF'
