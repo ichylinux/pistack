@@ -5,7 +5,8 @@
 ```
 pistack/
 ├── bin/
-│   └── ichy-durable            # 夜間実行のランナー（対話の queue 作成と pi の無人ループ）
+│   ├── ichy-durable            # 夜間実行のランナー（対話の queue 作成と pi の無人ループ）
+│   └── ichy-stats              # 実行実績の統計表を出すコマンド
 ├── docs/
 │   ├── durable.md              # 夜間実行（ichy-durable）の仕組み
 │   ├── durable.en.md           # 英語版

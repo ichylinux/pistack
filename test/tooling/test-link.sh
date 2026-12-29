@@ -31,6 +31,8 @@ ext_src="$ROOT/extensions/pistack-title.ts"
 ext_link="$PI_EXTENSIONS_DIR/pistack-title.ts"
 bin_src="$ROOT/bin/ichy-durable"
 bin_link="$PISTACK_BIN_DIR/ichy-durable"
+stats_src="$ROOT/bin/ichy-stats"
+stats_link="$PISTACK_BIN_DIR/ichy-stats"
 [[ -f "$ext_src" ]] || fail "missing $ext_src"
 [[ -f "$bin_src" ]] || fail "missing $bin_src"
 
@@ -54,6 +56,9 @@ bin_link="$PISTACK_BIN_DIR/ichy-durable"
 [[ -L "$bin_link" ]] || fail "$bin_link is not a symlink"
 [[ "$(readlink "$bin_link")" == "$bin_src" ]] || fail "unexpected bin target: $(readlink "$bin_link")"
 "$bin_link" --help >/dev/null || fail "linked ichy-durable --help failed"
+[[ -L "$stats_link" ]] || fail "$stats_link is not a symlink"
+[[ "$(readlink "$stats_link")" == "$stats_src" ]] || fail "unexpected stats bin target: $(readlink "$stats_link")"
+"$stats_link" --help >/dev/null || fail "linked ichy-stats --help failed"
 
 distributed_skills=(ichy-mode ichy-setup)
 internal_skills=(ichy-adr ichy-ask ichy-autonomous ichy-cleanup ichy-execute ichy-fix ichy-retrospective ichy-review)
@@ -189,6 +194,7 @@ grep -qF 'CLAUDE_CODE_DISABLE_TERMINAL_TITLE' "$CLAUDE_SETTINGS_FILE" && fail "u
 grep -qF './other.sh' "$CURSOR_HOOKS_FILE" || fail "unlink removed other cursor hook"
 [[ -e "$ext_link" || -L "$ext_link" ]] && fail "unlink left $ext_link"
 [[ -e "$bin_link" || -L "$bin_link" ]] && fail "unlink left $bin_link"
+[[ -e "$stats_link" || -L "$stats_link" ]] && fail "unlink left $stats_link"
 for skill in "${distributed_skills[@]}"; do
   [[ -e "$PI_SKILLS_DIR/$skill" || -L "$PI_SKILLS_DIR/$skill" ]] && fail "unlink left $PI_SKILLS_DIR/$skill"
   [[ -e "$CURSOR_SKILLS_DIR/$skill" || -L "$CURSOR_SKILLS_DIR/$skill" ]] && fail "unlink left $CURSOR_SKILLS_DIR/$skill"

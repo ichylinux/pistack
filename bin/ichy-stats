@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Show pistack run statistics for a project (direct command, not a skill).
+#
+# Usage:
+#   ichy-stats [--cwd <dir>]
+#   ichy-stats -h | --help
+#
+# Runs skills/ichy-mode/scripts/run-record.sh stats and prints its Markdown
+# tables as-is. No PdM, session talk, claim, or subagent is involved.
+#
+# Exit codes are those of run-record.sh stats:
+#   0  ok (including no records: prints "記録がありません")
+#   1  runtime error
+#   2  usage error
+#   3  sqlite3 missing or too old
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Usage:
+  ichy-stats [--cwd <dir>]
+  ichy-stats -h | --help
+
+Prints the run statistics tables for the project.
+  --cwd <dir>   Read the project in <dir> instead of the current directory
+  -h, --help    Show this help and exit 0
+EOF
+}
+
+resolve_script_path() {
+  local src="${BASH_SOURCE[0]}" dir target
+  while [[ -L "$src" ]]; do
+    dir="$(cd -P "$(dirname "$src")" && pwd -P)"
+    target="$(readlink "$src")"
+    case "$target" in
+      /*) src="$target" ;;
+      *) src="$dir/$target" ;;
+    esac
+  done
+  dir="$(cd -P "$(dirname "$src")" && pwd -P)"
+  printf '%s/%s\n' "$dir" "$(basename "$src")"
+}
+
+case "${1:-}" in
+  -h | --help)
+    usage
+    exit 0
+    ;;
+esac
+
+script_path="$(resolve_script_path)"
+repo_root="$(cd -P "$(dirname "$script_path")/.." && pwd -P)"
+exec bash "$repo_root/skills/ichy-mode/scripts/run-record.sh" stats "$@"

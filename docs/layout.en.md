@@ -5,7 +5,8 @@ Repository directory layout and the placement of `.pistack/`. This is internal d
 ```
 pistack/
 ├── bin/
-│   └── ichy-durable            # unattended runner (interactive queue intake + unattended Pi loop)
+│   ├── ichy-durable            # unattended runner (interactive queue intake + unattended Pi loop)
+│   └── ichy-stats              # prints the run statistics tables
 ├── docs/
 │   ├── durable.md              # how overnight runs (ichy-durable) work
 │   ├── durable.en.md           # English version
