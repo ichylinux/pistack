@@ -261,4 +261,19 @@ lacks_text "$patterns" 'list-findings.sh --must-fix' '標準パターン'
 has_text "$resume" '手順の5に従う' '未完了セッション'
 lacks_text "$resume" 'ループ出口の `retro` を1回だけにし' '未完了セッション'
 
+# R-001 / R-002: ASK と振り返り cleanup の絶対パス
+gate="$(section "$skill" '## セッショントーク')"
+task="$(section "$skill" '## サブエージェントへのタスク文（テンプレート）')"
+[[ -n "$gate" ]] || fail "missing ## セッショントーク"
+[[ -n "$task" ]] || fail "missing ## サブエージェントへのタスク文（テンプレート）"
+has_text "$gate" '`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パス' 'セッショントーク'
+has_text "$gate" 'プロジェクトルートで実行する。`ichy-ask` のディレクトリへ移動しない。' 'セッショントーク'
+has_text "$gate" 'bash <ichy-ask-dir>/scripts/new-ask-file.sh' 'セッショントーク'
+has_text "$gate" 'bash <ichy-ask-dir>/scripts/find-ask.sh' 'セッショントーク'
+has_text "$gate" 'bash <ichy-ask-dir>/scripts/append-ask-answer.sh' 'セッショントーク'
+has_text "$gate" 'bash <ichy-ask-dir>/scripts/finalize-ask.sh' 'セッショントーク'
+has_text "$task" '`<ichy-retrospective-dir>` は `skills/ichy-retrospective` の絶対パス' 'タスク文'
+has_text "$task" 'bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended' 'タスク文'
+has_text "$steps" 'skills/ichy-fix/scripts/list-findings.sh <report> --open' '手順'
+
 echo "test-skill-shape: OK"

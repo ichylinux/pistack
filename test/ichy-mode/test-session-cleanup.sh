@@ -247,6 +247,8 @@ has_text "$avoid" '確認なしの `cleanup --apply` を、手順の5と `振り
 lacks_text "$avoid" '同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言い' 'やらないこと'
 has_text "$avoid" '`振り返り` の `cleanup --apply` を引数なしで実行させること。' 'やらないこと'
 has_text "$steps" '`振り返り` では、skipped のタイトル（既存 RETRO が記録済みのため今回は cleanup しない）と、`ASK not done` で残したタイトルを残タスクに挙げる。' '手順'
+has_text "$steps" 'cleanup のサブエージェントに `cleanup-reviews.sh --porcelain` の `KEEP` 行' '手順'
+has_text "$steps" '理由が `ASK not done` の行の slug 列から取る' '手順'
 has_text "$steps" 'skipped は選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。' '手順'
 has_text "$steps" '`振り返り` もループを持たない。名指しなしの `retro` が返した RETRO の保存を確認したら、確認せず、今回 RETRO を作成または追記したタイトルだけ `cleanup --apply` する。' '手順'
 has_text "$avoid" '直接削除すること' 'やらないこと'
