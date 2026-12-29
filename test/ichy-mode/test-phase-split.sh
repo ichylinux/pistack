@@ -36,50 +36,50 @@ has_text "$rule" '- 大きい例: ' 'フェーズへの分割'
 has_text "$rule" '- 大きくない例: ' 'フェーズへの分割'
 has_text "$rule" '仕様の委譲はフェーズの中であらためて判断する。' 'フェーズへの分割'
 # 確認は1回。ASK はそのあとに作る
-has_text "$rule" 'ASK を作る前に、案をチャットに1回だけ出す。' 'フェーズへの分割'
+has_text "$rule" 'ASK を作る前に、案を1回だけ出す。' 'フェーズへの分割'
 has_text "$rule" '自由記述は案への修正として受け、反映して進む。' 'フェーズへの分割'
-has_text "$rule" '全フェーズの ASK を質問より前に作る。レビュータイトルはフェーズ1の題名になる。' 'フェーズへの分割'
+has_text "$rule" '全フェーズの ASK を質問より前に作る。レビュータイトルはフェーズ1の題名。' 'フェーズへの分割'
 # 次のセッションが ASK だけで始められる
-has_text "$rule" '`- フェーズ: <n>/<総数>` の行、全フェーズの題名の一覧（実施順）、このフェーズの範囲、範囲外（どのフェーズで行うか）、前のフェーズへの依存' 'フェーズへの分割'
-has_text "$rule" '全体の回答は、受けたターンで全フェーズの ASK に `append-ask-answer.sh` で記録する。' 'フェーズへの分割'
+has_text "$rule" '`- フェーズ: <n>/<総数>`、全フェーズの題名（実施順）、このフェーズの範囲、範囲外（どのフェーズで行うか）、前のフェーズへの依存' 'フェーズへの分割'
+has_text "$rule" '全体の回答は、受けたターンで全フェーズの ASK に記録する。' 'フェーズへの分割'
 # 質問の時期と status
-has_text "$rule" '後のフェーズに固有の質問は、そのフェーズを始めるときに聞く。' 'フェーズへの分割'
-has_text "$rule" '固有の質問が残らない ASK は `finalize-ask.sh --status ready` にし、残る ASK は `in-progress` で残す。' 'フェーズへの分割'
+has_text "$rule" '後のフェーズ固有の質問は、そのフェーズを始めるときに聞く。' 'フェーズへの分割'
+has_text "$rule" '固有の質問が残らない ASK は `finalize-ask.sh --status ready`、残る ASK は `in-progress`。' 'フェーズへの分割'
 # 進める範囲、前のフェーズ、再分割
-has_text "$rule" 'フェーズ1だけを依頼の標準パターンの終わりまで進めて止まる。' 'フェーズへの分割'
+has_text "$rule" 'フェーズ1だけを標準パターンの終わりまで進めて止まる。' 'フェーズへの分割'
 has_text "$rule" '1. `前のフェーズ「<題名>」を先に進める` 2. `選んだフェーズを進める`' 'フェーズへの分割'
-has_text "$rule" '`## 前提` に `- フェーズ:` の行がある ASK を使うとき。' 'フェーズへの分割'
+has_text "$rule" '`- フェーズ:` がある ASK を使うとき。' 'フェーズへの分割'
 has_text "$rule" '分割し直さず、新しい ASK も作らない。' 'フェーズへの分割'
 # 前のフェーズを選び直したときの続き、飛ばしたときの全体の質問、題名での依頼
 has_text "$rule" '最新 REVIEW が解決済みでも、最新の SPEC を `spec-pending` の再開として扱う（`ready` か `implementing` なら `execute`（実装のみ）から、`implemented` なら `review` から始める）' 'フェーズへの分割'
 # 仕様のレビューの指摘が解決しても、implemented 以外なら蒸留と掃除に進まない。入り口は問わない
-has_text "$rule" '`next=retro` を返したら、依頼と再開の状態を問わず、`retro` の前に最新の SPEC' 'フェーズへの分割'
+has_text "$rule" '`next=retro` なら、依頼と再開の状態を問わず、`retro` の前に最新 SPEC' 'フェーズへの分割'
 has_text "$rule" '`implemented` でなければ（`superseded` でない SPEC が無いときも含む）、実装が終わっていないので、`retro` にも `cleanup` にも進まない。' 'フェーズへの分割'
-has_text "$rule" '`ready` なら `execute`（実装のみ）を起動し、ほかの `status` なら「未完了セッション」の `spec-pending` の規則で続け、SPEC が無ければその ASK の行を選んだときと同じに扱う。' 'フェーズへの分割'
-has_text "$rule" 'この依頼で既に `execute` を起動していたときも、起動し直さず、同じように止まる。' 'フェーズへの分割'
+has_text "$rule" '`ready` なら `execute`（実装のみ）を起動し、ほかの `status` なら「未完了セッション」の `spec-pending` で続け、SPEC が無ければその ASK の行を選んだときと同じ。' 'フェーズへの分割'
+has_text "$rule" '既に `execute` を起動していたときも、起動し直さず同じように止まる。' 'フェーズへの分割'
 has_text "$(section "$mode" '## 手順')" '（フェーズの ASK を持つセッションでは、先に「フェーズへの分割」' '手順'
 has_text "$(section "$mode" '## 未完了セッション')" '最新の SPEC が `implemented` でなければ、ループ出口に進まない' '未完了セッション'
 has_text "$(section "$mode" '## 未完了セッション')" '- `draft`、`implementing`、`blocked` は、その SPEC で `execute` を続ける。' '未完了セッション'
 has_text "$rule" '`--request implement` と、実装後の初回 `review` が作った REVIEW を `--start` として渡す' 'フェーズへの分割'
-has_text "$rule" 'フェーズの ASK が無いセッションでは、最新の SPEC が `ready` か `implementing` のときだけ、この規則を使う。ほかの `status` のとき、または SPEC が無いときは、通常のループ出口に進む。' 'フェーズへの分割'
+has_text "$rule" 'フェーズの ASK が無いセッションでは、最新 SPEC が `ready` か `implementing` のときだけこの規則を使う。ほかの `status`、または SPEC が無いときは、通常のループ出口に進む。' 'フェーズへの分割'
 ! grep -qF 'フェーズの ASK が無いセッションでは、この規則を使わない。' "$mode" || fail "the old phase-only rule must be gone"
 has_text "$(section "$mode" '## 手順')" '書きかけの REVIEW から再開したときと、最新の SPEC が `ready` か `implementing` のときも同じである）' '手順'
 has_text "$(section "$mode" '## 未完了セッション')" 'フェーズの ASK が無いセッションでも、最新の SPEC が `ready` か `implementing` なら進まない。' '未完了セッション'
 for s in '## 手順' '## 未完了セッション'; do
   has_text "$(section "$mode" "$s")" '「フェーズへの分割」の「仕様のレビューの続き」' "$s"
 done
-has_text "$rule" 'まだ回答の無い `（全体）` の質問があれば、選んだフェーズの質問より先に聞く。' 'フェーズへの分割'
-has_text "$rule" '回答は `in-progress` の全フェーズの ASK に記録し' 'フェーズへの分割'
-has_text "$rule" '一覧の行を選んだときも、題名で依頼されたときも行う' 'フェーズへの分割'
-has_text "$(section "$mode" '## セッショントーク')" 'claim の取得とサブエージェントの起動より先に、前のフェーズの確認をする（「フェーズへの分割」）' 'セッショントーク'
+has_text "$rule" '未回答の `（全体）` があれば、選んだフェーズの質問より先に聞く。' 'フェーズへの分割'
+has_text "$rule" '回答は `in-progress` の全フェーズに記録し' 'フェーズへの分割'
+has_text "$rule" '一覧の行でも題名でも行う' 'フェーズへの分割'
+has_text "$(section "$mode" '## セッショントーク')" 'claim の取得と起動より先に、前のフェーズの確認をする（「フェーズへの分割」）' 'セッショントーク'
 # 順序の変更と取りやめ
-has_text "$rule" '回答が範囲だけを変えるときは、全フェーズの ASK の記述をその回答に合わせて直す。' 'フェーズへの分割'
+has_text "$rule" '回答が範囲だけを変えるときは、全フェーズの記述をその回答に合わせて直す。' 'フェーズへの分割'
 has_text "$rule" '番号を新しい実施順に1から振り直す。' 'フェーズへの分割'
-has_text "$rule" '要らないフェーズの ASK も `abandoned` にする。' 'フェーズへの分割'
+has_text "$rule" '要らない ASK も `abandoned`。' 'フェーズへの分割'
 # commit-mode ごとの扱い
 has_text "$rule" '`git cat-file -e "origin/<作業ブランチ>:<リポジトリ相対パス>"` と `git diff --quiet "origin/<作業ブランチ>" -- <ASK>` がどちらも exit 0' 'フェーズへの分割'
 has_text "$rule" '「着手の前に、この ASK をコミットして作業ブランチにプッシュする」' 'フェーズへの分割'
-has_text "$rule" '残りのフェーズの ASK（`status` が `in-progress` か `ready` のもの）を「セッション完了のコミット」に含める。' 'フェーズへの分割'
+has_text "$rule" '残りの ASK（`in-progress` か `ready`）を「セッション完了のコミット」に含める。' 'フェーズへの分割'
 has_text "$rule" '- `none`: コミットしない。' 'フェーズへの分割'
 
 # 他の節から辿れる

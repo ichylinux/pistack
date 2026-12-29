@@ -103,13 +103,13 @@ need '## ADR' "$MODE"
 need '.pistack/adr' "$MODE"
 need '判断に要るときだけ' "$MODE"
 need '矛盾または乖離' "$MODE"
-need '報告するためだけに ADR を読み直さない' "$MODE"
+need '報告のためだけに ADR を読み直さない' "$MODE"
 need 'このスキルの役割には加えない' "$MODE"
-need 'cleanup --apply` が成功したあと' "$MODE"
+need 'cleanup --apply` の成功後' "$MODE"
 need 'ichy-adr` をインラインで実行する' "$MODE"
-need 'ユーザへの乖離の報告はしない' "$MODE"
-need '残` に乖離の行は書かない' "$MODE"
-need '乖離に気づいていないときは実行しない' "$MODE"
+need '乖離はユーザに報告せず' "$MODE"
+need '`残` にも書かない' "$MODE"
+need '気づいていないときは実行しない' "$MODE"
 need '他の RETRO は処理しない' "$MODE"
 if grep -qF 'PdM はユーザに報告する' "$MODE"; then
   fail "mode still reports canon divergence to the user"
@@ -200,8 +200,8 @@ need '設定があるときの翻訳版と翻訳状態ファイル' "$ROOT/share
 memo_line="$(grep -nF '**申し送りをタスクメモへ移す**' "$SKILL" | cut -d: -f1)"
 delete_line="$(grep -nF '**評価の終わった RETRO を消す**' "$SKILL" | cut -d: -f1)"
 [[ -n "$memo_line" && -n "$delete_line" && "$memo_line" -lt "$delete_line" ]] || fail "memos must be saved before deletion"
-need '`ichy-adr` は、commit-mode の `none` / `resolved` / `pr` にかかわらず、実行の最後に、その実行で変更したパス' "$MODE"
-need 'PdM の「セッション完了のコミット」には、その `.pistack/adr` のファイルと `ichy-adr` が作ったタスクメモを含めない。' "$MODE"
+need '`ichy-adr` は、commit-mode にかかわらず、実行の最後に、その実行で変更したパス' "$MODE"
+need '「セッション完了のコミット」には、その `.pistack/adr` のファイルと `ichy-adr` が作ったタスクメモを含めない。' "$MODE"
 need '単独の `ADRにまとめる` では「セッション完了のコミット」は行わない。' "$MODE"
 need '`ichy-adr` 自身は自身の変更を1コミットする' "$MODE"
 need '作ったメモは `ichy-adr` 自身が常に1コミットに含める。' "$MODE"
@@ -213,13 +213,13 @@ need 'その質問に `行わない` と答えられたら、回答済みでも 
 need '失敗したら、その RETRO は消さず、`未解決` に書く。' "$SKILL"
 # 断った作業のサブエージェントを起動しない
 decline="$(grep -F 'の質問に `行わない` と答えられたときである' "$MODE" || true)"
-for want in '- 申し送り元:' '`ready` や `done` にせず' '--status abandoned' 'サブエージェントを起動せず' 'claim を解放して'; do
+for want in '- 申し送り元:' '`ready` や `done` にせず' '--status abandoned' '起動せず' 'claim を解放して'; do
   grep -qF -- "$want" <<<"$decline" || fail "declined memo rule is missing: $want"
 done
 
 # 「別のタスクを選び直す」は打ち切らず、一覧を出し直す
 repick="$(grep -F '`別のタスクを選び直す` と答えられたとき' "$MODE" || true)"
-for want in 'ASK を `in-progress` のまま残す' '回答を記録せず' 'session-claim.sh release' 'request-menu.sh build' '打ち切りの報告はしない' 'サブエージェントを起動せず'; do
+for want in 'ASK を `in-progress` のまま残す' '回答を記録せず' 'session-claim.sh release' 'request-menu.sh build' '打ち切りの報告はしない' '起動せず'; do
   grep -qF -- "$want" <<<"$repick" || fail "re-pick rule is missing: $want"
 done
 grep -qF '`別のタスクを選び直す` と答えられたとき' "$ROOT/skills/ichy-ask/SKILL.md" || fail "ichy-ask does not describe the re-pick answer"

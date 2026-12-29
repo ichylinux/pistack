@@ -162,13 +162,13 @@ assert_line "model-high" "xhigh is replaced as a whole token"
 skill_doc="$ROOT/skills/ichy-mode/SKILL.md"
 skill_body="$(cat "$skill_doc")"
 for needle in \
-  'execute` / `review` / `fix` / `retro` / `cleanup` を起動するときだけ' \
+  '`spec` / `execute` / `review` / `fix` / `retro` / `cleanup` だけ' \
   'ロール名だけではエフォートを決めない' \
-  'エフォートは設定に保存しない' \
+  '設定に保存しない' \
   '明らかに軽いサブエージェントは下げる' \
-  'そのモデルが持つ段の範囲で上げる' \
+  'そのモデルの段の範囲で上げる' \
   '判断が付かないときは開始時エフォート' \
-  '何段動かすかの表は作らない' \
+  '段数の表は作らない' \
   'ドライランだけの cleanup' \
   '箇所が明らかな小さい fix' \
   '差分が小さい再レビュー' \
@@ -179,14 +179,14 @@ for needle in \
   'ホスト差分とスクリプトとテストにまたがる変更' \
   'off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`' \
   'off` と `none` は親が選ばない' \
-  '親が選ぶ段の上限は `high` である' \
+  '上限は `high`' \
   '`xhigh` と `max` は選ばない' \
-  '族を推測して名前を作らない' \
+  '族を推測して名前を作らず' \
   'そのまま起動する' \
-  'fast` はエフォートではない' \
-  'fast` の直前のトークン' \
+  '末尾の `fast` はエフォートではない' \
+  'エフォートは `fast` の直前のトークン' \
   'fast` は残す' \
-  'モデルの族と provider は変えない' \
+  '族と provider は変えない' \
   'models.conf` は書き換えない' \
   '一覧の値ではなく、その起動に実際に渡した値'
 do

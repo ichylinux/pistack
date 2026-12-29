@@ -363,7 +363,7 @@ for doc in "$MODE" "$HOSTS"; do
     fail "arena candidates must not be filled up from outside the range (${doc#"$ROOT"/})"
   fi
 done
-has "$MODE" '幅の外の要素で件数を埋めない' "ichy-mode keeps arena candidates in range"
+has "$MODE" '幅の外で件数を埋めない' "ichy-mode keeps arena candidates in range"
 has "$HOSTS" '幅の外の要素で件数を埋めない' "hosts.md keeps arena candidates in range"
 has "$MODE" 'strength-range.sh filter --role reviewer' "ichy-mode filters the arena judge"
 has "$MODE" '`select` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける' "ichy-mode labels the fallback list"

@@ -31,7 +31,7 @@ for section in "$readme_section" "$readme_en_section"; do
   [[ "$section" != *$'\n### '* ]] || fail "README title section must not have per-host subsections"
   [[ "$section" == *'(docs/title'* ]] || fail "README title section must link to docs/title"
 done
-grep -qF 'ユーザの答えを待ってターンを終えるときは、質問をメッセージの最後に置く。' "$ROOT/skills/ichy-mode/SKILL.md" ||
+grep -qF '答えを待ってターンを終えるときは、質問をメッセージの最後に置く。' "$ROOT/skills/ichy-mode/SKILL.md" ||
   fail "ichy-mode must end a waiting turn with the question"
 grep -qF '選択肢が無いときは、必ず `？` で終わる疑問文で終える（例: `進めてよいですか？`、`PR の URL は何ですか？`）。' "$ROOT/skills/ichy-mode/SKILL.md" ||
   fail "ichy-mode must end a question without choices with a question mark"

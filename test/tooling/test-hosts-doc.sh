@@ -110,7 +110,7 @@ for needle in 'SKILL.md を、他の作業より先に読む' '作業を始め�
   '質問で止めない' 'SKILL.md が定める要約だけ' 'サブエージェントを起動しない'; do
   grep -qF -- "$needle" <<<"$common_rules" || fail "the common rules block is missing: $needle"
 done
-grep -qF '「共通の規則」のとおりにブロックをそのまま置く' "$ROOT/skills/ichy-mode/SKILL.md" ||
+grep -qF '「共通の規則」のブロックをそのまま置く' "$ROOT/skills/ichy-mode/SKILL.md" ||
   fail "ichy-mode SKILL.md must append the common rules block to the child prompt"
 for step in C3 C4 C6 C7; do
   grep -F -- "- ${step}（" "$DOC" | grep -F '`subagent_type`: `generalPurpose`' >/dev/null ||
@@ -269,7 +269,7 @@ for name in "${internal_skills[@]}"; do
 done
 
 # サブエージェントの起動はリポジトリ内の絶対パスを渡し、ユーザースキルディレクトリに依存しない
-grep -qF 'その絶対パスをサブエージェントに渡す' "$ROOT/skills/ichy-mode/SKILL.md" ||
+grep -qF 'パスはワーカー SKILL.md の絶対パス' "$ROOT/skills/ichy-mode/SKILL.md" ||
   fail "ichy-mode SKILL.md must pass the worker SKILL.md absolute path to children"
 grep -qF 'Read <absolute SKILL.md path> before anything else.' <<<"$child_spawn" ||
   fail "shared/hosts.md must keep the absolute SKILL.md path instruction for children"

@@ -133,9 +133,9 @@ has "$MODE" 'さらに古い形式 v0 は読まれない' "ichy-mode says v0 is 
 # --- ichy-mode: サブエージェントを起動するたびに一覧を幅で絞って1件 ------------------------
 has "$MODE" 'ホストごとの「利用可能なモデルの一覧」1本から選ぶ' "ichy-mode picks from the one list"
 has "$MODE" 'サブエージェントを起動する直前に、`bash <ichy-setup-dir>/scripts/ichy-models.sh list` で一覧を読む' "ichy-mode reads the list before a launch"
-has "$MODE" 'この起動の難易度で1件を選ぶ' "ichy-mode picks one entry by difficulty"
-has "$MODE" '一覧の外のモデルは選ばない' "ichy-mode never picks outside the list"
-has "$MODE" '判断が付かないときは `inherit` にする（モデルを渡さず親を継承する' "ichy-mode inherits when undecided"
+has "$MODE" '難易度で1件を選ぶ' "ichy-mode picks one entry by difficulty"
+has "$MODE" '一覧の外は選ばない' "ichy-mode never picks outside the list"
+has "$MODE" '判断が付かないときは `inherit`（モデルを渡さず親を継承' "ichy-mode inherits when undecided"
 has "$HOSTS" '判断が付かないときは `inherit`（モデルを渡さず親を継承する' "hosts.md inherits when undecided"
 has "$SETUP" '並び順は優先順位ではない' "ichy-setup says the list order is not a priority"
 for f in "$MODE" "$HOSTS"; do
@@ -147,7 +147,7 @@ has "$MODE" '一覧が無い（exit 1）、または読めないときは、モ�
 has "$MODE" '`HOSTS.md` の「難易度で一覧から選ぶ」' "ichy-mode points to the host list section"
 has "$MODE" '判断が付かないときは開始時エフォート' "ichy-mode falls back to the start effort"
 has "$MODE" '`arena.sh prepare` / `pick-judge` は `--parent` が無いときだけスナップショットの `baseline` を親にする' "ichy-mode says prepare reads the snapshot without --parent"
-has "$MODE" '`arena.sh prepare` は `--parent` を付けないとき' "ichy-mode prefixes prepare without --parent"
+has "$MODE" '`prepare` は `--parent` を付けないときだけ' "ichy-mode prefixes prepare without --parent"
 lacks "$MODE" 'arena.sh prepare` 自体には前置を付けない' "stale 'prepare needs no prefix' is gone"
 
 # --- shared/hosts.md -----------------------------------------------------------
@@ -208,13 +208,13 @@ has "$HOSTS" '`prepare` / `pick-judge` は `--parent` が無いときだけス�
 # judge は reviewer の幅に実際に入った要素だけから選ぶ。mode=nearest は空の --judge-from で不発
 has "$MODE" 'stderr が `strength-range: mode=in-range` のときだけ' "ichy-mode passes only in-range entries as the judge source"
 has "$MODE" '`--judge ""` を渡す（exit 3 で不発。別の要素には戻らない）' "ichy-mode sends an empty judge source on nearest"
-has "$MODE" '`apply=no`（基準が無い）のときは一覧全体から同じ規則で選ぶ' "ichy-mode omits --judge-from only without a baseline"
+has "$MODE" '`apply=no` なら一覧全体から同じ規則で選ぶ' "ichy-mode omits --judge-from only without a baseline"
 has "$HOSTS" 'stderr が `mode=in-range` のときだけ、その出力から' "hosts.md passes only in-range entries as the judge source"
 lacks "$MODE" '`apply=no` やスクリプトが 0 以外のときは `--judge-from` を省き' "the old 'omit on failure' rule is gone"
 # pi の arena のサブエージェント: モデルの前置と段
-has "$MODE" '一覧を techlead の幅で絞って選んだ1件を、この1回だけ渡す' "frame takes the picked entry"
-has "$MODE" '一覧を implementer の幅で絞って選んだ1件を、この1回だけ渡す' "graft takes the picked entry"
-has "$MODE" '渡さなければ `arena.sh` が開始時エフォート' "frame / judge / graft fall back to the start effort"
+has "$MODE" 'techlead の幅で選んだ1件をこの1回だけ渡す' "frame takes the picked entry"
+has "$MODE" 'implementer の幅で選んだ1件をこの1回だけ渡す' "graft takes the picked entry"
+has "$MODE" '渡さなければ開始時エフォート' "frame / judge / graft fall back to the start effort"
 has "$HOSTS" 'ICHY_MODE_PROVIDER=<p> ICHY_MODE_MODEL=<m> ICHY_MODE_THINKING=<段> ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh frame' "hosts.md shows the pi prefix for frame"
 has "$MODE" '[--efforts "<段>,<段>[,<段>]"]' "fanout takes per-candidate levels"
 has "$HOSTS" '`fanout --efforts "<段>,..."`（候補の順。空は既定）' "hosts.md names fanout --efforts"

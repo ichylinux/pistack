@@ -257,9 +257,9 @@ has() { # <file> <needle>
 }
 mode=skills/ichy-mode/SKILL.md
 has "$mode" '## Issue の番号'
-has "$mode" '番号の指定が無い依頼では、refs を付けず、番号も聞かない。'
-has "$mode" '依頼を受けた時点（起動時の処理のあと、セッショントーク、claim の取得、ASK の作成、サブエージェントの起動より前）に `issue-refs.sh check'
-has "$mode" '止まらず、そのまま refs を付け、報告に「未確認」と書く。'
+has "$mode" '指定が無ければ refs を付けず、番号も聞かない。'
+has "$mode" '依頼を受けた時点（起動時の処理のあと、セッショントーク、claim、ASK の作成、起動より前）に `issue-refs.sh check'
+has "$mode" '止まらず refs を付け、報告に「未確認」と書く。'
 has "$mode" 'フェーズに分けたときは、全フェーズの ASK に、slug ごとに `record` を実行する。'
 has "$mode" '使う slug が決まったら `issue-refs.sh show --slug <slug>` を実行する。'
 has "$mode" '番号は cleanup が消す ASK にあるので、`cleanup --apply` のあとでは読めない。'
