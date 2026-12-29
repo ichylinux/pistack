@@ -466,7 +466,7 @@ ASK の行も振り返り対象も残っている RETRO も0件の `no open sess
    - PdM が見るのは、要約とレポートの検証コマンドと結果、レポートの実在まで。
    - 検証が未実行または不足なら、代わりに回さず、そのサブエージェントを再起動する。
    - 自分でそのステップを行ったときだけ、完了条件として自分で検証する。
-   - 残件は `list-findings.sh <report> --open` と `--must-fix` で数える（読むのは TSV の数行まで）。残件は `*-REVIEW.md` を見る（`*-SPEC.md` は数えない）。
+   - 残件は `skills/ichy-fix/scripts/list-findings.sh <report> --open` と `--must-fix` で数える（読むのは TSV の数行まで）。残件は `*-REVIEW.md` を見る（`*-SPEC.md` は数えない）。
    - `ichy-fix` は `## 対応ログ` の検証コマンドと結果まで見る。「検証していない fixed」は未完了。
    - `判断:` がある依頼では、question をユーザに返さない。再起動はセッショントークに従う。PdM はその質問を決めない。
    - `判断:` が無い依頼で question が1件返ったとき、その1件をユーザに返す。PdM は決めない。
@@ -933,7 +933,7 @@ Issue: <execute と fix で、サブエージェントがコミットし、Issue
 - `対象` は `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）` とし、タスク文に「ユーザは削除を承認済み」と明記する。
 - サブエージェントは slug ごとに `--slug <slug>` を付けて `cleanup-reviews.sh --apply --slug <slug> ...` を1回実行する。引数なしの `cleanup-reviews.sh --apply` は使わない。
 - 削除対象はそのタイトルだけ。skipped と failed、他タイトル、未解決、`done` でない ASK が残るセッションは消さない。RETRO は残す。ドライランで戻らない。`--force` は書かない。
-- この slug は手で読まない。`RETRO:` 行を stdin に渡して `retro-slugs.sh --status created,appended` を実行し、その stdout の slug だけを使う。実在と `slug` を確かめ、skipped を外す。exit 1 なら cleanup しない。
+- この slug は手で読まない。`RETRO:` 行を stdin に渡して `bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended` を実行し、その stdout の slug だけを使う。`<ichy-retrospective-dir>` は `skills/ichy-retrospective` の絶対パス。実在と `slug` を確かめ、skipped を外す。exit 1 なら cleanup しない。
 - cleanup の制約には、`none` または `resolved` でも、削除に成功した追跡ファイルのコミットは ichy-cleanup の仕様どおり行う、と書く。
 - この削除コミットは PdM のコミットではない。PdM のコミットは原則のとおりである。
 - `resolved` のとき、サブエージェントのタスク文に「セッション完了のコミット」を書かない。サブエージェントにそのコミットをさせない。
