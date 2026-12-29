@@ -291,3 +291,23 @@ slug: "setup"
 - 理由: 並べる時点と比較基準はユーザが選んだ。`set` は渡された一覧だけを置き換える契約なので、ほかの一覧には触れない。
 - 影響: 選んだ順や渡した順は保存されない。手で書いた一覧は、その一覧を `set` で書き直すまで残る。順序を前提にした `test/ichy-setup` の期待値を直した。
 
+## ADR-029 pull 成功通知は stderr に出し、ichy-models.sh は変えない
+
+- id: ADR-029
+- status: accepted
+- source: cloud-models-conf-の通知が-list-get-の-stdout D-002
+- 背景: ユーザストアに models.conf があるとき、list と get の stdout の1行目に pull 成功通知が入り、2行目が一覧になっていた。呼び出し側は stdout を一覧として読む。pull の skip 通知は既に stderr だった。
+- 決定: cloud-models-conf.sh の pull 成功通知を stdout から stderr へ移す。通知自体は出す。pull がストアから runtime へコピーする動作は維持する。ichy-models.sh は変更しない。
+- 理由: list / get のときだけ pull の stdout を捨てると、直接の pull と show / set の前の pull は stdout のまま残り、同じ通知がコマンドごとに違う場所へ出る。通知を出さないと、起動ログからコピーの成否が見えなくなる。
+- 影響: list と get の stdout は一覧1行だけになる。直接 pull したときの stdout は空で、成功通知は skip と同じ stderr に出る。show の stdout 先頭から pull 通知が消えるが、host: 以降の表示形式は変えない。list / get の終了コードは変えない。
+
+## ADR-030 push 成功通知は stdout のままにする
+
+- id: ADR-030
+- status: accepted
+- source: cloud-models-conf-の通知が-list-get-の-stdout D-003
+- 背景: push の成功通知も stdout に出ており、set / unset / convert の stdout にもその行が出る。
+- 決定: push 通知の扱いを変えない。
+- 理由: 今回の範囲は list / get の stdout から pull 通知を外すことであり、push も stderr へ移す案は範囲外とした。
+- 影響: push 成功時はこれまでどおり stdout に通知が出る。ストアが runtime の内容になる動作も変えない。
+

@@ -63,6 +63,11 @@
 | 夜間の無人実行（ichy-durable） | [ADR-019](autonomous.md#adr-019-read--t-の間は信号を記録だけにし、read-を抜けてから処理する) | read -t の間は信号を記録だけにし、read を抜けてから処理する | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-020](autonomous.md#adr-020-pi-を待つ間に毎回通る処理では、bash-32-がシグナルを失う書き方を使わない) | pi を待つ間に毎回通る処理では、bash 3.2 がシグナルを失う書き方を使わない | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-021](autonomous.md#adr-021-途中で捨てられた終了処理は、待ちのループでやり直す) | 途中で捨てられた終了処理は、待ちのループでやり直す | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-022](autonomous.md#adr-022-bash-52-の-trap-の不具合は避けず、exit-trap-の異常終了の後始末で対処する) | bash 5.2 の trap の不具合は避けず、EXIT trap の異常終了の後始末で対処する | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-023](autonomous.md#adr-023-異常終了の終了コードは-130--143-に直さず、元の値を保つ) | 異常終了の終了コードは 130 / 143 に直さず、元の値を保つ | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-024](autonomous.md#adr-024-hup-と-pipe-は-exit-129--141-の-trap-を張り、記録する値を実際の終了コードに合わせる) | HUP と PIPE は exit 129 / 141 の trap を張り、記録する値を実際の終了コードに合わせる | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-025](autonomous.md#adr-025-park-の-save-は、起動時の-gitignore-の自動コミット1つ分の-head-の前進を許す) | park の save は、起動時の .gitignore の自動コミット1つ分の HEAD の前進を許す | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-026](autonomous.md#adr-026-「自動コミット」はコミットの中身で判定し、件名は見ない) | 「自動コミット」はコミットの中身で判定し、件名は見ない | accepted | autonomous.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
@@ -215,6 +220,8 @@
 | セッション進行と retro / cleanup | [ADR-076](ichy-mode.md#adr-076-依頼が無いときの一覧で複数を選んだ答えは指示エラーにし、ichy-durable-を案内する) | 依頼が無いときの一覧で複数を選んだ答えは指示エラーにし、ichy-durable を案内する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-077](ichy-mode.md#adr-077-複数番号の判定は-request-menush-resolve-が行い、専用の結果-multiple-を返す) | 複数番号の判定は request-menu.sh resolve が行い、専用の結果 multiple を返す | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-078](ichy-mode.md#adr-078-進行の発言では、修正が続くことを既定の続きとして予告しない) | 進行の発言では、修正が続くことを既定の続きとして予告しない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-079](ichy-mode.md#adr-079-一覧の種別の絞り込みは、行を追加する箇所で行う) | 一覧の種別の絞り込みは、行を追加する箇所で行う | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-080](ichy-mode.md#adr-080-ホストの-hook-ではなくスクリプトで実績を記録する) | ホストの hook ではなくスクリプトで実績を記録する | accepted | ichy-mode.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -246,6 +253,10 @@
 | テストリソースのロック | [ADR-005](resource-lock.md#adr-005-主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の-umask-で作る) | 主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の umask で作る | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-006](resource-lock.md#adr-006-db-はプロジェクトごとに置き、pistackdb-にまとめる) | DB はプロジェクトごとに置き、.pistack/db/ にまとめる | superseded | resource-lock.md |
 | テストリソースのロック | [ADR-007](resource-lock.md#adr-007-db-は-pistacktmpdb-に置く) | DB は .pistack/tmp/db に置く | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-008](resource-lock.md#adr-008-実績はロックと同じ-db-の新しい表に置く) | 実績はロックと同じ DB の新しい表に置く | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-009](resource-lock.md#adr-009-db-は-wal-にしない) | DB は WAL にしない | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-010](resource-lock.md#adr-010-起動1回につき1行を、開始時に作り終了時に更新する) | 起動1回につき1行を、開始時に作り終了時に更新する | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-011](resource-lock.md#adr-011-トークン数と料金は記録しない) | トークン数と料金は記録しない | accepted | resource-lock.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は背景と理由が書けるものだけを-d-にする) | 残す内容は5分類。決定は背景と理由が書けるものだけを D にする | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-同じタイトル（同じ-slug）の-retro-は1本。後続セッションは既存-retro-に追記する) | 同じタイトル（同じ slug）の RETRO は1本。後続セッションは既存 RETRO に追記する | accepted | retrospective.md |
@@ -311,6 +322,8 @@
 | ichy-setup のホスト別設定 | [ADR-026](setup.md#adr-026-壊れた-v2-の-modelsconf-は構文エラーの-exit-2-とし、v0-にも未設定にもしない) | 壊れた v2 の models.conf は構文エラーの exit 2 とし、v0 にも未設定にもしない | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-027](setup.md#adr-027-未対応バージョンの-modelsconf-は書かないまま、復旧は確認してから案内の手順で行う) | 未対応バージョンの models.conf は書かないまま、復旧は確認してから案内の手順で行う | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-028](setup.md#adr-028-modelsconf-の一覧は、書き込むときだけ昇順に並べる) | models.conf の一覧は、書き込むときだけ昇順に並べる | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-029](setup.md#adr-029-pull-成功通知は-stderr-に出し、ichy-modelssh-は変えない) | pull 成功通知は stderr に出し、ichy-models.sh は変えない | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-030](setup.md#adr-030-push-成功通知は-stdout-のままにする) | push 成功通知は stdout のままにする | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-003](skill-add.md#adr-003-ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない) | ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない | superseded | skill-add.md |
@@ -375,6 +388,9 @@
 | pistack タイトル拡張 | [ADR-060](title.md#adr-060-自律走行-▶-は、最初のサブエージェントの起動か、席を外せる一言、pdm-が自分でやるステップ、adr-のまとめの前の開始の合図から始める) | 自律走行 `▶` は、最初のサブエージェントの起動か、席を外せる一言、PdM が自分でやるステップ、ADR のまとめの前の開始の合図から始める | accepted | title.md |
 | pistack タイトル拡張 | [ADR-061](title.md#adr-061-祖先の端末は-o_nonblock-で開いて-fstat-で検査し、通った-fd-にだけ書く) | 祖先の端末は `O_NONBLOCK` で開いて fstat で検査し、通った fd にだけ書く | accepted | title.md |
 | pistack タイトル拡張 | [ADR-062](title.md#adr-062-ide-を起動した端末のタイトルが書き換わることは、制限として受け入れて文書に書く) | IDE を起動した端末のタイトルが書き換わることは、制限として受け入れて文書に書く | accepted | title.md |
+| pistack タイトル拡張 | [ADR-063](title.md#adr-063-タイトルは状態行より短い内容にする) | タイトルは状態行より短い内容にする | accepted | title.md |
+| pistack タイトル拡張 | [ADR-064](title.md#adr-064-終了時は起動前のタイトルに戻す) | 終了時は起動前のタイトルに戻す | accepted | title.md |
+| pistack タイトル拡張 | [ADR-065](title.md#adr-065---no-progress-ではタイトルも変えない) | --no-progress ではタイトルも変えない | accepted | title.md |
 | 検証と文書契約 | [ADR-001](verify.md#adr-001-合格はローカルの-verifysh-とし、再実行できない-ci-を受け入れにしない) | 合格はローカルの verify.sh とし、再実行できない CI を受け入れにしない | superseded | verify.md |
 | 検証と文書契約 | [ADR-002](verify.md#adr-002-手順・readme・spec-を実装の契約に追随させる) | 手順・README・SPEC を実装の契約に追随させる | accepted | verify.md |
 | 検証と文書契約 | [ADR-003](verify.md#adr-003-判定語を-skill--usage--実装--テストで揃え、doc-テストで固定する) | 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する | accepted | verify.md |
@@ -408,3 +424,6 @@
 | 検証と文書契約 | [ADR-038](verify.md#adr-038-verify-のテスト1本ごとに時間の上限を入れる) | verify のテスト1本ごとに時間の上限を入れる | accepted | verify.md |
 | 検証と文書契約 | [ADR-039](verify.md#adr-039-上限の監視は-verifysh-内の-python3-スクリプトで行う) | 上限の監視は verify.sh 内の python3 スクリプトで行う | accepted | verify.md |
 | 検証と文書契約 | [ADR-040](verify.md#adr-040-まれなシグナル取りこぼしの回帰は、動作ではなく書き方の検査で防ぐ) | まれなシグナル取りこぼしの回帰は、動作ではなく書き方の検査で防ぐ | accepted | verify.md |
+| 検証と文書契約 | [ADR-041](verify.md#adr-041-利用者向けの停止手順は-readme-に書く) | 利用者向けの停止手順は README に書く | accepted | verify.md |
+| 検証と文書契約 | [ADR-042](verify.md#adr-042-確率的な不具合の多数回テストは常設せず、環境変数で指定する手動の確認にする) | 確率的な不具合の多数回テストは常設せず、環境変数で指定する手動の確認にする | accepted | verify.md |
+| 検証と文書契約 | [ADR-043](verify.md#adr-043-受け入れは自動テストで判定し、get-の-stdout-全体を見る) | 受け入れは自動テストで判定し、get の stdout 全体を見る | accepted | verify.md |

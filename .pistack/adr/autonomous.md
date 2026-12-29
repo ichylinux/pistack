@@ -215,3 +215,53 @@ slug: "autonomous"
 - 理由: テストの時間上限だけではランナーの弱点が残る。on_signal を記録だけにして処理をすべてループへ移すと、待ち以外で受けた停止が遅れ、変更が大きい。先の待ち方の修正に頼るだけでは、捨てられたときに止まらない。
 - 影響: bin/ichy-durable の on_signal が stop_for_signal と分かれた。やり直しに備え、queue の行は running だけでなく pending でも書き直す。待ち以外の場所（残プロセスの掃除など）で捨てられた場合は、次の待ちに入るまで止まらない（そこで捨てられる例は未確認）。終了コードと行の状態の仕様は変えない。
 
+## ADR-022 bash 5.2 の trap の不具合は避けず、EXIT trap の異常終了の後始末で対処する
+
+- id: ADR-022
+- status: accepted
+- source: bash5.2のコマンド置換中の信号を調べる D-001
+- 背景: bash 5.2 では `$(...)` の解釈中に届いた INT / TERM の trap が構文解析に失敗し、`set -e` の `ichy-durable` が exit 2 で終わる。行は `running` のまま残り、`pi` が生き残ったままロックが外れうる。
+- 決定: 対処する。`on_exit` が `pi` と子孫を止め、行を `pending` に戻し（状態を読めなければ `running` のまま）、summary と `runner.log` に `abnormal exit` を残してロックを解放する。後始末は停止の経路と `teardown_attempt` で共有する。
+- 理由: 現状維持は `pi` が残る経路が残る。コマンド置換の除去は40か所を超え、再発もする。待ちの経路だけの除去は確率が下がるだけである。trap の文字列の工夫では避けられず、bash 5.2 の拒否は主要な配布版が使えなくなる。
+- 影響: `bin/ichy-durable` の EXIT trap、`docs/durable*.md`、durable のテスト。正常終了と停止の経路の出力は変えない。queue と summary の形式は変えない。
+
+## ADR-023 異常終了の終了コードは 130 / 143 に直さず、元の値を保つ
+
+- id: ADR-023
+- status: accepted
+- source: bash5.2のコマンド置換中の信号を調べる D-002
+- 背景: trap が実行されないので、どの信号が届いたかが分からない。
+- 決定: 元の終了コードのまま後始末する。停止の処理の途中で終わったとき（`STOPPING_SIGNAL` あり）だけは 130 / 143 にし、通常の停止の結果を表示する。
+- 理由: 信号が分からないまま停止のコードに直すことはできない。
+- 影響: bash 5.2 では TERM の停止がまれに exit 2 になる。テスト 2b は、解析失敗の stderr、`abnormal exit (status 2)`、`result: 2 abnormal exit` がそろう場合だけ exit 2 も合格にする。
+
+## ADR-024 HUP と PIPE は exit 129 / 141 の trap を張り、記録する値を実際の終了コードに合わせる
+
+- id: ADR-024
+- status: accepted
+- source: bash5.2のコマンド置換中の信号を調べる D-003
+- 背景: trap の無い信号で終わるとき、EXIT trap が見る `$?` は直前のコマンドの値で、summary と `runner.log` に `0 abnormal exit` が残った。
+- 決定: HUP と PIPE に終了コードを指定する trap を張る。後始末と完了の案内の出力中は両方の影響を受けないように無視する（HUP は停止の処理中も無視する）。
+- 理由: 0 は成功の値なので原因を取り違える。途中で終わること自体は変えず、記録だけを合わせる。
+- 影響: `progress_write` は `trap - PIPE` ではなく同じ trap を戻す。ヘッダの終了コードに 129 を足した。
+
+## ADR-025 park の save は、起動時の .gitignore の自動コミット1つ分の HEAD の前進を許す
+
+- id: ADR-025
+- status: accepted
+- source: gitignore-の自動コミットと-park-の-head-moved-を直す D-001
+- 背景: `.pistack/.gitignore` の無いリポジトリで `ichy-durable --on-question park` を最初に使うと、baseline を取ったあとに ichy-mode の起動がそのファイルを自動コミットして HEAD が進み、park の `head-moved` 検査で全体が `stopped` になった。
+- 決定: `park-worktree.sh save` の HEAD の検査で、HEAD が「自動コミット」で、その親が base_head か origin の既定ブランチに含まれる（クラウドの fast-forward の後）場合は退避する。自動コミットの作り方と `bin/ichy-durable` の base_head の取り方は変えない。
+- 理由: durable が baseline の前に `.gitignore` を作る案は、作成処理の呼び出し元が増え、コミットを runner が行うことになる。baseline を取り直す案は、子プロセスの中で起きるコミットを runner が知れない。
+- 影響: `park-worktree.sh`、`test/ichy-autonomous/`、park の停止条件を書いた README の日英・`docs/durable.md` と `docs/durable.en.md`・`shared/hosts.md`。退避・復元の終了コードと stdout の形は変わらない。クラウドで分岐を取り込んでマージコミットができる場合は `head-moved` のままである。
+
+## ADR-026 「自動コミット」はコミットの中身で判定し、件名は見ない
+
+- id: ADR-026
+- status: accepted
+- source: gitignore-の自動コミットと-park-の-head-moved-を直す D-002
+- 背景: park が許すコミットを広く取ると、タスク自身のコミットまで退避してしまう。
+- 決定: 親が1つで、差分が `<cwd>/.pistack/.gitignore` の追加1件だけで、内容が `tmp/` の1行のコミットに限る。
+- 理由: 件名は commit-msg hook が書き換えうる。
+- 影響: 別のコミットが上下にある、別ファイルを同じコミットにした、内容が違う、既存の `.gitignore` の変更、マージコミットは、これまでどおり `head-moved` で何も変えない。
+

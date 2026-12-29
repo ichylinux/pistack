@@ -803,3 +803,23 @@ slug: "ichy-mode"
 - 理由: 依頼は、一発ではパスしない前提に感じる進行予告をやめ、fix なしでいけるモデル選択を求めていた。／ 席を外せる一言の文言を固定すると、既存の ADR-005 に反する。／ 変える対象は、修正を既定の予定として話すことであり、レビューと修正のループ自体ではない。
 - 影響: `skills/ichy-mode/SKILL.md` の席を外せる一言の節に、意味と文言非固定を残したまま、修正が続くことを既定の続きとして並べない規則が入る。文書契約テストが、その文の欠落と、引用された固定文の混入を検出する。
 
+## ADR-079 一覧の種別の絞り込みは、行を追加する箇所で行う
+
+- id: ADR-079
+- status: accepted
+- source: ichy-durable-の一覧から対象外の選択肢を外す D-001
+- 背景: `ichy-durable` の依頼なし一覧に、queue で実行できない選択肢（adr / retro / cleanup / handoff / other-request / wait）が出ていた。
+- 決定: `request-menu.sh build` に `--kinds <kind,...>` を足し、行を追加する `add_row` で絞る。`ichy-autonomous` は `--kinds ask,resume,session` を使う。無指定は全種別。
+- 理由: queue で実行できない選択肢を出さないため。SKILL.md 側で行を間引く案は、保存一覧の番号とずれるので却下した。
+- 影響: 番号は残った行だけに1から振られ、`--save` も同じ内容になる。`ichy-mode` の一覧は変わらない。不明・空の種別と `resolve --kinds` は exit 2。残る行が無いときは `state=` 行と `prompt=free-text` を出す。
+
+## ADR-080 ホストの hook ではなくスクリプトで実績を記録する
+
+- id: ADR-080
+- status: accepted
+- source: フェーズ2-sqlite-でロックと実績を管理する-実績の蓄積と統計 D-004
+- 背景: 対象のホストは pi、Cursor、Claude Code である。
+- 決定: `run-record.sh` の `start` / `finish` を使う。pi は `dispatch.sh` が自動で呼び、Cursor / Claude Code は PdM が手順で呼ぶ。pi の PdM は呼ばない。
+- 理由: ホストの hook は pi に使えず、レビュー結果も取れず、仕組みが2つになる。pi の PdM が呼ぶと二重になる。
+- 影響: Cursor / Claude Code の記録は、PdM が手順を守ることに依存する。
+
