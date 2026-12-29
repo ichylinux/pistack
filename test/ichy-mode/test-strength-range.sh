@@ -368,7 +368,7 @@ has "$HOSTS" '幅の外の要素で件数を埋めない' "hosts.md keeps arena 
 has "$MODE" 'strength-range.sh filter --role reviewer' "ichy-mode filters the arena judge"
 has "$MODE" '`select` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける' "ichy-mode labels the fallback list"
 has "$MODE" '範囲外でも選んで起動を続ける' "ichy-mode keeps launching with the nearest entry"
-has "$HOSTS" '距離が同じものごとにまとめ、近い組から試す（組の中でもサブスクを先に採る）' "hosts.md groups the out-of-range tier by distance"
+has "$HOSTS" '距離が同じものごとにまとめ、近い組から試す（組の中では下の選出順で採る）' "hosts.md groups the out-of-range tier by distance"
 has "$HOSTS" '解決した親の組を除外済みなら停止' "hosts.md does not rerun a parent that already failed"
 has "$HOSTS" '失敗モデルの価格が判定不能なときも、具体候補を比べずに同じ最後の判定へ進む' "hosts.md joins the final inherit rule on an unknown price"
 has "$HOSTS" '選出と state の更新の前に検証する' "hosts.md checks every label before selecting"

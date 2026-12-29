@@ -117,18 +117,18 @@ bash "$S" set --pool 'alpha/a-1, cursor/claude-opus-5.5@300k , beta/b-1' >/dev/n
 assert_eq '# ichy-setup: model list per host (managed by ichy-models.sh).' "$(sed -n 1p "$tmpd/models.conf")" \
   "set writes the header first"
 assert_eq 2 "$(git config -f "$tmpd/models.conf" pistack.version)" "set writes version 2"
-assert_eq "alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1" "$(bash "$S" get pool)" \
-  "pool roundtrip trims spaces and keeps @ in the model id"
-assert_eq "alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1" "$(models_in "$tmpd/models.conf" pi)" "pool is pi.model"
+assert_eq "alpha/a-1,beta/b-1,cursor/claude-opus-5.5@300k" "$(bash "$S" get pool)" \
+  "pool roundtrip trims spaces, keeps @ in the model id, and is sorted"
+assert_eq "alpha/a-1,beta/b-1,cursor/claude-opus-5.5@300k" "$(models_in "$tmpd/models.conf" pi)" "pool is pi.model"
 bash "$S" set --cursor-pool 'gpt-5-high, composer-2' >/dev/null
 bash "$S" set --claude-pool 'claude-opus-5, claude-sonnet-5' >/dev/null
-assert_eq "gpt-5-high,composer-2" "$(models_in "$tmpd/models.conf" cursor)" "cursor_pool is cursor.model"
+assert_eq "composer-2,gpt-5-high" "$(models_in "$tmpd/models.conf" cursor)" "cursor_pool is cursor.model"
 assert_eq "claude-opus-5,claude-sonnet-5" "$(models_in "$tmpd/models.conf" claude)" "claude_pool is claude.model"
-assert_eq "gpt-5-high,composer-2" "$(bash "$S" get cursor_pool)" "get cursor_pool"
+assert_eq "composer-2,gpt-5-high" "$(bash "$S" get cursor_pool)" "get cursor_pool"
 assert_eq "claude-opus-5,claude-sonnet-5" "$(bash "$S" get claude_pool)" "get claude_pool"
 # list follows the selected host
-assert_eq "alpha/a-1,cursor/claude-opus-5.5@300k,beta/b-1" "$(bash "$S" list)" "list on pi prints pool"
-assert_eq "gpt-5-high,composer-2" "$(bash "$S" list --host cursor)" "list on cursor prints cursor_pool"
+assert_eq "alpha/a-1,beta/b-1,cursor/claude-opus-5.5@300k" "$(bash "$S" list)" "list on pi prints pool"
+assert_eq "composer-2,gpt-5-high" "$(bash "$S" list --host cursor)" "list on cursor prints cursor_pool"
 assert_eq "claude-opus-5,claude-sonnet-5" "$(ICHY_SETUP_HOST=claude bash "$S" list)" "list on claude prints claude_pool"
 # duplicates are dropped, the first stays
 bash "$S" set --pool 'alpha/a-1, beta/b-1, alpha/a-1' >/dev/null
@@ -347,7 +347,7 @@ iso_check "$iso/plain" GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=pi.model GIT_CONFIG_V
 # --- without git: exit 3, never an unset list -------------------------------------------
 nogit="$tmpd/nogit"
 mkdir -p "$nogit/bin"
-for tool in bash env cat dirname mktemp mkdir mv rm tr sed awk grep; do
+for tool in bash env cat dirname mktemp mkdir mv rm tr sed awk grep sort paste; do
   ln -s "$(command -v "$tool")" "$nogit/bin/$tool"
 done
 printf '[pistack]\n\tversion = 2\n[pi]\n\tmodel = a/b\n' >"$nogit/v2.conf"
@@ -463,16 +463,16 @@ chmod +x "$tmpd/bin/pi-header"
 pf="$tmpd/filter.conf"
 ICHY_SETUP_CONFIG="$pf" bash "$S" set --pool alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model >/dev/null
 : >"$tmpd/calls"
-assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
+assert_eq "beta/beta-model,cursor/claude-opus-5.5@300k" \
   "$(PI_LIST_CALLS="$tmpd/calls" ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" \
   "get pool drops unlisted entries and keeps the order"
 assert_eq "1" "$(wc -l <"$tmpd/calls" | tr -d ' ')" "get pool reads the model list once"
-assert_eq "cursor/claude-opus-5.5@300k,beta/beta-model" \
+assert_eq "beta/beta-model,cursor/claude-opus-5.5@300k" \
   "$(ICHY_PI="$tmpd/bin/pi-list" ICHY_SETUP_CONFIG="$pf" bash "$S" list)" "list drops unlisted entries too"
-assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" "$(models_in "$pf" pi)" "reading does not rewrite the stored list"
-assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" \
+assert_eq "alpha/gone,beta/beta-model,cursor/claude-opus-5.5@300k" "$(models_in "$pf" pi)" "reading does not rewrite the stored list"
+assert_eq "alpha/gone,beta/beta-model,cursor/claude-opus-5.5@300k" \
   "$(ICHY_PI="$tmpd/bin/pi-fail" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" "a failing list keeps the stored pool"
-assert_eq "alpha/gone,cursor/claude-opus-5.5@300k,beta/beta-model" \
+assert_eq "alpha/gone,beta/beta-model,cursor/claude-opus-5.5@300k" \
   "$(ICHY_SETUP_CONFIG="$pf" bash "$S" get pool)" "without pi the stored pool is used as is"
 set +e
 ICHY_PI="$tmpd/bin/pi-header" ICHY_SETUP_CONFIG="$pf" bash "$S" get pool >/dev/null 2>&1
@@ -935,6 +935,28 @@ assert_contains "$(cat "$lk/m.conf")" "version = 2" "set keeps the version next 
 rmdir "$lk/m.conf.lock.d"
 ICHY_SETUP_CONFIG="$lk/m.conf" bash "$S" set --pool last/one >/dev/null 2>&1
 [[ ! -e "$lk/m.conf.lock.d" && ! -e "$lk/m.conf.lock" ]] || fail "set creates no lock"
+
+# --- stored order: set sorts the lists it writes (LC_ALL=C), reads keep the file order ---
+# AC-001: duplicates dropped, sorted by bytes (~ after letters, B before z)
+sorted_conf="$tmpd/sorted.conf"
+ICHY_SETUP_CONFIG="$sorted_conf" bash "$S" set --pool 'b/x, a/z, a/B, a/z, ~v/m' >/dev/null
+assert_eq "a/B,a/z,b/x,~v/m" "$(models_in "$sorted_conf" pi)" "AC-001: set writes the pool sorted"
+assert_eq "a/B,a/z,b/x,~v/m" "$(git config -f "$sorted_conf" --get-all pi.model | paste -sd, -)" "AC-001: git reads the sorted pool"
+# AC-002: cursor and claude lists are sorted too
+ICHY_SETUP_CONFIG="$sorted_conf" bash "$S" set --cursor-pool 'gpt-5-high, composer-2' --claude-pool 'sonnet,opus' >/dev/null
+assert_eq "composer-2,gpt-5-high" "$(models_in "$sorted_conf" cursor)" "AC-002: cursor_pool sorted"
+assert_eq "opus,sonnet" "$(models_in "$sorted_conf" claude)" "AC-002: claude_pool sorted"
+# AC-003: a list that is not set keeps its order; the file keeps comments and other lines
+hand_conf="$tmpd/hand.conf"
+printf '%s\n' '# mine' '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = b/x' $'\tmodel = a/y' '# end' >"$hand_conf"
+ICHY_SETUP_CONFIG="$hand_conf" bash "$S" set --cursor-pool s2,s1 >/dev/null
+assert_eq "b/x,a/y" "$(models_in "$hand_conf" pi)" "AC-003: pi.model keeps the hand-written order"
+assert_eq "s1,s2" "$(models_in "$hand_conf" cursor)" "AC-003: cursor.model is sorted"
+assert_contains "$(cat "$hand_conf")" "# mine" "AC-003: the comment before stays"
+assert_contains "$(cat "$hand_conf")" "# end" "AC-003: the comment after stays"
+# AC-004: reads do not reorder a hand-written list
+assert_eq "b/x,a/y" "$(ICHY_SETUP_CONFIG="$hand_conf" bash "$S" get pool)" "AC-004: get pool keeps the file order"
+assert_eq "b/x,a/y" "$(ICHY_SETUP_CONFIG="$hand_conf" bash "$S" list)" "AC-004: list keeps the file order"
 
 # --- isolation: an outer config dir is never read or rewritten ---------------
 # The test runs itself once more with ICHY_SETUP_CONFIG_DIR pointing at a dir

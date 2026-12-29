@@ -64,10 +64,11 @@ export STUB_LOG="$tmpd/pi.log"
 : >"$STUB_LOG"
 
 # 設定: ホストの一覧1本（gone/impl-x は pi の一覧に無いので外れる）。@ はモデル ID の一部。
-# 候補は一覧の先頭3件（または --pick）、judge は --judge-from（reviewer の幅で絞った列）の中から親と別 provider。
+# 候補は --pick（implementer の幅で絞った2〜3件、PdM が選ぶ）。judge は --judge（reviewer の幅で絞った列から PdM が選んだ1件、親と別 provider）。
 bash "$MODELS_SH" set --pool \
   'openai/impl-a,gone/impl-x,anthropic/impl-b@300k,google/impl-c,xai/impl-d,openai/rev-same,anthropic/rev-other@1m' >/dev/null
-JUDGE_FROM='openai/rev-same,anthropic/rev-other@1m'
+PICK='openai/impl-a,anthropic/impl-b@300k,google/impl-c'
+JUDGE='anthropic/rev-other@1m'
 
 # 一時 git リポジトリ（HEAD あり、.pistack/sessions あり）
 repo="$tmpd/repo"
@@ -85,10 +86,17 @@ REVIEW="$repo/.pistack/sessions/2026-12-08-arena-test-002-REVIEW.md"
 echo "# spec" >"$SPEC"
 echo "# review" >"$REVIEW"
 
-# AC-004: 先頭3件を順に出す
-got="$(PI_PROVIDER=openai bash "$ARENA" candidates)"
+# AC-007: --pick は必須。省くと exit 1、stdout は空、stderr に --pick
+set +e
+PI_PROVIDER=openai bash "$ARENA" candidates >"$tmpd/nopick.out" 2>"$tmpd/nopick.err"
+nopick_ec=$?
+set -e
+[[ "$nopick_ec" -eq 1 && ! -s "$tmpd/nopick.out" ]] || fail "candidates without --pick exits 1 with no output (got $nopick_ec)"
+grep -qF -- '--pick' "$tmpd/nopick.err" || fail "candidates without --pick names --pick"
+# AC-004: --pick の順に出す
+got="$(PI_PROVIDER=openai bash "$ARENA" candidates --pick "$PICK")"
 want="$(printf '%s\n%s\n%s' 'openai/impl-a' 'anthropic/impl-b@300k' 'google/impl-c')"
-[[ "$got" == "$want" ]] || fail "candidates should be the first 3 entries in order: $got"
+[[ "$got" == "$want" ]] || fail "candidates should be the picked entries in order: $got"
 
 # AC-004: 2件未満は exit 1
 ICHY_SETUP_CONFIG="$tmpd/one.conf" bash "$MODELS_SH" set --pool 'openai/only' >/dev/null
@@ -98,29 +106,33 @@ ec=$?
 set -e
 [[ "$ec" -eq 1 ]] || fail "one pool entry should exit 1 (got $ec)"
 
-# AC-005: --judge-from の中から親と別 provider を選ぶ。無ければ一覧全体から。全部同じなら exit 3
-judge="$(PI_PROVIDER=openai bash "$ARENA" pick-judge --judge-from "$JUDGE_FROM")"
+# AC-009 / AC-010: --judge は1件を検査して出す。省略 1、空 3、一覧に無い・複数 1、親と同じ provider 3。stdout は空
+judge="$(PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'anthropic/rev-other@1m')"
 [[ "$judge" == "$(printf 'provider=anthropic\nmodel=rev-other@1m\nthinking=')" ]] \
-  || fail "pick-judge should choose the other provider from --judge-from: $judge"
-judge="$(PI_PROVIDER=openai bash "$ARENA" pick-judge)"
+  || fail "pick-judge should print the entry it is given: $judge"
+judge="$(PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'anthropic/impl-b@300k')"
 [[ "$judge" == "$(printf 'provider=anthropic\nmodel=impl-b@300k\nthinking=')" ]] \
-  || fail "pick-judge without --judge-from should take the first other provider of the list: $judge"
-set +e
-PI_PROVIDER=openai bash "$ARENA" pick-judge --judge-from 'openai/rev-same,nowhere/zzz' >/dev/null 2>&1
-ec=$?
-set -e
-[[ "$ec" -eq 1 ]] || fail "a --judge-from entry outside the list should exit 1 (got $ec)"
-set +e
-PI_PROVIDER=openai bash "$ARENA" pick-judge --judge-from 'openai/rev-same' >/dev/null 2>&1
-ec=$?
-set -e
-[[ "$ec" -eq 3 ]] || fail "--judge-from with only the parent provider should exit 3 (got $ec)"
+  || fail "pick-judge keeps the given entry, not the first of the list: $judge"
+expect_judge_exit() { # <expected exit> <msg> <command...>
+  local want="$1" msg="$2" jec=0
+  shift 2
+  "$@" >"$tmpd/pj.out" 2>"$tmpd/pj.err" || jec=$?
+  [[ "$jec" -eq "$want" ]] || fail "$msg (exit $want expected, got $jec)"
+  [[ ! -s "$tmpd/pj.out" ]] || fail "$msg prints nothing on stdout"
+}
+expect_judge_exit 1 "pick-judge without --judge" env PI_PROVIDER=openai bash "$ARENA" pick-judge
+expect_judge_exit 3 "pick-judge with an empty --judge" env PI_PROVIDER=openai bash "$ARENA" pick-judge --judge ""
+expect_judge_exit 1 "pick-judge with an entry outside the list" env PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'nowhere/zzz'
+expect_judge_exit 1 "pick-judge with two entries" env PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'anthropic/rev-other@1m,openai/rev-same'
+expect_judge_exit 3 "pick-judge with the parent provider" env PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'openai/rev-same'
+expect_judge_exit 1 "pick-judge with the removed --judge-from" env PI_PROVIDER=openai bash "$ARENA" pick-judge --judge-from 'anthropic/rev-other@1m'
+# 改行で複数に分かれた --judge は、どれか1行が一覧にあっても1要素ではないので exit 1
+nl_judge=$'nowhere/zzz\nanthropic/rev-other@1m'
+expect_judge_exit 1 "pick-judge with a newline-separated --judge" env PI_PROVIDER=openai bash "$ARENA" pick-judge --judge "$nl_judge"
+nl_judge2=$'anthropic/rev-other@1m\nnowhere/zzz'
+expect_judge_exit 1 "pick-judge with a newline-separated --judge (listed first)" env PI_PROVIDER=openai bash "$ARENA" pick-judge --judge "$nl_judge2"
 ICHY_SETUP_CONFIG="$tmpd/same.conf" bash "$MODELS_SH" set --pool 'openai/a,openai/b' >/dev/null
-set +e
-ICHY_SETUP_CONFIG="$tmpd/same.conf" PI_PROVIDER=openai bash "$ARENA" pick-judge >/dev/null 2>&1
-ec=$?
-set -e
-[[ "$ec" -eq 3 ]] || fail "no cross-provider judge should exit 3 (got $ec)"
+expect_judge_exit 3 "a list of one provider has no other-provider judge" env ICHY_SETUP_CONFIG="$tmpd/same.conf" PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'openai/b'
 
 # reviewer の幅に入る要素が無い（filter が mode=nearest）ときは空の --judge-from を渡す。
 # 空は省略と区別され、一覧全体に戻らず exit 3。
@@ -139,14 +151,14 @@ grep -q 'mode=nearest' "$tmpd/sr.err" || fail "all-weaker entries are out of the
 [[ -n "$jf" ]] || fail "filter still prints the nearest entries"
 # 手順 0 のとおり、mode=nearest のときは --judge-from を空にする
 set +e
-ICHY_PI="$tmpd/pi-weak" ICHY_SETUP_CONFIG="$tmpd/weak.conf" PI_PROVIDER=parent bash "$ARENA" pick-judge --judge-from "" >/dev/null 2>&1; ec=$?
+ICHY_PI="$tmpd/pi-weak" ICHY_SETUP_CONFIG="$tmpd/weak.conf" PI_PROVIDER=parent bash "$ARENA" pick-judge --judge "" >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "an empty --judge-from must not fall back to the whole list (exit $ec)"
 wt_b="$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
 br_b="$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')"
 tmp_b="$(ls "$TMPDIR" | wc -l | tr -d ' ')"
 set +e
-ICHY_PI="$tmpd/pi-weak" ICHY_SETUP_CONFIG="$tmpd/weak.conf" PI_PROVIDER=parent bash "$ARENA" prepare --cwd "$repo" --judge-from "" >/dev/null 2>&1; ec=$?
+ICHY_PI="$tmpd/pi-weak" ICHY_SETUP_CONFIG="$tmpd/weak.conf" PI_PROVIDER=parent bash "$ARENA" prepare --cwd "$repo" --pick 'alt/weak,parent/weak' --judge "" >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "prepare with an empty --judge-from exits 3 (got $ec)"
 [[ "$(git -C "$repo" worktree list | wc -l | tr -d ' ')" -eq "$wt_b" ]] || fail "an empty --judge-from adds no worktree"
@@ -154,14 +166,14 @@ set -e
 [[ "$(ls "$TMPDIR" | wc -l | tr -d ' ')" -eq "$tmp_b" ]] || fail "an empty --judge-from leaves no run dir"
 # 範囲内が親ベンダーだけでも不発（pi / cursor）
 set +e
-ICHY_PI="$tmpd/pi-weak" ICHY_SETUP_CONFIG="$tmpd/weak.conf" PI_PROVIDER=parent bash "$ARENA" pick-judge --judge-from 'parent/weak' >/dev/null 2>&1; ec=$?
+ICHY_PI="$tmpd/pi-weak" ICHY_SETUP_CONFIG="$tmpd/weak.conf" PI_PROVIDER=parent bash "$ARENA" pick-judge --judge 'parent/weak' >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "only the parent provider in range gives no judge (exit $ec)"
 
 # AC-014: claude は別ベンダーの judge を持てないので arena を起動しない（exit 3）
 set +e
 ICHY_SETUP_HOST=claude bash "$ARENA" candidates >/dev/null 2>&1; ec1=$?
-ICHY_SETUP_HOST=claude PI_PROVIDER=openai bash "$ARENA" pick-judge >/dev/null 2>&1; ec2=$?
+ICHY_SETUP_HOST=claude PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'gpt-5' >/dev/null 2>&1; ec2=$?
 ICHY_SETUP_HOST=claude bash "$ARENA" prepare --cwd "$repo" >/dev/null 2>&1; ec3=$?
 set -e
 [[ "$ec1" -eq 3 && "$ec2" -eq 3 && "$ec3" -eq 3 ]] || fail "claude host should exit 3 (got $ec1 $ec2 $ec3)"
@@ -170,40 +182,40 @@ set -e
 cur="$tmpd/cursor.conf"
 ICHY_SETUP_CONFIG="$cur" bash "$MODELS_SH" set --cursor-pool \
   'claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,claude-haiku-4,gpt-5-mini' >/dev/null
-got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" candidates)"
+got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" candidates --pick 'claude-sonnet-4,gpt-5,gemini-2.5-pro')"
 want="$(printf '%s\n%s\n%s' 'claude-sonnet-4' 'gpt-5' 'gemini-2.5-pro')"
 [[ "$got" == "$want" ]] || fail "cursor candidates should be the first 3 slugs: $got"
 # 親が分からない（スナップショットも --parent も無い）と exit 3。旧 pdm_cursor_model は読まない
 printf 'version=1\n[cursor]\npdm_cursor_model=claude-sonnet-4\ncursor_pool=claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,claude-haiku-4,gpt-5-mini\n' >"$tmpd/cursor-pdmkey.conf"
 set +e
-ICHY_MODE_PDM_BASELINE_FILE="$tmpd/no-such-snapshot" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-pdmkey.conf" bash "$ARENA" pick-judge >/dev/null 2>&1; ec=$?
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/no-such-snapshot" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-pdmkey.conf" bash "$ARENA" pick-judge --judge 'gpt-5' >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "cursor judge must not read pdm cursor_model (exit $ec)"
 printf 'baseline=none\neffort=\n' >"$tmpd/snap-none"
 set +e
-ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-none" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge >/dev/null 2>&1; ec=$?
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-none" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --judge 'gpt-5' >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "a none snapshot gives no parent (exit $ec)"
 # --parent が無ければ開始時スナップショットの baseline を親にする
 printf 'baseline=claude-sonnet-4\neffort=\n' >"$tmpd/snap-claude"
-judge="$(ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-claude" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --judge-from 'claude-haiku-4,gpt-5-mini')"
+judge="$(ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-claude" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --judge 'gpt-5-mini')"
 [[ "$judge" == "$(printf 'provider=openai\nmodel=gpt-5-mini\nthinking=')" ]] \
   || fail "cursor judge should be another vendor than the snapshot slug (claude): $judge"
 set +e
-ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent claude-sonnet-4 --judge-from "" >/dev/null 2>&1; ec=$?
+ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent claude-sonnet-4 --judge "" >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "cursor: an empty --judge-from gives no judge (exit $ec)"
 set +e
-ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent claude-sonnet-4 --judge-from 'claude-haiku-4' >/dev/null 2>&1; ec=$?
+ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent claude-sonnet-4 --judge 'claude-haiku-4' >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "cursor: only the parent vendor in range gives no judge (exit $ec)"
 set +e
-ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent gpt-5 >/dev/null 2>&1; ec=$?
+ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent gpt-5 --judge 'gemini-2.5-pro' >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 0 ]] || fail "cursor judge with --parent gpt-5 should pick a non-openai slug (exit $ec)"
 ICHY_SETUP_CONFIG="$tmpd/cursor-noparent.conf" bash "$MODELS_SH" set --cursor-pool 'claude-a,claude-b,claude-c' >/dev/null
 set +e
-ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-noparent.conf" bash "$ARENA" pick-judge >/dev/null 2>&1; ec=$?
+ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-noparent.conf" bash "$ARENA" pick-judge --judge 'claude-a' >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "unknown parent slug should exit 3 (got $ec)"
 # a hand-written v1 Cursor list with spaces around the commas: the entries are the
@@ -212,25 +224,32 @@ printf 'version=1\n[cursor]\ncursor_pool=claude-haiku, claude-sonnet, gpt-5\n' >
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" candidates --pick 'claude-haiku,gpt-5')" ||
   fail "cursor: --pick takes trimmed entries of a spaced list"
 [[ "$got" == "$(printf 'claude-haiku\ngpt-5')" ]] || fail "cursor: --pick of a spaced list: $got"
-got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" candidates)"
+got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" candidates --pick 'claude-haiku, claude-sonnet, gpt-5')"
 [[ "$got" == "$(printf 'claude-haiku\nclaude-sonnet\ngpt-5')" ]] || fail "cursor: candidates of a spaced list are trimmed: $got"
-for from in 'gpt-5' ''; do
-  if [[ -n "$from" ]]; then
-    judge="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" pick-judge --parent claude-opus --judge-from "$from")" ||
-      fail "cursor: --judge-from takes a trimmed entry of a spaced list"
-  else
-    judge="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" pick-judge --parent claude-opus)"
-  fi
-  [[ "$judge" == "$(printf 'provider=openai\nmodel=gpt-5\nthinking=')" ]] ||
-    fail "cursor: the judge of a spaced list is another vendor (from '$from'): $judge"
-done
+judge="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" pick-judge --parent claude-opus --judge 'gpt-5')" ||
+  fail "cursor: --judge takes a trimmed entry of a spaced list"
+[[ "$judge" == "$(printf 'provider=openai\nmodel=gpt-5\nthinking=')" ]] ||
+  fail "cursor: the judge of a spaced list is another vendor: $judge"
 set +e
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" fanout --run "$tmpd" --arena x --spec y >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 1 ]] || fail "fanout should refuse non-pi hosts (exit $ec)"
 
+# 改行を含む --judge の prepare は exit 1、stdout は空、worktree・ブランチ・run dir を増やさない
+wt_nl="$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
+br_nl="$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')"
+tmp_nl="$(ls "$TMPDIR" | wc -l | tr -d ' ')"
+set +e
+(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$nl_judge" >"$tmpd/nl.out" 2>/dev/null); ec=$?
+set -e
+[[ "$ec" -eq 1 ]] || fail "prepare with a newline-separated --judge should exit 1 (got $ec)"
+[[ ! -s "$tmpd/nl.out" ]] || fail "prepare with a newline-separated --judge prints nothing (got: $(cat "$tmpd/nl.out"))"
+[[ "$(git -C "$repo" worktree list | wc -l | tr -d ' ')" -eq "$wt_nl" ]] || fail "a newline-separated --judge adds no worktree"
+[[ "$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')" -eq "$br_nl" ]] || fail "a newline-separated --judge adds no branch"
+[[ "$(ls "$TMPDIR" | wc -l | tr -d ' ')" -eq "$tmp_nl" ]] || fail "a newline-separated --judge leaves no run dir"
+
 # prepare: 候補の worktree とブランチ
-prep="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --judge-from "$JUDGE_FROM")"
+prep="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
 run="$(printf '%s\n' "$prep" | sed -n 's/^run=//p')"
 [[ -d "$run" ]] || fail "prepare should print an existing run dir"
 [[ "$(printf '%s\n' "$prep" | sed -n 's/^candidates=//p')" == "3" ]] || fail "prepare should make 3 candidates"
@@ -243,15 +262,15 @@ ARENA_FILE="$(bash "$NEW_ARENA" --session "$REVIEW")"
 [[ "$(basename "$ARENA_FILE")" == "2026-12-08-arena-test-003-ARENA.md" ]] || fail "ARENA numbering: $ARENA_FILE"
 
 # AC-015（続き）: cursor でも prepare / tasks / finish が動き、候補の worktree は残らない
-curprep="$(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo" --parent claude-sonnet-4)"
+curprep="$(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo" --parent claude-sonnet-4 --pick 'claude-sonnet-4,gpt-5,gemini-2.5-pro' --judge 'gpt-5')"
 currun="$(printf '%s\n' "$curprep" | sed -n 's/^run=//p')"
 [[ -d "$currun" ]] || fail "cursor prepare should make a run dir"
 # C6 は prepare が残した judge を使う。C0 のあとに一覧が並べ替わっても、show-judge は prepare の値
-c0="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent claude-sonnet-4 | sed -n 's/^model=//p')"
+c0="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" pick-judge --parent claude-sonnet-4 --judge 'gpt-5' | sed -n 's/^model=//p')"
 [[ "$c0" == "gpt-5" ]] || fail "cursor C0 picks gpt-5 first: $c0"
 cur2="$tmpd/cursor2.conf"
 ICHY_SETUP_CONFIG="$cur2" bash "$MODELS_SH" set --cursor-pool 'claude-sonnet-4,gemini-2.5-pro,gpt-5,grok-4' >/dev/null
-curprep2="$(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur2" bash "$ARENA" prepare --cwd "$repo" --parent claude-sonnet-4)"
+curprep2="$(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur2" bash "$ARENA" prepare --cwd "$repo" --parent claude-sonnet-4 --pick 'claude-sonnet-4,gemini-2.5-pro,gpt-5' --judge 'gemini-2.5-pro')"
 currun2="$(printf '%s\n' "$curprep2" | sed -n 's/^run=//p')"
 # 保存後に一覧をさらに並べ替えても、記録は変わらない
 ICHY_SETUP_CONFIG="$cur2" bash "$MODELS_SH" set --cursor-pool 'claude-sonnet-4,grok-4,gpt-5' >/dev/null
@@ -267,10 +286,10 @@ curid="$(basename "$currun")"
 
 # --parent が無い cursor の prepare は開始時スナップショットの baseline を親にする（前置が要る）
 set +e
-(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo" >/dev/null 2>&1); ec=$?
+(cd "$repo" && ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo" --pick 'claude-sonnet-4,gpt-5,gemini-2.5-pro' --judge 'gpt-5' >/dev/null 2>&1); ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "cursor prepare without --parent or snapshot should exit 3 (got $ec)"
-snapprep="$(cd "$repo" && ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-claude" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo")" \
+snapprep="$(cd "$repo" && ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-claude" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" prepare --cwd "$repo" --pick 'claude-sonnet-4,gpt-5,gemini-2.5-pro' --judge 'gpt-5')" \
   || fail "cursor prepare with a snapshot should succeed"
 snaprun="$(printf '%s\n' "$snapprep" | sed -n 's/^run=//p')"
 [[ -d "$snaprun" ]] || fail "cursor prepare with a snapshot should make a run dir"
@@ -361,7 +380,7 @@ grep -q -- '--thinking xhigh' "$ARGV_LOG" || fail "an unknown start effort keeps
 
 # fanout の段: --efforts は候補の順、空は開始時エフォート（上限 high）。現在の PI_REASONING_LEVEL は使わない
 ARENA_E="$(bash "$NEW_ARENA" --session "$REVIEW")"
-prepE="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --judge-from "$JUDGE_FROM")"
+prepE="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
 runE="$(printf '%s\n' "$prepE" | sed -n 's/^run=//p')"
 : >"$STUB_LOG"
 ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-medium" PI_REASONING_LEVEL=xhigh PI_PROVIDER=openai \
@@ -380,7 +399,7 @@ PI_PROVIDER=openai bash "$ARENA" finish --run "$runE" --arena "$ARENA_E" >/dev/n
 
 # fanout も開始時 off・現在 xhigh なら、各候補の実際の pi の argv に --thinking が出ない
 ARENA_O="$(bash "$NEW_ARENA" --session "$REVIEW")"
-prepO="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --judge-from "$JUDGE_FROM")"
+prepO="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
 runO="$(printf '%s\n' "$prepO" | sed -n 's/^run=//p')"
 : >"$ARGV_LOG"
 ICHY_PI="$tmpd/pi-argv" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-off" PI_REASONING_LEVEL=xhigh PI_PROVIDER=openai \
@@ -426,14 +445,14 @@ npick="$(narrow bash "$SR" filter --role implementer --entries 'parent/pdm,p1/a,
   --label parent/pdm=same --label p1/a=stronger --label p2/b=stronger 2>"$tmpd/narrow.err" | head -n 3 | paste -sd, -)"
 grep -q 'mode=in-range' "$tmpd/narrow.err" || fail "the narrow list has one entry in the implementer range"
 [[ "$npick" == "parent/pdm" ]] || fail "the implementer filter keeps only the in-range entry: $npick"
-narrow bash "$ARENA" pick-judge >/dev/null || fail "the narrow list still has a cross-provider judge"
+narrow bash "$ARENA" pick-judge --judge 'p1/a' >/dev/null || fail "the narrow list still has a cross-provider judge"
 wt_n="$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
 br_n="$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')"
 tmp_n="$(ls "$TMPDIR" | wc -l | tr -d ' ')"
 log_n="$(wc -l <"$STUB_LOG" | tr -d ' ')"
 for np in "$npick" ""; do
   set +e
-  narrow bash "$ARENA" prepare --cwd "$repo" --pick "$np" >/dev/null 2>&1; ec=$?
+  narrow bash "$ARENA" prepare --cwd "$repo" --pick "$np" --judge 'p1/a' >/dev/null 2>&1; ec=$?
   set -e
   [[ "$ec" -eq 1 ]] || fail "prepare with fewer than two in-range candidates exits 1 (--pick '$np', got $ec)"
   [[ "$(git -C "$repo" worktree list | wc -l | tr -d ' ')" -eq "$wt_n" ]] || fail "no worktree for an out-of-range candidate (--pick '$np')"
@@ -457,9 +476,11 @@ mpick="$(mixed bash "$SR" filter --role implementer --entries 'parent/pdm,other/
   --label parent/pdm=same --label other/strong=stronger 2>"$tmpd/mixed.err" | head -n 3 | paste -sd, -)"
 grep -q 'mode=in-range' "$tmpd/mixed.err" || fail "the mixed list has entries in the implementer range"
 [[ "$mpick" == "parent/pdm,third/unknown" ]] || fail "an unlabelled entry stays and the stronger one goes: $mpick"
-[[ "$(mixed bash "$ARENA" candidates | paste -sd, -)" == "parent/pdm,other/strong,third/unknown" ]] ||
-  fail "without --pick the first three entries come back (the out-of-range one included)"
-mprep="$(cd "$repo" && mixed bash "$ARENA" prepare --cwd "$repo" --pick "$mpick")" || fail "prepare takes the narrowed --pick"
+set +e
+mixed bash "$ARENA" candidates >/dev/null 2>&1; mix_ec=$?
+set -e
+[[ "$mix_ec" -eq 1 ]] || fail "without --pick candidates exits 1; the list order is not used (got $mix_ec)"
+mprep="$(cd "$repo" && mixed bash "$ARENA" prepare --cwd "$repo" --pick "$mpick" --judge 'third/unknown')" || fail "prepare takes the narrowed --pick"
 mrun="$(printf '%s\n' "$mprep" | sed -n 's/^run=//p')"
 [[ "$(cut -d'|' -f2 "$mrun/candidates.tsv" | paste -sd, -)" == "parent/pdm,third/unknown" ]] ||
   fail "only the narrowed entries become candidates: $(cat "$mrun/candidates.tsv")"
@@ -474,7 +495,7 @@ wt_before="$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
 br_before="$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')"
 tmp_before="$(ls "$TMPDIR" | wc -l | tr -d ' ')"
 set +e
-ICHY_SETUP_CONFIG="$tmpd/nojudge.conf" PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --judge-from 'openai/x' >/dev/null 2>&1
+ICHY_SETUP_CONFIG="$tmpd/nojudge.conf" PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick 'openai/a,anthropic/b' --judge 'openai/x' >/dev/null 2>&1
 ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "prepare without a cross-provider judge should exit 3 (got $ec)"
@@ -484,7 +505,7 @@ set -e
 
 # a candidate that exits non-zero makes fanout fail with that status; the status is still listed
 ARENA_F="$(bash "$NEW_ARENA" --session "$REVIEW")"
-prepF="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo")"
+prepF="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
 runF="$(printf '%s\n' "$prepF" | sed -n 's/^run=//p')"
 set +e
 STUB_FAIL_MODEL=impl-b@300k PI_PROVIDER=openai bash "$ARENA" fanout --run "$runF" --arena "$ARENA_F" --spec "$SPEC" \
@@ -500,7 +521,7 @@ PI_PROVIDER=openai bash "$ARENA" finish --run "$runF" --arena "$ARENA_F" >/dev/n
 # a candidate that commits on its branch still yields its change in the patch, and HEAD of the main tree does not move
 ARENA_C="$(bash "$NEW_ARENA" --session "$REVIEW")"
 head_before="$(git -C "$repo" rev-parse HEAD)"
-prepC="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo")"
+prepC="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
 runC="$(printf '%s\n' "$prepC" | sed -n 's/^run=//p')"
 STUB_COMMIT=1 PI_PROVIDER=openai bash "$ARENA" fanout --run "$runC" --arena "$ARENA_C" --spec "$SPEC" >/dev/null
 PI_PROVIDER=openai bash "$ARENA" collect --run "$runC" >/dev/null
@@ -509,5 +530,44 @@ grep -q 'cand-impl-a.txt' "$runC/c1.patch" || fail "a committed candidate change
 PI_PROVIDER=openai bash "$ARENA" finish --run "$runC" --arena "$ARENA_C" >/dev/null
 grep -q 'cand-impl-a.txt' "$ARENA_C" || fail "ARENA should record the committed candidate diff"
 [[ -z "$(git -C "$repo" branch --list 'arena/*')" ]] || fail "finish should remove the committing candidate branches"
+
+# AC-008: prepare は --pick か --judge が無いと exit 1 で、worktree・ブランチ・run dir を増やさない
+wt_x="$(git -C "$repo" worktree list | wc -l | tr -d ' ')"
+br_x="$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')"
+tmp_x="$(ls "$TMPDIR" | wc -l | tr -d ' ')"
+for missing in "--judge $JUDGE" "--pick $PICK"; do
+  set +e
+  PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" $missing >/dev/null 2>&1; ec=$?
+  set -e
+  [[ "$ec" -eq 1 ]] || fail "prepare with only one of --pick/--judge exits 1 ($missing, got $ec)"
+  [[ "$(git -C "$repo" worktree list | wc -l | tr -d ' ')" -eq "$wt_x" ]] || fail "prepare with $missing adds no worktree"
+  [[ "$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')" -eq "$br_x" ]] || fail "prepare with $missing adds no branch"
+  [[ "$(ls "$TMPDIR" | wc -l | tr -d ' ')" -eq "$tmp_x" ]] || fail "prepare with $missing leaves no run dir"
+done
+
+# AC-011: prepare が記録した judge は show-judge に出て、一覧を書き換えても変わらない。
+# <run>/judge が無ければ judge は exit 1 で、サブエージェントを起動しない
+ARENA_J="$(bash "$NEW_ARENA" --session "$REVIEW")"
+prepJ="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge 'google/impl-c')"
+runJ="$(printf '%s\n' "$prepJ" | sed -n 's/^run=//p')"
+[[ "$(PI_PROVIDER=openai bash "$ARENA" show-judge --run "$runJ" | sed -n 's/^provider=//p')" == google ]] ||
+  fail "show-judge prints the judge prepare recorded"
+bash "$MODELS_SH" set --pool 'openai/impl-a,anthropic/rev-other@1m' >/dev/null
+[[ "$(PI_PROVIDER=openai bash "$ARENA" show-judge --run "$runJ" | sed -n 's/^model=//p')" == impl-c ]] ||
+  fail "show-judge keeps the judge after the list changes"
+rm -f "$runJ/judge"
+: >"$STUB_LOG"
+set +e
+PI_PROVIDER=openai bash "$ARENA" judge --run "$runJ" --arena "$ARENA_J" --title "arena test" >/dev/null 2>&1; ec=$?
+set -e
+[[ "$ec" -eq 1 && ! -s "$STUB_LOG" ]] || fail "judge without a recorded judge exits 1 and starts nothing (got $ec)"
+PI_PROVIDER=openai bash "$ARENA" finish --run "$runJ" --arena "$ARENA_J" >/dev/null
+
+# AC-009: --judge は一覧で先にある別 provider ではなく、渡した要素を使う
+printf '#!/usr/bin/env bash\nprintf "provider model\\nanthropic a\\ngoogle g\\n"\n' >"$tmpd/pi-ac9"
+chmod +x "$tmpd/pi-ac9"
+ICHY_PI="$tmpd/pi-ac9" ICHY_SETUP_CONFIG="$tmpd/ac9.conf" bash "$MODELS_SH" set --pool 'anthropic/a,google/g' >/dev/null
+got="$(ICHY_PI="$tmpd/pi-ac9" ICHY_SETUP_CONFIG="$tmpd/ac9.conf" PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'google/g')"
+[[ "$got" == "$(printf 'provider=google\nmodel=g\nthinking=')" ]] || fail "AC-009: the given judge, not an earlier entry: $got"
 
 echo "test-arena: OK"

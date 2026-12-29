@@ -53,9 +53,14 @@ arena_env() {
 ICHY_SETUP_CONFIG="$tmpd/arena.conf" bash "$MODELS_SH" set --pool \
   'openrouter/impl-a,github-copilot/impl-b,openrouter/impl-c,cursor/impl-d,gone/impl-x,github-copilot/impl-e,anthropic/rev-other' >/dev/null
 
-got="$(arena_env bash "$ARENA" candidates)"
-want="$(printf '%s\n%s\n%s' 'openrouter/impl-a' 'github-copilot/impl-b' 'openrouter/impl-c')"
-[[ "$got" == "$want" ]] || fail "candidates without --pick stay the first 3: $got"
+# AC-007: --pick is required; without it candidates exits 1, prints nothing, and names --pick
+set +e
+arena_env bash "$ARENA" candidates >"$tmpd/np.out" 2>"$tmpd/np.err"
+np_ec=$?
+set -e
+[[ "$np_ec" -eq 1 ]] || fail "candidates without --pick exits 1 (got $np_ec)"
+[[ ! -s "$tmpd/np.out" ]] || fail "candidates without --pick prints nothing"
+grep -qF -- '--pick' "$tmpd/np.err" || fail "candidates without --pick names --pick"
 
 got="$(arena_env bash "$ARENA" candidates --pick 'github-copilot/impl-b, cursor/impl-d,openrouter/impl-a')"
 want="$(printf '%s\n%s\n%s' 'github-copilot/impl-b' 'cursor/impl-d' 'openrouter/impl-a')"
@@ -96,7 +101,7 @@ git -C "$repo" add base.txt
 git -C "$repo" commit -q -m init
 
 set +e
-arena_env bash "$ARENA" prepare --cwd "$repo" --pick 'openrouter/impl-a,nowhere/zzz,cursor/impl-d' >"$tmpd/p.out" 2>"$tmpd/p.err"
+arena_env bash "$ARENA" prepare --cwd "$repo" --pick 'openrouter/impl-a,nowhere/zzz,cursor/impl-d' --judge 'anthropic/rev-other' >"$tmpd/p.out" 2>"$tmpd/p.err"
 ec=$?
 set -e
 [[ "$ec" -eq 1 ]] || fail "prepare with a bad --pick exits 1 (got $ec)"
@@ -104,7 +109,7 @@ set -e
 [[ "$(git -C "$repo" worktree list | wc -l | tr -d ' ')" -eq 1 ]] || fail "prepare with a bad --pick creates no worktree"
 [[ -z "$(find "$TMPDIR" -maxdepth 1 -name 'ichy-arena.*' 2>/dev/null)" ]] || fail "prepare with a bad --pick creates no run dir"
 
-prep="$(arena_env bash "$ARENA" prepare --cwd "$repo" --pick 'cursor/impl-d,github-copilot/impl-e,openrouter/impl-a')"
+prep="$(arena_env bash "$ARENA" prepare --cwd "$repo" --pick 'cursor/impl-d,github-copilot/impl-e,openrouter/impl-a' --judge 'anthropic/rev-other')"
 run="$(printf '%s\n' "$prep" | sed -n 's/^run=//p')"
 [[ -d "$run" ]] || fail "prepare --pick makes a run dir"
 [[ "$(cut -d'|' -f2 "$run/candidates.tsv" | tr '\n' ' ')" == "cursor/impl-d github-copilot/impl-e openrouter/impl-a " ]] \
@@ -189,12 +194,12 @@ write_fb 'pay-a/close,sub-b/close2'
 sel "$tmpd/auth-sub.json"
 expect_sel $'provider=sub-b\nmodel=close2\nthinking=high' "a close subscription candidate comes before a close payg one"
 sel "$tmpd/auth-key.json"
-expect_sel $'provider=pay-a\nmodel=close\nthinking=high' "without a subscription the list order decides"
+expect_sel $'provider=sub-b\nmodel=close2\nthinking=high' "without a subscription the cheaper output price decides (AC-012)"
 sel "$tmpd/no-such-auth.json"
-expect_sel $'provider=pay-a\nmodel=close\nthinking=high' "no auth.json leaves unknown providers payg"
+expect_sel $'provider=sub-b\nmodel=close2\nthinking=high' "no auth.json leaves unknown providers payg, and the price decides"
 printf '{broken' >"$tmpd/auth-broken.json"
 sel "$tmpd/auth-broken.json"
-expect_sel $'provider=pay-a\nmodel=close\nthinking=high' "an unreadable billing counts as payg"
+expect_sel $'provider=sub-b\nmodel=close2\nthinking=high' "an unreadable billing counts as payg, so the price decides"
 
 write_fb 'pay-a/close,sub-b/far'
 sel "$tmpd/auth-sub.json"
@@ -227,7 +232,78 @@ expect_sel 'inherit' "an excluded subscription candidate is not taken"
 # 失敗 provider がサブスクのとき、同じ provider の候補は先取りしない
 write_fb 'pay-a/close,sub-b/close3'
 sel "$tmpd/auth-sub.json" --failed-provider sub-b --failed-model close2
-expect_sel $'provider=pay-a\nmodel=close\nthinking=high' "a candidate from the failed subscription provider is not preferred"
+expect_sel $'provider=sub-b\nmodel=close3\nthinking=high' "a candidate from the failed subscription provider is not first; the price decides among the rest"
+
+# ---------------------------------------------------------------------------
+# select の選出順（AC-013〜AC-017）: 課金種別、正の単価、単価（数値）、provider/model の順。一覧の並びは使わない
+# ---------------------------------------------------------------------------
+printf '%s\n' 'provider model' 'fail-p f1' 'sub-x s12' 'sub-x s10' 'pay-p p9' 'pay-p p11' \
+  'prov-y y1' 'prov-b b1' 'prov-c c1' 'claude-code s1' >"$tmpd/order-list.txt"
+printf '{"fail-p": {"models": [{"id": "f1", "cost": {"output": 10}}]}, "sub-x": {"models": [{"id": "s12", "cost": {"output": 12}}, {"id": "s10", "cost": {"output": 10}}]}, "pay-p": {"models": [{"id": "p9", "cost": {"output": 9}}, {"id": "p11", "cost": {"output": 11}}]}}\n' >"$tmpd/order-13.json"
+printf '{"fail-p": {"models": [{"id": "f1", "cost": {"output": 10}}]}, "prov-y": {"models": [{"id": "y1", "cost": {"output": 10}}]}, "prov-b": {"models": [{"id": "b1", "cost": {"output": 10}}]}}\n' >"$tmpd/order-14a.json"
+printf '{"fail-p": {"models": [{"id": "f1", "cost": {"output": 10}}]}, "prov-y": {"models": [{"id": "y1", "cost": {"output": 10.5}}]}, "prov-b": {"models": [{"id": "b1", "cost": {"output": 9}}]}}\n' >"$tmpd/order-14b.json"
+printf '{"fail-p": {"models": [{"id": "f1", "cost": {"output": 10}}]}, "prov-b": {"models": [{"id": "b1"}]}, "prov-c": {"models": [{"id": "c1", "cost": {"output": 100}}]}, "claude-code": {"models": [{"id": "s1", "cost": {"output": 100}}]}}\n' >"$tmpd/order-16.json"
+printf '{"sub-x": {"type": "oauth"}, "pay-p": {"type": "api_key"}}\n' >"$tmpd/auth-order.json"
+printf '{}\n' >"$tmpd/auth-none.json"
+
+# order_sel <store> <pool> <auth> <failed prov/model> [extra args...]: sets osec, out in order.out
+order_sel() {
+  local store="$1" pool="$2" auth="$3" failed="$4"
+  shift 4
+  # Write the entries in the given order by hand: set would sort them and hide an order dependence.
+  local item
+  rm -f "$tmpd/order.conf"
+  git config -f "$tmpd/order.conf" pistack.version 2
+  while IFS= read -r item; do git config -f "$tmpd/order.conf" --add pi.model "$item"; done < <(tr ',' '\n' <<<"$pool")
+  set +e
+  ICHY_SETUP_CONFIG="$tmpd/order.conf" ICHY_PI="$tmpd/no-such-pi" \
+    bash "$Q" select --role implementer --effort high \
+      --failed-provider "${failed%%/*}" --failed-model "${failed#*/}" \
+      --resolved-provider other --resolved-model other-model \
+      --models-store "$store" --cursor-list "$tmpd/cursor.json" \
+      --list-models "$tmpd/order-list.txt" --auth "$auth" "$@" >"$tmpd/order.out" 2>"$tmpd/order.err"
+  osec=$?
+  set -e
+}
+# The same pick from the pool in either order (AC-015).
+order_both() { # <store> <auth> <failed> <want> <msg> [extra args...]
+  local store="$1" auth="$2" failed="$3" want="$4" msg="$5"
+  shift 5
+  order_sel "$store" 'prov-y/y1,prov-b/b1' "$auth" "$failed" "$@"
+  [[ "$osec" -eq 0 && "$(cat "$tmpd/order.out")" == "$want" ]] || fail "$msg (exit $osec: $(cat "$tmpd/order.out"))"
+  local first="$(cat "$tmpd/order.out")"
+  order_sel "$store" 'prov-b/b1,prov-y/y1' "$auth" "$failed" "$@"
+  [[ "$(cat "$tmpd/order.out")" == "$first" ]] || fail "$msg: the pool order must not change the pick"
+}
+
+order_sel "$tmpd/order-13.json" 'sub-x/s12,sub-x/s10,pay-p/p9' "$tmpd/auth-order.json" fail-p/f1
+[[ "$osec" -eq 0 && "$(cat "$tmpd/order.out")" == $'provider=sub-x\nmodel=s10\nthinking=high' ]] ||
+  fail "AC-013: the subscription at 10 beats the subscription at 12 and payg at 9 (got: $(cat "$tmpd/order.out"))"
+
+order_both "$tmpd/order-14a.json" "$tmpd/auth-none.json" fail-p/f1 $'provider=prov-b\nmodel=b1\nthinking=high' \
+  "AC-014: equal billing and price: provider/model decides"
+order_both "$tmpd/order-14b.json" "$tmpd/auth-none.json" fail-p/f1 $'provider=prov-b\nmodel=b1\nthinking=high' \
+  "AC-014: 9 beats 10.5 (numeric, not text)"
+
+order_sel "$tmpd/order-16.json" 'prov-b/b1,prov-c/c1' "$tmpd/auth-none.json" fail-p/f1 --other-provider
+[[ "$osec" -eq 0 && "$(cat "$tmpd/order.out")" == $'provider=prov-c\nmodel=c1\nthinking=high' ]] ||
+  fail "AC-016: a priced candidate beats one without a price (got: $(cat "$tmpd/order.out"))"
+order_sel "$tmpd/order-16.json" 'prov-b/b1' "$tmpd/auth-none.json" fail-p/f1 --other-provider
+[[ "$osec" -eq 0 && "$(cat "$tmpd/order.out")" == $'provider=prov-b\nmodel=b1\nthinking=high' ]] ||
+  fail "AC-016: a candidate without a price is still taken alone"
+order_sel "$tmpd/order-16.json" 'prov-b/b1,prov-c/c1,claude-code/s1' "$tmpd/auth-none.json" fail-p/f1 --other-provider
+[[ "$osec" -eq 0 && "$(cat "$tmpd/order.out")" == $'provider=claude-code\nmodel=s1\nthinking=high' ]] ||
+  fail "AC-016: a subscription comes first under --other-provider (got: $(cat "$tmpd/order.out"))"
+
+# AC-017: an in-range candidate (price 11) comes before an out-of-range one (price 9)
+base17="$tmpd/base17"
+printf 'baseline=prov-p/p1\nbaseline_effort=high\n' >"$base17"
+export ICHY_MODE_PDM_BASELINE_FILE="$base17"
+order_sel "$tmpd/order-13.json" 'pay-p/p9,pay-p/p11' "$tmpd/auth-none.json" fail-p/f1 \
+  --strength pay-p/p11=same --strength pay-p/p9=stronger
+unset ICHY_MODE_PDM_BASELINE_FILE
+[[ "$osec" -eq 0 && "$(cat "$tmpd/order.out")" == $'provider=pay-p\nmodel=p11\nthinking=high' ]] ||
+  fail "AC-017: the in-range entry is chosen before the cheaper out-of-range one (exit $osec: $(cat "$tmpd/order.out"))"
 
 # ---------------------------------------------------------------------------
 # 文書（AC-009）
@@ -239,7 +315,7 @@ done
 has "$MODE" 'サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい' "ichy-mode allows payg when needed"
 has "$MODE" '`model-billing.sh` が 0 以外で終わったときは、課金種別を使わず従来どおり選ぶ' "ichy-mode falls back when billing fails"
 has "$MODE" '強さの順序表は作らない' "ichy-mode keeps strength to the parent"
-has "$MODE" 'arena.sh prepare --cwd <cwd> [--judge-from "<judge-from>"] [--pick' "ichy-mode passes --pick in arena step 2"
+has "$MODE" 'arena.sh prepare --cwd <cwd> --judge "<judge>" --pick' "ichy-mode passes --judge and --pick in arena step 2"
 has "$HOSTS" '## 難易度で一覧から選ぶ' "hosts.md keeps the list section"
 has "$HOSTS" '3ホスト共通' "hosts.md states the rule for all three hosts"
 has "$HOSTS" 'slug の一覧は、全要素が同じ課金種別とみなす' "hosts.md treats slug lists as one billing kind"

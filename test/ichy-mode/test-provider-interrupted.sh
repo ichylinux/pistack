@@ -139,7 +139,7 @@ pool 'prov-a/a2,prov-b/b1,prov-c/c1'
 sel prov-a/a1 prov-p/p1
 picked inherit "without the option a missing price still ends in inherit"
 sel prov-a/a1 prov-p/p1 --other-provider
-picked $'provider=prov-b\nmodel=b1\nthinking=medium' "another provider is chosen without prices, effort rounded"
+picked $'provider=prov-c\nmodel=c1\nthinking=high' "a priced other provider comes before one without a price (AC-016), effort rounded"
 pool 'prov-a/a2,prov-b/b1,claude-code/s1'
 sel prov-a/a1 prov-p/p1 --other-provider
 picked $'provider=claude-code\nmodel=s1\nthinking=high' "subscription first applies"
@@ -155,7 +155,7 @@ pool 'prov-a/a2,prov-b/b1,prov-c/c1'
 sel prov-a/a1 prov-p/p1 --other-provider --strength prov-a/a2=same --strength prov-b/b1=stronger --strength prov-c/c1=weaker
 picked $'provider=prov-c\nmodel=c1\nthinking=high' "the entry in range is chosen first"
 sel prov-a/a1 prov-a/a1 --other-provider --strength prov-a/a2=same --strength prov-b/b1=stronger --strength prov-c/c1=stronger
-picked $'provider=prov-b\nmodel=b1\nthinking=medium' "out of range is used when nothing else is left"
+picked $'provider=prov-c\nmodel=c1\nthinking=high' "out of range: the priced entry comes first when nothing else is left"
 unset ICHY_MODE_PDM_BASELINE_FILE
 
 # inherit: only a known parent on another provider.
@@ -188,11 +188,11 @@ stopped "only ~ entries of the failed provider: stop"
 # One launch sequence never returns to a provider that failed in it.
 pool 'prov-a/a2,prov-b/b1,prov-c/c1'
 sel prov-a/a1 prov-a/a1 --other-provider --state "$state"
-picked $'provider=prov-b\nmodel=b1\nthinking=medium\nattempt=1' "first interruption"
+picked $'provider=prov-c\nmodel=c1\nthinking=high\nattempt=1' "first interruption"
 grep -qxF $'blocked\tprov-a' "$state" || fail "the state records the blocked provider"
-sel prov-b/b1 prov-a/a1 --other-provider --state "$state"
-picked $'provider=prov-c\nmodel=c1\nthinking=high\nattempt=2' "second interruption skips both providers"
 sel prov-c/c1 prov-a/a1 --other-provider --state "$state"
+picked $'provider=prov-b\nmodel=b1\nthinking=medium\nattempt=2' "second interruption skips both providers"
+sel prov-b/b1 prov-a/a1 --other-provider --state "$state"
 stopped "nothing is left: stop, no restart on the same provider"
 [[ "$(grep -c $'^blocked\tprov-a$' "$state")" -eq 1 ]] || fail "a blocked provider is recorded once"
 
@@ -206,7 +206,7 @@ bash "$Q" clear --state "$state" >/dev/null
 sel prov-a/a1 prov-p/p1 --state "$state"
 picked $'inherit\nattempt=1' "the usage limit falls to the parent"
 sel "" prov-p/p1 --other-provider --state "$state"
-picked $'provider=prov-b\nmodel=b1\nthinking=medium\nattempt=2' "prov-a stays out after its usage limit"
+picked $'provider=prov-c\nmodel=c1\nthinking=high\nattempt=2' "prov-a stays out after its usage limit"
 
 # --- documents ---------------------------------------------------------------
 section() { awk '$0 == "## 接続の中断" { f = 1; next } f && /^## / { exit } f' "$1"; }
@@ -218,7 +218,7 @@ for needle in 'dispatch: provider interrupted' '--other-provider' '同じプロ�
 done
 hosts="$(section "$HOSTS")"
 for needle in 'exit 6' 'dispatch: provider interrupted (connection)' 'dispatch: provider interrupted (rate_limit)' \
-  '--other-provider' 'ICHY_USAGE_LIMIT_LOG' '価格を比べない' '検出しない'; do
+  '--other-provider' 'ICHY_USAGE_LIMIT_LOG' '価格で候補を外さない' '検出しない'; do
   [[ "$hosts" == *"$needle"* ]] || fail "hosts.md interruption section misses: $needle"
 done
 

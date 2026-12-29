@@ -16,7 +16,7 @@
 #
 # One list per host. The commands name the lists pool (pi: provider/model
 # entries), cursor_pool and claude_pool (model slugs), and take and print them
-# comma-separated, in the order the user picked them, concrete values only
+# comma-separated, in LC_ALL=C order (set and convert sort them), concrete values only
 # (inherit is not an entry). An empty or missing list means every child
 # inherits the PdM (parent) model. Roles have no settings: a child's role only
 # picks its strength range, and the PdM picks one entry per launch.
@@ -47,7 +47,7 @@
 #           and get name convert once on stderr. set and unset refuse (exit 2),
 #           and validate fails (exit 2).
 #         - convert turns a valid v1 file into v2, all three lists at once, with
-#           the same entries in the same order. Comments stay, and lines v1 did
+#           the same entries, sorted in the same way as set (duplicates kept). Comments stay, and lines v1 did
 #           not read as a list become "# v1: " comments. No other command
 #           converts, and there is no way back.
 #         - A file with neither format is the old format, v0. It is never read
@@ -591,6 +591,13 @@ dedupe_list() { # <list>
   }'
 }
 
+# Sort the entries by their bytes (LC_ALL=C), so the stored order does not
+# depend on the locale. Entries hold no comma or space (check_token). Call it
+# only on a non-empty list.
+sort_list() { # <list>
+  printf '%s\n' "$1" | tr ',' '\n' | LC_ALL=C sort | paste -sd, -
+}
+
 # The pi model list, read once per process. Fails when pi is missing or
 # `pi --list-models` fails: the pool cannot be checked then.
 MODEL_LIST=""
@@ -881,6 +888,7 @@ cmd_convert() {
     list=""
     if value="$(read_value "$field")"; then
       list="$(normalize_list "$field" "$value")" || die "invalid $field: $value; nothing was written"
+      list="$(sort_list "$list")"
     fi
     lists+=("$list")
   done
@@ -1047,15 +1055,15 @@ cmd_set() {
     die "nothing to set (use --pool / --cursor-pool / --claude-pool)"
   if [[ $pl_set -eq 1 && -n "$pl_val" ]]; then
     pl="$(normalize_pool "$pl_val")" || die "invalid pool: $pl_val"
-    pl="$(dedupe_list "$pl")"
+    pl="$(sort_list "$(dedupe_list "$pl")")"
   fi
   if [[ $cp_set -eq 1 && -n "$cp_val" ]]; then
     cp="$(normalize_slug_list "$cp_val")" || die "invalid cursor pool: $cp_val"
-    cp="$(dedupe_list "$cp")"
+    cp="$(sort_list "$(dedupe_list "$cp")")"
   fi
   if [[ $clp_set -eq 1 && -n "$clp_val" ]]; then
     clp="$(normalize_slug_list "$clp_val")" || die "invalid claude pool: $clp_val"
-    clp="$(dedupe_list "$clp")"
+    clp="$(sort_list "$(dedupe_list "$clp")")"
   fi
   if [[ $check -eq 1 ]]; then
     [[ -n "$pl" ]] || die "--check needs a non-empty --pool (slug lists cannot be checked)"

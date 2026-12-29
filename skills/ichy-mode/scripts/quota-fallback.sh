@@ -55,7 +55,7 @@
 # Exit 1 when the list is unset. Exit 2 on usage or a bad value.
 # Exit 3 when pi, python3, or the model list is required and missing.
 # Exit 4 stops: inherit would rerun the failed model, or nothing remains.
-# The order is the list order. inherit is adopted unless its resolved
+# The list order is not a priority (the list is stored in LC_ALL=C order). inherit is adopted unless its resolved
 # provider and model both equal the failed pair, inherit is excluded, or the
 # resolved pair is excluded (a failed or chosen line of the state, or
 # --exclude), in which case selection stops. Every path ends in this one rule.
@@ -68,11 +68,14 @@
 # base id (@256k, @500k, @300k, @1m, a trailing -fast, and :fast, :slow,
 # :free stripped repeatedly), its output price is 0 or missing, or
 # |candidate-failed|/failed >= 0.5.
-# Subscription first: before the list order above, the concrete candidates
-# in front of the first inherit entry are scanned once, and the first one
-# that model-billing.sh calls subscription and that passes every skip rule
-# above is adopted. When none does, the list order above decides. A
-# candidate whose billing cannot be read counts as payg. --auth is passed to
+# Selection order: every concrete candidate that passes the skip rules above is
+# collected, and the first in this order is adopted (the list order is not used):
+# 1. subscription (model-billing.sh) and a provider other than the failed one;
+#    everything else (payg, an unreadable billing, the failed provider) comes after.
+# 2. a positive output price; a 0 or missing price comes after.
+# 3. the output price, lower first (compared as numbers).
+# 4. provider/model, LC_ALL=C order.
+# A candidate whose billing cannot be read counts as payg. --auth is passed to
 # model-billing.sh.
 # A failed output price of 0 or missing, including a provider the price
 # file does not contain, ends the search: no concrete entry can be compared,
@@ -93,7 +96,7 @@
 # both passes of a tier. The concrete entries are tried tier by tier: the
 # ones in range (or the nearest when none is in range), then the others, one
 # tier per distance to the baseline (same is 0 away, weaker and stronger are
-# 1 away), nearest first; subscription first applies inside each tier. The
+# 1 away), nearest first; the selection order above applies inside each tier. The
 # implicit inherit is tried once, after every concrete tier, by the inherit
 # rule above; its label does not change the selection. The range is taken
 # over the entries left after the exclusions (state, --exclude, the failed
@@ -104,9 +107,9 @@
 # a provider that has not failed in this launch sequence. The failed provider
 # and the providers of every failed line of the state are blocked, and with
 # --state they are recorded, so a later select in the same sequence (with or
-# without this option) does not return to them. No price is compared: a missing
-# or distant price skips nothing. The other rules stay (exclusions,
-# pi --list-models, subscription first, the --strength tiers). inherit is
+# without this option) does not return to them. No price skips a candidate: a
+# missing or distant price only ranks it after the priced ones. The other rules
+# stay (exclusions, pi --list-models, the selection order, the --strength tiers). inherit is
 # adopted only when its resolved provider is known and not blocked. When the
 # failed provider is not known, or nothing remains, exit 4.
 #
@@ -1074,130 +1077,80 @@ cmd_select() {
     [[ "$kind" == "subscription" ]]
   }
 
-  # Without a strength range a dead end ends in inherit. With one, a tier
-  # never takes inherit: every concrete tier (in range, then out of range)
-  # is tried first, and inherit is judged once after them.
-  try_inherit() {
-    if [[ "$strength_on" -eq 1 ]]; then
-      return 1
-    fi
-    finish_inherit
-  }
-
-  # One selection pass over the entries strength_ok allows. It exits on a
-  # pick and returns 1 when nothing in this tier can be taken.
+  # One selection pass over the entries strength_ok allows. Every entry that
+  # passes the skip rules is a candidate, and the first candidate in this order
+  # is adopted (the list order does not decide):
+  #   1. subscription billing (model-billing.sh) and a provider other than the failed one
+  #   2. a positive output price (a 0 or missing price comes after)
+  #   3. the output price, lower first (compared as numbers)
+  #   4. provider/model, LC_ALL=C
+  # It exits on a pick and returns 1 when nothing in this tier can be taken.
   pass_select() {
-  # Subscription first: the concrete entries in front of the first inherit.
-  # Anything this pass cannot settle is left to the list-order pass below.
-  rest="$fallback"
-  while [[ -n "$rest" ]]; do
-    entry="$(trim "${rest%%,*}")"
-    if [[ "$rest" == *","* ]]; then
-      rest="${rest#*,}"
-    else
-      rest=""
-    fi
-    [[ "$entry" != "inherit" ]] || break
-    [[ "$entry" == */* ]] || continue
-    prov="${entry%%/*}"
-    model="${entry#*/}"
-    check_token "$prov" || continue
-    check_token "$model" || continue
-    if is_excluded "$prov/$model" || ! strength_ok "$prov/$model" || ! in_list "$prov" "$model" || is_same_variant "$prov" "$model"; then
-      continue
-    fi
-    ! is_blocked "$prov" || continue
-    # Same provider shares the usage limit that just hit; leave it to list order.
-    [[ "$prov" != "$failed_provider" ]] || continue
-    if [[ "$other_provider" -eq 0 ]]; then
-      load_failed_price
-      if price_undecidable "$failed_price"; then
-        break
+    local cands="" tab=$'\t' sel_line sel_bill sel_price_key sel_price sel_entry sel_levels
+    rest="$fallback"
+    while [[ -n "$rest" ]]; do
+      entry="$(trim "${rest%%,*}")"
+      if [[ "$rest" == *","* ]]; then
+        rest="${rest#*,}"
+      else
+        rest=""
       fi
-    fi
-    is_subscription "$prov" || continue
-    if ! facts="$(read_facts "$prov" "$model")"; then
-      printf 'quota-fallback: cannot read model facts\n' >&2
-      exit 3
-    fi
-    cand_price="$(printf '%s\n' "$facts" | sed -n '1p')"
-    cand_levels="$(printf '%s\n' "$facts" | sed -n '2p')"
-    if [[ "$other_provider" -eq 0 ]] && { price_undecidable "$cand_price" || price_too_far "$cand_price" "$failed_price"; }; then
-      continue
-    fi
-    thinking="$(round_effort "$effort" "$cand_levels")"
+      [[ -n "$entry" && "$entry" != "inherit" ]] || continue
+      [[ "$entry" == */* ]] || continue
+      prov="${entry%%/*}"
+      model="${entry#*/}"
+      check_token "$prov" || continue
+      check_token "$model" || continue
+      if is_excluded "$prov/$model" || ! strength_ok "$prov/$model" || ! in_list "$prov" "$model" ||
+        is_same_variant "$prov" "$model" || is_blocked "$prov"; then
+        continue
+      fi
+      if [[ "$subscription_rate_limit" -eq 1 && "$prov" == "$failed_provider" ]]; then
+        continue
+      fi
+      if [[ "$other_provider" -eq 0 ]]; then
+        load_failed_price
+        # Without a decidable failed price nothing can be compared: inherit decides.
+        if price_undecidable "$failed_price"; then
+          return 1
+        fi
+      fi
+      if ! facts="$(read_facts "$prov" "$model")"; then
+        printf 'quota-fallback: cannot read model facts\n' >&2
+        exit 3
+      fi
+      cand_price="$(printf '%s\n' "$facts" | sed -n '1p')"
+      cand_levels="$(printf '%s\n' "$facts" | sed -n '2p')"
+      if [[ "$other_provider" -eq 0 ]] && { price_undecidable "$cand_price" || price_too_far "$cand_price" "$failed_price"; }; then
+        continue
+      fi
+      sel_bill=1
+      if [[ "$prov" != "$failed_provider" ]] && is_subscription "$prov"; then
+        sel_bill=0
+      fi
+      sel_price_key=0
+      sel_price="$cand_price"
+      if price_undecidable "$cand_price"; then
+        sel_price_key=1
+        sel_price=0
+      fi
+      cands+="$sel_bill$tab$sel_price_key$tab$sel_price$tab$prov/$model$tab$cand_levels"$'\n'
+    done
+    [[ -n "$cands" ]] || return 1
+    sel_line="$(printf '%s' "$cands" | LC_ALL=C sort -t "$tab" -k1,1n -k2,2n -k3,3g -k4,4 | sed -n '1p')"
+    IFS="$tab" read -r sel_bill sel_price_key sel_price sel_entry sel_levels <<<"$sel_line"
+    prov="${sel_entry%%/*}"
+    model="${sel_entry#*/}"
+    thinking="$(round_effort "$effort" "$sel_levels")"
     if [[ -n "$thinking" ]] && ! is_level "$thinking"; then
       die "unsafe effort"
     fi
-    state_add chosen "$prov/$model"
+    state_add chosen "$sel_entry"
     printf 'provider=%s\n' "$prov"
     printf 'model=%s\n' "$model"
     printf 'thinking=%s\n' "$thinking"
     state_attempt
     exit 0
-  done
-
-  rest="$fallback"
-  while true; do
-    entry="$(trim "${rest%%,*}")"
-    if [[ "$rest" == *","* ]]; then
-      rest="${rest#*,}"
-    else
-      rest=""
-    fi
-    [[ -n "$entry" ]] || die "invalid fallback"
-    if [[ "$entry" == "inherit" ]]; then
-      [[ "$strength_on" -eq 1 ]] || finish_inherit
-    else
-      [[ "$entry" == */* ]] || die "invalid fallback: $entry"
-      prov="${entry%%/*}"
-      model="${entry#*/}"
-      check_token "$prov" || die "invalid fallback: $entry"
-      check_token "$model" || die "invalid fallback: $entry"
-      if is_excluded "$prov/$model"; then
-        :
-      elif ! strength_ok "$prov/$model"; then
-        :
-      elif ! in_list "$prov" "$model"; then
-        :
-      elif is_same_variant "$prov" "$model" || is_blocked "$prov"; then
-        :
-      elif [[ "$subscription_rate_limit" -eq 1 && "$prov" == "$failed_provider" ]]; then
-        :
-      else
-        if [[ "$other_provider" -eq 0 ]]; then
-          load_failed_price
-          if price_undecidable "$failed_price"; then
-            finish_inherit
-          fi
-        fi
-        if ! facts="$(read_facts "$prov" "$model")"; then
-          printf 'quota-fallback: cannot read model facts\n' >&2
-          exit 3
-        fi
-        cand_price="$(printf '%s\n' "$facts" | sed -n '1p')"
-        cand_levels="$(printf '%s\n' "$facts" | sed -n '2p')"
-        if [[ "$other_provider" -eq 0 ]] && price_undecidable "$cand_price"; then
-          :
-        elif [[ "$other_provider" -eq 0 ]] && price_too_far "$cand_price" "$failed_price"; then
-          :
-        else
-          thinking="$(round_effort "$effort" "$cand_levels")"
-          if [[ -n "$thinking" ]] && ! is_level "$thinking"; then
-            die "unsafe effort"
-          fi
-          state_add chosen "$prov/$model"
-          printf 'provider=%s\n' "$prov"
-          printf 'model=%s\n' "$model"
-          printf 'thinking=%s\n' "$thinking"
-          state_attempt
-          exit 0
-        fi
-      fi
-    fi
-    [[ -n "$rest" ]] || break
-  done
-  try_inherit
   }
 
   if [[ "$strength_on" -eq 1 ]]; then

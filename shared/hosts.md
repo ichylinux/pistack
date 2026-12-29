@@ -107,7 +107,7 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 
 フィールド名は CLI と診断だけで使う。ファイルのキーは、`pool` が `pi.model`、`cursor_pool` が `cursor.model`、`claude_pool` が `claude.model` である。
 
-- CLI は一覧をカンマ区切りの1行で受け取り、出す。並びは ichy-setup で選んだ順である。`inherit` は要素にしない。
+- CLI は一覧をカンマ区切りの1行で受け取り、出す。並びは LC_ALL=C の昇順である（`set` と `convert` が書く。渡した順は保存されない）。`inherit` は要素にしない。
 - 読み方: `ichy-models.sh list` が選択中ホストの一覧を1行で出す（未設定は exit 1）。`get pool` / `get cursor_pool` / `get claude_pool` はホストを問わずその一覧を出す。
 - 一覧が空か未設定なら、サブエージェントは全員 PdM（親）のモデルを継承する。
 - PdM はサブエージェントを起動するたびに、一覧を「PdM 基準の強さの幅」で絞り、難易度とサブスク優先で1件を選んで、その起動に渡す（「難易度で一覧から選ぶ」）。選ばないとき、または一覧が無いときは親を継承する。
@@ -121,7 +121,7 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 
 `get pool` と `list` は、`pi --list-models` に無い要素を外して返す（順序は保つ）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は未設定として扱う。
 
-候補は `pi --list-models` で確認する。`ichy-models.sh set --pool ... --check` は各要素を `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。`--annotate` を `--name` と一緒に渡すと、3列目に家族と種類を出す（`.`→`-`、先頭の `claude-` を除き、`:fast`/`:slow`/`@<n>k` を種類として分ける）。候補は減らない。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名を複数選び、選んだモデル名ごとに `--name` の実候補も複数選ぶ2段を1回だけ行い、選んだ順で一覧を作る。同じモデル名を別の provider から選んでよい。
+候補は `pi --list-models` で確認する。`ichy-models.sh set --pool ... --check` は各要素を `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。`--annotate` を `--name` と一緒に渡すと、3列目に家族と種類を出す（`.`→`-`、先頭の `claude-` を除き、`:fast`/`:slow`/`@<n>k` を種類として分ける）。候補は減らない。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名を複数選び、選んだモデル名ごとに `--name` の実候補も複数選ぶ2段を1回だけ行い、選んだ要素で一覧を作る（保存順は `set` が昇順にする）。同じモデル名を別の provider から選んでよい。
 
 ### Cursor
 
@@ -147,7 +147,7 @@ Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、�
 - 出せないとき、`candidates` は何も出さず exit 3 で終わる。そのときは2段にせず、slug はユーザがカンマ区切りで書く。
 - 推測で slug を作らない。
 
-`models.conf` は1ファイルで、書式はバージョン v2（git config 形式）である。`pistack.version` は `2`、一覧は `pi.model` / `cursor.model` / `claude.model` の複数値で、1つの値が1要素、ファイルに出る順が一覧の順である。`set` が作るファイルは、ヘッダーのコメントに続けて `[pistack]` と `version = 2` を書く。一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける（フィールドがセクションを決める）。空文字はその一覧を消す。`unset` は選択中ホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）の一覧を消す。ロールの引数と、廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2 である。`launch` は廃止した。
+`models.conf` は1ファイルで、書式はバージョン v2（git config 形式）である。`pistack.version` は `2`、一覧は `pi.model` / `cursor.model` / `claude.model` の複数値で、1つの値が1要素、`set` と `convert` が書く一覧は LC_ALL=C の昇順で並ぶ（読み出しは並べ替えない。`set` で指定した一覧だけを並べ、指定しなかった一覧は並べ替えない）。`set` が作るファイルは、ヘッダーのコメントに続けて `[pistack]` と `version = 2` を書く。一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける（フィールドがセクションを決める）。空文字はその一覧を消す。`unset` は選択中ホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）の一覧を消す。ロールの引数と、廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2 である。`launch` は廃止した。
 
 例（実在のモデル ID ではない）:
 
@@ -167,7 +167,7 @@ Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、�
 書式の互換性:
 
 - v1（最初のセクションより前に `version=1` の行がある旧形式）は、読めるが書けない。`show` / `list` / `get` は一覧を返し、stderr に案内を1回出す。`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 である。
-- `ichy-models.sh convert` は、有効な v1 を3ホスト分まとめて v2 に変換する。要素、順序、件数は変わらない。コメントは残し、一覧として読まれていなかった行は `# v1: ` のコメントにする。読み取りや `set` の中で自動では変換しない。変換は、ユーザの承諾を得て ichy-setup が行う。
+- `ichy-models.sh convert` は、有効な v1 を3ホスト分まとめて v2 に変換する。要素と件数は変わらず、並びは LC_ALL=C の昇順になる（重複は残す）。コメントは残し、一覧として読まれていなかった行は `# v1: ` のコメントにする。読み取りや `set` の中で自動では変換しない。変換は、ユーザの承諾を得て ichy-setup が行う。
 - どの書式にも当てはまらない既存ファイルは、さらに古い形式（暗黙の v0）で、v0 は互換なしである。v0 の内容（旧版のロール別の設定行、`pdm_*` の行、設定ディレクトリの旧い分割設定ファイル `models-pi.conf` / `models-cursor.conf`）は一覧として読まず、移行も変換も削除もせず、検査・報告もしない。設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの新しい v2 ファイルで置き換え、`unset` は v0 のファイルを書き換えない。`convert` は exit 2 で何も書かない。一覧は ichy-setup で v2 として作り直す。`ichy-models.sh migrate` は廃止したままで、実行すると exit 2 で何も変えない。
 - 未知のバージョンは未対応で、読み取りは未設定として警告し、`set` / `unset` / `convert` は exit 2 で何も書かず、`validate` は exit 2 である。
 - git config の構文エラーは、未設定と区別する。設定を読むコマンド、`validate`、`convert` のどれも exit 2 で、何も書かない。
@@ -202,7 +202,7 @@ Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザ�
 - エフォート: 選んだ1件のあと、「サブエージェント起動時のエフォート」のとおり、その起動ごとに PdM が判断する。`spec` / `execute` / `review` では、初回レビューで must-fix が空になることを目指して段を選ぶ。判断が付かないときは PdM の開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）。上限 `high`。
 - ADR との関係: `.pistack/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、一覧の中から選ぶ場合に限って変わる。一覧の外のモデルは選ばない。ADR の文言は PdM が `ichy-adr` で更新する。
 - 回帰の再 fix との関係: 3ホストとも行う。モデルは通常どおり一覧を `implementer` の幅で絞って選ぶ。直前の `fix` より強いモデルを使った方が直せると判断するときだけ、`implementer` の幅に絞らずに一覧から強い要素を選ぶ（PdM より強くてもよい。一覧の外と `inherit` は選ばない）。強いモデルが一覧に無いことだけを理由に止めない。渡し方は上の表と同じである。`fix-record.sh --model` には、pi は `provider/model`、Cursor と Claude Code は渡した slug（継承したときは親のモデル。通常の `fix` と回帰の再 fix のどちらでも、親のモデルも分からなければ `-`）を書く。条件と手順は ichy-mode の SKILL.md の「回帰の再 fix」が正。
-- arena との関係: 候補は一覧を implementer の幅で絞った最大3件（「PdM 基準の強さの幅」の arena 候補）。幅の外の要素で件数を埋めない。サブスク優先は候補にも当てはまる。PdM は絞った結果のうち payg の要素を、一覧の残りにある同程度の強さで implementer の幅に入るサブスクの要素に入れ替えてよい。結果を `arena.sh prepare` / `candidates` に `--pick "<要素>,<要素>[,<要素>]"` で渡す。`--pick` の要素は一覧の中にあり、重複せず、件数は2件以上 `min(3, 一覧の件数)` 以下でなければならず、違反は exit 1（worktree もブランチも作らない）。空の `--pick ""` も exit 1 で、先頭3件には戻らない。`--pick` を省くと一覧の先頭3件。judge は reviewer の幅で絞った列を `--judge-from` で渡し、その中から親と別 provider を選ぶ（親と別 provider の制約が優先）。Claude Code は arena を起動しない。
+- arena との関係: 候補は PdM が一覧を implementer の幅で絞った中から、難易度とサブスク優先で2〜3件を選び、`--pick "<要素>,<要素>[,<要素>]"` で必ず渡す（`candidates` と `prepare` は `--pick` が無いと exit 1）。一覧の並び順では選ばない。幅の外の要素で件数を埋めない。`--pick` の要素は一覧の中にあり、重複せず、件数は2件以上 `min(3, 一覧の件数)` 以下でなければならず、違反は exit 1（worktree もブランチも作らない）。空の `--pick ""` も exit 1。judge は PdM が reviewer の幅で絞った中から、親と別 provider の1件を選び、`--judge "<要素>"` で渡す（親と別 provider の制約が優先）。`--judge` を省くと exit 1、空の `--judge ""` は exit 3 で、別の要素には戻らない。Claude Code は arena を起動しない。
 
 ## PdM 基準の強さの幅
 
@@ -222,8 +222,8 @@ PdM のモデルをセッションの基準点とし、サブエージェント�
 
 - 絞り方: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role <role> --entries "<一覧>" --label "<要素>=<ラベル>" ...` が、範囲内の要素（ラベルを付けなかった要素を含む）を一覧の順で出す。範囲内が1件も無いときは、基準点に最も近い要素（`same` が距離 0、`weaker` / `stronger` が距離 1）へフォールバックして出す。stderr に `strength-range: mode=<off|in-range|nearest>`。`apply=no` なら一覧をそのまま出す。`--count <n>` は範囲内を先に、足りない分を基準点に近い順で足して `min(n, 件数)` 件を出す。一覧に無い要素へのラベル、不正なラベル、重複は exit 2、出す要素が無いときは exit 1。
 - サブエージェントの起動時の選出: 一覧（`list`）を `filter` でサブエージェントのロールの幅に絞り、その出力の中から難易度とサブスク優先で1件を選ぶ。判断が付かないときは `inherit`（モデルを渡さず親を継承する）。`filter` が 0 以外で終わったときは、幅を使わず一覧から選ぶ。
-- arena 候補: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` と `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role implementer --entries "<一覧>" --label "<要素>=<ラベル>" ...`（`--count` は付けない）を実行し、stderr が `mode=in-range` のときだけ、その出力の先頭3件をサブスク優先の入れ替えの起点にして、`arena.sh prepare` / `candidates` に `--pick` で渡す。範囲内が2件未満なら arena は不発である（1件はそのまま渡して exit 1、`mode=nearest` か 0 以外の終了なら `--pick ""` で exit 1）。judge の元は `strength-range.sh filter --role reviewer --entries "<一覧>" ...` の出力で、stderr が `mode=in-range` のときだけその出力を `arena.sh prepare` / `pick-judge` に `--judge-from` で渡す。`mode=nearest` か 0 以外の終了なら `--judge-from ""`（空。exit 3 で不発）を渡す。省いて一覧全体から選ぶのは `apply=no` のときだけである。`arena.sh` の `prepare` / `pick-judge` は `--parent` が無いときだけスナップショットを読む（Cursor では `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する。`candidates` は読まない）。強さの判断が付かない要素はラベルを付けずに絞り（範囲内として残る）、課金種別の判断が付かないときは起点をそのまま渡す。`--pick` を省いて一覧の先頭3件を使うのは、`apply=no` のときと、渡す列が一覧の先頭3件と完全に一致するときだけである。
-- 利用上限（pi）: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/quota-fallback.sh select ...` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける（`inherit` にも付けてよい）。範囲外の要素は先取りと一覧順の両方で飛ばす。範囲内で採れる候補が無いときは、範囲外の候補を基準点からの距離が同じものごとにまとめ、近い組から試す（組の中でもサブスクを先に採る）。具体候補をすべて試し終えてから、暗黙の inherit を1回だけ試す（`inherit` のラベルに関係なく最後。解決が失敗モデルと同じ、inherit を除外済み、または解決した親の組を除外済みなら停止）。失敗モデルの価格が判定不能なときも、具体候補を比べずに同じ最後の判定へ進む。ラベルは `inherit` を含めて、選出と state の更新の前に検証する。不正なラベル、一覧に無い要素、同じ要素への重複は exit 2。`--strength` を付けないとき、または `apply=no` のときは幅を使わない。回帰の再 fix で通常の `implementer` の幅で選ぶときは、ほかの起動と同じく `--strength` を付ける。強いモデルを使うと判断したときだけ `--strength` を付けず、強いと判断しなかった要素と `inherit` を `--exclude` で外す。
+- arena 候補: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range implementer` と `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role implementer --entries "<一覧>" --label "<要素>=<ラベル>" ...`（`--count` は付けない）を実行し、stderr が `mode=in-range` のときだけ、その出力から PdM が難易度とサブスク優先で2〜3件を選んで `arena.sh candidates` / `prepare` に `--pick` で渡す（出力の並びでは選ばない）。`apply=no` のときは一覧全体から同じ規則で選ぶ。候補が1件だけなら、その1件を `--pick` に渡す。0件、`mode=nearest`、0 以外の終了、または2件以上を選ぶ判断が付かないときは `--pick ""`（exit 1 で不発）を渡す。judge の元は `strength-range.sh filter --role reviewer --entries "<一覧>" ...` の出力のうち親と別 provider のものから、PdM が難易度とサブスク優先で1件を選び、`arena.sh prepare` / `pick-judge` に `--judge "<要素>"` で渡す。該当が無い、`mode=nearest`、0 以外の終了、または判断が付かないときは `--judge ""`（exit 3 で不発）を渡す。`arena.sh` の `prepare` / `pick-judge` は `--parent` が無いときだけスナップショットを読む（Cursor では `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する。`candidates` は読まない）。強さの判断が付かない要素はラベルを付けずに絞り（範囲内として残る）、課金種別の判断が付かないときは難易度だけで選ぶ。
+- 利用上限（pi）: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/quota-fallback.sh select ...` に `--strength "<要素>=<ラベル>"` を要素ごとに付ける（`inherit` にも付けてよい）。範囲外の要素は飛ばす。範囲内で採れる候補が無いときは、範囲外の候補を基準点からの距離が同じものごとにまとめ、近い組から試す（組の中では下の選出順で採る）。具体候補をすべて試し終えてから、暗黙の inherit を1回だけ試す（`inherit` のラベルに関係なく最後。解決が失敗モデルと同じ、inherit を除外済み、または解決した親の組を除外済みなら停止）。失敗モデルの価格が判定不能なときも、具体候補を比べずに同じ最後の判定へ進む。ラベルは `inherit` を含めて、選出と state の更新の前に検証する。不正なラベル、一覧に無い要素、同じ要素への重複は exit 2。`--strength` を付けないとき、または `apply=no` のときは幅を使わない。回帰の再 fix で通常の `implementer` の幅で選ぶときは、ほかの起動と同じく `--strength` を付ける。強いモデルを使うと判断したときだけ `--strength` を付けず、強いと判断しなかった要素と `inherit` を `--exclude` で外す。
 
 ## arena
 
@@ -231,8 +231,8 @@ arena の候補の列、judge の選び方、サブエージェントの起動�
 
 | ホスト | 候補の列 | judge の選び方 | 候補・サブエージェントの起動 | arena |
 | --- | --- | --- | --- | --- |
-| pi | `[pi]` の `pool` を implementer の幅で絞った最大3件（幅の外で埋めない。`--pick`。省くと先頭3件） | `--judge-from`（`pool` を reviewer の幅で絞った列。省くと `pool` 全体）のうち `PI_PROVIDER` と違う provider の最初のエントリ | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
-| cursor | `[cursor]` の `cursor_pool` を implementer の幅で絞った最大3件（slug。幅の外で埋めない。`--pick`。省くと先頭3件） | `--judge-from`（`cursor_pool` を reviewer の幅で絞った列。省くと `cursor_pool` 全体）のうち、親の slug（`--parent`、無ければ開始時スナップショットの `baseline`。読めなければ exit 3）と vendor が違う最初の slug | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
+| pi | `[pi]` の `pool` から PdM が implementer の幅で選んだ2〜3件（`--pick` が必須。一覧の先頭からは取らない） | `--judge` で PdM が reviewer の幅から選んだ1件（`PI_PROVIDER` と違う provider。一覧の順では選ばない） | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
+| cursor | `[cursor]` の `cursor_pool` から PdM が implementer の幅で選んだ2〜3件（slug。`--pick` が必須） | `--judge` で PdM が reviewer の幅から選んだ1件（親の slug（`--parent`、無ければ開始時スナップショットの `baseline`。読めなければ exit 3）と vendor が違うもの。一覧の順では選ばない） | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
 | claude | なし | なし。Claude Code のモデルは全部 Anthropic なので、別ベンダーの judge が存在しない | — | 起動しない（exit 3） |
 
 vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o1*` / `o3*` / `o4*` / `codex*` → openai、`gemini*` → google、`grok*` → xai、それ以外は最初の区切りまで）。
@@ -240,15 +240,15 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 - `arena.sh` は、起動しないホストの `candidates` / `pick-judge` / `prepare` を exit 3 で止める。`frame` / `fanout` / `judge` / `graft` は pi 以外で exit 1（Task で起動する手順へ誘導する）。
 - Cursor の候補の並列は Task の `run_in_background: true` で行う。候補の列は slug で、`provider` は vendor として扱う。
 - 表の `run_in_background` の行（Cursor / Claude の `true`）は、Cursor の arena の候補だけに当てはまる。
-- `prepare` は選んだ judge を run dir の `judge` に残す。pi の `judge` はそれを使い、Cursor は `arena.sh show-judge --run <dir>` の `model=` を使う。`--judge-from ""`（空）は exit 3 で、一覧全体には戻らない。
+- `prepare` は選んだ judge を run dir の `judge` に残す。pi の `judge` はそれを使い、Cursor は `arena.sh show-judge --run <dir>` の `model=` を使う。`--judge ""`（空）は exit 3 で、別の要素には戻らない。`--judge` を省くと exit 1。`<run>/judge` が無い `judge` は exit 1 で、起動しない。
 - pi のサブエージェントのモデルとエフォート: `frame` / `graft` は、PdM がその起動のロールの幅で一覧から選んだ1件を `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` としてその1回だけ前置する（例: `ICHY_MODE_PROVIDER=<p> ICHY_MODE_MODEL=<m> ICHY_MODE_THINKING=<段> ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh frame ...`）（一覧が無ければ前置しない）。`judge` のモデルは `prepare` の記録。段は、前置した `ICHY_MODE_THINKING`（`frame` / `judge` / `graft`）、`fanout --efforts "<段>,..."`（候補の順。空は既定）で渡す。渡さない起動は開始時エフォート（`range` の `baseline_effort=`）を使う。どちらも `xhigh` / `max` は `high` にし、`off` / `none` は渡さない。
 
 ### Cursor の arena 手順
 
 `ichy-mode` の SKILL.md の手順 0〜9 のうち、3〜7 を次に置き換える。0 と 2 は `--parent` を付け、1・8・9 は SKILL.md のとおり。親の slug は `--parent`、無ければ開始時スナップショットの `baseline`（`--parent` を付けない `pick-judge` と `prepare` は `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置する）。`arena.sh` の `frame` / `fanout` / `judge` / `graft` は cursor では exit 1 になる。
 
-- C0（手順 0）: `arena.sh pick-judge --parent <親 slug> [--judge-from "<reviewer の幅で絞った列>"]`。不発の事前判定だけに使い、ここの `model=` は起動に使わない。exit 3 なら止める。`--judge-from` の列の作り方と、省いて一覧全体から選ぶ条件（`apply=no` のときだけ。`mode=nearest` なら空の `--judge-from ""`）は SKILL.md の手順 0 と同じ。
-- C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug> [--judge-from "<C0 と同じ列>"] [--pick "<implementer の幅で絞った最大3件>"]`。`--judge-from` を付けるか省くかも C0 と同じにする。slug の一覧は全要素が同じ課金種別なので、サブスク優先の入れ替えはしない。
+- C0（手順 0）: `arena.sh pick-judge --parent <親 slug> --judge "<reviewer の幅から選んだ1件>"`。不発の事前判定だけに使い、ここの `model=` は起動に使わない。exit 3 なら止める。`--judge` の選び方と、`mode=nearest` のときの `--judge ""` は SKILL.md の手順 0 と同じ。
+- C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug> --judge "<C0 と同じ要素>" --pick "<implementer の幅から選んだ2〜3件>"`。`--judge` と `--pick` は必ず付ける（省くと exit 1）。slug の一覧は全要素が同じ課金種別なので、サブスク優先の入れ替えはしない。
 - エフォート（C3〜C7 の候補・judge・graft すべて）: Task の `model` に渡す slug は、通常の起動と同じく「サブエージェント起動時のエフォート」で接尾辞を替えてから渡す。その起動ごとに判断した段、付かなければ開始時エフォート（`baseline_effort=`）を `effort-slug.sh --slug <slug> --effort <段>` に渡し、stdout の slug を使う。上限 `high`（`…-xhigh` の slug もそのままにせず `high` にする）。報告のモデル行は実際に渡した slug である。
 - C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `cursor_pool` を techlead の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md の絶対パス> before anything else.`。
 - C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `generalPurpose`、`model`: その行の slug の接尾辞を調整した値、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「共通の規則」のブロック。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
@@ -386,7 +386,7 @@ main に入れる変更の扱いだけが環境で分かれる。判定はリポ
 
 終端パターンは `skills/ichy-mode/scripts/quota-fallback.sh` だけが持つ。大文字小文字を区別する部分文字列である。`GoUsageLimitError` / `FreeUsageLimitError` / `Monthly usage limit reached` / `available balance` / `insufficient_quota` / `out of budget` / `quota exceeded` / `billing` / `subscription_sharing_usage_limit_exceeded` / `subscription_sharing_workplace_individual_usage_limit_exceeded` / `code 1308`。さらに、`match` に `--failed-provider` で subscription provider を渡したときだけ、サブスクのアカウント／プランのレート上限文言（例: `exceed your account's rate limit` / `Monthly Google AI Ultra allowance reached` / `is not available on the Google AI Ultra plan` / `reached your monthly` / `reached today's` / `hit your 5-hour limit` / `hit your session limit` / `hit your weekly limit`）も終端とする。rate limit / too many requests / 429 単体は含めない（「接続の中断」で扱う）。unknown model も含めない。dispatch はサブエージェントの stderr の検出に失敗 provider を渡す。種別が subscription のレート上限のとき、stderr に `dispatch: subscription-rate-limit` を加える。
 
-代替の候補は同じ一覧（`[pi]` の `pool`）で、末尾に暗黙の `inherit` がある。並びが探索順。ロール別の代替列は無い。`--role` は強さの幅を選ぶだけで、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`。一覧が未設定なら再起動は起きない。失敗したモデルは除く。代替でも、サブスクを先に採る（「難易度で一覧から選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
+代替の候補は同じ一覧（`[pi]` の `pool`）で、末尾に暗黙の `inherit` がある。並びは探索順ではない。代替は下の選出順（課金種別、単価の有無、単価の安い順、provider/model の順）で選ぶ。ロール別の代替列は無い。`--role` は強さの幅を選ぶだけで、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`。一覧が未設定なら再起動は起きない。失敗したモデルは除く。代替でも、サブスクを先に採る（「難易度で一覧から選ぶ」のサブスク優先と同じ。同程度の強さならサブスク）。強さの幅（「PdM 基準の強さの幅」）の範囲外は `--strength` で飛ばす。同程度かどうかは下の価格差の規則で決め、課金種別は `model-billing.sh`（auth.json の `type` と既知サブスク provider 表）で決める。どちらも `quota-fallback.sh` が判定し、PdM はしない。
 
 設定例（実在のモデル ID ではない）:
 
@@ -415,9 +415,9 @@ stdout が `provider=` / `model=` / `thinking=` の3行なら、その1回だけ
 
 終了コード: `0` 採用 / `1` 一覧が未設定 / `2` 引数か値の誤り / `3` 前提不足（`pi --list-models` か python3）/ `4` 停止。0 以外は再起動しない。`4` は候補なしの停止、`1` / `2` / `3` は失敗として stderr を報告して止まる。
 
-サブスクの先取り: 一覧の具体候補を一度見て、失敗モデルと同じ provider でなく、下の飛ばす規則（除外・一覧・同 base id・価格）に当たらず、`model-billing.sh` が `subscription` を返す最初の候補があれば、それを採用する。課金種別が判定できない候補は payg として扱う。失敗モデルの価格が判定不能なら先取りしない。`--auth <path>` は `model-billing.sh` に渡る。先取りで決まらなければ、次の規則で選ぶ。`--subscription-rate-limit` のときは、列順の採用でも失敗と同じ provider の具体候補は飛ばす（サブスクのレート上限は provider 単位で共有する）。
+選出順: 一覧の具体候補のうち、飛ばす規則（除外・一覧・同 base id・価格。失敗モデルの価格が判定不能なら具体候補は選ばない）に当たらないものを集め、次の順で最初の1件を採る（一覧の並びは使わない）。1. `model-billing.sh` が `subscription` で、失敗モデルと provider が違う候補。2. 単価が正の候補（単価が 0 か無い候補は後）。3. 単価の安い順（数値で比べる）。4. `provider/model` の `LC_ALL=C` の昇順。課金種別が判定できない候補は payg として扱う。`--auth <path>` は `model-billing.sh` に渡る。`--subscription-rate-limit` のときは、失敗と同じ provider の具体候補は初めから飛ばす（サブスクのレート上限は provider 単位で共有する）。
 
-規則は一覧の上からで、最後に暗黙の inherit を試す。`pi --list-models` に無い具体候補は飛ばす（1行目は見出し）。同じ provider で base id が同じ変種は飛ばす。base id は末尾の `@256k` / `@500k` / `@300k` / `@1m` / `-fast` / `:fast` / `:slow` / `:free` を繰り返し除いたものである。失敗モデルの output 単価が 0 か欠損なら、残りは判定不能なので探索を打ち切り、最後の inherit の判定に進む。価格ファイルに無い provider も欠損なので、その失敗では具体候補を選ばない。候補の output が 0 か欠損なら飛ばす。`|候補 - 失敗| / 失敗 >= 0.5` なら飛ばす。それ以外は採用する。全部飛んだら inherit。その inherit の解決が失敗モデルと同じ、inherit を除外済み、または解決した組を除外済みなら停止する。
+飛ばす規則は次のとおりで、残った候補を上の選出順で選ぶ。最後に暗黙の inherit を試す。`pi --list-models` に無い具体候補は飛ばす（1行目は見出し）。同じ provider で base id が同じ変種は飛ばす。base id は末尾の `@256k` / `@500k` / `@300k` / `@1m` / `-fast` / `:fast` / `:slow` / `:free` を繰り返し除いたものである。失敗モデルの output 単価が 0 か欠損なら、残りは判定不能なので探索を打ち切り、最後の inherit の判定に進む。価格ファイルに無い provider も欠損なので、その失敗では具体候補を選ばない。候補の output が 0 か欠損なら飛ばす。`|候補 - 失敗| / 失敗 >= 0.5` なら飛ばす。それ以外は候補に残す。全部飛んだら inherit。その inherit の解決が失敗モデルと同じ、inherit を除外済み、または解決した組を除外済みなら停止する。
 
 output 単価は `~/.pi/agent/models-store.json` の provider → models[].cost.output（USD per million tokens）である。`pi --list-models` に価格列は無い。cost が無い、output が無い、provider がファイルに無い、は欠損である。0 をコードに埋め込まない。
 
@@ -440,7 +440,7 @@ v1 では検出しない。終了コードもサブエージェントの再起�
 選出は「利用上限」の `select` に `--other-provider` を足す。ほかの引数と `--state` のファイルは同じである。違いは次だけである。
 
 - 失敗した provider と、state に失敗として残る provider の候補をすべて外す。外した provider は state に `blocked` として残り、同じ起動列の後の `select` は `--other-provider` が無くても戻らない。
-- 価格を比べない。失敗モデルや候補の価格が無くても、離れていても選ぶ。強さの幅（`--strength`）とサブスクの先取りは使う。
+- 価格で候補を外さない。失敗モデルや候補の価格が無くても、離れていても選ぶ。単価のある候補は、単価の無い候補より先に選ぶ。強さの幅（`--strength`）と選出順は使う。
 - `inherit` は、親の provider が分かっていて、外した provider でないときだけ、具体候補をすべて試したあとに採る。
 - 失敗した provider が分からないとき、または候補が無いときは exit 4 で止まる。
 

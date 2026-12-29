@@ -27,7 +27,8 @@ lacks() { # <file> <fixed string> <msg>
 for f in "$SETUP" "$MODE" "$HOSTS"; do
   for old in '<role>_pool`' '<role>_cursor_pool' '<role>_claude_pool' 'implementer_pool' 'reviewer_pool' \
     'implementer_cursor_pool' 'reviewer_cursor_pool' 'implementer_fallback' 'role_field=inherit' \
-    'ichy-models.sh launch' '--strength-min <' '難易度でプールから選ぶ' 'provider/model[@effort]'; do
+    'ichy-models.sh launch' '--strength-min <' '難易度でプールから選ぶ' 'provider/model[@effort]' \
+    '規則は一覧の上から' '手で書いた順は、読み出しでも保存でも並べ替えない'; do
     lacks "$f" "$old" "the retired per-role setting is gone"
   done
 done
@@ -58,11 +59,11 @@ lacks "$SETUP" 'set <role>' "ichy-setup writes no role"
 has "$SETUP" 'ホストごとに**利用可能なモデルの一覧**を1本だけ設定する' "ichy-setup sets one list per host"
 has "$SETUP" 'ロールごとのモデル設定は無い' "ichy-setup has no role settings"
 has "$SETUP" 'ロール単位では聞かない。このホストの一覧を1回だけ作る' "ichy-setup asks once"
-has "$SETUP" '第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（選んだ順が一覧の順である）' "both steps allow several picks; the order is the list order"
+has "$SETUP" '第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（一覧の保存順は選んだ順と無関係で、`set` が昇順に並べる）' "both steps allow several picks; the saved order is sorted by set"
 has "$SETUP" 'candidates` のモデル名を全件' "ichy-setup lists every model name"
 has "$SETUP" 'candidates --name "<選んだモデル名>" --annotate' "ichy-setup annotates the second step"
 has "$SETUP" 'slug を推測して並べない' "ichy-setup does not invent slugs"
-has "$SETUP" 'slug をカンマ区切りで書いてもらう（書いた順が一覧の順）' "without a list, ichy-setup takes comma-separated slugs"
+has "$SETUP" 'slug をカンマ区切りで書いてもらう（書いた順は保存されない。`set` が昇順に並べる）' "without a list, ichy-setup takes comma-separated slugs"
 has "$SETUP" 'どのホストで一覧が出せるかは `HOSTS.md` のモデル節に従う' "ichy-setup points the list CLI at hosts.md"
 has "$SETUP" 'モデル名が1件以上出たら、2段で確定する' "ichy-setup asks in two steps when a list comes out"
 has "$SETUP" '一覧が出せないとき（`candidates` が exit 3、またはモデル名が0件）は2段にしない' "ichy-setup falls back without a list"
@@ -185,7 +186,9 @@ has "$HOSTS" '`pi --list-models` に無い要素を外して返す' "hosts.md dr
 has "$HOSTS" '保存された列をそのまま返す' "hosts.md keeps the stored list without a model list"
 has "$HOSTS" '一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける' "hosts.md says list flags are written on any host"
 has "$HOSTS" 'ichy-setup は pi で、`candidates` のモデル名を複数選び' "hosts.md says pi asks in two steps"
-has "$HOSTS" '2段を1回だけ行い、選んだ順で一覧を作る' "hosts.md says the two steps run once"
+has "$HOSTS" '2段を1回だけ行い、選んだ要素で一覧を作る（保存順は `set` が昇順にする）' "hosts.md says the two steps run once"
+lacks "$HOSTS" '選んだ順で一覧を作る' "hosts.md does not keep the picked order"
+lacks "$SETUP" '意図どおりの順' "ichy-setup does not confirm the picked order"
 has "$HOSTS" '同じモデル名を別の provider から選んでよい' "hosts.md allows one model id from several providers"
 has "$HOSTS" 'slug はユーザがカンマ区切りで書く' "hosts.md: comma-separated slugs"
 has "$HOSTS" 'ichy-models.sh candidates' "hosts.md names the candidates command"
@@ -198,15 +201,15 @@ has "$HOSTS" 'slug を1件以上出せたときだけ、Cursor と同じ形で�
 [[ "$(grep -cF '推測で slug を作らない' "$HOSTS")" -eq 2 ]] || fail "hosts.md forbids guessed slugs on both hosts"
 has "$HOSTS" '形式が違うので、slug に写さない' "hosts.md does not map pi model ids to Cursor slugs"
 lacks "$HOSTS" '一覧 CLI が無い' "hosts.md does not say a host has no list CLI"
-has "$HOSTS" '候補は一覧を implementer の幅で絞った最大3件' "hosts.md: arena candidates come from the implementer range"
-has "$HOSTS" 'judge は reviewer の幅で絞った列を `--judge-from` で渡し' "hosts.md: the judge comes from the reviewer range"
+has "$HOSTS" '候補は PdM が一覧を implementer の幅で絞った中から' "hosts.md: arena candidates come from the implementer range"
+has "$HOSTS" '`--judge` で PdM が reviewer の幅から選んだ1件' "hosts.md: the judge comes from the reviewer range"
 has "$HOSTS" '判断が付かないときは PdM の開始時エフォート' "hosts.md: the start effort is the default"
 has "$HOSTS" '`prepare` / `pick-judge` は `--parent` が無いときだけスナップショットを読む' "hosts.md says prepare reads the snapshot without --parent"
 # judge は reviewer の幅に実際に入った要素だけから選ぶ。mode=nearest は空の --judge-from で不発
 has "$MODE" 'stderr が `strength-range: mode=in-range` のときだけ' "ichy-mode passes only in-range entries as the judge source"
-has "$MODE" '`--judge-from ""` を渡す（`arena.sh` は空の列を exit 3 にする。一覧全体には戻らない）' "ichy-mode sends an empty judge source on nearest"
-has "$MODE" '`--judge-from` を省いて一覧全体から選ぶのは `apply=no`（基準が無い）ときだけ' "ichy-mode omits --judge-from only without a baseline"
-has "$HOSTS" 'stderr が `mode=in-range` のときだけその出力を' "hosts.md passes only in-range entries as the judge source"
+has "$MODE" '`--judge ""` を渡す（exit 3 で不発。別の要素には戻らない）' "ichy-mode sends an empty judge source on nearest"
+has "$MODE" '`apply=no`（基準が無い）のときは一覧全体から同じ規則で選ぶ' "ichy-mode omits --judge-from only without a baseline"
+has "$HOSTS" 'stderr が `mode=in-range` のときだけ、その出力から' "hosts.md passes only in-range entries as the judge source"
 lacks "$MODE" '`apply=no` やスクリプトが 0 以外のときは `--judge-from` を省き' "the old 'omit on failure' rule is gone"
 # pi の arena のサブエージェント: モデルの前置と段
 has "$MODE" '一覧を techlead の幅で絞って選んだ1件を、この1回だけ渡す' "frame takes the picked entry"

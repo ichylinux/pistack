@@ -57,7 +57,7 @@ has "$MODE" "同じ周で2回目の arena はしない" "arena must run at most 
 if grep -qF 'プールは pi のホストだけが持つ' "$HOSTS"; then
   fail "hosts.md still says only pi has the pool"
 fi
-has "$HOSTS" "\`[cursor]\` の \`cursor_pool\` を implementer の幅で絞った最大3件" "hosts.md should name the Cursor candidate list"
+has "$HOSTS" "\`[cursor]\` の \`cursor_pool\` から PdM が implementer の幅で選んだ2〜3件" "hosts.md should name the Cursor candidate list"
 if grep -qF "implementer_cursor_pool" "$HOSTS"; then
   fail "hosts.md still names the retired per-role Cursor pool"
 fi
@@ -67,7 +67,7 @@ has "$HOSTS" "### Cursor の arena 手順" "hosts.md should have the Cursor aren
 has "$HOSTS" "arena.sh tasks" "Cursor arena procedure should give the candidate tasks command"
 has "$HOSTS" '`run_in_background`: `true`' "Cursor arena procedure should start candidates in the background"
 has "$HOSTS" "arena.sh pick-judge --parent" "Cursor arena procedure should pass the parent slug to the judge check"
-has "$HOSTS" "--judge-from" "the judge comes from the reviewer range of the list"
+has "$HOSTS" '--judge "' "the judge is picked from the reviewer range and passed with --judge"
 has "$HOSTS" "arena.sh task judge" "Cursor arena procedure should give the judge task"
 has "$HOSTS" "arena.sh task graft" "Cursor arena procedure should give the graft task"
 has "$HOSTS" "prepare --cwd <cwd> --parent" "Cursor prepare should pass --parent"
@@ -78,11 +78,10 @@ has "$MODE" "status: skipped" "arena section should say what to do when prepare 
 for f in "$MODE" "$HOSTS"; do
   bad="$(awk '{ n = split($0, a, "。"); for (i = 1; i <= n; i++) if (index(a[i], "判断が付かない") && index(a[i], "`--pick` を省")) print a[i] }' "$f")"
   [[ -z "$bad" ]] || fail "${f#"$ROOT"/} omits --pick when a judgement is missing: $bad"
-  has "$f" '`--pick` を省いて一覧の先頭3件を使うのは、`apply=no` のときと、渡す列が一覧の先頭3件と完全に一致するときだけである' \
-    "${f#"$ROOT"/} limits omitting --pick to apply=no and an exact first-three match"
+  has "$f" '`--pick ""`' "${f#"$ROOT"/} names the empty --pick, which exits 1 and never falls back to the list order"
 done
 has "$MODE" '`apply=yes` で強さの判断が付かない要素は、ラベルを付けずに `filter` に渡す' "an unjudged entry stays unlabelled"
-has "$MODE" '課金種別の判断が付かないときは、起点を入れ替えずにそのまま `--pick` に渡す' "an unknown billing keeps the start list"
+has "$MODE" '課金種別の判断が付かないときは難易度だけで選ぶ' "an unknown billing is chosen by difficulty"
 
 # Cursor の C3〜C7 の各 Task は prompt の先頭に Read 行を持つ。主作業ツリーの確認は diff のハッシュも比べる
 for step in C3 C4 C6 C7; do

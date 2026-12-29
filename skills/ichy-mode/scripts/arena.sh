@@ -2,9 +2,9 @@
 # arena: run up to three implementer candidates in parallel for one change,
 # judge them once, and graft the good parts into the main work tree once.
 #
-#   arena.sh candidates [--pick <list>]     list the candidates (model list, first 3), one per line
-#   arena.sh pick-judge [--parent <slug>] [--judge-from <list>]   print provider= model= thinking= of the cross-provider judge
-#   arena.sh prepare [--cwd <dir>] [--parent <slug>] [--pick <list>] [--judge-from <list>]
+#   arena.sh candidates --pick <list>      check and print the candidates, one per line
+#   arena.sh pick-judge [--parent <slug>] --judge <entry>   check and print provider= model= thinking= of the judge
+#   arena.sh prepare [--cwd <dir>] [--parent <slug>] --pick <list> --judge <entry>
 #                                           make worktrees and branches; prints run=<dir>
 #                                           (checks the list and the judge first; exit 1 / 3 create nothing)
 #   arena.sh frame   --run <dir> --arena <file> --title <t> [--review <file>]
@@ -25,19 +25,19 @@
 # tree. verify-main prints main=changed and one changed=<porcelain|diff|untracked>
 # line per item that differs; a missing snapshot is an error (exit 1).
 #
-# List: the ichy-setup model list of the host gives the candidates (pi: `ichy-models.sh get
-# pool`, provider/model, an @ is part of the model id, entries pi does not list are already
-# dropped; cursor: `get cursor_pool`, slugs; first 3). At least two entries are needed.
-# --pick "<entry>,<entry>[,<entry>]" replaces the first 3 with the caller's choice (the PdM
-# narrows the list to the implementer strength range and never fills it up from outside the
-# range), in that order: every entry must be in the list, none repeated, and the count must be
-# 2 to min(3, list size). An explicit empty --pick "" means fewer than two entries were in the
-# range. Otherwise exit 1 (prepare creates nothing). Judge: the first entry of --judge-from (the PdM narrows the list to the
-# reviewer strength range; every entry must be in the list, else exit 1), or of the whole list
-# without it, whose provider differs from the parent (pi: PI_PROVIDER). An explicit empty
-# --judge-from "" means no entry was in the reviewer range: exit 3, never the whole list.
-# None means exit 3 (arena does not run). prepare records the judge in <run>/judge; judge
-# and show-judge use it.
+# List: the ichy-setup model list of the host (pi: `ichy-models.sh get pool`, provider/model,
+# an @ is part of the model id, entries pi does not list are already dropped; cursor:
+# `get cursor_pool`, slugs). The list is stored in LC_ALL=C order, which is not a priority.
+# At least two entries are needed. --pick "<entry>,<entry>[,<entry>]" is required: the PdM
+# picks the candidates from the implementer strength range (never from the list order, and
+# never filled up from outside the range), in that order: every entry must be in the list,
+# none repeated, and the count must be 2 to min(3, list size). Omitting --pick exits 1. An explicit empty --pick "" means fewer than two entries were in the
+# range. Otherwise exit 1 (prepare creates nothing). Judge: --judge <entry> is required, one
+# entry of the list that the PdM picked from the reviewer strength range, from a provider other
+# than the parent (pi: PI_PROVIDER). It is checked, never replaced: an omitted --judge exits 1,
+# an empty one exits 3 (no entry in the reviewer range), a value that is not exactly one list
+# entry exits 1, and the parent's own provider exits 3. prepare records the judge in <run>/judge;
+# judge and show-judge use it, and judge exits 1 when it is missing (nothing is started).
 # Effort (pi): fanout takes one level per candidate from --efforts (in candidate order; an
 # empty piece means the default). frame / judge / graft take ICHY_MODE_THINKING from the
 # caller's prefix. Without a level, the start effort of the snapshot (`ichy-models.sh range`
@@ -181,12 +181,15 @@ parts_of_entry() {
   entry_parts "$1"
 }
 
-# candidate_entries [pick] [pick-set]: the first MAX_CANDIDATES list entries, or the
-# entries named in pick (comma-separated, checked against the list, two to
-# MAX_CANDIDATES of them); needs two or more. An explicit empty pick (pick-set 1)
-# means no entry was in the implementer range: exit 1, never the first entries.
+# candidate_entries [pick] [pick-set]: the entries named in pick (comma-separated, checked
+# against the list, two to MAX_CANDIDATES of them, in the order given). pick is required
+# (pick-set 1): without it exit 1, and the list order is never used. An explicit empty pick
+# means no entry was in the implementer range: exit 1.
 candidate_entries() {
   local pick="${1:-}" pick_set="${2:-0}" list total=0 n=0 e want seen p
+  if [[ "$pick_set" != 1 ]]; then
+    die "--pick is required (the PdM picks 2 to $MAX_CANDIDATES entries from the implementer range; the list order is not used)"
+  fi
   list="$(pool_entries)"
   [[ -n "$list" ]] || die "the model list has no entries (arena needs two or more)"
   while IFS= read -r e; do
@@ -194,40 +197,48 @@ candidate_entries() {
     total=$((total + 1))
   done <<<"$list"
   [[ "$total" -ge 2 ]] || die "the model list has $total entry (arena needs two or more)"
-  if [[ "$pick_set" == 1 && -z "${pick//[[:space:]]/}" ]]; then
+  if [[ -z "${pick//[[:space:]]/}" ]]; then
     die "--pick is empty (fewer than two entries in the implementer range); arena does not run"
   fi
-  if [[ -n "$pick" ]]; then
-    want="$total"
-    [[ "$want" -le "$MAX_CANDIDATES" ]] || want="$MAX_CANDIDATES"
-    seen=$'\n'
-    while IFS= read -r p; do
-      p="$(printf '%s' "$p" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-      [[ -n "$p" ]] || die "--pick has an empty entry"
-      grep -qxF -- "$p" <<<"$list" || die "--pick entry is not in the model list: $p"
-      [[ "$seen" != *$'\n'"$p"$'\n'* ]] || die "--pick repeats an entry: $p"
-      seen="$seen$p"$'\n'
-      n=$((n + 1))
-    done < <(printf '%s\n' "$pick" | tr ',' '\n')
-    [[ "$n" -ge 2 && "$n" -le "$want" ]] || die "--pick has $n entries (expected 2 to $want)"
-    printf '%s' "${seen#$'\n'}"
-    return 0
-  fi
-  while IFS= read -r e; do
-    [[ -n "$e" ]] || continue
+  want="$total"
+  [[ "$want" -le "$MAX_CANDIDATES" ]] || want="$MAX_CANDIDATES"
+  seen=$'\n'
+  while IFS= read -r p; do
+    p="$(printf '%s' "$p" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+    [[ -n "$p" ]] || die "--pick has an empty entry"
+    grep -qxF -- "$p" <<<"$list" || die "--pick entry is not in the model list: $p"
+    [[ "$seen" != *$'\n'"$p"$'\n'* ]] || die "--pick repeats an entry: $p"
+    seen="$seen$p"$'\n'
     n=$((n + 1))
-    [[ "$n" -le "$MAX_CANDIDATES" ]] || break
-    printf '%s\n' "$e"
-  done <<<"$list"
+  done < <(printf '%s\n' "$pick" | tr ',' '\n')
+  [[ "$n" -ge 2 && "$n" -le "$want" ]] || die "--pick has $n entries (expected 2 to $want)"
+  printf '%s' "${seen#$'\n'}"
 }
 
-# pick_judge [parent] [judge-from]: prints provider= model= thinking= for the first
-# entry of judge-from (comma-separated, checked against the list; exit 1 otherwise),
-# or of the whole list, from another provider (pi: PI_PROVIDER; cursor: the vendor of
-# the parent slug, given as <parent> or the start snapshot baseline). Exit 3 when none
-# is found or the parent is unknown.
+# pick_judge <parent> <judge> <judge-set>: prints provider= model= thinking= for --judge,
+# one entry the PdM picked from the reviewer range. Checks, in this order: an omitted judge
+# exits 1; an empty one exits 3; a value that is not exactly one list entry (a comma-separated
+# pair included) exits 1; a parent that is unknown exits 3 (cursor: the vendor of the parent
+# slug, given as <parent> or the start snapshot baseline; pi: PI_PROVIDER); the parent's own
+# provider exits 3. Nothing else is searched: another entry is never picked in its place.
 pick_judge() {
-  local parent_arg="${1:-}" from="${2:-}" from_set="${3:-0}" parent e prov model thinking list all
+  local parent_arg="${1:-}" judge="${2:-}" judge_set="${3:-0}" parent prov model thinking all j
+  if [[ "$judge_set" != 1 ]]; then
+    echo "arena: --judge is required (the PdM picks one entry from the reviewer range, from another provider)" >&2
+    return 1
+  fi
+  j="$(printf '%s' "$judge" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  if [[ -z "$j" ]]; then
+    echo "arena: --judge is empty (no entry in the reviewer range); no judge" >&2
+    return 3
+  fi
+  if [[ "$j" == *$'\n'* ]]; then
+    echo "arena: --judge must be one list entry, not several lines" >&2
+    return 1
+  fi
+  all="$(pool_entries)"
+  grep -qxF -- "$j" <<<"$all" ||
+    { echo "arena: --judge is not one entry of the model list: $j" >&2; return 1; }
   if [[ "$(arena_host)" == "cursor" ]]; then
     parent="$parent_arg"
     if [[ -z "$parent" ]]; then
@@ -243,32 +254,12 @@ pick_judge() {
     parent="${PI_PROVIDER:-}"
     [[ -n "$parent" ]] || { echo "arena: PI_PROVIDER is unset; cannot choose a cross-provider judge" >&2; return 3; }
   fi
-  all="$(pool_entries)"
-  list="$all"
-  if [[ "$from_set" == 1 && -z "${from//[[:space:]]/}" ]]; then
-    echo "arena: --judge-from is empty (no entry in the reviewer range); no judge" >&2
+  { read -r prov; read -r model; read -r thinking; } < <(parts_of_entry "$j")
+  if [[ "$prov" == "$parent" ]]; then
+    echo "arena: --judge is from the parent's provider ($parent); no judge" >&2
     return 3
   fi
-  if [[ -n "$from" ]]; then
-    list=""
-    while IFS= read -r e; do
-      e="$(printf '%s' "$e" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-      [[ -n "$e" ]] || { echo "arena: --judge-from has an empty entry" >&2; return 1; }
-      grep -qxF -- "$e" <<<"$all" ||
-        { echo "arena: --judge-from entry is not in the model list: $e" >&2; return 1; }
-      list="$list$e"$'\n'
-    done < <(printf '%s\n' "$from" | tr ',' '\n')
-  fi
-  while IFS= read -r e; do
-    [[ -n "$e" ]] || continue
-    { read -r prov; read -r model; read -r thinking; } < <(parts_of_entry "$e")
-    if [[ "$prov" != "$parent" && -n "$prov" && -n "$model" ]]; then
-      printf 'provider=%s\nmodel=%s\nthinking=%s\n' "$prov" "$model" "$thinking"
-      return 0
-    fi
-  done <<<"$list"
-  echo "arena: no model list entry from a provider other than $parent" >&2
-  return 3
+  printf 'provider=%s\nmodel=%s\nthinking=%s\n' "$prov" "$model" "$thinking"
 }
 
 # run_dir_get <run> <file>: a state value written by prepare
@@ -321,13 +312,13 @@ cmd_candidates() {
 
 cmd_pick_judge() {
   require_arena_host
-  parse_opts parent judge-from -- "$@"
-  pick_judge "${OPT_parent:-}" "${OPT_judge_from:-}" "${OPT_judge_from+1}"
+  parse_opts parent judge -- "$@"
+  pick_judge "${OPT_parent:-}" "${OPT_judge:-}" "${OPT_judge+1}"
 }
 
 cmd_prepare() {
   require_arena_host
-  parse_opts cwd parent pick judge-from -- "$@"
+  parse_opts cwd parent pick judge -- "$@"
   local cwd="${OPT_cwd:-$PWD}" repo run runid n e prov model thinking branch wt base picked judge jec
   local -a entries
   [[ -d "$cwd" ]] || die "not a directory: $cwd"
@@ -342,7 +333,7 @@ cmd_prepare() {
   done <<<"$picked"
   [[ ${#entries[@]} -ge 2 ]] || exit 1
   set +e
-  judge="$(pick_judge "${OPT_parent:-}" "${OPT_judge_from:-}" "${OPT_judge_from+1}")"
+  judge="$(pick_judge "${OPT_parent:-}" "${OPT_judge:-}" "${OPT_judge+1}")"
   jec=$?
   set -e
   [[ "$jec" -eq 0 ]] || exit "$jec"
@@ -542,11 +533,12 @@ cmd_judge() {
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --title "${OPT_title:-}"
   local repo judge prov model thinking
   repo="$(state_read "$OPT_run" repo)"
-  if [[ -s "$OPT_run/judge" ]]; then
-    judge="$(cat "$OPT_run/judge")"
-  else
-    judge="$(pick_judge)" || return 3
+  # The judge is the one prepare recorded; a missing one is never picked here.
+  if [[ ! -s "$OPT_run/judge" ]]; then
+    echo "arena: no judge recorded in $OPT_run (prepare with --judge); nothing started" >&2
+    exit 1
   fi
+  judge="$(cat "$OPT_run/judge")"
   prov="$(printf '%s\n' "$judge" | sed -n 's/^provider=//p')"
   model="$(printf '%s\n' "$judge" | sed -n 's/^model=//p')"
   thinking="$(printf '%s\n' "$judge" | sed -n 's/^thinking=//p')"

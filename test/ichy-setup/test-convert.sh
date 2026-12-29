@@ -119,10 +119,12 @@ while [[ $n -le 39 ]]; do
   n=$((n + 1))
 done
 printf '# mine\nversion=1\n[pi]\npool=%s\n[cursor]\ncursor_pool=s2, s1\n[claude]\nclaude_pool=opus,sonnet,haiku\n' "$list" >"$cfg"
+# convert sorts each list (LC_ALL=C), keeps duplicates; compare with the sorted before.
+sorted() { tr ',' '\n' | LC_ALL=C sort | paste -sd, -; }
 before=""
 for field in pool cursor_pool claude_pool; do
   run 0 get "$field"
-  before="$before$(cat "$tmpd/out")|"
+  before="$before$(sorted <"$tmpd/out")|"
 done
 rm -f "$tmpd/mv-called"
 run 0 convert
@@ -134,8 +136,8 @@ for field in pool cursor_pool claude_pool; do
   after="$after$(cat "$tmpd/out")|"
   assert_eq "" "$(cat "$tmpd/err")" "v2: get $field prints no notice"
 done
-assert_eq "$before" "$after" "the lists are the same before and after"
-assert_eq "$list" "$(git config -f "$cfg" --get-all pi.model | paste -sd, -)" "git reads the converted list"
+assert_eq "$before" "$after" "the lists are the same entries before and after, sorted"
+assert_eq "$(printf '%s' "$list" | sorted)" "$(git config -f "$cfg" --get-all pi.model | paste -sd, -)" "git reads the converted list, sorted"
 run 0 validate
 assert_contains "$(cat "$tmpd/out")" "ok:" "the converted file is valid"
 no_leftover "convert"
@@ -196,8 +198,8 @@ cat >"$tmpd/want" <<'V2'
 [cursor]  
 # v1: cursor_pool=old
 	model = s1
-	model = s2
 	model = s1
+	model = s2
 [claude]
 # v1: claude_pool=c1
 [pi]
@@ -210,7 +212,7 @@ run 0 convert
 cmp "$cfg" "$tmpd/want" || fail "convert maps every kind of line"
 assert_contains "$(cat "$tmpd/out")" "models: pool=2 cursor_pool=3 claude_pool=0" "convert counts what v1 read"
 run 0 get cursor_pool
-assert_eq "s1,s2,s1" "$(cat "$tmpd/out")" "convert keeps a repeated entry"
+assert_eq "s1,s1,s2" "$(cat "$tmpd/out")" "convert keeps a repeated entry, sorted"
 run 1 get claude_pool
 run 0 validate
 
