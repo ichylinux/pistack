@@ -18,7 +18,8 @@ slug: "arena"
 ## ADR-002 arena の judge は親と別ベンダーに限り、満たせないホスト（Claude Code）では arena を起動しない
 
 - id: ADR-002
-- status: accepted
+- status: superseded
+- superseded-by: ADR-008
 - source: arenaと非同期dispatch D-003 ichy-setup-をモデル一覧だけにする D-004
 - 背景: judge は候補を採点する。親と同じ provider で採点するのは、ユーザが確定した前提（親と別 provider）に反する。
 - 決定: judge は reviewer のプールのうち親と provider（Cursor は vendor）が違う最初のエントリ。該当が無ければ exit 3 で arena を起動せず、回帰で人に返す。Claude Code は全モデルが Anthropic で別ベンダーの judge を満たせないため、arena を起動しない。Cursor は1ホストで複数ベンダーの slug を選べるので、`[cursor]` のプールで成立する。
@@ -74,4 +75,14 @@ slug: "arena"
 - 決定: --parent が無ければスナップショットの baseline を親にし、読めなければ exit 3。
 - 理由: pdm の設定は models.conf から削除され、PdM の基準はスナップショットだけになったため。
 - 影響: prepare も内部で pick-judge を呼ぶので、セッション ID が無い Cursor では prepare にも ICHY_MODE_PDM_BASELINE_FILE=<snapshot> の前置が要る。SKILL.md / shared/hosts.md をこの挙動に合わせ、test-arena と test-pool-docs で固定した。
+
+## ADR-008 arena の judge は `--judge` で1件だけ渡し、スクリプトは検査だけをする
+
+- id: ADR-008
+- status: accepted
+- source: models.conf-の一覧をアルファベット順にする D-003
+- 背景: `--judge-from` は、渡された列から親と別 provider の最初の1件を選んでいた。
+- 決定: `--judge-from` を廃止し、`pick-judge` と `prepare` は `--judge "<要素>"` を必須にする。省略、一覧に無い値、複数の値は exit 1、空、親の provider が不明、親と同じ provider は exit 3 とし、ほかの要素を代わりに選ばない。`arena.sh judge` は `prepare` が残した記録だけを使う。
+- 理由: `strength-range.sh filter` の出力は一覧の順なので、列で渡すと並び順が選択に戻り、その間違いをスクリプトが検出できない。1件なら検査だけで済む。
+- 影響: `--judge-from` を使う呼び出しは未知のオプションとして exit 1 になる。`prepare` は両方の検査が通るまで worktree、ブランチ、run dir を作らない。
 
