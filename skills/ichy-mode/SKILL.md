@@ -855,6 +855,7 @@ slug だけが要るとき `session-slug.sh "<レビュータイトル>"` の1�
   2. `fix` をサブエージェントとして起動する。自分でやらない。`対象` と `入力レポート` は最新 REVIEW。
      `今回の範囲` は `回帰の再 fix: <regression の ID をすべて>。同じレポートの open の指摘も直す`。
      regression の ID は `list-findings.sh <report> --regression` の全行。同じレポートに must-fix の open があれば、この1回でまとめて直す。
+     `前提` に、直前の `fix` の対応ログがある前回の REVIEW の絶対パスを書く。
   3. 戻ったら、同じタイトルで `review`（再レビュー）を行い、`loop-next.sh` を実行する。
 - **結果**: 再レビューの regression が0件なら通常のループに戻る。1件以上なら再 fix は繰り返さず、「回帰の打ち切り」の (2) に進む。
 - **question**: regression と question が両方あるとき regression を先に見る。再レビューに question が残れば `next=stop-question` で止まる。
