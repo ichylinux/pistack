@@ -515,7 +515,7 @@ ASK の行も振り返り対象も残っている RETRO も0件の `no open sess
 6. **報告する**（12行以内）
    - 報告の形は「報告フォーマット」。結論（各役割1〜2行）を先に置く。
    - `振り返り` では、skipped のタイトル（既存 RETRO が記録済みのため今回は cleanup しない）と、`ASK not done` で残したタイトルを残タスクに挙げる。
-   - skipped は `RETRO:` 行の `status=skipped` の `slug=`。`ASK not done` は `cleanup-reviews.sh --porcelain` の `KEEP` 行（`KEEP` TAB `<slug>` TAB `<kind>` TAB `<絶対パス>` TAB `<理由>`）。ファイル名から slug を切らない。
+   - skipped は `RETRO:` 行の `status=skipped` の `slug=`。`ASK not done` は、cleanup のサブエージェントに `cleanup-reviews.sh --porcelain` の `KEEP` 行（`KEEP` TAB `<slug>` TAB `<kind>` TAB `<絶対パス>` TAB `<理由>`）を返させ、理由が `ASK not done` の行の slug 列から取る。ファイル名から slug を切らない。
    - skipped は選択肢の `振り返り` に出続けるので、`解決済みを掃除して` で消せると案内する。`ASK not done` は、ASK を `done` にするか整理するまで消えないと書く。
    - パッチ・指摘本文・要約の丸写しはしない。
 ## テストリソースのロック
