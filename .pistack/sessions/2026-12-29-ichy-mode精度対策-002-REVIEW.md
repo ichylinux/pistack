@@ -6,9 +6,10 @@ reviewer: "agent"
 target: /agent/repos/pistack/.pistack/sessions/2026-12-29-ichy-mode精度対策-001-SPEC.md と origin/main..HEAD
 scope: 全件（SPEC、skills/ichy-mode/SKILL.md、文言を固定する test/**/test-*.sh）
 severity: { critical: 0, high: 4, medium: 1 }
-status: open
+status: fixed
 written: yes
 supersedes: []
+fix_model: "inherit"
 ---
 
 # REVIEW: ichy-mode精度対策
@@ -35,7 +36,7 @@ supersedes: []
 - 根拠: SPEC `.pistack/sessions/2026-12-29-ichy-mode精度対策-001-SPEC.md:66` と `:71`。現行 `skills/ichy-mode/SKILL.md:278` と `:292`。`## 未完了セッション` は in-progress の ASK を続けると書く（L776）が、聞き方と閉じ方の正本は `## セッショントーク` である。`test/ichy-mode/test-skill-shape.sh:131-146` は節名が `## 依頼種別` のどこかにあればよく、`続き` 行の列挙は見ない。
 - 修正案: `続き` 行に「再開先の状態が要求する節」を戻す。少なくとも、in-progress の ASK ならセッショントーク、起動するなら標準パターン・タスク文・モデルとホスト・席を外せる一言・委譲の一言、フェーズの ASK ならフェーズへの分割、Issue の読み出し、`resolved` ならセッション完了のコミットを、状態ごとに正とする。
 - 確認方法: `## 依頼種別` の `続き` 行に、再開先が要求する節が読めること。`test-skill-shape.sh` がその行を機械判定すること。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [high] Issue 番号だけの ASK から回答の記録手順が落ちている
 - 観点: correctness
@@ -45,7 +46,7 @@ supersedes: []
 - 根拠: origin/main の `skills/ichy-mode/SKILL.md:71`。現行 L130。`skills/ichy-ask/scripts/new-ask-file.sh:267-272`。`skills/ichy-ask/scripts/finalize-ask.sh:9-10` と `:158-159`。手元で新規 ASK に対し ready / done / `--check` はいずれも exit 1、unanswered Q-001。`test/ichy-mode/test-issue-refs.sh:140` はスクリプト試験で旧質問文を使うが、SKILL の文書契約（L258-269）はこの手順を見ていない。
 - 修正案: origin と同じく、`append-ask-answer.sh` で質問文「対応内容のコミットに refs を付ける Issue」と指定番号を1問記録してから `record` し、閉じる、と書く。ユーザには聞かない、も残す。
 - 確認方法: SKILL.md の「Issue の番号」に `append-ask-answer.sh` と質問文があること。doc テストがその2つを固定すること。
-- 状態: open
+- 状態: fixed
 
 ### R-003 [high] 回帰の再 fix が前回 REVIEW のパスを前提に書かない
 - 観点: correctness
@@ -55,7 +56,7 @@ supersedes: []
 - 根拠: origin/main `skills/ichy-mode/SKILL.md:640`。現行 L855-857。`skills/ichy-fix/SKILL.md:32`。`test/tooling/test-regression-docs.sh` は再 fix の他の文言を固定するが、この前提行は見ていない。
 - 修正案: 手順2に、`前提` へ直前の `fix` の対応ログがある前回の REVIEW の絶対パスを書く、を戻す。
 - 確認方法: `## 回帰の再 fix` にその前提の指示があること。doc テストが同じ意味で固定すること。
-- 状態: open
+- 状態: fixed
 
 ### R-004 [high] 再 fix の記録が失敗したときの次手が落ちている
 - 観点: errors
@@ -65,7 +66,7 @@ supersedes: []
 - 根拠: origin/main `skills/ichy-mode/SKILL.md:639`。現行 L854。現行の回帰の打ち切り L490。
 - 修正案: 記録が exit 0 以外のときは再 fix をせず、条件を満たさないときと同じに扱う、を戻す。
 - 確認方法: `## 回帰の再 fix` の手順1に、記録失敗時の扱いがあること。
-- 状態: open
+- 状態: fixed
 
 ### R-005 [medium] テストケース不十分: 落ちた実行契約を doc テストが固定していない
 - 観点: tests
@@ -75,7 +76,7 @@ supersedes: []
 - 根拠: `./scripts/verify.sh` に関連 46 本を渡して成功。`test-skill-shape.sh:131-146` は節名の存在だけ。`test-issue-refs.sh:258-269` と `test-regression-docs.sh:24-47` に当該契約は無い。
 - 修正案: 追加する自動テスト（unit）: `test-skill-shape.sh` が `続き` 行に再開先の要求節があること。`test-issue-refs.sh` が SKILL に `append-ask-answer.sh` と「対応内容のコミットに refs を付ける Issue」があること。`test-regression-docs.sh` が前回 REVIEW の前提と、記録失敗時は条件を満たさないときと同じに扱うこと。期待結果は、欠けるとテストが失敗すること。
 - 確認方法: 上記の文字列を SKILL から一時的に外すと、対応するテストが失敗すること。自動化できない残余: ホストが経路表どおりに節を落とさないかは、このリポジトリの自動テストでは観測しない（SPEC の残余と同じ）。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -107,3 +108,9 @@ supersedes: []
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+- 2026-12-29 / R-001 / `続き` 行に再開先の状態が要求する節を戻した。in-progress の ASK はセッショントーク、起動するときは標準パターン・タスク文・モデルとホスト・席を外せる一言・委譲の一言、フェーズの ASK はフェーズへの分割、Issue の読み出し、`resolved` ならセッション完了のコミット。トークン上限のため、判断用の例示と件名の例を短くした。検証: `./scripts/verify.sh` に関連 46 本を渡し成功。`test-skill-shape.sh` は `続き` 行を機械判定し、当該句を外すと失敗することを確認。o200k は 44994。触ったファイル: `skills/ichy-mode/SKILL.md`
+- 2026-12-29 / R-002 / Issue 番号だけの ASK で、`append-ask-answer.sh` と質問文「対応内容のコミットに refs を付ける Issue」、ユーザには聞かない、を戻した。検証: `test-issue-refs.sh` が `## Issue の番号` でその2つを固定し、外すと失敗することを確認。関連 46 本は成功。触ったファイル: `skills/ichy-mode/SKILL.md`
+- 2026-12-29 / R-003 / 回帰の再 fix の手順2に、`前提` へ直前の `fix` の対応ログがある前回の REVIEW の絶対パスを書く、を戻した。検証: `test-regression-docs.sh` が同じ意味で固定し、外すと失敗することを確認。関連 46 本は成功。触ったファイル: `skills/ichy-mode/SKILL.md`
+- 2026-12-29 / R-004 / `fix-record.sh refix` が exit 0 以外のとき、再 fix をせず条件を満たさないときと同じに扱う、を戻した。検証: `test-regression-docs.sh` が固定し、外すと失敗することを確認。関連 46 本は成功。触ったファイル: `skills/ichy-mode/SKILL.md`
+- 2026-12-29 / R-005 / R-001〜R-004 の契約を doc テストで固定した。`test-skill-shape.sh` が `続き` 行の要求節、`test-issue-refs.sh` が Issue 節の `append-ask-answer.sh` と質問文、`test-regression-docs.sh` が前回 REVIEW の前提と記録失敗時の扱い。検証: 上記3本と関連 46 本を `./scripts/verify.sh` で実行し成功。各契約文を一時的に外すと対応テストが失敗することを確認。触ったファイル: `test/ichy-mode/test-skill-shape.sh`、`test/ichy-mode/test-issue-refs.sh`、`test/tooling/test-regression-docs.sh`
