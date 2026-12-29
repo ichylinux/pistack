@@ -430,7 +430,7 @@ set -e
 
 # implementer の幅に入る要素が1件だけ（幅外の2件は stronger）。judge は別 provider で確保できる。
 # 手順 2 のとおり --count を付けずに絞ると1件だけが残り、prepare は幅外の候補の worktree も
-# ブランチも作らず exit 1。空の --pick "" も先頭3件に戻らない。
+# ブランチも作らず exit 1。空の --pick "" も一覧の並びから候補を補わない。
 ICHY_SETUP_CONFIG="$tmpd/narrow.conf" bash "$MODELS_SH" set --pool 'parent/pdm,p1/a,p2/b' >/dev/null
 cat >"$tmpd/pi-narrow" <<'STUB'
 #!/usr/bin/env bash
@@ -463,7 +463,7 @@ done
 
 # apply=yes で強さの判断が付かない要素（ラベルなし）が混ざっても、--pick を省かない。
 # 一覧は same・stronger・判断不能の順。絞った列（1件目と3件目）だけが候補になり、
-# 幅外（stronger）の2件目は worktree もブランチも作られない。省くと先頭3件に戻って2件目が入る。
+# 幅外（stronger）の2件目は worktree もブランチも作られない。省いても一覧の並びから候補は補われない（--pick は必須で exit 1）。
 ICHY_SETUP_CONFIG="$tmpd/mixed.conf" bash "$MODELS_SH" set --pool 'parent/pdm,other/strong,third/unknown' >/dev/null
 cat >"$tmpd/pi-mixed" <<'STUB'
 #!/usr/bin/env bash

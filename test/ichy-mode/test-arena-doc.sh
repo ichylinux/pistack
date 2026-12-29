@@ -73,8 +73,8 @@ has "$HOSTS" "arena.sh task graft" "Cursor arena procedure should give the graft
 has "$HOSTS" "prepare --cwd <cwd> --parent" "Cursor prepare should pass --parent"
 has "$MODE" "status: skipped" "arena section should say what to do when prepare fails"
 
-# --pick を省いて先頭3件に戻るのは apply=no と、渡す列が先頭3件と完全に一致するときだけ。
-# 判断が付かないことを省略の理由にする文は、幅の外の候補を起動させるので書かない。
+# --pick は省けない（exit 1）。省いたときに一覧の並びから候補を補う説明は書かない。
+# 判断が付かないことを省略の理由にする文は、`--pick` が必須の仕様（省くと exit 1）に反するので書かない。
 for f in "$MODE" "$HOSTS"; do
   bad="$(awk '{ n = split($0, a, "。"); for (i = 1; i <= n; i++) if (index(a[i], "判断が付かない") && index(a[i], "`--pick` を省")) print a[i] }' "$f")"
   [[ -z "$bad" ]] || fail "${f#"$ROOT"/} omits --pick when a judgement is missing: $bad"
