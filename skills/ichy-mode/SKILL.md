@@ -851,7 +851,7 @@ slug だけが要るとき `session-slug.sh "<レビュータイトル>"` の1�
 - **手順**:
   1. 起動の直前に `fix-record.sh refix --report <最新 REVIEW> --model <モデル> --start <loop-next.sh に渡した --start>` を実行する。
      `--model` には、その起動に実際に渡す値を書く。`inherit` のとき親のモデルを渡し、親のモデルが分からない（`none`）ときは `-` を渡す。
-     `--request resume` のループでは `--start` を付けない。exit 0 でなければ再 fix をしない。
+     `--request resume` のループでは `--start` を付けない。exit 0 でなければ再 fix をせず、条件を満たさないときと同じに扱う。
   2. `fix` をサブエージェントとして起動する。自分でやらない。`対象` と `入力レポート` は最新 REVIEW。
      `今回の範囲` は `回帰の再 fix: <regression の ID をすべて>。同じレポートの open の指摘も直す`。
      regression の ID は `list-findings.sh <report> --regression` の全行。同じレポートに must-fix の open があれば、この1回でまとめて直す。
