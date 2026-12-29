@@ -6,7 +6,7 @@ reviewer: "agent"
 target: /agent/repos/pistack/.pistack/sessions/2026-12-29-ichy-mode精度対策-001-SPEC.md と origin/main..HEAD
 scope: 全件（SPEC、skills/ichy-mode/SKILL.md、文言を固定する test/**/test-*.sh）
 severity: { critical: 0, high: 4, medium: 1 }
-status: fixed
+status: superseded
 written: yes
 supersedes: []
 fix_model: "inherit"
