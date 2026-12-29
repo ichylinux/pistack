@@ -259,6 +259,30 @@ out="$(menu resolve busy 0 1 --answer 1)"
 out="$(menu resolve busy 0 1 --answer 3)"
 [[ "$out" == $'kind=wait\tslug=\tpath=' ]] || fail "busy 3 is wait ($out)"
 
+# --kinds は指定した種別の行だけを出し、番号を詰めて、保存一覧も同じにする
+only=ask,resume,session
+for st in resume choose busy none; do
+  full="$(C=1 A=1 menu build "$st" 2 1)"
+  out="$(C=1 A=1 menu build "$st" 2 1 --kinds "$only" --save "$tmpd/filtered")"
+  want="$(printf '%s\n' "$full" | awk -F'\t' -v OFS='\t' 'NR == 1 { print; next } $2 == "ask" || $2 == "resume" || $2 == "session" { $1 = ++n; print }')"
+  [[ "$out" == "$want" ]] || fail "--kinds rows $st ($out)"
+  [[ "$(cat "$tmpd/filtered")" == "$out" ]] || fail "--kinds saved list $st"
+done
+out="$(C=1 A=1 menu build busy 0 1 --kinds "$only")"
+[[ "$out" == $'state=busy\nprompt=free-text' ]] || fail "--kinds with no kept row ($out)"
+for bad in '' nope 'ask,' 'ask,nope' 'ask resume'; do
+  set +e
+  menu build none 0 0 --kinds "$bad" >/dev/null 2>&1
+  ec=$?
+  set -e
+  [[ "$ec" -eq 2 ]] || fail "bad --kinds '$bad' exits 2 ($ec)"
+done
+set +e
+bash "$RM" resolve --answer 1 --from "$tmpd/filtered" --kinds "$only" >/dev/null 2>&1
+ec=$?
+set -e
+[[ "$ec" -eq 2 ]] || fail "resolve does not take --kinds ($ec)"
+
 # build --save は stdout と同じ一覧を保存する
 out="$(bash "$RM" build --pick-out "$tmpd/pick-resume" --asks-out "$tmpd/asks-1" --retro-out "$tmpd/retro-1" --retros-out "$tmpd/retros-1" --cleanup-out "$tmpd/cleanup-${C:-0}" --open-out "$tmpd/open" --save "$tmpd/shown")"
 [[ "$out" == "$(cat "$tmpd/shown")" ]] || fail "build --save writes the shown list"

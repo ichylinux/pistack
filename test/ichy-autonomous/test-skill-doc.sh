@@ -178,6 +178,32 @@ check_resolve_command() { # <skill_md>
 
 check_resolve_command "$SKILL" || fail "documented resolve command does not run"
 
+# 案内している build のコマンドが動き、対象外の行を一覧にも保存一覧にも出さないこと
+check_build_command() { # <skill_md>
+  local cmd out ask="$tmpd/2026-01-01-alpha-001-ASK.md"
+  cmd="$(grep -o '`bash <ichy-mode-dir>/scripts/request-menu\.sh build [^`]*`' "$1")" || return 1
+  cmd="${cmd//\`/}"
+  printf 'busy\nbusy\treview-open\tfoo\t%s/2026-01-01-foo-001-REVIEW.md\th:o\n' "$tmpd" >"$tmpd/pick-busy"
+  printf '2026-01-01\tAlpha\t%s\n' "$ask" >"$tmpd/asks"
+  printf 'TARGET\tdone\tx\n' >"$tmpd/retro"
+  printf 'x-RETRO.md\n' >"$tmpd/retros"
+  printf 'DELETE [ASK][abandoned ] x\n' >"$tmpd/cleanup"
+  cmd="${cmd//<ichy-mode-dir>/$ROOT/skills/ichy-mode}"
+  cmd="${cmd//<一覧ファイル>/$tmpd/built}"
+  cmd="$cmd --pick-out $tmpd/pick-busy --asks-out $tmpd/asks --retro-out $tmpd/retro --retros-out $tmpd/retros --cleanup-out $tmpd/cleanup"
+  out="$(bash -c "$cmd" 2>/dev/null)" || return 1
+  [[ "$out" == $'state=busy\n1\task\tタスクメモ「Alpha」（2026-01-01）\talpha\t'"$ask" ]] || return 1
+  [[ "$(cat "$tmpd/built")" == "$out" ]]
+}
+
+check_build_command "$SKILL" || fail "documented build command lists out-of-scope rows"
+
+# 否定検査: --kinds を落としたコピーは落ちる
+sed 's/ --kinds ask,resume,session//' "$SKILL" >"$tmpd/no-kinds.md"
+if check_build_command "$tmpd/no-kinds.md"; then
+  fail "checker accepted a build command without --kinds"
+fi
+
 # 否定検査11: 存在しないオプションを案内するコピーは落ちる
 sed 's/resolve --answer "<回答>" --from <一覧ファイル>/resolve --menu "<一覧ファイル>" --choice <回答>/' "$SKILL" >"$tmpd/bad-option.md"
 if check_resolve_command "$tmpd/bad-option.md"; then

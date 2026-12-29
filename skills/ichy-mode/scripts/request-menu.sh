@@ -3,6 +3,7 @@
 #
 #   request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
 #                           [--retros-out <file>] [--open-out <file>] [--cleanup-out <file>]
+#                           [--kinds <kind,...>]
 #   request-menu.sh resolve --answer "<answer>" --from <file>
 #
 # build runs pick-resume-session.sh, list-in-progress-asks.sh,
@@ -16,6 +17,10 @@
 # that script instead of running it. A line of --open-out may have a fourth
 # column, dirty or clean; then the rule is not run for it. --save <file> also writes the build
 # stdout to <file>.
+# --kinds <kind,...> (build only) keeps only the rows of those kinds (comma
+# separated); the numbers count the kept rows only, and --save gets the same
+# list. The state line does not change. With no kept row, the second line is
+# prompt=free-text. Without --kinds, every row is listed.
 #
 # build stdout: the first line is state=<no open session|resume|choose|busy>.
 # Each next line is one numbered row:
@@ -63,6 +68,7 @@ usage() {
   cat >&2 <<'USAGE'
 usage: request-menu.sh build   [--save <file>] [--pick-out <file>] [--asks-out <file>] [--retro-out <file>]
                                [--retros-out <file>] [--open-out <file>] [--cleanup-out <file>]
+                               [--kinds <kind,...>]
        request-menu.sh resolve --answer "<answer>" --from <file>
 USAGE
 }
@@ -88,9 +94,11 @@ has_answer=0
 save=""
 from=""
 has_input=0
+kinds=""
+has_kinds=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --pick-out | --asks-out | --retro-out | --retros-out | --open-out | --cleanup-out | --answer | --save | --from)
+    --pick-out | --asks-out | --retro-out | --retros-out | --open-out | --cleanup-out | --answer | --save | --from | --kinds)
       [[ $# -ge 2 ]] || { usage; exit 2; }
       case "$1" in
         --pick-out) pick_out="$2"; has_input=1 ;;
@@ -102,6 +110,7 @@ while [[ $# -gt 0 ]]; do
         --answer) answer="$2"; has_answer=1 ;;
         --save) save="$2" ;;
         --from) from="$2" ;;
+        --kinds) kinds="$2"; has_kinds=1 ;;
       esac
       shift 2
       ;;
@@ -112,7 +121,7 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 if [[ "$cmd" == "resolve" ]]; then
-  if [[ "$has_answer" -ne 1 || -z "$from" || -n "$save" || "$has_input" -eq 1 ]]; then
+  if [[ "$has_answer" -ne 1 || -z "$from" || -n "$save" || "$has_input" -eq 1 || "$has_kinds" -eq 1 ]]; then
     usage
     exit 2
   fi
@@ -126,10 +135,20 @@ if [[ "$cmd" == "build" && ( "$has_answer" -eq 1 || -n "$from" ) ]]; then
   exit 2
 fi
 
+if [[ "$has_kinds" -eq 1 ]]; then
+  kind_re='(ask|resume|session|handoff|other-request|wait|retro|adr|cleanup)'
+  if [[ ! "$kinds" =~ ^${kind_re}(,${kind_re})*$ ]]; then
+    echo "request-menu: unknown kind in --kinds: $kinds" >&2
+    usage
+    exit 2
+  fi
+fi
+
 # 行の内部表現は US（\x1f）区切り。タブは空欄が詰まるので使わない。
 US=$'\x1f'
 rows=()
 add_row() { # <kind> <label> <slug> <path>
+  [[ -z "$kinds" || ",$kinds," == *",$1,"* ]] || return 0
   rows+=("$1$US$2$US$3$US$4")
 }
 
