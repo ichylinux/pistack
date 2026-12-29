@@ -35,7 +35,7 @@ has "$ask" '`ichy-execute` は、その ASK から SPEC を作ったあとで `d
 mode=skills/ichy-mode/SKILL.md
 has "$mode" '`ready`（ヒアリングを終え、実装を待つ ASK）で同じ slug の SPEC が無いもの。'
 lacks "$mode" 'フロントマターの `status` が `in-progress` のものだけである。'
-has "$mode" '閉じ方は、回答の内容で判断する。SPEC にして実装する内容があれば `finalize-ask.sh "<ASK の絶対パス>" --status ready`、無ければ `--status done`。exit 0 まで待つ。'
+has "$mode" '閉じ方は、回答の内容で判断する。SPEC にして実装する内容があれば `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready`、無ければ `--status done`。exit 0 まで待つ。'
 has "$mode" '`実装して` と `仕様だけ先に` は通常 `ready`。`レビューして直して` と `指摘に対応して` は SPEC を作らないので通常 `done`。依頼の経路ではなく、回答の内容が決める。'
 has "$mode" 'どちらにするかが明らかでないとき（対応すべきことが明らかでないとき）は、1問だけ確認する。'
 has "$mode" 'ユーザに質問を戻すのは、この打ち切りと、上の閉じ方の確認だけ。'
@@ -45,7 +45,7 @@ has "$mode" '`title` が同じで、`status` が `done` または `ready` のも
 has "$mode" '`resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、セッショントークはやり直さない。'
 has "$mode" '`status: ready` なら質問せず、その絶対パスを `判断:` に渡して `execute` から同じ流れに入る。'
 has "$mode" '`status: ready` の ASK の行を選んだときは、続きを書かず、質問もしない。'
-has "$mode" '全項目が回答済みなら、手順6に従って `finalize-ask.sh "<ASK の絶対パス>" --status ready` か `--status done` を実行し（通常 `ready`）、exit 0 を確かめ、'
+has "$mode" '全項目が回答済みなら、手順6に従って `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready` か `--status done` を実行し（通常 `ready`）、exit 0 を確かめ、'
 lacks "$mode" '全項目が回答済みのときは、`bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready` を実行して exit 0 を確かめ、'
 lacks "$mode" '6. execute、review、fix は、ASK の `status` が `done` になるまで起動しない。'
 
