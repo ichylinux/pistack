@@ -70,6 +70,8 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 - GitHub Issue: 依頼で番号を指定すると、コミットの件名の末尾に `(refs #65)` の形で付ける。その Issue が無ければ、作業を始める前に知らせて止まる。`gh` で確かめられないときは止まらず、報告に「未確認」と書く。番号はセッションの ASK に残るので、再開するときに言い直さなくてよい。
 - 掃除: 解決済みのセッションは、同じタイトルの SPEC、REVIEW、ASK をまとめて削除する。`解決済みを掃除して` と依頼すると、実装せずに取りやめた ASK も、確認のうえで削除する（git から戻せないものと、フェーズに分けたものは残す）。
 
+- 実績: サブエージェントの起動ごとに、モデル、時間、結果、レビュー指摘の件数を テストリソースのロックと同じ SQLite（`locks.db`）の `runs` 表に残す。`bash skills/ichy-mode/scripts/run-record.sh stats` で表を出せる（過去分は取り込まない）。
+
 詳しい手順は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。
 
 ### ichy-setup

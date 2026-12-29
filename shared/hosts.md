@@ -358,6 +358,12 @@ PdM が自分でやるステップの前と、「席を外せる一言」の前�
 
 報告のモデル行は、一覧の値ではなく、その起動に実際に渡した値である。サブエージェントが自分で書いたモデルは使わない。pi は `dispatch.sh` が stderr に出した label である。前置した `ICHY_MODE_THINKING` は明示 env としてその label に入る。Cursor / Claude Code は Task / `Agent` に渡した slug だけである。effort を別に足さない。省略したときは `inherit`。
 
+## 実績の記録
+
+- pi: `dispatch.sh` が起動ごとに自動で記録する（step は `ICHY_RUN_STEP`、なければ role。slug は `ICHY_RUN_SLUG`、なければ `--title`）。PdM は `start` / `finish` を呼ばない（二重になる）。slug があるステップには `execute` と `cleanup` でも `--title` を渡す。
+- Cursor / Claude Code: PdM が、Task / `Agent` の起動（再起動と arena を含む）の直前に、そのセッションの作業ディレクトリで `bash <skill-dir>/scripts/run-record.sh start --step <step> --client <cursor|claude> --slug <slug> --model <実際に渡した slug（省略は inherit）> --cwd <作業ディレクトリ>` を実行し、出力の ID を控える。戻った直後に `bash <skill-dir>/scripts/run-record.sh finish --id <ID> --outcome <outcome> --exit <終了コード> --cwd <作業ディレクトリ>` を実行する。`<outcome>` は `ok` / `fail` / `usage-limit` / `interrupted` / `timeout` / `canceled` のどれか。対応は、正常に戻ったら `ok`、エラーで終わったら `fail`、利用上限は `usage-limit`、接続の中断は `interrupted`、時間切れは `timeout`、中止は `canceled`。終了コードが無いとき（Task / `Agent` は返さない）は `--exit` を省く。
+- 記録は `<project>/.pistack/tmp/db/locks.db` の `runs` 表である。`ICHY_RUN_RECORD=0` で止められる。記録の失敗でステップを止めない。
+
 ## コミットとプルリクエスト
 
 main に入れる変更の扱いだけが環境で分かれる。判定はリポジトリの `scripts/commit-mode.sh` が stdout に `pr` / `resolved` / `none` のどれかを1行出す。

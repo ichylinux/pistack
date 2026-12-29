@@ -281,6 +281,8 @@ jobs_max="${VERIFY_JOBS:-$(default_jobs)}"
 test_timeout="${VERIFY_TEST_TIMEOUT:-600}"
 [[ "$test_timeout" =~ ^[1-9][0-9]{0,4}$ ]] || fail "VERIFY_TEST_TIMEOUT must be an integer from 1 to 99999: $test_timeout"
 command -v python3 >/dev/null 2>&1 || fail "python3 is required"
+# テストが実際のプロジェクトの実績を書かないように、記録は既定で止める。記録を確かめるテストは ICHY_RUN_RECORD=1 を指定する。
+export ICHY_RUN_RECORD=0
 
 # テスト1本を別プロセスグループで起動し、上限超過と INT/TERM/HUP をそのグループへ届ける。
 # 骨格 repo は verify.sh だけをコピーするので、監視は別ファイルにしない。

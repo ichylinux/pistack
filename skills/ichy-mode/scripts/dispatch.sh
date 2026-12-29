@@ -560,7 +560,44 @@ if [[ "$async" -eq 1 ]]; then
   exit 0
 fi
 
+# Run records (run-record.sh): one row per child, started before the child runs
+# and finished with its status. A failure adds one warning line on stderr;
+# stdout and the exit status do not change.
+run_record_id=""
+record_run_start() {
+  local rr="$script_dir/run-record.sh" step out rc=0
+  local -a slug_args=()
+  run_record_id=""
+  [[ "${ICHY_RUN_RECORD:-1}" != "0" && -f "$rr" ]] || return 0
+  step="${ICHY_RUN_STEP:-$role}"
+  if [[ -n "${ICHY_RUN_SLUG:-}" ]]; then
+    slug_args=(--slug "$ICHY_RUN_SLUG")
+  elif [[ -n "$title" ]]; then
+    slug_args=(--title "$title")
+  fi
+  out="$(bash "$rr" start --step "$step" --client pi --cwd "$cwd" \
+    ${slug_args[@]+"${slug_args[@]}"} --provider "$provider" --model "$model" \
+    --effort "$thinking" 2>/dev/null)" || rc=$?
+  if [[ "$rc" -ne 0 ]]; then
+    printf 'dispatch: warning: cannot record run\n' >&2
+    return 0
+  fi
+  if [[ "$out" =~ ^[0-9a-f]{32}$ ]]; then
+    run_record_id="$out"
+  fi
+  return 0
+}
+record_run_finish() { # <outcome> <exit-status>
+  local id="$run_record_id"
+  run_record_id=""
+  [[ -n "$id" ]] || return 0
+  bash "$script_dir/run-record.sh" finish --id "$id" --outcome "$1" --exit "$2" --cwd "$cwd" \
+    >/dev/null 2>&1 || printf 'dispatch: warning: cannot record run\n' >&2
+  return 0
+}
+
 write_title_state "$model_label"
+record_run_start
 printf 'dispatch: model %s %s %s\n' "$role" "$skill" "$model_label" >&2
 
 if [[ "$verbose" -eq 1 ]]; then
@@ -594,6 +631,8 @@ terminate_child() { # <TERM|KILL>
   cd "$cwd" || exit 1
   export ICHY_MODE_SUBAGENT=1
   unset ICHY_DISPATCH_SNAPSHOT ICHY_DISPATCH_SCRIPT_DIR ICHY_DISPATCH_SNAPSHOT_PATH ICHY_USAGE_LIMIT_LOG
+  export ICHY_RUN_RECORD=0
+  unset ICHY_RUN_STEP ICHY_RUN_SLUG
   if [[ "$use_setsid" -eq 1 ]]; then
     exec setsid "$pi_bin" ${args[@]+"${args[@]}"} </dev/null
   fi
@@ -609,6 +648,7 @@ on_signal() {
     wait "$watcher" 2>/dev/null || true
   fi
   terminate_child TERM
+  record_run_finish canceled 143
   finish_signaled
 }
 trap on_signal INT TERM
@@ -716,4 +756,15 @@ if [[ -n "$interrupted_kind" ]]; then
   printf 'dispatch: provider interrupted (%s)\n' "$interrupted_kind" >&2
 fi
 
+run_outcome=fail
+if [[ "$status" -eq 0 ]]; then
+  run_outcome=ok
+elif [[ "$usage_limit" -eq 1 ]]; then
+  run_outcome=usage-limit
+elif [[ -n "$interrupted_kind" ]]; then
+  run_outcome=interrupted
+elif [[ "$status" -eq 124 ]]; then
+  run_outcome=timeout
+fi
+record_run_finish "$run_outcome" "$status"
 exit "$status"

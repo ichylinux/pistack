@@ -381,6 +381,17 @@ cleanup_worktrees() {
 }
 
 # task_frame: the techlead task text (stdout). Needs --arena, --review (optional), --run.
+# The run slug of an ARENA step: the ARENA file name without the date and -NNN-ARENA.md.
+arena_run_slug() { # <arena file>
+  local b
+  b="$(basename "$1")"
+  if [[ "$b" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}-(.+)-[0-9]{3}-ARENA\.md$ ]]; then
+    printf '%s' "${BASH_REMATCH[1]}"
+  else
+    printf 'arena'
+  fi
+}
+
 task_frame() {
   local review_line=""
   [[ -n "${OPT_review:-}" ]] && review_line="- 回帰を出した REVIEW: \`$OPT_review\`（regression の行を読む）"
@@ -405,6 +416,7 @@ cmd_frame() {
   effort="$(launch_effort)"
   # shellcheck disable=SC2046
   env -u ICHY_MODE_THINKING $(no_current "$effort") ${effort:+"ICHY_MODE_THINKING=$effort"} \
+    "ICHY_RUN_STEP=arena-frame" "ICHY_RUN_SLUG=$(arena_run_slug "$OPT_arena")" \
     "$DISPATCH" retro --title "$OPT_title" --cwd "$repo" --task "$(task_frame)"
 }
 
@@ -475,7 +487,8 @@ cmd_fanout() {
       env_pre+=("ICHY_MODE_THINKING=$thinking")
     fi
     # shellcheck disable=SC2046
-    env -u ICHY_MODE_THINKING $(no_current "$thinking") "${env_pre[@]}" "$DISPATCH" execute --async --out-dir "$out" --cwd "$wt" \
+    env -u ICHY_MODE_THINKING $(no_current "$thinking") "${env_pre[@]}" "ICHY_RUN_STEP=arena-candidate" "ICHY_RUN_SLUG=$(arena_run_slug "$OPT_arena")" \
+      "$DISPATCH" execute --async --out-dir "$out" --cwd "$wt" \
       --label "$label" --task-file "$run/c$n.task" >/dev/null
     outs+=("$out")
   done < <(candidate_rows "$run")
@@ -546,6 +559,7 @@ cmd_judge() {
   # shellcheck disable=SC2046
   env -u ICHY_MODE_THINKING $(no_current "$thinking") "ICHY_MODE_PROVIDER=$prov" "ICHY_MODE_MODEL=$model" \
     ${thinking:+"ICHY_MODE_THINKING=$thinking"} \
+    "ICHY_RUN_STEP=arena-judge" "ICHY_RUN_SLUG=$(arena_run_slug "$OPT_arena")" \
     "$DISPATCH" review --title "$OPT_title" --cwd "$repo" --task "$(task_judge)"
 }
 
@@ -580,6 +594,7 @@ cmd_graft() {
   effort="$(launch_effort)"
   # shellcheck disable=SC2046
   env -u ICHY_MODE_THINKING $(no_current "$effort") ${effort:+"ICHY_MODE_THINKING=$effort"} \
+    "ICHY_RUN_STEP=arena-graft" "ICHY_RUN_SLUG=$(arena_run_slug "$OPT_arena")" \
     "$DISPATCH" execute --cwd "$repo" --title "$OPT_title" --task "$(task_graft)"
 }
 
