@@ -615,7 +615,7 @@ for needle in \
   '明示の provider と model を付けない再起動' \
   'dispatch: usage limit' \
   'その行が無ければ、サブエージェントの失敗であり、再起動しない' \
-  '0 以外を返したときは再起動しない' \
+  '選出が 0 以外なら再起動しない' \
   '1、2、3 は失敗'
 do
   assert_contains "$section" "$needle" "SKILL usage-limit section mentions: $needle"

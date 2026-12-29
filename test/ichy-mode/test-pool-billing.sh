@@ -310,11 +310,12 @@ unset ICHY_MODE_PDM_BASELINE_FILE
 # ---------------------------------------------------------------------------
 for f in "$MODE" "$HOSTS"; do
   has "$f" 'model-billing.sh' "names model-billing.sh"
-  has "$f" '同程度の強さならサブスク' "states the subscription-first rule"
 done
-has "$MODE" 'サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい' "ichy-mode allows payg when needed"
-has "$MODE" '`model-billing.sh` が 0 以外で終わったときは、課金種別を使わず従来どおり選ぶ' "ichy-mode falls back when billing fails"
-has "$MODE" '強さの順序表は作らない' "ichy-mode keeps strength to the parent"
+has "$MODE" '同程度ならサブスクを選ぶ' "states the subscription-first rule"
+has "$HOSTS" '同程度の強さならサブスク' "states the subscription-first rule"
+has "$MODE" 'サブスク内に合う要素が無いとき、または重い認定のときは payg も候補にしてよい' "ichy-mode allows payg when needed"
+has "$MODE" '`model-billing.sh` が 0 以外なら課金種別を使わず従来どおり選ぶ' "ichy-mode falls back when billing fails"
+has "$MODE" '順序表は作らない' "ichy-mode keeps strength to the parent"
 has "$MODE" 'arena.sh prepare --cwd <cwd> --judge "<judge>" --pick' "ichy-mode passes --judge and --pick in arena step 2"
 has "$HOSTS" '## 難易度で一覧から選ぶ' "hosts.md keeps the list section"
 has "$HOSTS" '3ホスト共通' "hosts.md states the rule for all three hosts"

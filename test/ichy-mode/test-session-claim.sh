@@ -59,7 +59,7 @@ field() { # <file> <key>
 }
 
 # --- AC-010: 文書と gitignore ---
-need "$ROOT/skills/ichy-mode/SKILL.md" 'このコマンドは claim を取得しない。'
+need "$ROOT/skills/ichy-mode/SKILL.md" 'claim は取得しない。'
 need "$ROOT/skills/ichy-mode/SKILL.md" '--steal'
 need "$ROOT/skills/ichy-mode/SKILL.md" 'ICHY_SESSION_STEAL'
 need "$ROOT/skills/ichy-mode/SKILL.md" '1800'

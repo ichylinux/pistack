@@ -31,16 +31,16 @@ rule="$(section "$mode" '## 仕様の委譲')"
 # 判断するのは PdM で、ユーザに聞かない。迷ったら従来の execute 1回にする
 has_text "$rule" 'PdM が、セッショントークのあと、最初のサブエージェントを起動する前に1回だけ行う。ユーザに確認しない。' '仕様の委譲'
 has_text "$rule" '判断が付かないときは複雑としない。' '仕様の委譲'
-has_text "$rule" '複雑でないときは、これまでどおり `execute` が1回で SPEC と実装の両方を行う。' '仕様の委譲'
+has_text "$rule" '複雑でないときは、`execute` が1回で SPEC と実装の両方を行う。' '仕様の委譲'
 # 書く側と受け取る側の範囲
 has_text "$rule" 'ロールは `techlead`、ワーカーは `ichy-execute`' '仕様の委譲'
 has_text "$rule" '`今回の範囲: 仕様のみ`' '仕様の委譲'
 has_text "$rule" '`今回の範囲: 実装のみ`' '仕様の委譲'
-has_text "$rule" '`status` が `ready` であることを PdM が確かめる。' '仕様の委譲'
+has_text "$rule" '`status` が `ready` であることを確かめる。' '仕様の委譲'
 has_text "$rule" '実装者は新しい SPEC を作らず、要件と受け入れ基準を書き換えない。' '仕様の委譲'
 
 # 計画と標準パターンから辿れる
-has_text "$(section "$mode" '## 手順')" '仕様を `spec`（テックリード）に渡すかを決める（「仕様の委譲」）' '手順'
+has_text "$(section "$mode" '## 手順')" '仕様を `spec` に渡すかを決める（「仕様の委譲」）' '手順'
 has_text "$(section "$mode" '## 標準パターン')" '`spec` → `execute`（実装のみ）' '標準パターン'
 has_text "$(section "$mode" '## モデルとホスト')" '`spec` → `techlead`' 'モデルとホスト'
 
@@ -61,16 +61,15 @@ fi
 has_text "$(cat "$hosts")" '| `spec` | `techlead` | `ichy-execute`' 'hosts.md'
 
 # 題名指定の再開: 正本は仕様の委譲で、手順とセッショントークはそこを指す
-has_text "$rule" '- 題名指定の再開: `実装して` とセッション完了の依頼では、' '仕様の委譲'
+has_text "$rule" '- 題名指定の再開: `実装して` とセッション完了では、' '仕様の委譲'
 has_text "$rule" '`latest-session-file.sh --slug <slug> --kind SPEC`' '仕様の委譲'
 has_text "$rule" '`find-ask.sh --title "<レビュータイトル>" --status done,ready`' '仕様の委譲'
 has_text "$rule" '`spec` は起動せず、新しい SPEC も作らない。' '仕様の委譲'
 # 途中で落ちて implementing で残った SPEC も、ready と同じく再開する
 has_text "$rule" '返った SPEC の `status` が `ready` か `implementing` で' '仕様の委譲'
 has_text "$rule" '`ready` でも `implementing` でもないときは、この項目を使わない' '仕様の委譲'
-has_text "$(section "$mode" '## 手順')" '題名の slug に `ready` か `implementing` の SPEC が残っている' '手順'
-for s in '## 手順' '## セッショントーク'; do
-  has_text "$(section "$mode" "$s")" '「仕様の委譲」の「題名指定の再開」' "$s"
-done
+has_text "$(section "$mode" '## 手順')" '題名の slug に `ready` か `implementing` の SPEC が残る' '手順'
+has_text "$(section "$mode" '## 手順')" '「仕様の委譲」の「題名指定の再開」' '手順'
+has_text "$(section "$mode" '## セッショントーク')" '「題名指定の再開」' 'セッショントーク'
 
 echo "test-spec-delegation: OK"

@@ -108,13 +108,13 @@ branch_of() {
 # --- 手順の文言 -------------------------------------------------------------
 
 has skills/ichy-mode/SKILL.md '## origin の取得'
-has skills/ichy-mode/SKILL.md '起動時の処理は、再開でも新規でも毎回、起動直後に、未完了セッションの判定、セッショントーク、サブエージェントの起動より前に、PdM がプロジェクトルートで行う。'
+has skills/ichy-mode/SKILL.md '起動時の処理は、再開でも新規でも毎回、起動直後に、未完了セッションの判定、セッショントーク、起動より前に、プロジェクトルートで行う。'
 has skills/ichy-mode/SKILL.md '最初にクラウド環境かどうかを判定する。'
 has skills/ichy-mode/SKILL.md '`pr` ならクラウド環境、`resolved` と `none`、`commit-mode.sh` が無いときは手元の開発環境とする。'
-has skills/ichy-mode/SKILL.md '`pr` のときだけ `fetch-origin.sh` を実行し、手元の開発環境では `fetch-origin.sh` を呼ばず `pistack-layout.sh` だけを実行する。'
-has skills/ichy-mode/SKILL.md '手元の開発環境では `fetch-origin.sh` を呼ばず、`git fetch`'
+has skills/ichy-mode/SKILL.md '`pr` のときだけ `fetch-origin.sh` を実行し、手元では `fetch-origin.sh` を呼ばず `pistack-layout.sh` だけを実行する。'
+has skills/ichy-mode/SKILL.md '手元では `fetch-origin.sh` を呼ばず、`git fetch`'
 has skills/ichy-mode/SKILL.md 'bash <skill-dir>/scripts/pistack-layout.sh'
-has skills/ichy-mode/SKILL.md 'PdM は手元の開発環境で「origin の取得を行います」など、origin を取得する案内や作業ツリーを合わせる案内をしない。'
+has skills/ichy-mode/SKILL.md '手元の開発環境で「origin の取得を行います」など、origin を取得する案内や作業ツリーを合わせる案内をしない。'
 has skills/ichy-mode/SKILL.md '手元の開発環境で `fetch-origin.sh` を呼ぶこと。'
 lacks skills/ichy-mode/SKILL.md '起動直後に `fetch-origin.sh` を実行する。'
 has shared/hosts.md 'レイアウトの後始末'
@@ -126,7 +126,7 @@ has shared/hosts.md 'CURSOR_SESSION_ID'
 has shared/hosts.md 'PI_SESSION_ID'
 has skills/ichy-mode/SKILL.md 'session-cached'
 has skills/ichy-mode/SKILL.md 'origin/HEAD'
-has skills/ichy-mode/SKILL.md '`refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから判定を続ける。'
+has skills/ichy-mode/SKILL.md '`refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから続ける。'
 has skills/ichy-mode/SKILL.md '設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。'
 has skills/ichy-mode/SKILL.md '未コミットにはステージ済みと未追跡を含む。'
 has skills/ichy-mode/SKILL.md '現在ブランチが別の名前でも、先端と同じコミットなら動かさない。'
@@ -1159,9 +1159,9 @@ rm -rf "$sess_tmp"
 
 # --- commit-mode が pr: 作業ブランチに留まり、先端を取り込む -------------------
 
-has skills/ichy-mode/SKILL.md 'origin を取得するのはクラウド環境だけである。'
+has skills/ichy-mode/SKILL.md 'origin を取得するのはクラウド環境だけ。'
 has skills/ichy-mode/SKILL.md 'fetch-origin: skipped'
-has skills/ichy-mode/SKILL.md '最新の取り込みはユーザの責任である。'
+has skills/ichy-mode/SKILL.md '最新の取り込みはユーザの責任。'
 lacks skills/ichy-mode/SKILL.md '`none` と `resolved` は前の2文のとおり checkout する。'
 has skills/ichy-mode/SKILL.md '作業ブランチに留まり、先端をそのブランチへ取り込む。'
 has skills/ichy-mode/SKILL.md '衝突したら取り込みを取り消し、`merge conflict` で止める。'

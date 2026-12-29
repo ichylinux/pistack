@@ -223,11 +223,11 @@ part() { # <file> <start text> <end text>
   awk -v a="$2" -v b="$3" 'index($0, a) == 1 { f = 1 } f && index($0, b) == 1 { exit } f' "$1"
 }
 resume_rule="$(part "$MODE" '`resume` が `review-open` のときは、先に' 'それ以外の `review-open` では')"
-for needle in '`state=unfinished`' '`loop-next.sh --request resume` に、再開ファイルを `--start` として渡し' \
-  '`next=stop-not-in-loop` は、このレビューが今終わったので、`next=retro` と読み替える' \
-  'フェーズの ASK が無くても、`retro` の前に「フェーズへの分割」の「仕様のレビューの続き」で最新の SPEC の `status` を見る' \
+for needle in '`state=unfinished`' '`loop-next.sh --request resume` に再開ファイルを `--start` として渡し' \
+  '`next=stop-not-in-loop` は、このレビューが今終わったので `next=retro` と読み替える' \
+  'フェーズの ASK が無くても、`retro` の前に「フェーズへの分割」の「仕様のレビューの続き」で最新 SPEC の `status` を見る' \
   '`implemented` でない SPEC を残したまま `retro` にも `cleanup` にも進まない' \
-  '`レビューして` と `仕様だけ先に` は、レビューだけで止まる' \
+  '`レビューして` と `仕様だけ先に` はレビューだけで止まる' \
   '既にある指摘は消さず、番号も振り直さず、対象の全体をレビューして続きを書く' \
   '指摘が既に書かれていても同じで、`--must-fix` や `--regression` の行は見ない' \
   'どれも無ければ `review` を起動せず' '再開ファイル自身は `対象` にしない'; do
