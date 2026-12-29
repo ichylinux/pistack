@@ -41,6 +41,8 @@ expect_doc $M "強いモデルで行うと判断したときは" "the re-fix usa
 expect_doc $M "refix --report <最新 REVIEW> --model <モデル>" "ichy-mode records the re-fix model value"
 expect_doc $M "親のモデルが分からない（\`none\`）ときは \`-\` を渡す" "the re-fix records an unknown parent model"
 expect_doc $M "\`今回の範囲\` は \`回帰の再 fix: " "ichy-mode names the regressions in the task"
+expect_doc $M "前回の REVIEW の絶対パス" "the re-fix task names the previous REVIEW path"
+expect_doc $M "条件を満たさないときと同じに扱う" "a failed re-fix record is treated as unmet conditions"
 expect_doc $M "loop-next.sh --request resume" "a resume decides the re-fix from the files"
 expect_doc $M "または回帰の再 fix を行ってループに入ったあと" "a resume that ran the re-fix owns the loop"
 expect_doc $M "1ループにつき1回" "the re-fix is once per loop"

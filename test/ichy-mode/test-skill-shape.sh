@@ -145,6 +145,28 @@ has_text "$kind" '## 選択肢の提示' '依頼種別 経路'
 has_text "$kind" '## ADR' '依頼種別 経路'
 has_text "$kind" '利用上限と接続の中断' '依頼種別 経路'
 
+# R-001: 続き 行は再開先の状態が要求する節を列挙する
+cont_row="$(printf '%s\n' "$kind" | grep -F '| `続き` |' || true)"
+[[ -n "$cont_row" ]] || fail "missing 続き row"
+[[ "$(printf '%s\n' "$cont_row" | wc -l | tr -d ' ')" -eq 1 ]] || fail "続き row is not unique"
+for needle in \
+  '再開先の状態が要求する節' \
+  'セッショントーク' \
+  '標準パターン' \
+  'サブエージェントへのタスク文' \
+  'モデルとホスト' \
+  '席を外せる一言' \
+  '委譲の一言' \
+  'フェーズへの分割' \
+  'Issue の番号' \
+  'セッション完了のコミット' \
+  '仕様の委譲' \
+  '回帰の再 fix' \
+  'arena'
+do
+  has_text "$cont_row" "$needle" '続き 行'
+done
+
 # AC-002: 経路外の節を適用しない。分割して読み込みを減らす文は無い
 has_text "$kind" '経路表に無い節の規則はその実行では適用しない' '依頼種別'
 has_text "$kind" 'ホストが SKILL.md 全文を載せること自体は変えない' '依頼種別'
