@@ -4,7 +4,7 @@ slug: "ichy-mode精度対策"
 number: 001
 date: 2026-12-29
 owner: "agent"
-status: ready
+status: implemented
 supersedes: []
 ---
 
@@ -56,9 +56,9 @@ supersedes: []
 
 ### 機能要件
 
-- [ ] FR-001: SKILL.md に `## 依頼種別` を置く。位置は `## origin の取得` と `## PdM 基準のスナップショット` の処理を済ませたあと、依頼を分類する時点が分かる場所とする。既存の `##` 見出し名は変えない。`skills/ichy-autonomous/SKILL.md` が引き継ぐ `## origin の取得`、`## 選択肢の提示`、`## セッショントーク`、`## フェーズへの分割`、`## Issue の番号`、`## 未完了セッション` は残す。`shared/hosts.md` が正とする `## 回帰の再 fix`、`## 委譲の一言`、`## 席を外せる一言`、`## セッション完了のコミット`、`## Issue の番号`、`## フェーズへの分割`、`## 接続の中断`、手順の3 も残す。
-- [ ] FR-002: `## 依頼種別` は、起動時の処理のあと、依頼文（引数、直前のユーザ発話、依頼が無いときの一覧の答え）から種別を1つに決める。種別は次のいずれか1つである: `依頼なし`、`実装して`、`仕様だけ先に`、`レビューして`、`レビューして直して`、`指摘に対応して`、`セッション完了`、`解決済みを掃除して`、`振り返り`、`ADRにまとめる`、`続き`、`未コミットのレビュー`。キーワードの対応は現状の依頼キーワードと同じにする（`実装して` / `新機能を作って` / `機能を作って` / `仕様を起こして` → `実装して`、`レビューして` / `コードレビュー` / `設計レビュー` / `ドキュメントレビュー` → `レビューして`、`レビューして直して` / `レビュー対応` → `レビューして直して`、`指摘に対応して` / `指摘に対応` / `指摘を直して` → `指摘に対応して`、`解決済みを掃除して` / `解決済みのレビュー結果を削除` / `レビュー結果を掃除` / `古いレビューレポートを片付けて` → `解決済みを掃除して`、`振り返り` / `レトロスペクティブ` / `学びを残して` / `決定を残して` → `振り返り`、`ADRにまとめる` / `ADRにして` / `ADRにまとめて` / `決定をドキュメントに` → `ADRにまとめる`、`セッション完了まで進めて` および実装完了かつ SPEC / REVIEW / ASK の削除を言う依頼 → `セッション完了`、題名の無い `続き` → `続き`）。どれにも当たらない自由記述は、現状どおりその依頼として扱い、新しい作業なら `実装して` の経路に入れる。判定用の新スクリプトは作らない。
-- [ ] FR-003: `## 依頼種別` に経路表を置く。各行は、その種別で正とする節だけを列挙する。全種別に共通で正とする節は `## 原則`、`## origin の取得`、`## PdM 基準のスナップショット`、`## 依頼種別`、`## 手順`、`## 失敗時`、`## 報告フォーマット`、`## やらないこと` である。経路ごとの追加は次のとおり（現状の適用範囲を変えない）。
+- [x] FR-001: SKILL.md に `## 依頼種別` を置く。位置は `## origin の取得` と `## PdM 基準のスナップショット` の処理を済ませたあと、依頼を分類する時点が分かる場所とする。既存の `##` 見出し名は変えない。`skills/ichy-autonomous/SKILL.md` が引き継ぐ `## origin の取得`、`## 選択肢の提示`、`## セッショントーク`、`## フェーズへの分割`、`## Issue の番号`、`## 未完了セッション` は残す。`shared/hosts.md` が正とする `## 回帰の再 fix`、`## 委譲の一言`、`## 席を外せる一言`、`## セッション完了のコミット`、`## Issue の番号`、`## フェーズへの分割`、`## 接続の中断`、手順の3 も残す。
+- [x] FR-002: `## 依頼種別` は、起動時の処理のあと、依頼文（引数、直前のユーザ発話、依頼が無いときの一覧の答え）から種別を1つに決める。種別は次のいずれか1つである: `依頼なし`、`実装して`、`仕様だけ先に`、`レビューして`、`レビューして直して`、`指摘に対応して`、`セッション完了`、`解決済みを掃除して`、`振り返り`、`ADRにまとめる`、`続き`、`未コミットのレビュー`。キーワードの対応は現状の依頼キーワードと同じにする（`実装して` / `新機能を作って` / `機能を作って` / `仕様を起こして` → `実装して`、`レビューして` / `コードレビュー` / `設計レビュー` / `ドキュメントレビュー` → `レビューして`、`レビューして直して` / `レビュー対応` → `レビューして直して`、`指摘に対応して` / `指摘に対応` / `指摘を直して` → `指摘に対応して`、`解決済みを掃除して` / `解決済みのレビュー結果を削除` / `レビュー結果を掃除` / `古いレビューレポートを片付けて` → `解決済みを掃除して`、`振り返り` / `レトロスペクティブ` / `学びを残して` / `決定を残して` → `振り返り`、`ADRにまとめる` / `ADRにして` / `ADRにまとめて` / `決定をドキュメントに` → `ADRにまとめる`、`セッション完了まで進めて` および実装完了かつ SPEC / REVIEW / ASK の削除を言う依頼 → `セッション完了`、題名の無い `続き` → `続き`）。どれにも当たらない自由記述は、現状どおりその依頼として扱い、新しい作業なら `実装して` の経路に入れる。判定用の新スクリプトは作らない。
+- [x] FR-003: `## 依頼種別` に経路表を置く。各行は、その種別で正とする節だけを列挙する。全種別に共通で正とする節は `## 原則`、`## origin の取得`、`## PdM 基準のスナップショット`、`## 依頼種別`、`## 手順`、`## 失敗時`、`## 報告フォーマット`、`## やらないこと` である。経路ごとの追加は次のとおり（現状の適用範囲を変えない）。
   - `依頼なし`: `## 選択肢の提示`。一覧の答えで種別が決まったら、その種別の行へ移る。
   - `実装して` / `セッション完了` / `仕様だけ先に`: `## Issue の番号`、`## セッショントーク`、`## フェーズへの分割`、`## 仕様の委譲`、`## 標準パターン`、`## 席を外せる一言`、`## 委譲の一言`、`## サブエージェントへのタスク文（テンプレート）`、`## モデルとホスト`、ループに入ったら `## 回帰の再 fix` と `## arena`。`resolved` で完了コミットするときだけ `## セッション完了のコミット`。対象指定が無いとき、または再開するときは `## 未完了セッション`。
   - `レビューして直して` / `指摘に対応して`: `## Issue の番号`、`## セッショントーク`、`## 標準パターン`、`## 席を外せる一言`、`## 委譲の一言`、`## サブエージェントへのタスク文（テンプレート）`、`## モデルとホスト`。`レビューして直して` だけループ節（`## 回帰の再 fix`、`## arena`）と、`resolved` の完了コミット。対象指定が無いときは `## 未完了セッション`。
@@ -68,9 +68,9 @@ supersedes: []
   - `振り返り`: `## 標準パターン`、`## サブエージェントへのタスク文（テンプレート）`、`resolved` なら `## セッション完了のコミット`。セッショントークと claim 取得は正にしない。
   - `ADRにまとめる`: `## ADR`。セッショントーク、claim、サブエージェント起動、セッション完了のコミットは正にしない。
   - 利用上限と接続の中断は、サブエージェントを起動する経路で、その終了が起きたときだけ正とする。
-- [ ] FR-004: 依頼種別が決まったら、経路表に無い節の規則はその実行では適用しない、と `## 依頼種別` に書く。ホストが全文を載せること自体は変えない。別ファイルへ逃がして読み込みを減らす、とは書かない。
-- [ ] FR-005: 手順の1項目、`session-commit.sh` の手順、arena の `prepare` を含む本文は、1項目1規則にする。条件、例外、停止は別項目にする。1行に複数の独立した規則を置かない。
-- [ ] FR-006: 同じ規則の正本は1節だけにする。対応は次のとおり。他節は「『正本の節』に従う」とだけ書き、同じ禁止や同じゲートを別文で繰り返さない。
+- [x] FR-004: 依頼種別が決まったら、経路表に無い節の規則はその実行では適用しない、と `## 依頼種別` に書く。ホストが全文を載せること自体は変えない。別ファイルへ逃がして読み込みを減らす、とは書かない。
+- [x] FR-005: 手順の1項目、`session-commit.sh` の手順、arena の `prepare` を含む本文は、1項目1規則にする。条件、例外、停止は別項目にする。1行に複数の独立した規則を置かない。
+- [x] FR-006: 同じ規則の正本は1節だけにする。対応は次のとおり。他節は「『正本の節』に従う」とだけ書き、同じ禁止や同じゲートを別文で繰り返さない。
   - ループ出口の `retro` / `cleanup --apply`、最大3周、回帰の打ち切り: `## 手順` の5。`## 標準パターン` と `## 未完了セッション` は手順の5を指す。
   - セッション完了のコミット条件・対象・安全弁・報告: `## セッション完了のコミット`。
   - 選択肢の形と依頼が無いときの一覧: `## 選択肢の提示`。
@@ -78,7 +78,7 @@ supersedes: []
   - 再開状態と claim: `## 未完了セッション`。
   - ADR の実行条件: `## ADR`。
   - `## やらないこと` は、正本の節を指す短い禁止だけにする。正本に無い禁止だけを本文で書く。
-- [ ] FR-007: 機械判定できる分岐は、次の既存コマンドの出力だけを見る。PdM は同じ判定をファイルや散文からやり直さない。既存スクリプトの入出力は変えない。
+- [x] FR-007: 機械判定できる分岐は、次の既存コマンドの出力だけを見る。PdM は同じ判定をファイルや散文からやり直さない。既存スクリプトの入出力は変えない。
   - 依頼が無いときの一覧と答え: `request-menu.sh build --save` と `request-menu.sh resolve --answer --from`。
   - 未完了の状態: `pick-resume-session.sh` の1行目（`no open session` / `resume` / `choose` / `busy`）。
   - ループの次: `loop-next.sh` の `next=` 行。
@@ -89,34 +89,34 @@ supersedes: []
   - `振り返り` の cleanup 対象 slug: `retro-slugs.sh --status created,appended` の stdout。
   - `解決済みを掃除して` の削除候補: `cleanup-reviews.sh` のドライラン出力。
   - ASK の有無: `find-ask.sh` の1行。exit 1 は該当なし。
-- [ ] FR-008: コミット対象のうち、`out` 行をセッションに関係すると判断する部分だけは、現状どおり PdM の文脈判断として残す。引用の有無やファイル名の一致だけでは決めない、という現状の規則は残す。この判断をスクリプト化しない。
-- [ ] FR-009: ユーザ向け定型は日本語のまま残す。少なくとも次を一字一句残す: `番号で答えてください（自由記述も可）。`、`依頼を文章で書いてください。`、依頼キーワード（FR-002）、報告の見出し行（`- 依頼:`、`- 結果:`、`- コミット:`、`- 実行:`、`- モデル:`、`- レポート:`、`- 残:`、`- 他:`、`- 範囲外:`、`- 次:`、先頭の `## ichy-mode`）。
-- [ ] FR-010: 規則を足すときは、同じ分量以上を削る。`## 依頼種別` と経路表を足す変更では、重複文の削除を完了条件に含める。停止条件を新しく足さない。
-- [ ] FR-011: YAML の `description` は現状の英語のまま変えない。本文は日本語のままにする。
-- [ ] FR-012: 文言を変えた契約は、それを `grep -qF` 等で見ているテストを同じ意味で更新する。節を抽出するテストは、契約文が正本の節へ移ったなら抽出先も正本の節にする。完全一致で固定している `## 標準パターン` の行（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`、`振り返り`）は、行を短くするならテストの期待行も同じ意味で短くする。旧文の不在検査は残す。
-- [ ] FR-013: 新しい判定スクリプトは作らない。理由: 再開は `pick-resume-session.sh`、cleanup 対象は `cleanup-reviews.sh` / `retro-slugs.sh` / `latest-session-file.sh`、コミット対象は `session-scope.sh` と `session-commit.sh` が既に stdout を出している。依頼種別はキーワードの対応表で足り、新スクリプトは入出力の契約を増やすだけである。
+- [x] FR-008: コミット対象のうち、`out` 行をセッションに関係すると判断する部分だけは、現状どおり PdM の文脈判断として残す。引用の有無やファイル名の一致だけでは決めない、という現状の規則は残す。この判断をスクリプト化しない。
+- [x] FR-009: ユーザ向け定型は日本語のまま残す。少なくとも次を一字一句残す: `番号で答えてください（自由記述も可）。`、`依頼を文章で書いてください。`、依頼キーワード（FR-002）、報告の見出し行（`- 依頼:`、`- 結果:`、`- コミット:`、`- 実行:`、`- モデル:`、`- レポート:`、`- 残:`、`- 他:`、`- 範囲外:`、`- 次:`、先頭の `## ichy-mode`）。
+- [x] FR-010: 規則を足すときは、同じ分量以上を削る。`## 依頼種別` と経路表を足す変更では、重複文の削除を完了条件に含める。停止条件を新しく足さない。
+- [x] FR-011: YAML の `description` は現状の英語のまま変えない。本文は日本語のままにする。
+- [x] FR-012: 文言を変えた契約は、それを `grep -qF` 等で見ているテストを同じ意味で更新する。節を抽出するテストは、契約文が正本の節へ移ったなら抽出先も正本の節にする。完全一致で固定している `## 標準パターン` の行（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`、`振り返り`）は、行を短くするならテストの期待行も同じ意味で短くする。旧文の不在検査は残す。
+- [x] FR-013: 新しい判定スクリプトは作らない。理由: 再開は `pick-resume-session.sh`、cleanup 対象は `cleanup-reviews.sh` / `retro-slugs.sh` / `latest-session-file.sh`、コミット対象は `session-scope.sh` と `session-commit.sh` が既に stdout を出している。依頼種別はキーワードの対応表で足り、新スクリプトは入出力の契約を増やすだけである。
 
 ### 非機能要件
 
-- [ ] NFR-001: 実装後の `skills/ichy-mode/SKILL.md` の o200k トークン数は、現状の 56029 より少ない。目標は 45000 以下。
-- [ ] NFR-002: YAML の `description` 行を除き、SKILL.md の各行は o200k で 220 トークン以下。コードフェンス内の1コマンド行も同じ上限とする（長い呼び出しは、説明とコマンドを別行にする）。
-- [ ] NFR-003: 関連する既存 doc テストと、この SPEC で足す検査が通る。実行時スクリプトのテストは、スクリプトを変えないので期待値を変えない。
-- [ ] NFR-004: 変更してよいファイルは `skills/ichy-mode/SKILL.md` と、その文言を固定している `test/**/test-*.sh` だけである。
+- [x] NFR-001: 実装後の `skills/ichy-mode/SKILL.md` の o200k トークン数は、現状の 56029 より少ない。目標は 45000 以下。
+- [x] NFR-002: YAML の `description` 行を除き、SKILL.md の各行は o200k で 220 トークン以下。コードフェンス内の1コマンド行も同じ上限とする（長い呼び出しは、説明とコマンドを別行にする）。
+- [x] NFR-003: 関連する既存 doc テストと、この SPEC で足す検査が通る。実行時スクリプトのテストは、スクリプトを変えないので期待値を変えない。
+- [x] NFR-004: 変更してよいファイルは `skills/ichy-mode/SKILL.md` と、その文言を固定している `test/**/test-*.sh` だけである。
 
 ## 5. 受け入れ基準
 
 各基準は自動テストで判定できる形で書く。
 
-- [ ] AC-001: `skills/ichy-mode/SKILL.md` に `## 依頼種別` があり、FR-002 の各種別名と FR-003 の経路が本文から読める。既存の `##` 見出し一覧から、FR-001 で残すと書いた見出しが1つも欠けていない。
-- [ ] AC-002: `## 依頼種別` に、種別が決まったら経路表に無い節を適用しない、という文がある。別ファイルへ分割して読み込みを減らす、という文は無い。
-- [ ] AC-003: Python の `tiktoken` で `o200k_base` を使い、`skills/ichy-mode/SKILL.md` 全体のトークン数が 56029 未満、かつ 45000 以下である。
-- [ ] AC-004: 同じ計測で、`description:` で始まる行を除く全行が 220 トークン以下である。
-- [ ] AC-005: SKILL.md に FR-009 の定型と報告見出しが残っている。`description` 行は実装前と同じ文字列である。
-- [ ] AC-006: SKILL.md が FR-007 の各コマンド名を呼び、再開の状態判定を `pick-resume-session.sh` の出力に、ループの次を `loop-next.sh` に、出口を `review-state.sh` の `state=resolved` に、コミット結果を `session-commit.sh` の `commit=` 行に寄せている。claim の TTL 秒数（`1800`）や `ICHY_CLAIM_TTL_SECONDS` を、再開するかどうかの判定手順として書き直していない（文字列が残ること自体は `test-session-claim.sh` の現行契約に合わせ、判定の正本はスクリプト出力だと読める）。
-- [ ] AC-007: `## 手順` の5、`## 標準パターン`、`## 未完了セッション` を読み、ループ出口の `retro` を1回だけ起動する規則の本文は `## 手順` にあり、他の2節は手順の5への参照である。`test-session-cleanup.sh` が現状要求している意味（3依頼で retro のあと cleanup、`レビューして` 単独は retro しない、件数は再確認しない）は、更新後のテストでも同じ意味で固定されている。
-- [ ] AC-008: `./scripts/verify.sh` に、SKILL.md を読む既存テストを渡して実行し、すべて成功する。対象は少なくとも次である: `test/ichy-mode/test-session-cleanup.sh`、`test/ichy-mode/test-numbered-choices.sh`、`test/ichy-mode/test-request-menu.sh`、`test/ichy-mode/test-loop-next.sh`、`test/ichy-mode/test-fetch-origin.sh`、`test/ichy-mode/test-session-claim.sh`、`test/ichy-mode/test-phase-split.sh`、`test/ichy-mode/test-spec-delegation.sh`、`test/ichy-mode/test-leave-seat.sh`、`test/ichy-mode/test-delegation-line.sh`、`test/ichy-mode/test-pdm-self-step.sh`、`test/ichy-mode/test-pdm-verification.sh`、`test/ichy-mode/test-issue-refs.sh`、`test/ichy-mode/test-clarify-gate.sh`、`test/ichy-mode/test-first-pass-select.sh`、`test/ichy-mode/test-parallel-sessions.sh`、`test/ichy-mode/test-work-summary.sh`、`test/ichy-mode/test-arena-doc.sh`、`test/ichy-mode/test-quota-fallback.sh`、`test/ichy-mode/test-provider-interrupted.sh`、`test/ichy-autonomous/test-skill-doc.sh`、`test/tooling/test-docs-pistack.sh`、`test/tooling/test-commit-mode.sh`、および `grep -l 'ichy-mode/SKILL.md' test/*/test-*.sh` で見つかる残りのテスト。
-- [ ] AC-009: 追加または更新した doc テストが、AC-001〜AC-005 を機械判定する。期待値を緩めて通す変更はしない。
-- [ ] AC-010: `git diff --name-only` の実装差分に、`skills/ichy-mode/SKILL.md` と `test/` 配下以外が無い。`HOSTS.md`、他スキルの SKILL.md、`skills/ichy-mode/scripts/` が差分に無い。
+- [x] AC-001: `skills/ichy-mode/SKILL.md` に `## 依頼種別` があり、FR-002 の各種別名と FR-003 の経路が本文から読める。既存の `##` 見出し一覧から、FR-001 で残すと書いた見出しが1つも欠けていない。
+- [x] AC-002: `## 依頼種別` に、種別が決まったら経路表に無い節を適用しない、という文がある。別ファイルへ分割して読み込みを減らす、という文は無い。
+- [x] AC-003: Python の `tiktoken` で `o200k_base` を使い、`skills/ichy-mode/SKILL.md` 全体のトークン数が 56029 未満、かつ 45000 以下である。
+- [x] AC-004: 同じ計測で、`description:` で始まる行を除く全行が 220 トークン以下である。
+- [x] AC-005: SKILL.md に FR-009 の定型と報告見出しが残っている。`description` 行は実装前と同じ文字列である。
+- [x] AC-006: SKILL.md が FR-007 の各コマンド名を呼び、再開の状態判定を `pick-resume-session.sh` の出力に、ループの次を `loop-next.sh` に、出口を `review-state.sh` の `state=resolved` に、コミット結果を `session-commit.sh` の `commit=` 行に寄せている。claim の TTL 秒数（`1800`）や `ICHY_CLAIM_TTL_SECONDS` を、再開するかどうかの判定手順として書き直していない（文字列が残ること自体は `test-session-claim.sh` の現行契約に合わせ、判定の正本はスクリプト出力だと読める）。
+- [x] AC-007: `## 手順` の5、`## 標準パターン`、`## 未完了セッション` を読み、ループ出口の `retro` を1回だけ起動する規則の本文は `## 手順` にあり、他の2節は手順の5への参照である。`test-session-cleanup.sh` が現状要求している意味（3依頼で retro のあと cleanup、`レビューして` 単独は retro しない、件数は再確認しない）は、更新後のテストでも同じ意味で固定されている。
+- [x] AC-008: `./scripts/verify.sh` に、SKILL.md を読む既存テストを渡して実行し、すべて成功する。対象は少なくとも次である: `test/ichy-mode/test-session-cleanup.sh`、`test/ichy-mode/test-numbered-choices.sh`、`test/ichy-mode/test-request-menu.sh`、`test/ichy-mode/test-loop-next.sh`、`test/ichy-mode/test-fetch-origin.sh`、`test/ichy-mode/test-session-claim.sh`、`test/ichy-mode/test-phase-split.sh`、`test/ichy-mode/test-spec-delegation.sh`、`test/ichy-mode/test-leave-seat.sh`、`test/ichy-mode/test-delegation-line.sh`、`test/ichy-mode/test-pdm-self-step.sh`、`test/ichy-mode/test-pdm-verification.sh`、`test/ichy-mode/test-issue-refs.sh`、`test/ichy-mode/test-clarify-gate.sh`、`test/ichy-mode/test-first-pass-select.sh`、`test/ichy-mode/test-parallel-sessions.sh`、`test/ichy-mode/test-work-summary.sh`、`test/ichy-mode/test-arena-doc.sh`、`test/ichy-mode/test-quota-fallback.sh`、`test/ichy-mode/test-provider-interrupted.sh`、`test/ichy-autonomous/test-skill-doc.sh`、`test/tooling/test-docs-pistack.sh`、`test/tooling/test-commit-mode.sh`、および `grep -l 'ichy-mode/SKILL.md' test/*/test-*.sh` で見つかる残りのテスト。
+- [x] AC-009: 追加または更新した doc テストが、AC-001〜AC-005 を機械判定する。期待値を緩めて通す変更はしない。
+- [x] AC-010: `git diff --name-only` の実装差分に、`skills/ichy-mode/SKILL.md` と `test/` 配下以外が無い。`HOSTS.md`、他スキルの SKILL.md、`skills/ichy-mode/scripts/` が差分に無い。
 
 ## 6. 設計方針
 
@@ -175,12 +175,13 @@ supersedes: []
 
 ## 9. 実装メモ
 
-- 変更ファイル:
-- 検証コマンドと結果:
-- 残課題:
+- 変更ファイル: `skills/ichy-mode/SKILL.md`、`test/ichy-mode/test-skill-shape.sh`、および SKILL.md の文言を固定している `test/**/test-*.sh`
+- 検証コマンドと結果: `./scripts/verify.sh` に関連テスト 46 本（`grep -l 'ichy-mode/SKILL.md' test/*/test-*.sh` と `test/ichy-mode/test-skill-shape.sh`）を渡して実行し、すべて成功。o200k は 44999 トークン。`description:` 以外の行はすべて 220 トークン以下。
+- 残課題: なし
 
 ## 10. 変更履歴
 
 | 日付 | 版 | 変更 |
 | --- | --- | --- |
 | 2026-12-29 | 001 | 初版 |
+| 2026-12-29 | 001 | 実装。SKILL.md を短縮し、文言テストを同じ意味で更新した |
