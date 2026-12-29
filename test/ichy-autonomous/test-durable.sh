@@ -685,7 +685,7 @@ set -e
 [[ "$(sed -n '2p' "$proj_max/.pistack/tmp/runs/20261224-050000-500/queue" | cut -f1)" == "stopped" ]] ||
   fail "AC-009: row should be stopped"
 
-# --- AC-014: wait モードの一時 models.conf（サブスクのみ順序保持・元の models.conf は v2 でも v1 でも不変・0件なら exit 2） ---
+# --- AC-014: wait モードの一時 models.conf（サブスクのみ・set がソート・元の models.conf は v2 でも v1 でも不変・0件なら exit 2） ---
 mkdir -p "$HOME/.pi/agent"
 cat >"$HOME/.pi/agent/auth.json" <<'JSON'
 {
@@ -742,8 +742,9 @@ for fmt in v2 v1; do
       "$DURABLE" --mode wait --queue "$w_run" >/dev/null 2>"$tmpd/wait.err"
   ) || fail "AC-014 run failed ($fmt): $(cat "$tmpd/wait.err")"
 
-  [[ "$(cat "$seen_cfg")" == "cursor/composer-2,claude-code/claude-opus-4-6" ]] ||
-    fail "AC-014: expected subscription-only pool in original order ($fmt), got '$(cat "$seen_cfg")'"
+  # The run models.conf is v2 and set sorts it (LC_ALL=C).
+  [[ "$(cat "$seen_cfg")" == "claude-code/claude-opus-4-6,cursor/composer-2" ]] ||
+    fail "AC-014: expected sorted subscription-only pool ($fmt), got '$(cat "$seen_cfg")'"
   run_conf="$proj_wait/.pistack/tmp/runs/$w_run/models.conf"
   [[ "$(cat "$seen_cfg_path")" == "$run_conf" ]] ||
     fail "AC-014: unexpected ICHY_SETUP_CONFIG path ($fmt): $(cat "$seen_cfg_path")"
