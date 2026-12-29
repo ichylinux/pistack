@@ -6,9 +6,10 @@ reviewer: "agent"
 target: /agent/repos/pistack/.pistack/sessions/2026-12-29-ichy-mode精度対策-001-SPEC.md と origin/main..HEAD
 scope: 全件（SPEC、skills/ichy-mode/SKILL.md、文言を固定する test/**/test-*.sh、前回 R-001〜R-005 の解消確認）
 severity: { critical: 0, high: 2, medium: 2 }
-status: open
+status: fixed
 written: yes
 supersedes: ["2026-12-29-ichy-mode精度対策-002-REVIEW.md"]
+fix_model: "inherit"
 ---
 
 # REVIEW: ichy-mode精度対策
@@ -43,7 +44,7 @@ ASK 作成の `<ichy-ask-dir>` が未定義で、振り返りの残タスクも 
 - 根拠: 現行 `skills/ichy-mode/SKILL.md:578`。ファイル全体を `ichy-ask-dir` で検索すると、この1行だけである。origin/main の `skills/ichy-mode/SKILL.md:416-417`。`68f5bba` の同ファイル L578 に同じ未定義の呼び出しがある。手元で `bash <ichy-ask-dir>/scripts/new-ask-file.sh "demo"` は exit 1。`skills/ichy-ask/scripts/new-ask-file.sh` 自体は存在する。`<skill-dir>`、`<ichy-setup-dir>`、`<ichy-cleanup-dir>` は現行でも定義されている（L164、L422、L732）。
 - 修正案: origin と同じく、`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パスである、とセッショントークに書く。プロジェクトルートで実行し、`ichy-ask` のディレクトリへ移動しない、も戻す。同じ節の `find-ask.sh` / `append-ask-answer.sh` / `finalize-ask.sh` も、origin と同じ `bash <ichy-ask-dir>/scripts/...` に戻す。
 - 確認方法: SKILL.md に `<ichy-ask-dir>` の定義があり、L578 のコマンドがその定義で解決できること。doc テストが定義文を固定すること。
-- 状態: open
+- 状態: fixed
 
 ### R-002 [high] `振り返り` の cleanup 対象 slug を取る `retro-slugs.sh` のパスが落ちている
 - 観点: correctness
@@ -54,7 +55,7 @@ ASK 作成の `<ichy-ask-dir>` が未定義で、振り返りの残タスクも 
 - 根拠: origin/main `skills/ichy-mode/SKILL.md:698`。現行 L935。手元で `command -v retro-slugs.sh` は見つからない。`skills/ichy-retrospective/scripts/retro-slugs.sh` は存在する。`test/ichy-mode/test-skill-shape.sh:240` はコマンド名の存在だけを見る。前回の fix 差分はこの行を変えていない。
 - 修正案: origin と同じく `bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended` を書き、`<ichy-retrospective-dir>` は `skills/ichy-retrospective` の絶対パス、と定義する。残件の `list-findings.sh` も origin と同じ `skills/ichy-fix/scripts/list-findings.sh` に戻す。
 - 確認方法: `## サブエージェントへのタスク文（テンプレート）` に絶対パスの呼び出しとディレクトリ定義があること。doc テストがその定義を固定すること。
-- 状態: open
+- 状態: fixed
 
 ### R-003 [medium] `振り返り` の残タスクが KEEP 行の理由で `ASK not done` に絞れていない
 - 観点: correctness
@@ -65,7 +66,7 @@ ASK 作成の `<ichy-ask-dir>` が未定義で、振り返りの残タスクも 
 - 根拠: origin/main `skills/ichy-mode/SKILL.md:357`。現行 L517-519。`skills/ichy-cleanup/scripts/cleanup-reviews.sh:495`、`:508`、`:791`、`:795`、`:810`。この作業ツリーで `cleanup-reviews.sh --porcelain` を実行すると、KEEP の理由に `ASK not done (status=in-progress)` と `session unresolved` と `unresolved` が同時に出る。`test/ichy-mode/test-session-cleanup.sh:249` は残タスクに挙げる文だけを見て、理由の絞り込みは見ない。
 - 修正案: origin と同じく、cleanup のサブエージェントに KEEP 行を返させ、理由が `ASK not done` の行の slug 列から取る、と書く。ファイル名から slug を切らない、は残す。
 - 確認方法: 手順の6に、KEEP 行を返させることと、理由が `ASK not done` の行に限ることが読めること。doc テストがその意味で固定すること。
-- 状態: open
+- 状態: fixed
 
 ### R-004 [medium] テストケース不十分: 残った実行契約を doc テストが固定していない
 - 観点: tests
@@ -76,7 +77,7 @@ ASK 作成の `<ichy-ask-dir>` が未定義で、振り返りの残タスクも 
 - 根拠: `./scripts/verify.sh` に関連 46 本を渡して成功。`test-skill-shape.sh:229-244`。`test/ichy-ask/test-find-ask.sh:57-60`。`test-session-cleanup.sh:249-250`。SKILL.md を `ichy-ask-dir` で検索しても定義は無い。
 - 修正案: 追加する自動テスト（unit）: `test-skill-shape.sh` またはセッショントークを見る doc テストが、`<ichy-ask-dir>` は `skills/ichy-ask` の絶対パス、という定義を固定する。同じ層で `<ichy-retrospective-dir>` の定義と `bash <ichy-retrospective-dir>/scripts/retro-slugs.sh` を固定する。`test-session-cleanup.sh` が、理由が `ASK not done` の KEEP 行から slug を取る文を固定する。期待結果は、欠けるとテストが失敗すること。
 - 確認方法: 上記の定義文または理由絞り込みの文を SKILL から一時的に外すと、対応するテストが失敗すること。自動化できない残余: ホストが経路表どおりに節を落とさないか、PdM が実際に絶対パスへ置き換えるかは、このリポジトリの自動テストでは観測しない（SPEC の残余と同じ）。
-- 状態: open
+- 状態: fixed
 
 ## テスト / UAT
 
@@ -110,3 +111,8 @@ ASK 作成の `<ichy-ask-dir>` が未定義で、振り返りの残タスクも 
 ## 対応ログ
 
 <!-- 他エージェントはここに追記する。指摘本文は書き換えない。 -->
+
+- 2026-12-29 / R-001 / セッショントークに `<ichy-ask-dir>` は `skills/ichy-ask` の絶対パス、プロジェクトルートで実行し `ichy-ask` のディレクトリへ移動しない、を戻した。同じ節の `find-ask.sh` / `new-ask-file.sh` / `append-ask-answer.sh` / `finalize-ask.sh` を `bash <ichy-ask-dir>/scripts/...` に戻した。トークン上限のため、判断に使わない説明を短くした。検証: 定義した絶対パスで `new-ask-file.sh` が ASK を作れること、プレースホルダのままでは exit 1 になることを確認。`test-ready-status-doc.sh` を同じ意味の絶対パス文言に更新。関連 46 本は `./scripts/verify.sh` で成功。o200k は 44996。触ったファイル: `skills/ichy-mode/SKILL.md`、`test/ichy-ask/test-ready-status-doc.sh`
+- 2026-12-29 / R-002 / `振り返り` の cleanup 対象 slug を `bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended` で取るよう戻し、`<ichy-retrospective-dir>` は `skills/ichy-retrospective` の絶対パスと書いた。残件の数え方は `skills/ichy-fix/scripts/list-findings.sh` に戻した。検証: `command -v retro-slugs.sh` は PATH に無く、定義した絶対パスのスクリプトは存在する。`test-retro-porcelain.sh` と `test-skill-shape.sh` は成功。関連 46 本は成功。触ったファイル: `skills/ichy-mode/SKILL.md`
+- 2026-12-29 / R-003 / 手順の6で、cleanup のサブエージェントに `cleanup-reviews.sh --porcelain` の KEEP 行を返させ、理由が `ASK not done` の行の slug 列から取る、と戻した。ファイル名から slug を切らない、は残した。検証: この作業ツリーの porcelain では KEEP 理由に `ASK not done (status=in-progress)` と `session unresolved` と `unresolved` が同時に出る。関連 46 本は成功。触ったファイル: `skills/ichy-mode/SKILL.md`
+- 2026-12-29 / R-004 / `test-skill-shape.sh` が `<ichy-ask-dir>` と `<ichy-retrospective-dir>` の定義、`bash <ichy-ask-dir>/scripts/` の呼び出し、`bash <ichy-retrospective-dir>/scripts/retro-slugs.sh`、残件の `skills/ichy-fix/scripts/list-findings.sh` を固定する。`test-session-cleanup.sh` が KEEP 行を返させることと、理由が `ASK not done` の行に限ることを固定する。検証: 定義文または理由絞り込みの文を SKILL から一時的に外すと、対応するテストが失敗することを確認。関連 46 本（`grep -l 'ichy-mode/SKILL.md' test/*/test-*.sh`）を `./scripts/verify.sh` で実行し成功。触ったファイル: `test/ichy-mode/test-skill-shape.sh`、`test/ichy-mode/test-session-cleanup.sh`
