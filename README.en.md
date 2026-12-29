@@ -139,7 +139,7 @@ Even with `park`, the whole run stops when the changes cannot be stashed safely 
 ichy-stats
 ```
 
-By default it reads the project in the current directory. `--cwd <dir>` selects the project in another directory. When there are no records, it prints `記録がありません`.
+By default it reads the project in the current directory. `--cwd <dir>` selects the project in another directory. When there are no records, it prints `記録がありません`. "サブエージェント起動数" counts subagent launches: one per launch, across all steps.
 
 ## License
 

@@ -314,16 +314,16 @@ do_stats_body() {
   IFS='|' read -r total first last sessions resolved ses_runs sess_secs <<<"$SQL_OUT" || true
 
   printf '## 概要\n\n| 項目 | 値 |\n|---|---|\n'
-  printf '| 起動数 | %s |\n' "$total"
+  printf '| サブエージェント起動数 | %s |\n' "$total"
   printf '| 最初の記録 | %s |\n' "$first"
   printf '| 最後の記録 | %s |\n' "$last"
   printf '| セッション数 | %s |\n' "$sessions"
   printf '| 解決済みセッション数 | %s |\n' "$resolved"
   printf '| 完了率 | %s |\n' "$(pct "$resolved" "$sessions")"
-  printf '| 1セッションあたりの平均起動数 | %s |\n' "$(avg1 "$ses_runs" "$sessions")"
-  printf '| 1セッションあたりの平均合計分 | %s |\n' "$(avg1 "$sess_secs" "$((sessions * 60))")"
+  printf '| 1セッションあたりの平均起動数（spec/execute/review/fix） | %s |\n' "$(avg1 "$ses_runs" "$sessions")"
+  printf '| 1セッションあたりの平均合計分（サブエージェント実行時間） | %s |\n' "$(avg1 "$sess_secs" "$((sessions * 60))")"
 
-  printf '\n## ステップ・モデル別\n\n| step | モデル | effort | 件数 | ok | fail | usage-limit | interrupted | timeout | canceled | 未終了 | 平均秒 | 合計秒 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n'
+  printf '\n## ステップ・モデル別\n\n| step | モデル | effort | 起動数 | ok | fail | usage-limit | interrupted | timeout | canceled | 未終了 | 平均秒 | 合計秒 |\n|---|---|---|---|---|---|---|---|---|---|---|---|---|\n'
   stats_sql "$STATS_WITH SELECT step, mdl, COALESCE(NULLIF(effort, ''), '-'), count(*), sum(COALESCE(outcome, '') = 'ok'), sum(COALESCE(outcome, '') = 'fail'), sum(COALESCE(outcome, '') = 'usage-limit'), sum(COALESCE(outcome, '') = 'interrupted'), sum(COALESCE(outcome, '') = 'timeout'), sum(COALESCE(outcome, '') = 'canceled'), sum(ended_at IS NULL), CASE WHEN sum(ended_at IS NOT NULL) = 0 THEN '-' ELSE CAST(round(avg(ended_at - started_at)) AS INTEGER) END, CASE WHEN sum(ended_at IS NOT NULL) = 0 THEN '-' ELSE sum(ended_at - started_at) END FROM rm GROUP BY step, mdl, COALESCE(NULLIF(effort, ''), '-') ORDER BY step, mdl, COALESCE(NULLIF(effort, ''), '-');" || return 1
   out="$(printf '%s\n' "$SQL_OUT" | md_rows)"
   [[ -z "$out" ]] || printf '%s\n' "$out"

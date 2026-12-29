@@ -133,11 +133,11 @@ INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started
 ('44444444444444444444444444444444','pi','review','reviewer','a','','','',1300,1400,'ok','resolved',0,0,0,0);" \
   || fail "fixture insert failed"
 out="$(cd "$P9" && bash "$RR" stats)" || fail "stats should succeed"
-grep -qF '| 起動数 | 4 |' <<<"$out" || fail "stats: runs count: $out"
+grep -qF '| サブエージェント起動数 | 4 |' <<<"$out" || fail "stats: runs count: $out"
 grep -qF '| セッション数 | 1 |' <<<"$out" || fail "stats: sessions: $out"
 grep -qF '| 解決済みセッション数 | 1 |' <<<"$out" || fail "stats: resolved: $out"
 grep -qF '| 完了率 | 100.0% |' <<<"$out" || fail "stats: completion rate: $out"
-grep -qF '| 1セッションあたりの平均合計分 | 4.3 |' <<<"$out" || fail "stats: avg minutes: $out"
+grep -qF '| 1セッションあたりの平均合計分（サブエージェント実行時間） | 4.3 |' <<<"$out" || fail "stats: avg minutes: $out"
 grep -qF '| execute | inherit | - | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | - | - |' <<<"$out" || fail "stats: unfinished row: $out"
 grep -qF '| execute | p/m1 | high | 1 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 60 | 60 |' <<<"$out" || fail "stats: execute row: $out"
 grep -qF '| 初回 | 1 | 1 | 100.0% | 2.0 |' <<<"$out" || fail "stats: first review: $out"
@@ -410,7 +410,7 @@ new_project "$PZ"
 (cd "$PZ" && bash "$RR" start --step spec --client pi >/dev/null)
 out="$(cd "$PZ" && bash "$RR" stats)" || fail "stats with no session should succeed"
 grep -qF '| 完了率 | - |' <<<"$out" || fail "a zero denominator should print -: $out"
-grep -qF '| 1セッションあたりの平均起動数 | - |' <<<"$out" || fail "zero sessions average should print -: $out"
+grep -qF '| 1セッションあたりの平均起動数（spec/execute/review/fix） | - |' <<<"$out" || fail "zero sessions average should print -: $out"
 
 # R-005: AC-011 の追加。行のある locks.db でロックを取って解放する
 PL="$tmpd/pl"
