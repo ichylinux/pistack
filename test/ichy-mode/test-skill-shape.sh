@@ -282,7 +282,15 @@ check_cmd() { # <section heading> <needle> <expected count>
   local sec_body got
   sec_body="$(section "$skill" "$1")"
   [[ -n "$sec_body" ]] || fail "missing section: $1"
-  got="$({ grep -oF -- "$2" <<<"$sec_body" || true; } | wc -l | tr -d ' ')"
+  # busybox の grep -oF は1行に複数ある一致を1回と数えるので、awk で数える。
+  got="$(NEEDLE="$2" awk '
+    BEGIN { needle = ENVIRON["NEEDLE"] }
+    {
+      rest = $0
+      while ((i = index(rest, needle)) > 0) { n++; rest = substr(rest, i + length(needle)) }
+    }
+    END { print n + 0 }
+  ' <<<"$sec_body")"
   [[ "$got" -eq "$3" ]] || fail "section $1: expected $3 of '$2', got $got"
 }
 
