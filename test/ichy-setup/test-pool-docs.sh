@@ -248,13 +248,24 @@ for f in "$SETUP" "$HOSTS"; do
   has "$f" 'set --pool ... --check' "ZDR docs name the check rejection"
 done
 has "$SETUP" '読み取りで保存値は書き換えず' "SKILL.md says ZDR reads keep the stored list"
-has "$SETUP" 'ZDR の有効判定と適用する一覧のホスト差は `HOSTS.md` のモデル節に従う' "SKILL.md points the ZDR resolution at HOSTS.md"
-has "$HOSTS" 'CMD_ZDR=1' "hosts.md names CMD_ZDR=1"
-has "$HOSTS" 'COMMANDCODE_ZDR=1' "hosts.md names COMMANDCODE_ZDR=1"
-has "$HOSTS" 'settings.json' "hosts.md names settings.json"
-has "$HOSTS" 'commandcode.enableZDR' "hosts.md names commandcode.enableZDR"
+has "$SETUP" '適用する一覧のホスト差は `HOSTS.md` のモデル節に従う' "SKILL.md points the ZDR host scope at HOSTS.md"
 has "$HOSTS" '読み取りは保存値を書き換えず' "hosts.md says ZDR reads keep the stored list"
 has "$HOSTS" 'Cursor / Claude Code の slug 一覧には適用しない' "hosts.md scopes the exclusion to pi commandcode"
+# ZDR on/off is the zdr key of models.conf; the env and the pi settings file are not read
+for f in "$SETUP" "$HOSTS"; do
+  has "$f" '`[pistack]` の `zdr`' "ZDR docs name the pistack zdr key"
+  has "$f" '`on` / `off`' "ZDR docs name the on and off values"
+  has "$f" '未設定は `on`' "ZDR docs say an unset zdr is on"
+  has "$f" '`set --zdr on|off`' "ZDR docs name set --zdr"
+  has "$f" '`get zdr`' "ZDR docs name get zdr"
+done
+has "$SETUP" '`set --zdr ""` で既定に戻す' "SKILL.md says an empty --zdr returns to the default"
+has "$SETUP" 'get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr>' "the get row of SKILL.md names zdr"
+has "$SETUP" '[--zdr on\|off]' "the set row of SKILL.md names --zdr"
+for f in "$SETUP" "$HOSTS"; do
+  lacks "$f" 'が優先で' "ZDR docs do not describe the env-first detection"
+  lacks "$f" 'リテラル `true`' "ZDR docs do not describe the settings-file detection"
+done
 
 README="$ROOT/README.md"
 README_EN="$ROOT/README.en.md"

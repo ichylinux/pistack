@@ -5,8 +5,8 @@
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
 #   ichy-models.sh list [--host pi|cursor|claude]
-#   ichy-models.sh get <pool|cursor_pool|claude_pool|language|max_effort> [--host H]
-#   ichy-models.sh set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja|en] [--max-effort LEVEL] [--check] [--host H]
+#   ichy-models.sh get <pool|cursor_pool|claude_pool|language|max_effort|zdr> [--host H]
+#   ichy-models.sh set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja|en] [--max-effort LEVEL] [--zdr on|off] [--check] [--host H]
 #   ichy-models.sh unset [--host H]
 #   ichy-models.sh range <implementer|reviewer|techlead|staff> [--host H]
 #   ichy-models.sh validate [--host H]
@@ -41,16 +41,14 @@
 # list prints the list of the selected host on one line (exit 1 when unset).
 # get prints one list. get pool and list on pi drop the entries
 # `pi --list-models` does not list (order kept); without pi or with a failing
-# list they print the stored list as is. When commandcode ZDR is enabled (env
-# CMD_ZDR=1 or COMMANDCODE_ZDR=1, else commandcode.enableZDR is literal true in
-# ${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json), commandcode models
-# known not to support ZDR are also dropped from list, get pool and candidates
-# (the stored list is never rewritten; without pi the stored list still drops
-# them). A list with no entry left is unset. The model of a pi entry is
-# everything after the first /, so an @ is part of the model id. set writes
-# lists; an empty value deletes the list. --check looks up every --pool entry
-# in `pi --list-models` (exit 3 without pi) and refuses commandcode ZDR-
-# unsupported entries when ZDR is enabled.
+# they print the stored list as is. When ZDR is on (pistack.zdr in the config,
+# on unless the stored value is off), commandcode models known not to support
+# ZDR are also dropped from list, get pool and candidates (the stored list is
+# never rewritten; without pi the stored list still drops them). A list with no
+# entry left is unset. The model of a pi entry is everything after the first /,
+# so an @ is part of the model id. set writes lists; an empty value deletes the
+# list. --check looks up every --pool entry in `pi --list-models` (exit 3
+# without pi) and refuses commandcode ZDR-unsupported entries when ZDR is on.
 # unset deletes the list of the selected host.
 # language is one key for every host: pistack.language, ja or en. Unset means
 # ja. get language prints the effective value (ja or en). A stored value other
@@ -61,6 +59,12 @@
 # the effective value. A stored value other than those eight words is exit 2.
 # set --max-effort writes it; an empty value deletes the key. unset does not
 # touch max_effort.
+# zdr is one key for every host: pistack.zdr, on or off. Unset means on. get zdr
+# prints the effective value. A stored value other than on or off is exit 2.
+# set --zdr writes it; an empty value deletes the key. unset does not touch zdr.
+# The value only tells this script whether to drop the ZDR-unsupported
+# commandcode models; the environment variables and the pi settings.json are
+# not read.
 #
 # Config: ${ICHY_SETUP_CONFIG} if set, else
 #         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
@@ -157,6 +161,9 @@ WRITE_LANGUAGE_SET=0
 WRITE_LANGUAGE_VAL=""
 WRITE_MAX_EFFORT_SET=0
 WRITE_MAX_EFFORT_VAL=""
+WRITE_ZDR_SET=0
+WRITE_ZDR_VAL=""
+ZDR_VALUES="on off"
 # Stands for a newline in the records of parse_git_config. No entry may hold it.
 US=$'\037'
 NL=$'\n'
@@ -618,6 +625,60 @@ effective_max_effort() {
   fi
 }
 
+is_zdr() { # <value>; on or off, exactly
+  case " $ZDR_VALUES " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+# All stored pistack.zdr values, one per line. A key without a value is an
+# empty line, so validate and show report it. Fails when the key is absent.
+stored_zdr_values() {
+  local rec found=0
+  [[ "$CONFIG_FORMAT" == v2 ]] || return 1
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == pistack.zdr ]] || continue
+    found=1
+    if [[ "$rec" == *"$US"* ]]; then record_value "$rec"; else printf '\n'; fi
+  done <<<"$CONFIG_RECORDS"
+  [[ $found -eq 1 ]] || return 1
+}
+
+# Stored pistack.zdr, or empty when the key is absent. Last value wins.
+stored_zdr() {
+  local rec value="" found=0
+  [[ "$CONFIG_FORMAT" == v2 ]] || return 1
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == pistack.zdr ]] || continue
+    found=1
+    value="$(record_value "$rec")"
+  done <<<"$CONFIG_RECORDS"
+  [[ $found -eq 1 ]] || return 1
+  printf '%s\n' "$value"
+}
+
+# Effective zdr: on unless every stored value is on or off and the last one
+# is off. A key without a value and an invalid value among duplicates count as
+# invalid. Invalid stored values are not rewritten here; get zdr reports them.
+effective_zdr() {
+  local value stored
+  if ! value="$(stored_zdr)"; then
+    value=""
+  fi
+  [[ "$value" == off ]] || {
+    printf 'on\n'
+    return 0
+  }
+  while IFS= read -r stored; do
+    is_zdr "$stored" || {
+      printf 'on\n'
+      return 0
+    }
+  done < <(stored_zdr_values)
+  printf 'off\n'
+}
+
 is_thinking() { # <level>; one word of THINKING_LEVELS, exactly
   local level
   for level in $THINKING_LEVELS; do
@@ -777,40 +838,13 @@ sort_list() { # <list>
 }
 
 # commandcode models documented as not supporting ZDR (model ids after the
-# provider prefix). pi-commandcode-provider resolves ZDR from CMD_ZDR /
-# COMMANDCODE_ZDR first, then a literal true in commandcode.enableZDR in the
-# agent settings.json (a leading UTF-8 BOM is tolerated).
+# provider prefix). ZDR is on unless pistack.zdr in the config is off; the
+# environment and the pi settings.json are not read.
 ZDR_UNSUPPORTED_COMMANDCODE="typesafe/jev typesafe/jev-1.14.0 claude-fable-5 claude-fable-5-1"
 ZDR_STATE=""
-zdr_detect() {
-  local settings
-  if [[ "${CMD_ZDR:-}" == "1" || "${COMMANDCODE_ZDR:-}" == "1" ]]; then
-    return 0
-  fi
-  settings="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json"
-  [[ -f "$settings" ]] || return 1
-  command -v python3 >/dev/null 2>&1 || return 1
-  python3 - "$settings" <<'PY' 2>/dev/null
-import json
-import sys
-
-try:
-    with open(sys.argv[1], "r", encoding="utf-8-sig") as f:
-        data = json.load(f)
-except Exception:
-    sys.exit(1)
-if not isinstance(data, dict):
-    sys.exit(1)
-section = data.get("commandcode")
-if not isinstance(section, dict):
-    sys.exit(1)
-sys.exit(0 if section.get("enableZDR") is True else 1)
-PY
-}
-
 zdr_enabled() {
   if [[ -z "$ZDR_STATE" ]]; then
-    if zdr_detect; then ZDR_STATE=on; else ZDR_STATE=off; fi
+    ZDR_STATE="$(effective_zdr)"
   fi
   [[ "$ZDR_STATE" == on ]]
 }
@@ -1061,6 +1095,12 @@ write_lists() { # <field> <list> [<field> <list>...]; an empty list is removed
     write_language "$TMP_CONFIG" "$WRITE_LANGUAGE_VAL" ||
       die "cannot write a temporary file next to $file; nothing was written"
   fi
+  # git cannot parse the max_effort line, so this runs before that line is
+  # put back.
+  if [[ "${WRITE_ZDR_SET:-0}" -eq 1 ]]; then
+    write_zdr "$TMP_CONFIG" "$WRITE_ZDR_VAL" ||
+      die "cannot write a temporary file next to $file; nothing was written"
+  fi
   if [[ "${WRITE_MAX_EFFORT_SET:-0}" -eq 1 ]]; then
     write_max_effort "$TMP_CONFIG" "$WRITE_MAX_EFFORT_VAL" ||
       die "cannot write a temporary file next to $file; nothing was written"
@@ -1081,6 +1121,18 @@ write_language() { # <file> <ja|en|empty>
     return
   fi
   git_config -f "$1" --replace-all pistack.language "$2"
+}
+
+# Set or delete pistack.zdr. An empty value deletes the key (exit 5: it was
+# already absent). --replace-all / --unset-all collapse duplicate keys.
+write_zdr() { # <file> <on|off|empty>
+  local ec=0
+  if [[ -z "$2" ]]; then
+    git_config -f "$1" --unset-all pistack.zdr || ec=$?
+    [[ $ec -eq 0 || $ec -eq 5 ]]
+    return
+  fi
+  git_config -f "$1" --replace-all pistack.zdr "$2"
 }
 
 # Set or delete pistack.max_effort. git config cannot name a key with '_', so
@@ -1158,6 +1210,7 @@ cmd_show() {
   printf 'config: %s\n' "$file"
   show_language
   show_max_effort
+  show_zdr
   case "$CONFIG_STATE" in
     missing) printf 'status: missing (every child inherits the PdM model)\n' ;;
     ok)
@@ -1220,9 +1273,26 @@ show_max_effort() {
   fi
 }
 
+show_zdr() {
+  local value stored invalid=0
+  if value="$(stored_zdr)"; then
+    while IFS= read -r stored; do
+      if ! is_zdr "$stored"; then
+        printf 'zdr: %s (invalid)\n' "$stored"
+        invalid=1
+      fi
+    done < <(stored_zdr_values)
+    if [[ $invalid -eq 0 ]]; then
+      printf 'zdr: %s\n' "$value"
+    fi
+  else
+    printf 'zdr: on (default; unset)\n'
+  fi
+}
+
 cmd_get() {
   local field value
-  [[ $# -ge 1 ]] || die "get needs a field ($LIST_FIELDS language max_effort)"
+  [[ $# -ge 1 ]] || die "get needs a field ($LIST_FIELDS language max_effort zdr)"
   field="$1"
   shift
   [[ $# -eq 0 ]] || die "unknown option: $1"
@@ -1237,7 +1307,11 @@ cmd_get() {
     cmd_get_max_effort
     return
   fi
-  is_list_field "$field" || die "unknown field: $field (expected: $LIST_FIELDS language max_effort)"
+  if [[ "$field" == zdr ]]; then
+    cmd_get_zdr
+    return
+  fi
+  is_list_field "$field" || die "unknown field: $field (expected: $LIST_FIELDS language max_effort zdr)"
   config_readable_or_die
   v2_list_valid_or_die "$field"
   if [[ "$field" == "pool" ]] && read_value pool >/dev/null; then read_model_list || true; fi
@@ -1296,6 +1370,31 @@ cmd_get_max_effort() {
   exit 2
 }
 
+cmd_get_zdr() {
+  local value stored
+  config_readable_or_die
+  if [[ "$CONFIG_STATE" != ok || "$CONFIG_FORMAT" != v2 ]]; then
+    printf 'on\n'
+    return 0
+  fi
+  if ! value="$(stored_zdr)"; then
+    printf 'on\n'
+    return 0
+  fi
+  while IFS= read -r stored; do
+    if ! is_zdr "$stored"; then
+      printf 'ichy-models: invalid zdr: %s in %s\n' "$stored" "$CONFIG_FILE" >&2
+      exit 2
+    fi
+  done < <(stored_zdr_values)
+  if is_zdr "$value"; then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  printf 'ichy-models: invalid zdr: %s in %s\n' "$value" "$CONFIG_FILE" >&2
+  exit 2
+}
+
 check_pool_entries() { # <pool>; exits 3 without pi, 2 for an unlisted entry
   local pi_bin list entry rest
   pi_bin="${ICHY_PI:-pi}"
@@ -1327,6 +1426,7 @@ cmd_set() {
   local pl_set=0 pl_val="" cp_set=0 cp_val="" clp_set=0 clp_val="" check=0
   local lang_set=0 lang_val=""
   local max_effort_set=0 max_effort_val=""
+  local zdr_set=0 zdr_val=""
   local pl="" cp="" clp=""
   if [[ $# -ge 1 && "$1" != -* ]]; then
     if is_role "$1"; then
@@ -1361,6 +1461,11 @@ cmd_set() {
         max_effort_val="$2"; max_effort_set=1; shift 2 ;;
       --max-effort=*)
         max_effort_val="${1#*=}"; max_effort_set=1; shift ;;
+      --zdr)
+        [[ $# -ge 2 ]] || die "--zdr needs a value"
+        zdr_val="$2"; zdr_set=1; shift 2 ;;
+      --zdr=*)
+        zdr_val="${1#*=}"; zdr_set=1; shift ;;
       --check)
         check=1; shift ;;
       --provider | --provider=* | --model | --model=* | --thinking | --thinking=* | \
@@ -1375,13 +1480,17 @@ cmd_set() {
         die "unknown option: $1" ;;
     esac
   done
-  [[ $pl_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 || $lang_set -eq 1 || $max_effort_set -eq 1 ]] ||
-    die "nothing to set (use --pool / --cursor-pool / --claude-pool / --language / --max-effort)"
+  [[ $pl_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 || $lang_set -eq 1 || $max_effort_set -eq 1 ||
+    $zdr_set -eq 1 ]] ||
+    die "nothing to set (use --pool / --cursor-pool / --claude-pool / --language / --max-effort / --zdr)"
   if [[ $lang_set -eq 1 && -n "$lang_val" ]] && ! is_language "$lang_val"; then
     die "invalid language: $lang_val; nothing was written"
   fi
   if [[ $max_effort_set -eq 1 && -n "$max_effort_val" ]] && ! is_max_effort "$max_effort_val"; then
     die "invalid max_effort: $max_effort_val; nothing was written"
+  fi
+  if [[ $zdr_set -eq 1 && -n "$zdr_val" ]] && ! is_zdr "$zdr_val"; then
+    die "invalid zdr: $zdr_val; nothing was written"
   fi
   if [[ $pl_set -eq 1 && -n "$pl_val" ]]; then
     pl="$(normalize_pool "$pl_val")" || die "invalid pool: $pl_val"
@@ -1395,6 +1504,10 @@ cmd_set() {
     clp="$(normalize_slug_list "$clp_val")" || die "invalid claude pool: $clp_val"
     clp="$(sort_list "$(dedupe_list "$clp")")"
   fi
+  # --check judges ZDR by the value this set writes, else by the stored one.
+  if [[ $zdr_set -eq 1 ]]; then
+    if [[ "$zdr_val" == off ]]; then ZDR_STATE=off; else ZDR_STATE=on; fi
+  fi
   if [[ $check -eq 1 ]]; then
     [[ -n "$pl" ]] || die "--check needs a non-empty --pool (slug lists cannot be checked)"
     check_pool_entries "$pl"
@@ -1407,6 +1520,8 @@ cmd_set() {
   WRITE_LANGUAGE_VAL="$lang_val"
   WRITE_MAX_EFFORT_SET=$max_effort_set
   WRITE_MAX_EFFORT_VAL="$max_effort_val"
+  WRITE_ZDR_SET=$zdr_set
+  WRITE_ZDR_VAL="$zdr_val"
   if [[ ${#writes[@]} -gt 0 ]]; then
     write_lists "${writes[@]}"
   else
@@ -1416,6 +1531,8 @@ cmd_set() {
   WRITE_LANGUAGE_VAL=""
   WRITE_MAX_EFFORT_SET=0
   WRITE_MAX_EFFORT_VAL=""
+  WRITE_ZDR_SET=0
+  WRITE_ZDR_VAL=""
   load_config
   printf 'updated: pool=%s cursor_pool=%s claude_pool=%s\n' \
     "$(read_value pool || printf -- -)" "$(read_value cursor_pool || printf -- -)" \
@@ -1505,6 +1622,14 @@ validate_file() { # <file>
           errors=$((errors + 1))
         fi
       done < <(stored_max_effort_values)
+    fi
+    if stored_zdr >/dev/null; then
+      while IFS= read -r value; do
+        if ! is_zdr "$value"; then
+          printf 'invalid zdr: %s\n' "$value" >&2
+          errors=$((errors + 1))
+        fi
+      done < <(stored_zdr_values)
     fi
   fi
   [[ $errors -eq 0 ]] || return 2
@@ -2375,7 +2500,9 @@ case "$cmd" in
   validate) WARN_ON_LOAD=0 ;;
 esac
 case "$cmd" in
-  show | list | get | set | unset)
+  # candidates reads pistack.zdr for the pi exclusion, so it pulls like the
+  # other readers; the pull notice goes to stderr and stdout is unchanged.
+  show | list | get | set | unset | candidates)
     cloud_models_conf_pull
     load_config
     ;;

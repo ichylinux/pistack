@@ -145,11 +145,11 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 
 `dispatch.sh` は `models.conf` からモデルもエフォートも解決しない（一覧の先頭を既定にしない）。ステップのロール（強さの幅を選ぶためだけに使う）は、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`（`dispatch.sh --dry-run` の `cfg_role=`）。`provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。
 
-`get pool` と `list` は、`pi --list-models` に無い要素を外して返す（順序は保つ）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は未設定として扱う。ZDR が有効なときは、pi が無い・一覧が失敗するときも、保存された列から ZDR 非対応の commandcode モデルを外す。
+`get pool` と `list` は、`pi --list-models` に無い要素を外して返す（順序は保つ）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は未設定として扱う。`zdr` が `on` のときは、pi が無い・一覧が失敗するときも、保存された列から ZDR 非対応の commandcode モデルを外す。
 
 候補は `pi --list-models` で確認する。`ichy-models.sh set --pool ... --check` は各要素を `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。`--annotate` を `--name` と一緒に渡すと、3列目に家族と種類を出す（`.`→`-`、先頭の `claude-` を除き、`:fast`/`:slow`/`@<n>k` を種類として分ける）。候補は減らない。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名を複数選び、選んだモデル名ごとに `--name` の実候補も複数選ぶ2段を1回だけ行い、選んだ要素で一覧を作る（保存順は `set` が昇順にする）。同じモデル名を別の provider から選んでよい。
 
-commandcode の ZDR 有効判定は、環境変数 `CMD_ZDR=1` または `COMMANDCODE_ZDR=1` が優先で、どちらも無ければ `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json` の `commandcode.enableZDR` がリテラル `true` のときだけ有効である（先頭の UTF-8 BOM を許容。ファイルが無い・読めない・JSON 不正・形が違う・`1` や `"true"` は無効）。ZDR 有効時は、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否して何も書かない。読み取りは保存値を書き換えず、`show` は保存値をそのまま表示する。この除外は pi の commandcode の一覧だけで、Cursor / Claude Code の slug 一覧には適用しない。
+commandcode の ZDR の on/off は `models.conf` の `[pistack]` の `zdr`（`on` / `off`、未設定は `on`）で、全ホスト共通である。`ichy-models.sh get zdr` が実効値を出し、`set --zdr on|off` で書き、`set --zdr ""` で既定に戻す（`unset` は消さない）。保存値が `on` / `off` 以外のとき `get zdr` と `validate` は exit 2 で、除外は `on` として扱う。この値は pistack が除外と拒否をするかどうかだけに使い、環境変数 `CMD_ZDR` / `COMMANDCODE_ZDR` や pi の `settings.json` の `commandcode.enableZDR` は参照しない（pi 自身の ZDR の判定は provider の設定に従う）。`zdr` が `on` のときは、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否して何も書かない（同じ `set` に `--zdr` があればその値で判定する）。読み取りは保存値を書き換えず、`show` は保存値をそのまま表示する。この除外は pi の commandcode の一覧だけで、Cursor / Claude Code の slug 一覧には適用しない。
 
 ### Cursor
 

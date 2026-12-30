@@ -53,7 +53,8 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 読み込みは I/O の成否を判定できる操作で全体を読み、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（診断にパス、`validate` は `ok:` を出さない）、`set` / `unset` は exit 2 で何も書かない（`mv` を呼ばず、一時ファイルも残さない）。
 - CLI の一覧の入出力はカンマ区切りの1行で、`set` は渡された順によらず LC_ALL=C の昇順で保存する。並び順は優先順位ではない（サブエージェントのモデルは PdM が難易度で選ぶ）。使いたい順に書くよう求めない。並び順は選択に使われない（arena の候補と judge は PdM が難易度で選んで `--pick` / `--judge` で渡し、利用上限の代替は課金種別と単価で選ぶ）（ホスト差は `HOSTS.md`）。要素の書式（`provider/model` か slug か）は `HOSTS.md` のモデル節に従う。具体値だけを書く（`inherit` は不可）。完全に同じ要素の重複は書き込み時に除く（先のものを残す）。
 - `provider/model` の要素の `@` はモデル ID の一部である（例: `<provider>/<model>@300k`）。一覧は effort を持たない。一覧 CLI に無い要素は、一覧を返すときに外れる（保存値は書き換えない）。
-- commandcode の ZDR が有効なときは、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否する（何も書かない）。読み取りで保存値は書き換えず、`show` は保存値をそのまま表示する。ZDR の有効判定と適用する一覧のホスト差は `HOSTS.md` のモデル節に従う。
+- ZDR の on/off は `[pistack]` の `zdr`（`on` / `off`、未設定は `on`）。全ホスト共通。`get zdr` が実効値を出し、`set --zdr on|off` で書き、`set --zdr ""` で既定に戻す。`unset` は ZDR を消さない。この値は pistack が ZDR 非対応の commandcode モデルを外すかどうかだけに使い、エージェント自身の ZDR 設定（環境変数や `settings.json`）は参照しない。
+- `zdr` が `on` のときは、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否する（何も書かない）。`--check` の判定は、同じ `set` に `--zdr` があればその値に従う。読み取りで保存値は書き換えず、`show` は保存値をそのまま表示する。適用する一覧のホスト差は `HOSTS.md` のモデル節に従う。
 - **source しない**。値は安全な文字種に限定して検証する。
 - 空文字を渡すとその一覧を消す。`unset` は選択中ホストの一覧を消す。
 - プロンプトの言語は `[pistack]` の `language`（`ja` / `en`、未設定は `ja`）。全ホスト共通。`get language` が実効値を出し、`set --language ja|en` で書き、`set --language ""` で既定に戻す。`unset` は言語を消さない。
@@ -91,7 +92,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh show
    ```
-   - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。続けて `language:`（設定値、未設定なら既定の `ja`）と `max_effort:`（設定値、未設定なら既定の `high`）、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅（固定）が出る。
+   - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。続けて `language:`（設定値、未設定なら既定の `ja`）と `max_effort:`（設定値、未設定なら既定の `high`）、`zdr:`（設定値、未設定なら既定の `on`）、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅（固定）が出る。
    - stderr に v0（旧形式）の警告が出たら、その設定は読まれていないことと、一覧はこのあと手順3で v2 として作り直すことを伝える。v0 のファイルは `set` が指定した一覧だけの v2 に置き換える（旧い内容は残らない）。旧い分割ファイルには触れない。
    - stderr に未対応バージョンの警告が出たら、その設定は読まれていないことと、`set` も書けない（exit 2）ことを伝え、`set` に進む前に、次のどちらで直すかをユーザに確認する。v1（`version=1` の旧形式）も同じ未対応バージョンとして扱う。
      - `[pistack]` の `version = 2` を直す（行が無ければ足す）。直したら、もう一度 `show` で読めることを確かめる。
@@ -153,13 +154,13 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `show [--host H]` | 検出したホスト、設定パス、言語、エフォート上限、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅と基準を表示 |
 | `host` | 検出したホスト id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示 |
-| `list` | 選択中ホストの一覧をカンマ区切りで1行表示（未設定は exit 1。PdM がサブエージェントを起動するたびに選ぶ元）。ZDR 有効時は ZDR 非対応の commandcode モデルを外す |
-| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。`get language` は実効値 `ja` または `en` を出す（未設定は `ja`、exit 0）。`get max_effort` は実効値（8段のいずれか、未設定は `high`、exit 0）。ロールやロールのフィールドは exit 2。`get pool` は ZDR 有効時に ZDR 非対応の commandcode モデルを外す |
-| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--check] [--host H]` | 一覧を書く（空文字で消す）。`--language` は `ja` / `en` を書き、空文字でキーを消す。`--max-effort` は8段のいずれかを書き、空文字でキーを消す。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ホスト固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせ、ZDR 有効時は ZDR 非対応の commandcode モデルを拒否する |
+| `list` | 選択中ホストの一覧をカンマ区切りで1行表示（未設定は exit 1。PdM がサブエージェントを起動するたびに選ぶ元）。`zdr` が `on` のときは ZDR 非対応の commandcode モデルを外す |
+| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。`get language` は実効値 `ja` または `en` を出す（未設定は `ja`、exit 0）。`get max_effort` は実効値（8段のいずれか、未設定は `high`、exit 0）。`get zdr` は実効値 `on` または `off` を出す（未設定は `on`、exit 0）。ロールやロールのフィールドは exit 2。`get pool` は `zdr` が `on` のときに ZDR 非対応の commandcode モデルを外す |
+| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--zdr on\|off] [--check] [--host H]` | 一覧を書く（空文字で消す）。`--language` は `ja` / `en` を書き、空文字でキーを消す。`--max-effort` は8段のいずれかを書き、空文字でキーを消す。`--zdr` は `on` / `off` を書き、空文字でキーを消す。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ホスト固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせ、ZDR が `on` のときは ZDR 非対応の commandcode モデルを拒否する（同じ `set` の `--zdr` を優先） |
 | `unset [--host H]` | 選択中ホストの一覧を消す |
 | `range <role>` | ロールの強さの幅（固定）と基準を表示する（`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
 | `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（v0・未知のバージョン・git config の構文エラー・読めない設定・不正な一覧は exit 2。存在しない設定は `no config` で exit 0） |
-| `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider があれば同じ行）。`--provider` はその provider の実モデル ID（候補が slug のホストでは exit 2）。`--name` はそのモデル名の実候補（provider とモデル ID、または slug）。`--annotate` は `--name` と一緒に使い、最後の列に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。ZDR 有効時は ZDR 非対応の commandcode モデルを外す。一覧コマンドの不在、失敗、slug が0件のときは exit 3。出どころは `HOSTS.md` のモデル節に従う |
+| `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider があれば同じ行）。`--provider` はその provider の実モデル ID（候補が slug のホストでは exit 2）。`--name` はそのモデル名の実候補（provider とモデル ID、または slug）。`--annotate` は `--name` と一緒に使い、最後の列に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。`zdr` が `on` のときは ZDR 非対応の commandcode モデルを外す。一覧コマンドの不在、失敗、slug が0件のときは exit 3。出どころは `HOSTS.md` のモデル節に従う |
 | `menu build [--save <file>]` | 設定項目メニューを出す（先頭行 `host=` は表示専用。続く4行が選択肢） |
 | `menu resolve --answer "<答え>" --from <file>` | 保存した設定項目メニューで番号を解釈し `item=` / `label=` を1行で出す |
 | `menu values <language\|max_effort> [--save <file>]` | 言語またはエフォート上限の番号付き値一覧（実効値に `*`） |

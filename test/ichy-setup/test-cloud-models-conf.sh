@@ -83,4 +83,18 @@ assert_eq store/pi "$(cat "$tmpd/get-pool.out")" "get pool stdout is the list on
 assert_eq 1 "$(wc -l <"$tmpd/get-pool.out" | tr -d ' ')" "get pool stdout is one line"
 [[ "$(cat "$tmpd/get-pool.out")" != *cloud-models-conf:* ]] || fail "get pool stdout has no pull notice"
 
+# candidates reads pistack.zdr, so it pulls before reading: a store with zdr off
+# and no runtime file keeps the ZDR-unsupported commandcode models.
+rm -f "$cloud_runtime"
+printf '%s\n' '[pistack]' $'\tversion = 2' $'\tzdr = off' '[pi]' $'\tmodel = store/pi' >"$cloud_store"
+fake_pi="$tmpd/fake-pi"
+printf '%s\n' '#!/usr/bin/env bash' \
+  "printf 'provider model context\\ncommandcode claude-fable-5 1\\ncommandcode claude-sonnet-5 1\\n'" \
+  'exit 0' >"$fake_pi"
+chmod +x "$fake_pi"
+ICHY_PI="$fake_pi" bash "$models" candidates --provider commandcode --host pi >"$tmpd/cand.out" 2>"$tmpd/cand.err"
+assert_eq $'claude-fable-5\nclaude-sonnet-5' "$(cat "$tmpd/cand.out")" "candidates pulls the store before reading zdr"
+[[ "$(cat "$tmpd/cand.out")" != *cloud-models-conf:* ]] || fail "candidates stdout has no pull notice"
+[[ -f "$cloud_runtime" ]] || fail "candidates pulled the store into the runtime file"
+
 printf 'cloud-models-conf tests: OK\n'

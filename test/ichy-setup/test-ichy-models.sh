@@ -22,7 +22,8 @@ export HOME="$tmpd/home-default"
 export ICHY_SETUP_HOST=pi
 # 実 pi の一覧を読まない（一覧のフィルタは偽の pi で確かめる）
 export ICHY_PI="$tmpd/nope-pi"
-# 外側の ZDR 環境変数や実 ~/.pi/agent/settings.json を持ち込まない。
+# ZDR は models.conf の zdr だけできめる。外側の ZDR 環境変数と実 ~/.pi/agent/settings.json は
+# 判定に使われない。環境変数は外し、settings.json の場所は空のディレクトリに向ける。
 unset CMD_ZDR COMMANDCODE_ZDR
 export PI_CODING_AGENT_DIR="$tmpd/no-agent-dir"
 
@@ -966,7 +967,7 @@ assert_contains "$(cat "$hand_conf")" "# end" "AC-003: the comment after stays"
 assert_eq "b/x,a/y" "$(ICHY_SETUP_CONFIG="$hand_conf" bash "$S" get pool)" "AC-004: get pool keeps the file order"
 assert_eq "b/x,a/y" "$(ICHY_SETUP_CONFIG="$hand_conf" bash "$S" list)" "AC-004: list keeps the file order"
 
-# --- commandcode ZDR --------------------------------------------------------
+# --- commandcode ZDR (pistack.zdr in models.conf) ----------------------------
 zdr_pi="$tmpd/bin/pi-zdr"
 cat >"$zdr_pi" <<'FAKE'
 #!/usr/bin/env bash
@@ -989,99 +990,212 @@ printf '[pistack]\nversion = 2\n[pi]\nmodel = openrouter/claude-fable-5\nmodel =
 zsum="$(cksum <"$zconf")"
 all_z='openrouter/claude-fable-5,commandcode/claude-fable-5,commandcode/claude-fable-5-1,commandcode/claude-fable-5-2,commandcode/claude-sonnet-5,commandcode/typesafe/jev,commandcode/typesafe/jev-1.14.0'
 kept_z='openrouter/claude-fable-5,commandcode/claude-fable-5-2,commandcode/claude-sonnet-5'
+zpool() { # <config> <pi> <extra env...>; get pool
+  local conf="$1" pi="$2"
+  shift 2
+  env "$@" ICHY_PI="$pi" ICHY_SETUP_CONFIG="$conf" bash "$S" get pool
+}
+zsettings="$tmpd/zdr-agent"
+mkdir -p "$zsettings"
+printf '{"commandcode":{"enableZDR":true}}' >"$zsettings/settings.json"
 
-# AC-003: ZDR enabled by env drops only the known unsupported commandcode entries
-assert_eq "$kept_z" "$(CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
-  "ZDR (CMD_ZDR=1) drops unsupported commandcode entries from get pool"
-assert_eq "$kept_z" "$(CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" list)" \
-  "ZDR (CMD_ZDR=1) drops unsupported commandcode entries from list"
-assert_eq "$kept_z" "$(COMMANDCODE_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
-  "ZDR (COMMANDCODE_ZDR=1) drops unsupported commandcode entries"
-assert_eq "$kept_z" "$(CMD_ZDR=1 ICHY_PI="$tmpd/no-such-pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
-  "ZDR drops unsupported commandcode entries even without pi"
-assert_eq "openrouter/claude-fable-5,commandcode/claude-fable-5,commandcode/claude-fable-5-1,commandcode/claude-fable-5-2,commandcode/claude-sonnet-5,commandcode/typesafe/jev,commandcode/typesafe/jev-1.14.0" \
-  "$(ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
-  "without ZDR no entries are dropped"
-assert_eq "$zsum" "$(cksum <"$zconf")" "ZDR reads do not rewrite the stored list"
+# AC-001: an unset zdr key is on and drops only the known unsupported commandcode entries
+assert_eq "on" "$(ICHY_SETUP_CONFIG="$zconf" bash "$S" get zdr)" "AC-001: unset zdr key: get zdr is on"
+assert_eq "on" "$(ICHY_SETUP_CONFIG="$tmpd/zdr-missing.conf" bash "$S" get zdr)" "AC-001: missing config: get zdr is on"
+assert_eq "$kept_z" "$(zpool "$zconf" "$zdr_pi")" "AC-001: unset zdr drops unsupported commandcode entries from get pool"
+assert_eq "$kept_z" "$(ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" list)" \
+  "AC-001: unset zdr drops unsupported commandcode entries from list"
+assert_eq "$kept_z" "$(zpool "$zconf" "$tmpd/no-such-pi")" "AC-001: unset zdr drops unsupported commandcode entries even without pi"
+assert_eq "$zsum" "$(cksum <"$zconf")" "AC-001: ZDR reads do not rewrite the stored list"
 
-# AC-003: all entries removed reads as unset (exit 1)
+# AC-002: the environment variables and the pi settings.json are not read
+zoff="$tmpd/zdr-off.conf"
+cp "$zconf" "$zoff"
+ICHY_SETUP_CONFIG="$zoff" bash "$S" set --zdr off >/dev/null
+for zenv in CMD_ZDR=1 COMMANDCODE_ZDR=1; do
+  assert_eq "$all_z" "$(zpool "$zoff" "$zdr_pi" "$zenv")" "AC-002: zdr off keeps every entry even with $zenv"
+done
+assert_eq "$all_z" "$(zpool "$zoff" "$zdr_pi" CMD_ZDR=1 PI_CODING_AGENT_DIR="$zsettings")" \
+  "AC-002: zdr off keeps every entry even with the env and a settings file enabling ZDR"
+assert_eq "$all_z" "$(ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zoff" CMD_ZDR=1 PI_CODING_AGENT_DIR="$zsettings" bash "$S" list)" \
+  "AC-002: zdr off keeps every entry in list"
+zfalse="$tmpd/zdr-agent-false"
+mkdir -p "$zfalse"
+printf '{"commandcode":{"enableZDR":false}}' >"$zfalse/settings.json"
+assert_eq "$kept_z" "$(zpool "$zconf" "$zdr_pi" PI_CODING_AGENT_DIR="$zfalse")" \
+  "AC-002: an unset zdr drops entries even when the settings file disables ZDR"
+assert_eq "off" "$(CMD_ZDR=1 PI_CODING_AGENT_DIR="$zsettings" ICHY_SETUP_CONFIG="$zoff" bash "$S" get zdr)" \
+  "AC-002: get zdr prints the stored value whatever the environment says"
+
+# AC-003: set --zdr off writes pistack.zdr and keeps the other keys
+zkeep="$tmpd/zdr-keep.conf"
+ICHY_SETUP_CONFIG="$zkeep" bash "$S" set --pool 'commandcode/claude-fable-5,commandcode/claude-sonnet-5' --cursor-pool s1 --claude-pool c1 --language en --max-effort low >/dev/null
+ICHY_SETUP_CONFIG="$zkeep" bash "$S" set --zdr off >/dev/null
+assert_eq "off" "$(ICHY_SETUP_CONFIG="$zkeep" bash "$S" get zdr)" "AC-003: set --zdr off then get zdr"
+grep -q $'^[[:space:]]*zdr = off$' "$zkeep" || fail "AC-003: pistack.zdr is off"
+assert_eq "commandcode/claude-fable-5,commandcode/claude-sonnet-5" "$(zpool "$zkeep" "$zdr_pi")" "AC-003: zdr off keeps unsupported entries in get pool"
+assert_eq "s1" "$(ICHY_SETUP_CONFIG="$zkeep" bash "$S" get cursor_pool)" "AC-003: cursor_pool is kept"
+assert_eq "c1" "$(ICHY_SETUP_CONFIG="$zkeep" bash "$S" get claude_pool)" "AC-003: claude_pool is kept"
+assert_eq "en" "$(ICHY_SETUP_CONFIG="$zkeep" bash "$S" get language)" "AC-003: language is kept"
+assert_eq "low" "$(ICHY_SETUP_CONFIG="$zkeep" bash "$S" get max_effort)" "AC-003: max_effort is kept"
+
+# AC-004: set --zdr "" deletes the key, set --zdr on writes on, and --zdr combines with --pool
+ICHY_SETUP_CONFIG="$zkeep" bash "$S" set --zdr "" >/dev/null
+if grep -q $'^[[:space:]]*zdr = ' "$zkeep"; then fail "AC-004: empty --zdr deletes the key"; fi
+assert_eq "on" "$(ICHY_SETUP_CONFIG="$zkeep" bash "$S" get zdr)" "AC-004: get zdr returns to on"
+ICHY_SETUP_CONFIG="$zkeep" bash "$S" set --pool 'commandcode/claude-fable-5-2,commandcode/claude-sonnet-5' --zdr on >/dev/null
+assert_eq "commandcode/claude-fable-5-2,commandcode/claude-sonnet-5" "$(zpool "$zkeep" "$zdr_pi")" "AC-004: set --zdr on drops unsupported entries again"
+grep -q $'^[[:space:]]*zdr = on$' "$zkeep" || fail "AC-004: set --zdr on writes pistack.zdr = on"
+grep -q $'^[[:space:]]*max_effort = low$' "$zkeep" || fail "AC-004: set --zdr keeps the max_effort line"
+zboth="$tmpd/zdr-both.conf"
+ICHY_SETUP_CONFIG="$zboth" bash "$S" set --zdr off --pool 'p/q' >/dev/null
+assert_eq "off" "$(git config -f "$zboth" --get pistack.zdr)" "AC-004: set --zdr off with --pool writes zdr"
+assert_eq "p/q" "$(git config -f "$zboth" --get pi.model)" "AC-004: set --zdr off with --pool writes the pool"
+no_leftover "$tmpd" "AC-004: the combined set leaves no temporary file"
+
+# AC-005: an invalid value is refused and writes nothing
+zbad="$tmpd/zdr-bad.conf"
+before_bad="$(cksum <"$zoff")"
+set +e
+ICHY_SETUP_CONFIG="$zoff" bash "$S" set --zdr maybe >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-005: set --zdr maybe exits 2"
+assert_contains "$(cat "$tmpd/last.err")" "invalid zdr: maybe" "AC-005: set names the invalid zdr"
+assert_contains "$(cat "$tmpd/last.err")" "nothing was written" "AC-005: set says nothing was written"
+assert_eq "$before_bad" "$(cksum <"$zoff")" "AC-005: a refused set --zdr leaves the file unchanged"
+set +e
+ICHY_SETUP_CONFIG="$zbad" bash "$S" set --zdr maybe >/dev/null 2>&1
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-005: set --zdr maybe on a missing config exits 2"
+[[ ! -e "$zbad" ]] || fail "AC-005: a refused set --zdr creates no config"
+set +e
+ICHY_SETUP_CONFIG="$zoff" bash "$S" set >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-005: set without a value to set exits 2"
+assert_contains "$(cat "$tmpd/last.err")" "--zdr" "AC-005: the nothing-to-set message names --zdr"
+
+# AC-006: show prints the stored zdr, the default, and an invalid value
+assert_contains "$(ICHY_SETUP_CONFIG="$zoff" bash "$S" show)" "zdr: off" "AC-006: show prints zdr off"
+assert_contains "$(ICHY_SETUP_CONFIG="$zkeep" bash "$S" show)" "zdr: on" "AC-006: show prints zdr on"
+assert_contains "$(ICHY_SETUP_CONFIG="$zconf" bash "$S" show)" "zdr: on (default; unset)" "AC-006: show says an unset zdr is the default"
+zinv="$tmpd/zdr-invalid.conf"
+printf '[pistack]\nversion = 2\nzdr = maybe\n' >"$zinv"
+sed -n '/^\[pi\]/,$p' "$zconf" >>"$zinv"
+show_inv="$(ICHY_SETUP_CONFIG="$zinv" bash "$S" show)"
+assert_contains "$show_inv" "zdr: maybe (invalid)" "AC-006: show reports an invalid zdr"
+
+# AC-007: validate and get zdr report an invalid stored value
+ICHY_SETUP_CONFIG="$zconf" bash "$S" validate >/dev/null || fail "AC-007: an unset zdr validates"
+ICHY_SETUP_CONFIG="$zoff" bash "$S" validate >/dev/null || fail "AC-007: zdr off validates"
+ICHY_SETUP_CONFIG="$zkeep" bash "$S" validate >/dev/null || fail "AC-007: zdr on validates"
+set +e
+ICHY_SETUP_CONFIG="$zinv" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-007: zdr maybe fails validate"
+assert_contains "$(cat "$tmpd/last.err")" "invalid zdr: maybe" "AC-007: validate names the invalid zdr"
+set +e
+ICHY_SETUP_CONFIG="$zinv" bash "$S" get zdr >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-007: an invalid stored zdr fails get zdr"
+assert_eq "" "$(cat "$tmpd/last.out")" "AC-007: an invalid stored zdr prints no value"
+assert_contains "$(cat "$tmpd/last.err")" "maybe" "AC-007: get zdr names the invalid value"
+assert_contains "$(cat "$tmpd/last.err")" "$zinv" "AC-007: get zdr names the path"
+zdup="$tmpd/zdr-dup.conf"
+printf '[pistack]\nversion = 2\nzdr = on\nzdr = maybe\n' >"$zdup"
+set +e
+ICHY_SETUP_CONFIG="$zdup" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-007: validate fails when a duplicate zdr value is invalid"
+assert_contains "$(cat "$tmpd/last.err")" "invalid zdr: maybe" "AC-007: validate reports the invalid duplicate"
+# An invalid stored zdr is not rewritten by reads and is treated as on for the exclusion.
+assert_eq "$kept_z" "$(zpool "$zinv" "$zdr_pi")" "AC-007: an invalid stored zdr still drops unsupported entries"
+assert_contains "$(ICHY_SETUP_CONFIG="$zinv" bash "$S" show)" "zdr: maybe (invalid)" "AC-007: show does not hide an invalid zdr"
+
+# A zdr key without a value and an invalid value among duplicates are invalid:
+# validate and show report them, and the exclusion stays on.
+zempty="$tmpd/zdr-no-value.conf"
+printf '[pistack]\nversion = 2\nzdr\n[pi]\nmodel = commandcode/claude-fable-5\nmodel = commandcode/claude-sonnet-5\n' >"$zempty"
+set +e
+ICHY_SETUP_CONFIG="$zempty" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "a zdr key without a value fails validate"
+assert_contains "$(cat "$tmpd/last.err")" "invalid zdr:" "validate reports a zdr key without a value"
+assert_contains "$(ICHY_SETUP_CONFIG="$zempty" bash "$S" show)" "(invalid)" "show reports a zdr key without a value as invalid"
+assert_eq "commandcode/claude-sonnet-5" "$(zpool "$zempty" "$zdr_pi")" "a zdr key without a value still drops unsupported entries"
+zdupoff="$tmpd/zdr-dup-off.conf"
+printf '[pistack]\nversion = 2\nzdr = maybe\nzdr = off\n[pi]\nmodel = commandcode/claude-fable-5\nmodel = commandcode/claude-sonnet-5\n' >"$zdupoff"
+set +e
+ICHY_SETUP_CONFIG="$zdupoff" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "an invalid duplicate before zdr off fails validate"
+assert_eq "commandcode/claude-sonnet-5" "$(zpool "$zdupoff" "$zdr_pi")" "an invalid duplicate before zdr off keeps the exclusion on in get pool"
+assert_eq "commandcode/claude-sonnet-5" "$(ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zdupoff" bash "$S" list)" "an invalid duplicate before zdr off keeps the exclusion on in list"
+
+# AC-010: every entry removed reads as unset (exit 1)
 zonly="$tmpd/zdr-only.conf"
 printf '[pistack]\nversion = 2\n[pi]\nmodel = commandcode/claude-fable-5\nmodel = commandcode/typesafe/jev\n' >"$zonly"
 for args in "get pool" "list"; do
   set +e
   # shellcheck disable=SC2086
-  CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zonly" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
+  ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zonly" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
   ec=$?
   set -e
-  assert_status 1 "$ec" "ZDR removes every entry and $args is unset"
-  assert_eq "" "$(cat "$tmpd/last.out")" "ZDR all-removed $args prints nothing"
+  assert_status 1 "$ec" "AC-010: ZDR removes every entry and $args is unset"
+  assert_eq "" "$(cat "$tmpd/last.out")" "AC-010: all-removed $args prints nothing"
 done
+# AC-010: unset and set --pool leave zdr in place
+ICHY_SETUP_CONFIG="$zboth" bash "$S" unset >/dev/null
+assert_eq "off" "$(ICHY_SETUP_CONFIG="$zboth" bash "$S" get zdr)" "AC-010: unset leaves zdr in place"
+ICHY_SETUP_CONFIG="$zboth" bash "$S" set --pool 'p/q' >/dev/null
+assert_eq "off" "$(ICHY_SETUP_CONFIG="$zboth" bash "$S" get zdr)" "AC-010: set --pool leaves zdr in place"
 
 # AC-006: show prints the stored entries even when ZDR is on
-show_z="$(CMD_ZDR=1 ICHY_SETUP_CONFIG="$zconf" bash "$S" show)"
+show_z="$(ICHY_SETUP_CONFIG="$zconf" bash "$S" show)"
 assert_contains "$show_z" "  2. commandcode/claude-fable-5" "show keeps unsupported entries with ZDR on"
 assert_contains "$show_z" "  7. commandcode/typesafe/jev-1.14.0" "show keeps every stored entry with ZDR on"
 
-# AC-002: ZDR resolution matches resolveZdr
-zdir="$tmpd/zdr-agent"
-mkdir -p "$zdir"
-write_settings() { # <contents|none>
-  if [[ "$1" == none ]]; then
-    rm -f "$zdir/settings.json"
-  else
-    printf '%s' "$1" >"$zdir/settings.json"
-  fi
-}
-zdr_get() { # <settings-dir> <extra env...>
-  local d="$1"
-  shift
-  env -u CMD_ZDR -u COMMANDCODE_ZDR "$@" PI_CODING_AGENT_DIR="$d" \
-    ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool
-}
-write_settings none
-assert_eq "$kept_z" "$(zdr_get "$zdir" CMD_ZDR=1)" "env CMD_ZDR=1 enables ZDR without a settings file"
-assert_eq "$kept_z" "$(zdr_get "$zdir" COMMANDCODE_ZDR=1)" "env COMMANDCODE_ZDR=1 enables ZDR"
-write_settings '{"commandcode":{"enableZDR":true}}'
-assert_eq "$kept_z" "$(zdr_get "$zdir")" "settings commandcode.enableZDR literal true enables ZDR"
-write_settings $'\357\273\277{"commandcode":{"enableZDR":true}}'
-assert_eq "$kept_z" "$(zdr_get "$zdir")" "a leading UTF-8 BOM still enables ZDR"
-write_settings '{"commandcode":{"enableZDR":false}}'
-assert_eq "$all_z" "$(zdr_get "$zdir")" "enableZDR false is off"
-write_settings '{"commandcode":{"enableZDR":false}}'
-assert_eq "$kept_z" "$(zdr_get "$zdir" CMD_ZDR=1)" "env wins over settings false"
-write_settings '{"commandcode":{"enableZDR":1}}'
-assert_eq "$all_z" "$(zdr_get "$zdir")" "enableZDR 1 is not literal true"
-write_settings '{"commandcode":{"enableZDR":"true"}}'
-assert_eq "$all_z" "$(zdr_get "$zdir")" "enableZDR string true is not literal true"
-write_settings '{"commandcode":[]}'
-assert_eq "$all_z" "$(zdr_get "$zdir")" "a non-object commandcode section is off"
-write_settings '[]'
-assert_eq "$all_z" "$(zdr_get "$zdir")" "a non-object settings root is off"
-write_settings '{bad json'
-assert_eq "$all_z" "$(zdr_get "$zdir")" "invalid settings JSON is off"
-write_settings none
-assert_eq "$all_z" "$(zdr_get "$zdir")" "a missing settings file is off"
-
-# AC-005: set --check refuses ZDR-unsupported entries when ZDR is on
+# AC-009: set --check refuses ZDR-unsupported entries when ZDR is on
 zcheck="$tmpd/zdr-check.conf"
 set +e
-CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck" bash "$S" set --pool 'commandcode/claude-fable-5,commandcode/claude-sonnet-5' --check >"$tmpd/last.out" 2>"$tmpd/last.err"
+ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck" bash "$S" set --pool 'commandcode/claude-fable-5,commandcode/claude-sonnet-5' --check >"$tmpd/last.out" 2>"$tmpd/last.err"
 ec=$?
 set -e
-assert_status 2 "$ec" "set --check refuses a ZDR-unsupported entry when ZDR is on"
-assert_contains "$(cat "$tmpd/last.err")" "ZDR" "set --check names ZDR"
-assert_contains "$(cat "$tmpd/last.err")" "nothing was written" "set --check says nothing was written"
-[[ ! -e "$zcheck" ]] || fail "a refused set --check creates no config"
-ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck" bash "$S" set --pool 'commandcode/claude-fable-5,commandcode/claude-sonnet-5' --check >/dev/null ||
-  fail "set --check accepts the same entries when ZDR is off"
-assert_eq "commandcode/claude-fable-5,commandcode/claude-sonnet-5" \
-  "$(ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck" bash "$S" get pool)" \
-  "without ZDR set --check writes the entries"
+assert_status 2 "$ec" "AC-009: set --check refuses a ZDR-unsupported entry when zdr is unset"
+assert_contains "$(cat "$tmpd/last.err")" "ZDR" "AC-009: set --check names ZDR"
+assert_contains "$(cat "$tmpd/last.err")" "nothing was written" "AC-009: set --check says nothing was written"
+[[ ! -e "$zcheck" ]] || fail "AC-009: a refused set --check creates no config"
+ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zoff" bash "$S" set --pool 'commandcode/claude-fable-5,commandcode/claude-sonnet-5' --check >/dev/null ||
+  fail "AC-009: set --check accepts the entries when zdr is off"
+assert_eq "commandcode/claude-fable-5,commandcode/claude-sonnet-5" "$(zpool "$zoff" "$zdr_pi")" "AC-009: zdr off makes set --check write the entries"
 zcheck2="$tmpd/zdr-check2.conf"
-CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck2" bash "$S" set --pool 'commandcode/typesafe/jev' >/dev/null ||
-  fail "set without --check writes even when ZDR is on"
+ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck2" bash "$S" set --zdr off --pool 'commandcode/claude-fable-5' --check >/dev/null ||
+  fail "AC-009: --zdr off in the same set lets --check accept the entry"
+assert_eq "off" "$(git config -f "$zcheck2" --get pistack.zdr)" "AC-009: the same set writes zdr off"
+assert_eq "commandcode/claude-fable-5" "$(git config -f "$zcheck2" --get pi.model)" "AC-009: the same set writes the pool"
+zcheck3="$tmpd/zdr-check3.conf"
+cp "$zoff" "$zcheck3"
+before_check3="$(cksum <"$zcheck3")"
+set +e
+ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck3" bash "$S" set --zdr on --pool 'commandcode/claude-fable-5' --check >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-009: --zdr on in the same set makes --check refuse the entry"
+assert_eq "$before_check3" "$(cksum <"$zcheck3")" "AC-009: the refused set --zdr on --check writes nothing"
+ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck2" bash "$S" set --pool 'commandcode/typesafe/jev' >/dev/null ||
+  fail "AC-009: set without --check writes even when ZDR is on"
 assert_eq "commandcode/typesafe/jev" "$(git config -f "$zcheck2" --get pi.model)" \
-  "set without --check stores a ZDR-unsupported entry when ZDR is on"
+  "AC-009: set without --check stores a ZDR-unsupported entry when ZDR is on"
+
+# AC-012: zdr is resolved without python3 and without the settings file
+if grep -q 'enableZDR' "$S"; then fail "AC-012: the script still reads commandcode.enableZDR"; fi
 
 # --- language (AC-001 .. AC-007) ---------------------------------------------
 lang="$tmpd/lang.conf"
