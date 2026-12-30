@@ -49,7 +49,8 @@ slug: "effort"
 ## ADR-005 親が選ぶエフォートの上限は high
 
 - id: ADR-005
-- status: accepted
+- status: superseded
+- superseded-by: ADR-026
 - source: ichy-mode エフォート上限の依頼
 - 背景: ADR-001 で親がサブエージェントのエフォートを起動ごとに選ぶようにした。重いサブエージェントを上げる上限が無いと、保存値や親の判断で xhigh や max が選ばれうる。
 - 決定: 親が選ぶ段の上限は high とする。xhigh と max は選ばない。保存値が xhigh または max でも、その起動では high を選ぶ。判断手順は skills/ichy-mode/SKILL.md、渡し方は shared/hosts.md に書く。
@@ -263,4 +264,44 @@ slug: "effort"
 - 決定: arena の候補と judge は PdM が難易度で選んで明示する。`arena.sh` の `candidates` / `prepare` は `--pick` を必須にし、省略は exit 1 にする。代替は課金種別と価格の規則で決める。強さの幅の段は残す。
 - 理由: アルファベット順で保存した一覧を探索順に使うと、名前の順がモデルの選択を左右する。省略時に価格などで自動選択する案は、候補を PdM が明示的に選ぶという決定に反するので採らなかった。強さの段の優先は並び順に依存しないので残した。
 - 影響: `--pick` を省く既存の呼び出しは失敗する。effort の ADR-009 と ADR-021（先頭3件、列順の先取り、`--pick` の省略）が実装と合わなくなる。
+
+## ADR-026 エフォート上限は models.conf の max_effort で設定し、既定は high
+
+- id: ADR-026
+- status: accepted
+- source: models.conf-のエフォート上限設定 D-001
+- 背景: サブエージェント起動時のエフォート上限が high にハードコードされ、利用者がコストや速度に合わせて上限を下げることも xhigh まで許すこともできなかった。
+- 決定: models.conf の [pistack] に max_effort（git config キー pistack.max_effort）を1キー追加する。値は off / none / minimal / low / medium / high / xhigh / max の8段で、未設定時の実効値は high。language と同じく全ホスト共通の1キーとする。
+- 理由: language と同じ形にすることでホスト判定を要さず既存の読み書きの契約に揃えられ、未設定環境は従来どおり high で後方互換になる（ユーザ確定回答）。
+- 影響: ichy-models.sh に get max_effort / set --max-effort / show / validate を追加。unset では消さず set --max-effort で削除する。dispatch.sh / arena.sh と文書・テストが上限を参照する。旧来の上限 high 固定は superseded。
+
+## ADR-027 エフォート上限はサブエージェント起動と継承値にだけ適用し、PdM 自身のエフォートには適用しない
+
+- id: ADR-027
+- status: accepted
+- source: models.conf-のエフォート上限設定 D-002
+- 背景: 上限を PdM 自身の開始時エフォートやその記録値にも掛けるかで、変更範囲が変わる。
+- 決定: PdM がサブエージェントに渡すエフォート、継承した開始時エフォート、arena の候補と各起動だけに上限を適用する。PdM 自身のエフォートと pdm-baseline.sh / range の baseline_effort= の記録・表示は切り詰めない。切り詰めは渡す側で行い、下げるだけで上限まで引き上げない。
+- 理由: 現状の high 上限が効いている箇所と同じ範囲に揃え、記録値を生のまま残せば後から上限を変えても開始時エフォートの事実は失われない（ユーザ確定回答）。
+- 影響: 上限が off / none のときは段を渡さず、arena では no_current と同じく -u PI_REASONING_LEVEL を付ける。effort-slug.sh は変更しない。
+
+## ADR-028 不正な max_effort は get が exit 2 で表面化し、起動スクリプトは high で継続する
+
+- id: ADR-028
+- status: accepted
+- source: models.conf-のエフォート上限設定 D-003
+- 背景: 設定ファイルに不正値や構文エラーがあるとき、エラーにするか既定値に落とすかを揃える必要があった。
+- 決定: get max_effort は保存値が8段以外なら stderr に ichy-models: invalid max_effort: <値> in <パス> を出して exit 2。validate も同じ不正値を exit 2 で報告する。dispatch.sh / arena.sh は get max_effort が非0・空・8段以外なら high で継続し、起動を止めない。show は保存値を (invalid) 付きで表示して exit 0 を維持する。
+- 理由: 設定ミスは CLI で気付けるようにしつつ、サブエージェント起動を止めずに現行と同じ振る舞いへフォールバックさせる分担にした（ユーザ確定回答）。
+- 影響: ichy-models.sh のエラー形式は language と同じ構造。スクリプト側は 2>/dev/null || true で high に落とす。
+
+## ADR-029 上限の切り詰めは由来を問わず最終値に1回適用し、off と none は段を渡さない
+
+- id: ADR-029
+- status: accepted
+- source: models.conf-のエフォート上限設定 D-005
+- 背景: 初回実装は上限が high（未設定を含む）のとき明示 env と親の PI_REASONING_LEVEL フォールバックに切り詰めを掛けておらず、同じ明示 env の扱いが設定値によって変わっていた。
+- 決定: dispatch.sh は明示 env・開始時エフォート・親の PI_REASONING_LEVEL のどの由来でも最終の段に上限の切り詰めを適用し、結果が off / none なら --thinking を渡さない。arena.sh の cap_effort も解決した上限で切り詰め、上限が off / none のときは -u PI_REASONING_LEVEL を付ける。
+- 理由: 由来別の条件分岐を残すと上限を超える max が素通りし、段を渡さない契約にも反する。由来を問わず1回適用すれば漏れない。
+- 影響: 未設定環境でも明示 env の max は high に切られ、off / none は渡されない。実実行の argv を検査する統合テストと親フォールバックのテストを追加した。
 

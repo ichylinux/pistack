@@ -122,7 +122,7 @@
 | サブエージェント起動時のエフォート | [ADR-002](effort.md#adr-002-判断は親、slug-の置換はスクリプトに分ける) | 判断は親、slug の置換はスクリプトに分ける | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-003](effort.md#adr-003-level-は8語との完全一致だけを通す) | level は8語との完全一致だけを通す | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-004](effort.md#adr-004-置換できないときは何もしない) | 置換できないときは何もしない | accepted | effort.md |
-| サブエージェント起動時のエフォート | [ADR-005](effort.md#adr-005-親が選ぶエフォートの上限は-high) | 親が選ぶエフォートの上限は high | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-005](effort.md#adr-005-親が選ぶエフォートの上限は-high) | 親が選ぶエフォートの上限は high | superseded | effort.md |
 | サブエージェント起動時のエフォート | [ADR-006](effort.md#adr-006-サブエージェントの起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通）) | サブエージェントの起動ごとに、ロールのプールから難易度でモデルを選ぶ（3ホスト共通） | superseded | effort.md |
 | サブエージェント起動時のエフォート | [ADR-007](effort.md#adr-007-課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする) | 課金種別は推定してスクリプトが返し、サブスク優先の判断材料にする | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-008](effort.md#adr-008-プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通）) | プールの選択はサブスク優先とし、強さの比較は親の判断に残す（3ホスト共通） | accepted | effort.md |
@@ -143,6 +143,10 @@
 | サブエージェント起動時のエフォート | [ADR-023](effort.md#adr-023-回帰の再-fix-のモデルは通常-implementer-の幅で選び、強いと判断するときだけ幅を外す) | 回帰の再 fix のモデルは通常 implementer の幅で選び、強いと判断するときだけ幅を外す | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-024](effort.md#adr-024-spec--execute--review-のモデルとエフォートは、初回レビューで-must-fix-が空になることを目指して選ぶ) | `spec` / `execute` / `review` のモデルとエフォートは、初回レビューで must-fix が空になることを目指して選ぶ | accepted | effort.md |
 | サブエージェント起動時のエフォート | [ADR-025](effort.md#adr-025-一覧の並び順を、優先順位にも探索順にも使わない) | 一覧の並び順を、優先順位にも探索順にも使わない | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-026](effort.md#adr-026-エフォート上限は-modelsconf-の-max_effort-で設定し、既定は-high) | エフォート上限は models.conf の max_effort で設定し、既定は high | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-027](effort.md#adr-027-エフォート上限はサブエージェント起動と継承値にだけ適用し、pdm-自身のエフォートには適用しない) | エフォート上限はサブエージェント起動と継承値にだけ適用し、PdM 自身のエフォートには適用しない | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-028](effort.md#adr-028-不正な-max_effort-は-get-が-exit-2-で表面化し、起動スクリプトは-high-で継続する) | 不正な max_effort は get が exit 2 で表面化し、起動スクリプトは high で継続する | accepted | effort.md |
+| サブエージェント起動時のエフォート | [ADR-029](effort.md#adr-029-上限の切り詰めは由来を問わず最終値に1回適用し、off-と-none-は段を渡さない) | 上限の切り詰めは由来を問わず最終値に1回適用し、off と none は段を渡さない | accepted | effort.md |
 | セッション進行と retro / cleanup | [ADR-001](ichy-mode.md#adr-001-ループを空で抜けたら-retro-を1回、retro-の実在を確認して-cleanup---apply) | ループを空で抜けたら retro を1回、RETRO の実在を確認して cleanup --apply | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-002](ichy-mode.md#adr-002-must-fix-残・question-残・ループに入らない経路では-retro-しない) | must-fix 残・question 残・ループに入らない経路では retro しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-003](ichy-mode.md#adr-003-retro-に渡すのはそのセッションの最新-review-の絶対パスだけ) | retro に渡すのはそのセッションの最新 REVIEW の絶対パスだけ | accepted | ichy-mode.md |
