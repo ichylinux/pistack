@@ -42,3 +42,4 @@ Cursor Cloud Agent での同期は次のとおり。ユーザストアが無い�
 
 - ユーザへのチャット応答は日本語で行う。クラウド環境（ユーザ単位の `~/.claude/CLAUDE.md` が無い環境）でも同じである。
 - コード・コマンド・識別子・ファイルパスは英語のままでよい。
+- pistack のセッションの言語は `models.conf` の `pistack.language`（`ja` / `en`、既定 `ja`）に従う。

@@ -153,6 +153,9 @@ expect_out "$(title "● CC - proj · ichy-adr")" "subagent read keeps parent sk
 reset_out
 run_hook "$(claude s3 PostToolUse "\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ROOT/README.md\"}")"
 expect_out "$(title "● CC - proj · ichy-adr")" "other read keeps skill"
+reset_out
+run_hook "$(claude s3 PostToolUse "\"tool_name\":\"Read\",\"tool_input\":{\"file_path\":\"$ROOT/skills/ichy-review/SKILL.en.md\"}")"
+expect_out "$(title "● CC - proj · ichy-review")" "Read SKILL.en.md"
 
 # AC-004b: Claude Code の Agent（バックグラウンド起動）は PostToolUse で消さず SubagentStop で戻す
 run_hook "$(claude s4b SessionStart '"source":"startup","model":"claude-opus-4-5"')"
@@ -301,6 +304,11 @@ reset_out
 run_hook "$(claude g4 PreToolUse "$(general "" r-none "$review_prompt")")"
 expect_out "$(title "▶ CC - proj · ichy-review inherit")" "omitted type"
 run_hook "$(claude g4 PostToolUse "$(general "" r-none x)")"
+reset_out
+en_review_prompt="Read $ROOT/skills/ichy-review/SKILL.en.md before anything else.\n\n目的: x"
+run_hook "$(claude g4 PreToolUse "$(general general-purpose "r-en" "$en_review_prompt" '"model":"sonnet"')")"
+expect_out "$(title "▶ CC - proj · ichy-review sonnet")" "general subagent SKILL.en.md"
+run_hook "$(claude g4 PostToolUse "$(general general-purpose "r-en" x)")"
 # 裏の起動は agent_id で戻す。記録できていないときは汎用の種別で戻す
 run_hook "$(claude g4 PreToolUse "$(general general-purpose b1 "$review_prompt")")"
 # bash 3.2 は "$(... "...{a,b}...")" の内側を波括弧展開して JSON を割るので、カンマを含む {} は変数に入れてから渡す
@@ -415,6 +423,12 @@ run_hook "$(cursor preToolUse "$k1g_input")"
 expect_out "$(title "▶ CC - proj · ichy-fix gpt-5-high")" "cursor general subagent"
 reset_out
 run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1g","tool_input":{"subagent_type":"generalPurpose"}')"
+reset_out
+k1g_en='"tool_name":"Task","tool_use_id":"k1gen","tool_input":{"subagent_type":"generalPurpose","model":"gpt-5-high","prompt":"Read '"$ROOT"'/skills/ichy-fix/SKILL.en.md before anything else."}'
+run_hook "$(cursor preToolUse "$k1g_en")"
+expect_out "$(title "▶ CC - proj · ichy-fix gpt-5-high")" "cursor general subagent SKILL.en.md"
+reset_out
+run_hook "$(cursor postToolUse '"tool_name":"Task","tool_use_id":"k1gen","tool_input":{"subagent_type":"generalPurpose"}')"
 expect_out "$(title "▶ CC - proj · ichy-review cursor/gpt-5")" "cursor general subagent end"
 reset_out
 run_hook "$(cursor stop '"status":"completed"')"

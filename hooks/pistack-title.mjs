@@ -560,7 +560,7 @@ function isAutomaticPrompt(prompt) {
   );
 }
 
-/** ツール入力のパスが `skills/<name>/SKILL.md` を実パスで指していれば、その name。 */
+/** ツール入力のパスが `skills/<name>/SKILL.md` または `SKILL.en.md` を実パスで指していれば、その name。 */
 function skillFromReadPath(toolInput, cwd, skillsDir, skills) {
   if (!toolInput || typeof toolInput !== "object") return null;
   for (const field of ["file_path", "path", "target_file"]) {
@@ -569,7 +569,7 @@ function skillFromReadPath(toolInput, cwd, skillsDir, skills) {
     const resolved = realpathOrNull(path.resolve(cwd, value.split("\\").join("/")));
     if (!resolved) continue;
     const rel = path.relative(skillsDir, resolved).split(path.sep);
-    if (rel.length === 2 && rel[1] === "SKILL.md" && skills.has(rel[0])) return rel[0];
+    if (rel.length === 2 && /^SKILL(?:\.en)?\.md$/.test(rel[1]) && skills.has(rel[0])) return rel[0];
   }
   return null;
 }
@@ -999,7 +999,7 @@ function isGeneralAgentType(type) {
 }
 
 /** サブエージェントのプロンプトの先頭。`shared/hosts.md` の「サブエージェントの起動方法」が決める形である。 */
-const CHILD_PROMPT = /^\s*Read[ \t]+[`"']?([^\n`"']+?\/SKILL\.md)[`"']?[ \t]+before anything else\b/;
+const CHILD_PROMPT = /^\s*Read[ \t]+[`"']?([^\n`"']+?\/SKILL(?:\.en)?\.md)[`"']?[ \t]+before anything else\b/;
 
 /**
  * 起動するサブエージェントの pistack の役割（スキル名）。pistack のサブエージェントでなければ null。

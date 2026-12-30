@@ -52,7 +52,7 @@ need '`ichy-mode`、`ichy-setup` の2つだけ' 'the limited skill distribution'
 need '内部スキル8つ' 'the internal skills that are not distributed'
 need 'スラッシュ候補に出ない' 'the slash candidate exclusion'
 need 'would unlink <path>' 'the dry-run prediction for old links'
-need 'リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む' 'children reading repository SKILL.md by absolute path'
+need 'リポジトリの `skills/<name>/SKILL.md` または `SKILL.en.md` の絶対パスを読む' 'children reading repository SKILL.md or SKILL.en.md by absolute path'
 need '## 夜間実行' 'the unattended execution section'
 need 'ICHY_USAGE_LIMIT_LOG' 'the usage-limit log env contract'
 night="$(awk '/^## 夜間実行/ { f = 1; next } f && /^## / { exit } f { print }' "$DOC")"
