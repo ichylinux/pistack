@@ -26,7 +26,8 @@
 # Each next line is one numbered row:
 #   <n> TAB <kind> TAB <label> TAB <slug> TAB <absolute path>
 # kind is ask, resume, session, handoff, other-request, wait, retro, adr, or cleanup. The order: ASK
-# rows first (newest first), then the rows of the state (resume: every open
+# rows first (newest first, with （保持 <host>:<owner>） appended when the slug's
+# claim is held), then the rows of the state (resume: every open
 # session, one row each, the session to resume first as kind resume and the
 # others as kind session in list-open-sessions.sh order; choose: one session
 # row per line; a session row's label is <state> <slug> <dirty|clean>;
@@ -224,9 +225,18 @@ if [[ "$cmd" == "build" ]]; then
   }
 
   if [[ -n "$asks" ]]; then
+    source "$CLEANUP/claim.sh"
     while IFS=$'\t' read -r a_date a_title a_path; do
       [[ -n "$a_path" ]] || continue
-      add_row ask "タスクメモ「${a_title}」（${a_date}）" "$(ask_slug "$a_path")" "$a_path"
+      a_slug="$(ask_slug "$a_path")"
+      a_label="タスクメモ「${a_title}」（${a_date}）"
+      if [[ -n "$a_slug" ]]; then
+        claim_classify "$(claim_file_for_sessions "$(dirname "$a_path")" "$a_slug")"
+        if [[ "$CLAIM_STATE" == "held" ]]; then
+          a_label="${a_label}（保持 ${CLAIM_HOST}:${CLAIM_OWNER}）"
+        fi
+      fi
+      add_row ask "$a_label" "$a_slug" "$a_path"
     done <<<"$asks"
   fi
 

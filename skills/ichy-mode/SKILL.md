@@ -150,7 +150,7 @@ RETRO を ADR へまとめる依頼も `ichy-mode` が受け、`ichy-adr` をイ
 - PdM はこのプロセス自身で、ロールではない。`spec` は、複雑な要件の仕様だけを書くステップである（「仕様の委譲」）。
 - 一覧の確認・変更は `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...`（`ichy-setup` の SKILL.md が正）。
 - 起動のたびに読む一覧は `bash <ichy-setup-dir>/scripts/ichy-models.sh list`（未設定は exit 1）。
-- 設定は1つの `pistack/models.conf`。書式は v2（git config 形式）。v1 は読めるが、`ichy-setup` で v2 に変換する（ichy-mode は変換しない）。
+- 設定は1つの `pistack/models.conf`。書式は v2（git config 形式）。v1 は未対応（未知のバージョンと同じ）で読まれない。`ichy-setup` でファイルを退避してから v2 として作り直す。
 - さらに古い形式 v0 は読まれないので、`ichy-setup` で一覧を作り直す。ホストごとのセクションとキーは `HOSTS.md` のモデル解決の優先順に従う。
 - 強さの幅: このプロセス（PdM）のモデルをセッションの基準点。
 - 基準から見た強さの下限と上限を `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準で持つ。幅は既定値に固定で、設定しない。
@@ -347,7 +347,7 @@ exit 1 と `multiple` は複数の番号の答えで、指示エラー。番号�
 - 対象は `<cwd>/.pistack/sessions/` の `*-ASK.md` のうち、`in-progress` のものと、`ready`（ヒアリングを終え、実装を待つ ASK）で同じ slug の SPEC が無いもの。`done` と `abandoned` は出さない。
 - `in-progress` は SPEC と REVIEW を持つセッションの ASK も含める。`ready` の行も同じ形で混ぜて出す。
 - 一覧は `bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh` の出力。引数なし。新しい順、1件1行、`日付` TAB `タイトル` TAB `絶対パス`。
-- 各行は `タスクメモ「<タイトル>」（<日付>）`。
+- 各行は `タスクメモ「<タイトル>」（<日付>）`。claim が保持中（`claim_classify` の `held`）なら末尾に `（保持 <host>:<owner>）` を付ける。`own` と `stale` と claim が無いときは付けない。
 - ASK の行は `no open session`、`resume`、`choose`、`busy` のすべてで出す。件数に上限は無く、全件出す。
 - 表の番号は ASK の行が0件のときの番号。k 件あるとき、表の番号（`振り返り` を含む）はすべて k だけ後ろにずれる。`ADRにまとめる` も同じ。ずれは `request-menu.sh build` に入っている。番号は `request-menu.sh resolve` で読む。
 - ASK の行を選んだとき、依頼は `実装して`、題名はその ASK の `title`。
@@ -779,7 +779,7 @@ ASK が無い resume と、題名の無い `続き` でも、最初に自律走�
 `busy` は、未完了が1件以上あり、そのすべてを他の実行が保持しているとき。1行目は `busy`。続く各行は `busy`、状態、slug、絶対パス、`host:owner`。一部だけ保持されているとき、保持されていないセッションだけを `resume` と `choose` の対象にする。
 一覧の `handoff` 行を選んだときだけ、`acquire --steal` して再開する。
 それ以外の `busy` 停止時は起動しない。セッショントークを始めない。未コミットには進まない。`振り返り`、`ADRにまとめる`、`解決済みを掃除して` の例外は手順の1に従う。
-ASK の行は、保持の有無にかかわらず一覧に出す。
+ASK の行は、保持の有無にかかわらず一覧に出す。保持中（`held`）は `（保持 <host>:<owner>）` を付け、`own` と `stale` には付けない。保持中の ASK 行を選んだときも `acquire --steal` せず止まる。
 
 claim は `<cwd>/.pistack/claims/<slug>.claim`、1 slug に1ファイル。中身は `host`、`owner`（セッション ID。名前は `HOSTS.md` の「セッション ID」。取れなければ空）、`pid`（生きている pid。取れなければ空）、`started_at`、`heartbeat_at`（epoch 秒）、`child_running`（`0` または `1`）。セッション ID が空でなく `owner` と一致するとき、または同じホストで `pid` が自分と一致するとき自分の claim。自分の claim は候補から外さない。
 別ホスト、または pid を比べられないとき、`heartbeat_at` から TTL 以内なら保持中。TTL は既定 1800 秒で、`ICHY_CLAIM_TTL_SECONDS` で上書きできる。

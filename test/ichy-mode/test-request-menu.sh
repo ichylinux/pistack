@@ -339,6 +339,48 @@ set -e
 [[ "$ec7" -eq 3 ]] || fail "build with unreadable --retros-out exits 3 ($ec7)"
 [[ "$ec8" -eq 3 ]] || fail "build with empty --retros-out exits 3 ($ec8)"
 
+# AC-001 [unit]: 保持中（held）の claim がある ASK 行だけに（保持 host:owner）が付く
+mkdir -p "$tmpd/asksess" "$tmpd/claims"
+printf '2026-12-09\tMemo\t%s/asksess/2026-12-09-memo-001-ASK.md\n' "$tmpd" >"$tmpd/asks-claim"
+claim_build() { # [env assignments...]
+  env "$@" bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-claim" --retro-out "$tmpd/retro-0" \
+    --retros-out "$tmpd/retros-0" --cleanup-out "$tmpd/cleanup-0"
+}
+write_claim() { # <file> <host> <owner> <pid> <heartbeat> <child>
+  printf 'host=%s\nowner=%s\npid=%s\nstarted_at=1\nheartbeat_at=%s\nchild_running=%s\n' "$2" "$3" "$4" "$5" "$6" >"$1"
+}
+rm -f "$tmpd/claims/memo.claim"
+out="$(claim_build)"
+[[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）\tmemo\t'"$tmpd/asksess/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "ASK without claim ($out)"
+write_claim "$tmpd/claims/memo.claim" otherhost other-owner 999999 "$(date +%s)" 0
+out="$(claim_build)"
+[[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）（保持 otherhost:other-owner）\tmemo\t'"$tmpd/asksess/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "ASK with held claim ($out)"
+write_claim "$tmpd/claims/memo.claim" otherhost self-owner 999999 "$(date +%s)" 0
+out="$(env -u CURSOR_SESSION_ID PI_SESSION_ID=self-owner bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-claim" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/retros-0" --cleanup-out "$tmpd/cleanup-0")"
+[[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）\tmemo\t'"$tmpd/asksess/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "ASK with own claim must not show held ($out)"
+write_claim "$tmpd/claims/memo.claim" otherhost other-owner 999999 1 0
+out="$(claim_build)"
+[[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）\tmemo\t'"$tmpd/asksess/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "ASK with stale claim must not show held ($out)"
+
+# AC-002 [unit]: 保持中と非保持の ASK が混在しても、種別・番号・順・slug・パス・resolve は変わらず、保持中の行だけに付く
+printf '2026-12-09\tMemo\t%s/asksess/2026-12-09-memo-001-ASK.md\n2026-12-08\tOther\t%s/asksess/2026-12-08-other-001-ASK.md\n' "$tmpd" "$tmpd" >"$tmpd/asks-claim2"
+write_claim "$tmpd/claims/memo.claim" otherhost other-owner 999999 "$(date +%s)" 0
+rm -f "$tmpd/claims/other.claim"
+out="$(bash "$RM" build --pick-out "$tmpd/pick-none" --asks-out "$tmpd/asks-claim2" --retro-out "$tmpd/retro-0" --retros-out "$tmpd/retros-0" --cleanup-out "$tmpd/cleanup-0" --save "$tmpd/claims-shown")"
+want="state=no open session"$'\n'"1"$'\t'"ask"$'\t'"タスクメモ「Memo」（2026-12-09）（保持 otherhost:other-owner）"$'\t'"memo"$'\t'"$tmpd/asksess/2026-12-09-memo-001-ASK.md"
+want="$want"$'\n'"2"$'\t'"ask"$'\t'"タスクメモ「Other」（2026-12-08）"$'\t'"other"$'\t'"$tmpd/asksess/2026-12-08-other-001-ASK.md"
+[[ "$out" == "$want" ]] || fail "mixed held ASK rows ($out)"
+[[ "$(cat "$tmpd/claims-shown")" == "$out" ]] || fail "held ASK saved list ($(cat "$tmpd/claims-shown"))"
+out="$(bash "$RM" resolve --answer 1 --from "$tmpd/claims-shown")"
+[[ "$out" == $'kind=ask\tslug=memo\tpath='"$tmpd/asksess/2026-12-09-memo-001-ASK.md" ]] || fail "resolve held ASK row ($out)"
+out="$(bash "$RM" resolve --answer 2 --from "$tmpd/claims-shown")"
+[[ "$out" == $'kind=ask\tslug=other\tpath='"$tmpd/asksess/2026-12-08-other-001-ASK.md" ]] || fail "resolve unheld ASK row ($out)"
+rm -f "$tmpd/claims/memo.claim"
+
 # 実スクリプトでの統合: 未完了なし・ASK 1件
 w="$tmpd/real"
 mkdir -p "$w/.pistack/sessions"
@@ -456,6 +498,32 @@ pick="$(cd "$w3" && bash "$ROOT/skills/ichy-cleanup/scripts/pick-resume-session.
 [[ "$pick" == $'resume\tspec-pending\taa\t'"$w3/.pistack/sessions/2026-12-01-aa-001-SPEC.md" ]] ||
   fail "pick agrees with the list ($pick)"
 
+# AC-003 [integration]: 実スクリプトで claims/<slug>.claim が held のときだけ保持元が付く
+w7="$tmpd/real7"
+mkdir -p "$w7/.pistack/sessions" "$w7/.pistack/claims"
+(cd "$w7" && git init -q)
+cat >"$w7/.pistack/sessions/2026-12-09-memo-001-ASK.md" <<'ASK'
+---
+title: "Memo"
+slug: "memo"
+number: 001
+date: 2026-12-09
+status: in-progress
+---
+ASK
+write_claim "$w7/.pistack/claims/memo.claim" otherhost other-owner 999999 "$(date +%s)" 0
+out="$(cd "$w7" && bash "$RM" build)"
+[[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）（保持 otherhost:other-owner）\tmemo\t'"$w7/.pistack/sessions/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "integration held ASK row ($out)"
+rm -f "$w7/.pistack/claims/memo.claim"
+out="$(cd "$w7" && bash "$RM" build)"
+[[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）\tmemo\t'"$w7/.pistack/sessions/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "integration ASK row after claim removed ($out)"
+write_claim "$w7/.pistack/claims/memo.claim" otherhost other-owner 999999 1 0
+out="$(cd "$w7" && bash "$RM" build)"
+[[ "$out" == $'state=no open session\n1\task\tタスクメモ「Memo」（2026-12-09）\tmemo\t'"$w7/.pistack/sessions/2026-12-09-memo-001-ASK.md" ]] ||
+  fail "integration stale claim adds no held label ($out)"
+
 # AC-002 [integration]: 実スクリプトの list-retros.sh 連携（retrospecives 不在・空ディレクトリ・RETRO 1件・symlink 時は adr 行だけ省略）
 w4="$tmpd/real4"
 mkdir -p "$w4/.pistack/sessions"
@@ -539,5 +607,11 @@ set -e
 grep -qF 'request-menu.sh build' "$MODE" || fail "ichy-mode SKILL.md must build the list with request-menu.sh"
 grep -qF 'request-menu.sh build --save' "$MODE" || fail "ichy-mode SKILL.md must save the shown list"
 grep -qE 'request-menu\.sh resolve --answer "[^"]*" --from' "$MODE" || fail "ichy-mode SKILL.md must resolve answers from the saved list"
+
+# AC-004 [doc]: SKILL.md に保持中の ASK 行のラベル、held のみ対象、選んでも止まることが書かれている
+grep -qF '（保持 <host>:<owner>）' "$MODE" || fail "ichy-mode SKILL.md must document the held ASK label"
+grep -qF 'claim_classify' "$MODE" && grep -qF '`held`' "$MODE" || fail "ichy-mode SKILL.md must say held is judged by claim_classify"
+grep -qF '`own` と `stale` と claim が無いときは付けない' "$MODE" || fail "ichy-mode SKILL.md must say own/stale/absent are not held"
+grep -qF '保持中の ASK 行を選んだときも `acquire --steal` せず止まる' "$MODE" || fail "ichy-mode SKILL.md must say selecting a held ASK row stops without --steal"
 
 echo "test-request-menu: OK"
