@@ -389,7 +389,7 @@ The report model line is not the list value, but the value actually passed to th
 
 - pi: `dispatch.sh` records automatically per launch (step is `ICHY_RUN_STEP`, otherwise role; slug is `ICHY_RUN_SLUG`, otherwise `--title`). The PdM does not call `start` / `finish` (it would double). Pass `--title` even for `execute` and `cleanup` on a step that has a slug.
 - Cursor / Claude Code: immediately before a Task / `Agent` launch (including restarts and arena), the PdM runs, in that session's working directory, `bash <skill-dir>/scripts/run-record.sh start --step <step> --client <cursor|claude> --slug <slug> --model <slug actually passed (omitted is inherit)> --cwd <working directory>` and notes the output ID. Immediately after return, run `bash <skill-dir>/scripts/run-record.sh finish --id <ID> --outcome <outcome> --exit <exit code> --cwd <working directory>`. `<outcome>` is one of `ok` / `fail` / `usage-limit` / `interrupted` / `timeout` / `canceled`. Mapping: a normal return is `ok`, an error end is `fail`, a usage limit is `usage-limit`, a connection interruption is `interrupted`, a timeout is `timeout`, a cancel is `canceled`. When there is no exit code (Task / `Agent` does not return one), omit `--exit`.
-- Records are the `runs` table of `<project>/.pistack/tmp/db/locks.db`. They can be stopped with `ICHY_RUN_RECORD=0`. Do not stop a step because recording failed.
+- Records are the `runs` table of `<project>/.pistack/tmp/db/stats.db` (a legacy `runs` table in `locks.db` is migrated). They can be stopped with `ICHY_RUN_RECORD=0`. Do not stop a step because recording failed.
 
 ## Commits and pull requests
 

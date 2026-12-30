@@ -70,7 +70,7 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 - GitHub Issue: 依頼で番号を指定すると、コミットの件名の末尾に `(refs #65)` の形で付ける。その Issue が無ければ、作業を始める前に知らせて止まる。`gh` で確かめられないときは止まらず、報告に「未確認」と書く。番号はセッションの ASK に残るので、再開するときに言い直さなくてよい。
 - 掃除: 解決済みのセッションは、同じタイトルの SPEC、REVIEW、ASK をまとめて削除する。`解決済みを掃除して` と依頼すると、実装せずに取りやめた ASK も、確認のうえで削除する（git から戻せないものと、フェーズに分けたものは残す）。
 
-- 実績: サブエージェントの起動ごとに、モデル、時間、結果、レビュー指摘の件数を テストリソースのロックと同じ SQLite（`locks.db`）の `runs` 表に残す。`ichy-stats` コマンドで表を出せる（`bash skills/ichy-mode/scripts/run-record.sh stats` でも同じ。過去分は取り込まない）。
+- 実績: サブエージェントの起動ごとに、モデル、時間、結果、レビュー指摘の件数を `.pistack/tmp/db/stats.db` の `runs` 表に残す（テストリソースのロックの `locks.db` とは別の SQLite）。旧版の `locks.db` にあった `runs` 表は `stats.db` へ移行する。`ichy-stats` コマンドで表を出せる（`bash skills/ichy-mode/scripts/run-record.sh stats` でも同じ）。
 
 詳しい手順は [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md) にある。
 
@@ -82,6 +82,8 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 - プロジェクトの ADR の言語と、翻訳版の言語・保存先（`.pistack/config`）。
 - プロンプトの言語（`models.conf` の `pistack.language`。`ja` / `en`、未設定は `ja`）。
 - エフォート上限（`models.conf` の `pistack.max_effort`。8段のいずれか、未設定は `high`）。
+
+項目を指定せずに起動したときは、設定項目（モデル一覧・言語・エフォート上限・ADR 翻訳）を番号で選べる。
 
 詳しい手順は [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md) にある。
 

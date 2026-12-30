@@ -70,7 +70,7 @@ Breaks down a request, hands the work to subagents, and returns only the results
 - GitHub issues: when a request names an issue number, the commit subject ends with it, as in `(refs #65)`. If there is no such issue, it says so and stops before any work starts. If `gh` cannot check the number, the work goes on and the report says so. The number is kept in the ASK of the session, so it need not be repeated when the session is resumed.
 - Cleanup: when a finished session is cleaned up, its SPEC, REVIEW, and ASK files are deleted together. When you request `解決済みを掃除して`, ASKs that were abandoned without being implemented are also deleted after you confirm (those that git cannot restore and those that belong to phases are kept).
 
-- Run records: each subagent launch leaves one row in the `runs` table of the same SQLite file (`locks.db`) that holds the test resource locks, with its model, duration, outcome, and review findings. The `ichy-stats` command prints the tables (`bash skills/ichy-mode/scripts/run-record.sh stats` does the same; earlier runs are not imported).
+- Run records: each subagent launch leaves one row in the `runs` table of `.pistack/tmp/db/stats.db` (a separate SQLite file from the test resource locks in `locks.db`), with its model, duration, outcome, and review findings. A legacy `runs` table in `locks.db` is migrated to `stats.db`. The `ichy-stats` command prints the tables (`bash skills/ichy-mode/scripts/run-record.sh stats` does the same).
 
 The full procedure is in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md).
 
@@ -82,6 +82,8 @@ Sets the two things below. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup
 - The language of the project's ADRs, and the language and directory of their translation (`.pistack/config`).
 - The prompt language (`pistack.language` in `models.conf`: `ja` / `en`, default `ja`).
 - The effort cap (`pistack.max_effort` in `models.conf`: one of the eight levels, default `high`).
+
+When you start without naming a setting item, you can pick among model list, language, effort cap, and ADR translation by number.
 
 The full procedure is in [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md).
 

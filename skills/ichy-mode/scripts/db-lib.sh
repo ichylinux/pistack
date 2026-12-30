@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Shared SQLite helpers for the scripts that keep state in
-# <project>/.pistack/tmp/db/locks.db (resource-lock.sh, run-record.sh).
+# <project>/.pistack/tmp/db/locks.db (locks table, resource-lock.sh) and
+# <project>/.pistack/tmp/db/stats.db (runs table, run-record.sh).
 #
 # Sourced, not run. The caller sources claim.sh and sets, before calling:
 #   DB_TAG          message prefix, e.g. resource-lock
 #   CALLER_UMASK    the umask before the caller's `umask 077`
-#   PROJECT_DIR, MAIN_TOP, PROJECT_REL, DB_DIR, DB_PATH (see resolve_project,
-#   set_db_paths)
+#   PROJECT_DIR, MAIN_TOP, PROJECT_REL, DB_DIR, DB_PATH, STATS_DB_PATH
+#   (see resolve_project, set_db_paths)
 # The functions return non-zero on failure and print a `<DB_TAG>: ...` line.
 
 one_line() {
@@ -120,7 +121,11 @@ resolve_project() {
 set_db_paths() {
   DB_DIR="$PROJECT_DIR/.pistack/tmp/db"
   DB_PATH="$DB_DIR/locks.db"
+  STATS_DB_PATH="$DB_DIR/stats.db"
 }
+
+RUNS_TABLE_BODY="(id TEXT PRIMARY KEY, client TEXT NOT NULL, step TEXT NOT NULL, role TEXT NOT NULL, slug TEXT, provider TEXT, model TEXT, effort TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, outcome TEXT, exit_code INTEGER, review_state TEXT, critical INTEGER, high INTEGER, medium INTEGER, must_fix INTEGER, question INTEGER, regression INTEGER);"
+RUNS_COLUMNS="id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome, exit_code, review_state, critical, high, medium, must_fix, question, regression"
 
 # These become ordinary source directories, so they get the caller's umask.
 ensure_main_project_dir() {
@@ -166,14 +171,17 @@ check_existing_db() {
     printf "${DB_TAG}: refusing path: %s\n" "$DB_DIR" >&2
     return 1
   fi
-  if [[ -L "$DB_PATH" ]]; then
-    printf "${DB_TAG}: refusing symlink: %s\n" "$DB_PATH" >&2
-    return 1
-  fi
-  if [[ -e "$DB_PATH" && ! -f "$DB_PATH" ]]; then
-    printf "${DB_TAG}: not a regular file: %s\n" "$DB_PATH" >&2
-    return 1
-  fi
+  local path
+  for path in "$DB_PATH" "$STATS_DB_PATH"; do
+    if [[ -L "$path" ]]; then
+      printf "${DB_TAG}: refusing symlink: %s\n" "$path" >&2
+      return 1
+    fi
+    if [[ -e "$path" && ! -f "$path" ]]; then
+      printf "${DB_TAG}: not a regular file: %s\n" "$path" >&2
+      return 1
+    fi
+  done
   return 0
 }
 
@@ -199,3 +207,39 @@ is_busy_err() {
   return 1
 }
 
+
+# Move the legacy `runs` table from locks.db into stats.db, then drop it from
+# locks.db. Safe to run repeatedly and when locks.db or its `runs` table is
+# absent. Existing rows in stats.db win on duplicate ids.
+migrate_runs() {
+  local has stats_q sql
+  [[ -n "$DB_PATH" && -n "$STATS_DB_PATH" ]] || return 0
+  [[ -f "$DB_PATH" ]] || return 0
+  run_sql "$DB_PATH" 5000 "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs';" || return 1
+  if [[ "$SQL_RC" -ne 0 ]]; then
+    printf '%s: sqlite3 failed: %s\n' "$DB_TAG" "$(one_line "$SQL_ERR")" >&2
+    return 1
+  fi
+  has="${SQL_OUT%%$'\n'*}"
+  has="${has%$'\r'}"
+  [[ "$has" == "1" ]] || return 0
+  stats_q="$(sql_lit "$STATS_DB_PATH")"
+  sql="BEGIN IMMEDIATE;"
+  sql="$sql CREATE TABLE IF NOT EXISTS stats.runs $RUNS_TABLE_BODY"
+  sql="$sql INSERT OR IGNORE INTO stats.runs ($RUNS_COLUMNS) SELECT $RUNS_COLUMNS FROM main.runs;"
+  sql="$sql DROP TABLE main.runs;"
+  sql="$sql COMMIT;"
+  run_sql "$DB_PATH" 5000 "ATTACH DATABASE $stats_q AS stats; $sql" || return 1
+  if [[ "$SQL_RC" -ne 0 ]]; then
+    # Another process may have finished the same migration first.
+    if [[ "$SQL_ERR" == *"no such table: main.runs"* ]]; then
+      run_sql "$DB_PATH" 5000 "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs';" || return 1
+      if [[ "$SQL_RC" -eq 0 && "${SQL_OUT%%$'\n'*}" == "0" ]]; then
+        return 0
+      fi
+    fi
+    printf '%s: sqlite3 failed: %s\n' "$DB_TAG" "$(one_line "$SQL_ERR")" >&2
+    return 1
+  fi
+  return 0
+}

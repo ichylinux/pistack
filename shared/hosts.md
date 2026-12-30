@@ -389,7 +389,7 @@ PdM が自分でやるステップの前と、「席を外せる一言」の前�
 
 - pi: `dispatch.sh` が起動ごとに自動で記録する（step は `ICHY_RUN_STEP`、なければ role。slug は `ICHY_RUN_SLUG`、なければ `--title`）。PdM は `start` / `finish` を呼ばない（二重になる）。slug があるステップには `execute` と `cleanup` でも `--title` を渡す。
 - Cursor / Claude Code: PdM が、Task / `Agent` の起動（再起動と arena を含む）の直前に、そのセッションの作業ディレクトリで `bash <skill-dir>/scripts/run-record.sh start --step <step> --client <cursor|claude> --slug <slug> --model <実際に渡した slug（省略は inherit）> --cwd <作業ディレクトリ>` を実行し、出力の ID を控える。戻った直後に `bash <skill-dir>/scripts/run-record.sh finish --id <ID> --outcome <outcome> --exit <終了コード> --cwd <作業ディレクトリ>` を実行する。`<outcome>` は `ok` / `fail` / `usage-limit` / `interrupted` / `timeout` / `canceled` のどれか。対応は、正常に戻ったら `ok`、エラーで終わったら `fail`、利用上限は `usage-limit`、接続の中断は `interrupted`、時間切れは `timeout`、中止は `canceled`。終了コードが無いとき（Task / `Agent` は返さない）は `--exit` を省く。
-- 記録は `<project>/.pistack/tmp/db/locks.db` の `runs` 表である。`ICHY_RUN_RECORD=0` で止められる。記録の失敗でステップを止めない。
+- 記録は `<project>/.pistack/tmp/db/stats.db` の `runs` 表である（旧版の `locks.db` の `runs` 表は移行する）。`ICHY_RUN_RECORD=0` で止められる。記録の失敗でステップを止めない。
 
 ## コミットとプルリクエスト
 

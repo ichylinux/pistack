@@ -8,6 +8,7 @@
 #
 # Locks live in <project>/.pistack/tmp/db/locks.db, where <project> is the main
 # worktree directory in a linked worktree and the current directory otherwise.
+# A legacy `runs` table in locks.db is migrated to stats.db on acquire.
 # Exit: 0 ok, 1 runtime error, 2 usage error, 3 sqlite3 missing or too old,
 # 124 wait limit reached.
 set -euo pipefail
@@ -30,6 +31,7 @@ MAIN_TOP=""
 PROJECT_REL=""
 DB_DIR=""
 DB_PATH=""
+STATS_DB_PATH=""
 HOST=""
 OWNER=""
 PID=""
@@ -70,6 +72,14 @@ prepare_acquire_dirs() {
   fi
   if [[ -e "$DB_PATH" && ! -f "$DB_PATH" ]]; then
     printf 'resource-lock: not a regular file: %s\n' "$DB_PATH" >&2
+    return 1
+  fi
+  if [[ -L "$STATS_DB_PATH" ]]; then
+    printf 'resource-lock: refusing symlink: %s\n' "$STATS_DB_PATH" >&2
+    return 1
+  fi
+  if [[ -e "$STATS_DB_PATH" && ! -f "$STATS_DB_PATH" ]]; then
+    printf 'resource-lock: not a regular file: %s\n' "$STATS_DB_PATH" >&2
     return 1
   fi
   return 0
@@ -454,6 +464,7 @@ set_db_paths
 
 if [[ "$MODE" == "acquire" ]]; then
   prepare_acquire_dirs || exit 1
+  migrate_runs || exit 1
   rc=0
   do_acquire || rc=$?
   exit "$rc"

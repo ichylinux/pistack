@@ -440,7 +440,7 @@ ASK の行も振り返り対象も残っている RETRO も0件の `no open sess
    - `fix` の直前に `bash <skill-dir>/scripts/fix-record.sh fix --report <渡す REVIEW> --model <モデル>` で残す。値は実際に渡す `<provider>/<model>`（または slug）。`inherit` と自分でやるとき親のモデル（`baseline=`）。
    - 親のモデルが分からない（`none`）とき `-`。利用上限か接続の中断で代替したとき、再起動直前にその値で書き直す。「指摘に対応して」の `fix` でも残す。
    - 「指摘に対応して」は重要度に関係なく `fix` を1回だけ起動し、戻ったら止める。周回しない。retro も cleanup もしない。
-   - `--must-fix` が空の REVIEW は解決済み。low と info が open でも `review-open` に残さない。残件の蒸留は `ichy-retrospective`。
+   - `--must-fix` が空の REVIEW は解決済み。low と info が open でも `review-open` に残さない。low と info（旧レポートのみ）は open でも `review-open` に残さない。残件の蒸留は `ichy-retrospective`。
    - ループとは、`review` → `fix` → 同タイトルの再レビュー（最大3周。前の周より must-fix が減らない、または前の周の指摘が must-fix のまま残るとき打ち切る）。
    - 周の数と打ち切りは、`review` が戻るたびに `loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --start <始めた REVIEW> --latest <最新 REVIEW>` の1行で決める。
    - `--start` は初回 `review` の REVIEW、または `review-open` の再開ファイル。`--latest` は `latest-session-file.sh` の出力。
@@ -492,7 +492,7 @@ claim とは別物で、claim の代わりにならない。手順は `ichy-exec
 
 ## 実績の記録と統計
 
-起動は1回ごとに `runs` 表へ1行残す（DB はロックと同じ `locks.db`）。統計は `ichy-stats`（`run-record.sh stats`）。
+起動は1回ごとに `runs` 表へ1行残す（DB はロックと別の `.pistack/tmp/db/stats.db`。旧版の `locks.db` の `runs` 表は移行する）。統計は `ichy-stats`（`run-record.sh stats`）。
 
 - 記録の手順はホストごとに違う（pi の PdM は呼ばない）。`HOSTS.md` の「実績の記録」を見る。
 - 起動の前後に、`HOSTS.md` の「実績の記録」の引数で `run-record.sh start --step <step> --client <client> --slug <slug> --model <model> --cwd <作業ディレクトリ>` と `run-record.sh finish --id <ID> --outcome <outcome> --exit <終了コード> --cwd <作業ディレクトリ>` を呼ぶ。

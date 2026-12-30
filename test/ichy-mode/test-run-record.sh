@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # run-record.sh（start / finish / stats）と dispatch.sh からの記録を確かめる。
-# 記録は一時プロジェクトの locks.db にだけ書く。実 pi は使わない（ICHY_PI の偽物）。
+# 記録は一時プロジェクトの stats.db にだけ書く。実 pi は使わない（ICHY_PI の偽物）。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -37,7 +37,9 @@ new_project() { # <dir>: a git repo with .pistack
   (cd "$1" && git init -q . && git commit -q --allow-empty -m init && mkdir -p .pistack)
 }
 
-db_of() { printf '%s/.pistack/tmp/db/locks.db' "$1"; }
+db_of() { printf '%s/.pistack/tmp/db/stats.db' "$1"; }
+locks_db_of() { printf '%s/.pistack/tmp/db/locks.db' "$1"; }
+RUNS_TABLE_BODY="(id TEXT PRIMARY KEY, client TEXT NOT NULL, step TEXT NOT NULL, role TEXT NOT NULL, slug TEXT, provider TEXT, model TEXT, effort TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, outcome TEXT, exit_code INTEGER, review_state TEXT, critical INTEGER, high INTEGER, medium INTEGER, must_fix INTEGER, question INTEGER, regression INTEGER);"
 
 count_runs() { dbq "$(db_of "$1")" "SELECT count(*) FROM runs;"; }
 
@@ -50,7 +52,9 @@ ID="$(cd "$P1" && bash "$RR" start --step execute --client cursor --title "A B" 
 row="$(dbq "$(db_of "$P1")" "SELECT slug, role, client, model, effort, outcome IS NULL, started_at > 0 FROM runs WHERE id='$ID';")"
 [[ "$row" == "a-b|implementer|cursor|m1|high|1|1" ]] || fail "start row: $row"
 [[ "$(dbq "$(db_of "$P1")" "SELECT count(*) FROM sqlite_master WHERE name='locks';")" == "0" ]] \
-  || fail "start should not create a locks table"
+  || fail "start should not create a locks table in stats.db"
+[[ ! -e "$(locks_db_of "$P1")" ]] || fail "start must not create locks.db"
+[[ "$(stat -c '%a' "$(db_of "$P1")")" == "600" ]] || fail "start should create stats.db with mode 600"
 
 # AC-002: finish は ended_at / outcome / exit_code を更新する。知らない ID は exit 1、不正な値は exit 2
 (cd "$P1" && bash "$RR" finish --id "$ID" --outcome ok --exit 0) || fail "finish should succeed"
@@ -111,7 +115,8 @@ new_project "$P10"
 WID="$(cd "$tmpd/wt10" && bash "$RR" start --step spec --client cursor --slug s)"
 [[ "$(dbq "$(db_of "$P10")" "SELECT count(*) FROM runs WHERE id='$WID';")" == "1" ]] \
   || fail "a linked worktree should write to the main project DB"
-[[ ! -e "$tmpd/wt10/.pistack/tmp/db/locks.db" ]] || fail "a linked worktree must not get its own DB"
+[[ ! -e "$tmpd/wt10/.pistack/tmp/db/stats.db" ]] || fail "a linked worktree must not get its own DB"
+[[ ! -e "$tmpd/wt10/.pistack/tmp/db/locks.db" ]] || fail "a linked worktree must not get a locks DB"
 
 # AC-010: DB が無いとき stats は記録なしを出し、何も作らない
 P10b="$tmpd/p10b"
@@ -419,6 +424,111 @@ new_project "$PL"
 lock="$(cd "$PL" && bash "$ROOT/skills/ichy-mode/scripts/resource-lock.sh" acquire --resource db-x --pid "$$")" || fail "lock acquire on a DB with runs should succeed"
 (cd "$PL" && bash "$ROOT/skills/ichy-mode/scripts/resource-lock.sh" release --token "$lock") || fail "lock release on a DB with runs should succeed"
 
+# AC-003 / AC-004: 旧 locks.db の runs 表を stats.db へ移し、locks.db から runs 表を消す
+PM="$tmpd/pm"
+new_project "$PM"
+mkdir -p "$PM/.pistack/tmp/db"
+LDB100="11111111111111111111111111111111"
+LDB200="22222222222222222222222222222222"
+SDB100="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+SDB300="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+dbq "$(locks_db_of "$PM")" "CREATE TABLE locks (host TEXT NOT NULL, resource TEXT NOT NULL, token TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, pid TEXT NOT NULL, started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, PRIMARY KEY (host, resource));
+CREATE TABLE runs (id TEXT PRIMARY KEY, client TEXT NOT NULL, step TEXT NOT NULL, role TEXT NOT NULL, slug TEXT, provider TEXT, model TEXT, effort TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, outcome TEXT, exit_code INTEGER, review_state TEXT, critical INTEGER, high INTEGER, medium INTEGER, must_fix INTEGER, question INTEGER, regression INTEGER);
+INSERT INTO locks VALUES ('h','keep','$LDB100','o','1',1,1);
+INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome) VALUES
+('$LDB100','pi','spec','techlead','s-old','','','',100,110,'fail'),
+('$LDB200','pi','execute','implementer','s-old','','','',120,130,'ok');"
+dbq "$(db_of "$PM")" "CREATE TABLE runs $RUNS_TABLE_BODY
+INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome) VALUES
+('$SDB100','pi','review','reviewer','s-old','','','',200,210,'ok'),
+('$LDB100','pi','spec','techlead','s-old','','','',100,110,'ok');"
+out="$(cd "$PM" && bash "$RR" stats)" || fail "stats on a legacy locks.db should succeed"
+grep -qF '| サブエージェント起動数 | 3 |' <<<"$out" || fail "legacy migration should merge rows: $out"
+[[ "$(dbq "$(db_of "$PM")" "SELECT outcome FROM runs WHERE id='$LDB100';")" == "ok" ]]   || fail "migration must keep the existing stats.db row"
+[[ "$(dbq "$(db_of "$PM")" "SELECT outcome FROM runs WHERE id='$LDB200';")" == "ok" ]]   || fail "migration must copy the legacy row"
+[[ "$(dbq "$(locks_db_of "$PM")" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs';")" == "0" ]]   || fail "migration must drop runs from locks.db"
+[[ "$(dbq "$(locks_db_of "$PM")" "SELECT count(*) FROM locks WHERE token='$LDB100';")" == "1" ]]   || fail "migration must keep locks rows"
+(cd "$PM" && bash "$RR" stats >/dev/null) || fail "rerunning stats after migration should succeed"
+[[ "$(dbq "$(db_of "$PM")" "SELECT count(*) FROM runs;")" == "3" ]]   || fail "migration must be idempotent"
+
+# 旧 locks.db からの移行は start でも起きる
+PM2="$tmpd/pm2"
+new_project "$PM2"
+mkdir -p "$PM2/.pistack/tmp/db"
+dbq "$(locks_db_of "$PM2")" "CREATE TABLE runs $RUNS_TABLE_BODY
+INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome) VALUES
+('$LDB100','pi','spec','techlead','old','','','',100,110,'ok');"
+NID="$(cd "$PM2" && bash "$RR" start --step execute --client pi --slug new)" || fail "start with a legacy locks.db should succeed"
+[[ "$(dbq "$(db_of "$PM2")" "SELECT count(*) FROM runs;")" == "2" ]]   || fail "start should migrate legacy runs before inserting"
+[[ "$(stat -c '%a' "$(db_of "$PM2")")" == "600" ]] || fail "migration should create stats.db with mode 600"
+[[ "$(dbq "$(locks_db_of "$PM2")" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs';")" == "0" ]]   || fail "start should drop legacy runs table"
+(cd "$PM2" && bash "$RR" finish --id "$NID" --outcome ok >/dev/null) || fail "finish after migration should succeed"
+
+# 旧 locks.db からの移行は resource-lock の acquire でも起きる
+PM3="$tmpd/pm3"
+new_project "$PM3"
+mkdir -p "$PM3/.pistack/tmp/db"
+dbq "$(locks_db_of "$PM3")" "CREATE TABLE runs $RUNS_TABLE_BODY
+INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome) VALUES
+('$LDB200','pi','execute','implementer','old','','','',120,130,'ok');"
+tok="$(cd "$PM3" && bash "$ROOT/skills/ichy-mode/scripts/resource-lock.sh" acquire --resource db --pid "$$")"   || fail "resource-lock acquire with legacy runs should succeed"
+(cd "$PM3" && bash "$ROOT/skills/ichy-mode/scripts/resource-lock.sh" release --token "$tok")   || fail "resource-lock release after migration should succeed"
+[[ "$(dbq "$(db_of "$PM3")" "SELECT count(*) FROM runs WHERE id='$LDB200';")" == "1" ]]   || fail "resource-lock acquire should migrate legacy runs"
+[[ "$(dbq "$(locks_db_of "$PM3")" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs';")" == "0" ]]   || fail "resource-lock acquire should drop legacy runs table"
+
+# R-001: 旧 locks.db の並行移行（stats / start / resource-lock acquire）
+PM5="$tmpd/pm5"
+RL="$ROOT/skills/ichy-mode/scripts/resource-lock.sh"
+new_project "$PM5"
+mkdir -p "$PM5/.pistack/tmp/db"
+legacy_sql="CREATE TABLE runs $RUNS_TABLE_BODY"
+for i in 1 2 3 4 5; do
+  legacy_sql="$legacy_sql
+INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome) VALUES
+('0000000000000000000000000000000$i','pi','spec','techlead','old','','','',$((i*10)),$((i*10+1)),'ok');"
+done
+dbq "$(locks_db_of "$PM5")" "$legacy_sql"
+conc_pids=()
+conc_names=()
+for i in 1 2 3 4; do
+  (
+    cd "$PM5" && bash "$RR" stats >"$tmpd/conc-stats-$i.out" 2>"$tmpd/conc-stats-$i.err"
+  ) &
+  conc_pids+=("$!"); conc_names+=("stats-$i")
+done
+for i in 1 2 3 4; do
+  (
+    cd "$PM5" && bash "$RR" start --step execute --client pi --slug "new$i" >"$tmpd/conc-start-$i.out" 2>"$tmpd/conc-start-$i.err"
+  ) &
+  conc_pids+=("$!"); conc_names+=("start-$i")
+done
+for i in 1 2 3 4; do
+  (
+    cd "$PM5" && bash "$RL" acquire --resource "conc$i" --pid "$$" >"$tmpd/conc-lock-$i.out" 2>"$tmpd/conc-lock-$i.err"
+  ) &
+  conc_pids+=("$!"); conc_names+=("acquire-$i")
+done
+for idx in "${!conc_pids[@]}"; do
+  rc=0
+  wait "${conc_pids[$idx]}" || rc=$?
+  [[ "$rc" -eq 0 ]] || fail "concurrent ${conc_names[$idx]} should exit 0 (got $rc): $(cat "$tmpd/conc-${conc_names[$idx]}.err" 2>/dev/null || true)"
+done
+[[ "$(dbq "$(db_of "$PM5")" "SELECT count(*) FROM runs;")" == "9" ]] || fail "concurrent migration should keep 5 legacy rows and add 4 starts"
+[[ "$(dbq "$(locks_db_of "$PM5")" "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs';")" == "0" ]] || fail "concurrent migration should drop legacy runs table"
+for i in 1 2 3 4; do
+  tok="$(cat "$tmpd/conc-lock-$i.out")"
+  (cd "$PM5" && bash "$RL" release --token "$tok") || fail "release after concurrent acquire should succeed"
+done
+
+# runs 表の無い locks.db では stats.db を作らない
+PM4="$tmpd/pm4"
+new_project "$PM4"
+mkdir -p "$PM4/.pistack/tmp/db"
+dbq "$(locks_db_of "$PM4")" "CREATE TABLE locks (host TEXT NOT NULL, resource TEXT NOT NULL, token TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, pid TEXT NOT NULL, started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, PRIMARY KEY (host, resource));"
+out="$(cd "$PM4" && bash "$RR" stats)" || fail "stats with only locks.db should succeed"
+[[ "$out" == "記録がありません" ]] || fail "stats with only locks.db: $out"
+[[ ! -e "$(db_of "$PM4")" ]] || fail "stats must not create stats.db without runs table"
+
 # R-005: AC-006 の追加。古い sqlite3 でも dispatch の stdout と終了コードは同じで、警告は1行
 PO="$tmpd/po"
 new_project "$PO"
@@ -437,6 +547,11 @@ done
 for f in README.md README.en.md; do
   grep -qF 'run-record.sh stats' "$ROOT/$f" || fail "$f should mention run-record.sh stats"
 done
+# R-002: AC-006 の対象8文書が locks.db と stats.db の分離を記述する
+for f in README.md README.en.md skills/ichy-mode/SKILL.md skills/ichy-mode/SKILL.en.md shared/hosts.md shared/hosts.en.md docs/layout.md docs/layout.en.md; do
+  grep -qF 'locks.db' "$ROOT/$f" || fail "$f should mention locks.db"
+  grep -qF 'stats.db' "$ROOT/$f" || fail "$f should mention stats.db"
+done
 
 # R-001: HOSTS.md の finish の outcome 値と --exit を省く旨
 HOSTS_MD="$ROOT/shared/hosts.md"
@@ -444,5 +559,6 @@ for v in ok fail usage-limit interrupted timeout canceled; do
   grep -qF "\`$v\`" "$HOSTS_MD" || fail "HOSTS.md should list outcome $v"
 done
 grep -qF '`--exit` を省く' "$HOSTS_MD" || fail "HOSTS.md should say --exit may be omitted"
+grep -qF 'stats.db' "$HOSTS_MD" || fail "HOSTS.md should mention stats.db"
 
 echo "test-run-record: OK"

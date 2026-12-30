@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Record ichy-mode subagent runs in the `runs` table of locks.db, and print stats.
+# Record ichy-mode subagent runs in the `runs` table of stats.db, and print stats.
 #
 #   run-record.sh start --step <step> --client <pi|cursor|claude>
 #                       [--title <title> | --slug <slug>]
@@ -12,7 +12,8 @@
 # ended_at, outcome, exit_code; for a review run it also copies the newest
 # REVIEW of the slug when that REVIEW was written after the run started.
 # stats prints Markdown tables (the definitions are in SKILL.md).
-# The database is <project>/.pistack/tmp/db/locks.db (see db-lib.sh).
+# The database is <project>/.pistack/tmp/db/stats.db (see db-lib.sh).
+# A legacy `runs` table in locks.db is migrated to stats.db before use.
 # start does nothing when ICHY_RUN_RECORD=0 or <project>/.pistack is missing.
 # finish does nothing when ICHY_RUN_RECORD=0. stats ignores ICHY_RUN_RECORD.
 # Exit: 0 ok, 1 runtime error or unknown run id, 2 usage error,
@@ -29,6 +30,7 @@ MAIN_TOP=""
 PROJECT_REL=""
 DB_DIR=""
 DB_PATH=""
+STATS_DB_PATH=""
 SQLITE_VERSION=""
 SQL_ERR_FILE=""
 SQL_OUT=""
@@ -178,6 +180,7 @@ do_start() {
   fi
   claim_ensure_tmp_dir "$PROJECT_DIR/.pistack" "db" "$DB_TAG" || return 1
   check_existing_db || return 1
+  migrate_runs || return 1
   run_sql ":memory:" 5000 "SELECT lower(hex(randomblob(16)));" || return 1
   if [[ "$SQL_RC" -ne 0 ]]; then
     printf '%s: sqlite3 failed: %s\n' "$DB_TAG" "$(one_line "$SQL_ERR")" >&2
@@ -190,10 +193,10 @@ do_start() {
     return 1
   fi
   now="$(date +%s)"
-  sql="BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, client TEXT NOT NULL, step TEXT NOT NULL, role TEXT NOT NULL, slug TEXT, provider TEXT, model TEXT, effort TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, outcome TEXT, exit_code INTEGER, review_state TEXT, critical INTEGER, high INTEGER, medium INTEGER, must_fix INTEGER, question INTEGER, regression INTEGER);"
+  sql="BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS runs $RUNS_TABLE_BODY"
   sql="$sql INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at) VALUES ($(sql_lit "$id"), $(sql_lit "$CLIENT"), $(sql_lit "$STEP"), $(sql_lit "$ROLE"), $(sql_lit "$SLUG"), $(sql_lit "$PROVIDER"), $(sql_lit "$MODEL"), $(sql_lit "$EFFORT"), $now);"
   sql="$sql COMMIT;"
-  run_sql "$DB_PATH" 5000 "$sql" || return 1
+  run_sql "$STATS_DB_PATH" 5000 "$sql" || return 1
   if [[ "$SQL_RC" -ne 0 ]]; then
     printf '%s: sqlite3 failed: %s\n' "$DB_TAG" "$(one_line "$SQL_ERR")" >&2
     return 1
@@ -231,11 +234,12 @@ review_sets() { # <slug> <started>
 do_finish() {
   local row step slug started now exit_sql sql
   check_existing_db || return 1
-  if [[ ! -f "$DB_PATH" ]]; then
+  migrate_runs || return 1
+  if [[ ! -f "$STATS_DB_PATH" ]]; then
     printf '%s: no such run: %s\n' "$DB_TAG" "$ID" >&2
     return 1
   fi
-  run_sql "$DB_PATH" 5000 "SELECT step, slug, started_at FROM runs WHERE id=$(sql_lit "$ID");" || return 1
+  run_sql "$STATS_DB_PATH" 5000 "SELECT step, slug, started_at FROM runs WHERE id=$(sql_lit "$ID");" || return 1
   if [[ "$SQL_RC" -ne 0 ]]; then
     if [[ "$SQL_ERR" == *"no such table"* ]]; then
       printf '%s: no such run: %s\n' "$DB_TAG" "$ID" >&2
@@ -260,7 +264,7 @@ do_finish() {
     exit_sql="$((10#$EXIT_ARG))"
   fi
   sql="BEGIN IMMEDIATE; UPDATE runs SET ended_at=$now, outcome=$(sql_lit "$OUTCOME"), exit_code=$exit_sql$REVIEW_SETS WHERE id=$(sql_lit "$ID"); COMMIT;"
-  run_sql "$DB_PATH" 5000 "$sql" || return 1
+  run_sql "$STATS_DB_PATH" 5000 "$sql" || return 1
   if [[ "$SQL_RC" -ne 0 ]]; then
     printf '%s: sqlite3 failed: %s\n' "$DB_TAG" "$(one_line "$SQL_ERR")" >&2
     return 1
@@ -279,7 +283,7 @@ cnt AS (SELECT slug, max(seq) AS n FROM rv GROUP BY slug)"
 
 # A stats query. A sqlite3 failure is an error; the caller then prints nothing.
 stats_sql() { # <sql>
-  run_sql "$DB_PATH" 5000 "$1" || return 1
+  run_sql "$STATS_DB_PATH" 5000 "$1" || return 1
   if [[ "$SQL_RC" -ne 0 ]]; then
     printf '%s: sqlite3 failed: %s\n' "$DB_TAG" "$(one_line "$SQL_ERR")" >&2
     return 1
@@ -291,11 +295,12 @@ do_stats_body() {
   local n sql out ses_runs sess_secs first last
   local sessions resolved total
   check_existing_db || return 1
-  if [[ ! -f "$DB_PATH" ]]; then
+  migrate_runs || return 1
+  if [[ ! -f "$STATS_DB_PATH" ]]; then
     printf '%s\n' "$NO_RUNS_MSG"
     return 0
   fi
-  run_sql "$DB_PATH" 5000 "SELECT count(*) FROM runs;" || return 1
+  run_sql "$STATS_DB_PATH" 5000 "SELECT count(*) FROM runs;" || return 1
   if [[ "$SQL_RC" -ne 0 ]]; then
     if [[ "$SQL_ERR" == *"no such table"* ]]; then
       printf '%s\n' "$NO_RUNS_MSG"

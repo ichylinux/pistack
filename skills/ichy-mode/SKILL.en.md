@@ -481,7 +481,7 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - Immediately before `fix`, record with `bash <skill-dir>/scripts/fix-record.sh fix --report <REVIEW to pass> --model <model>`. The value is the `<provider>/<model>` (or slug) actually passed. For `inherit` and when doing it yourself, the parent model (`baseline=`).
    - When the parent model is unknown (`none`), `-`. When a usage limit or connection interruption caused a fallback, rewrite with that value immediately before the restart. Also record for a `fix` of `指摘に対応して`.
    - `指摘に対応して` starts `fix` once regardless of severity, and stops when it returns. Do not loop. Do not retro or cleanup.
-   - A REVIEW whose `--must-fix` is empty is resolved. Do not leave it as `review-open` even if low and info are open. Distilling leftovers is `ichy-retrospective`.
+   - A REVIEW whose `--must-fix` is empty is resolved. Do not leave it as `review-open` even if low and info are open. low and info (old reports only) do not leave a REVIEW as `review-open` even if they are open. Distilling leftovers is `ichy-retrospective`.
    - A loop is `review` → `fix` → re-review with the same title (at most 3 rounds; stop when must-fix did not decrease from the previous round, or when a previous-round finding remains as must-fix).
    - Round count and stopping are decided, each time `review` returns, by the one line of `loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --start <REVIEW started> --latest <latest REVIEW>`.
    - `--start` is the REVIEW of the first `review`, or the `review-open` resume file. `--latest` is the output of `latest-session-file.sh`.
@@ -533,7 +533,7 @@ It is distinct from a claim, and is not a substitute for a claim. The procedure 
 
 ## Run records and stats
 
-Each launch leaves one row in the `runs` table (the DB is the same `locks.db` as the lock). Stats are `ichy-stats` (`run-record.sh stats`).
+Each launch leaves one row in the `runs` table (the DB is `.pistack/tmp/db/stats.db`, separate from the lock DB; a legacy `runs` table in `locks.db` is migrated). Stats are `ichy-stats` (`run-record.sh stats`).
 
 - The recording procedure differs per host (the pi PdM does not call it). See `HOSTS.en.md` "Run records".
 - Before and after a launch, call `run-record.sh start --step <step> --client <client> --slug <slug> --model <model> --cwd <working directory>` and `run-record.sh finish --id <ID> --outcome <outcome> --exit <exit code> --cwd <working directory>` with the args of `HOSTS.en.md` "Run records".
