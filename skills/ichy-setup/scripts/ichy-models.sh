@@ -11,7 +11,25 @@
 #   ichy-models.sh range <implementer|reviewer|techlead|staff> [--host H]
 #   ichy-models.sh validate [--host H]
 #   ichy-models.sh candidates [--name N] [--provider P] [--annotate] [--host H]
+#   ichy-models.sh menu build [--save <file>]
+#   ichy-models.sh menu resolve --answer "<answer>" --from <file>
+#   ichy-models.sh menu values <language|max_effort> [--save <file>]
+#   ichy-models.sh menu resolve-value --answer "<answer>" --from <file>
 #   ichy-models.sh pdm-baseline <capture [--slug S] [--effort LEVEL]|show>
+#
+# menu build prints the ichy-setup setting-item list for the detected host.
+# The first line is host=<pi|cursor|claude> (display only, not selectable).
+# Each next line is <n> TAB <item> TAB <label>. item is pool, cursor_pool,
+# claude_pool, language, max_effort, or adr. menu resolve reads a list saved
+# with build --save and prints item=<item> TAB label=<label>. A single number
+# selects that row. Two or more numbers print multiple and exit 1. Anything
+# else prints reprompt and exits 1.
+#
+# menu values language|max_effort prints numbered value choices. language:
+# ja, en, and reset (return to default). max_effort: the eight levels and
+# reset (default high). Lines marked with a leading * on the number column
+# match the effective current value. menu resolve-value prints value=<word>
+# or reset=yes.
 #
 # One list per host. The commands name the lists pool (pi: provider/model
 # entries), cursor_pool and claude_pool (model slugs), and take and print them
@@ -2044,6 +2062,285 @@ cmd_candidates() {
   fi
 }
 
+menu_usage() {
+  cat >&2 <<'MENU'
+usage: ichy-models.sh menu build   [--save <file>]
+       ichy-models.sh menu resolve --answer "<answer>" --from <file>
+       ichy-models.sh menu values <language|max_effort> [--save <file>]
+       ichy-models.sh menu resolve-value --answer "<answer>" --from <file>
+MENU
+}
+
+menu_trim_answer() { # <answer>
+  local t wide
+  t="$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  wide=$'\xe3\x80\x80'
+  printf '%s' "${t//$wide/ }" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
+}
+
+menu_reprompt() {
+  printf 'reprompt\n'
+  exit 1
+}
+
+menu_parse_single_number() { # <trimmed answer> <max>
+  local numbers="$1" max="$2" n sep wide
+  wide=$'\xe3\x80\x80'
+  numbers="$(printf '%s' "${numbers//$wide/ }" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  sep='([[:space:]]*(,|，|、|・|と|-|~|〜|～)[[:space:]]*|[[:space:]]+)'
+  if [[ "$numbers" =~ ^[0-9]+\.?(${sep}[0-9]+\.?)+$ ]]; then
+    printf 'multiple\n'
+    exit 1
+  fi
+  if [[ ! "$numbers" =~ ^[0-9]+\.?$ ]]; then
+    menu_reprompt
+  fi
+  n="${numbers%.}"
+  n=$((10#$n))
+  if ((n < 1 || n > max)); then
+    menu_reprompt
+  fi
+  printf '%s\n' "$n"
+}
+
+menu_list_pool_item() {
+  field_of_host "$HOST"
+}
+
+cmd_menu_build() {
+  local save="" out field item
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --save)
+        [[ $# -ge 2 ]] || die "--save needs a value"
+        save="$2"
+        shift 2
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  field="$(menu_list_pool_item)"
+  {
+    printf 'host=%s\n' "$HOST"
+    printf '1\t%s\tモデル一覧（このホスト）\n' "$field"
+    printf '2\tlanguage\tプロンプトの言語\n'
+    printf '3\tmax_effort\tエフォート上限\n'
+    printf '4\tadr\tADR の翻訳設定\n'
+  } | {
+    if [[ -n "$save" ]]; then
+      tee "$save" || {
+        printf 'ichy-models: cannot write %s\n' "$save" >&2
+        exit 3
+      }
+    else
+      cat
+    fi
+  }
+}
+
+cmd_menu_resolve() {
+  local answer="" from="" trimmed="" n line host_line=0
+  local -a rows=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --answer)
+        [[ $# -ge 2 ]] || die "--answer needs a value"
+        answer="$2"
+        shift 2
+        ;;
+      --from)
+        [[ $# -ge 2 ]] || die "--from needs a value"
+        from="$2"
+        shift 2
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  [[ -n "$answer" && -n "$from" ]] || {
+    menu_usage
+    exit 2
+  }
+  [[ -f "$from" ]] || die "no saved menu: $from"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^host= ]]; then
+      host_line=1
+      continue
+    fi
+    [[ -n "$line" ]] || continue
+    rows+=("$line")
+  done <"$from"
+  [[ ${#rows[@]} -gt 0 ]] || menu_reprompt
+  trimmed="$(menu_trim_answer "$answer")"
+  n="$(menu_parse_single_number "$trimmed" "${#rows[@]}")"
+  IFS=$'\t' read -r _num item label <<<"${rows[n - 1]}"
+  printf 'item=%s\tlabel=%s\n' "$item" "$label"
+}
+
+menu_values_validate_stored() { # <language|max_effort>
+  local kind="$1" stored
+  [[ "$CONFIG_STATE" == ok && "$CONFIG_FORMAT" == v2 ]] || return 0
+  case "$kind" in
+    language)
+      stored_language >/dev/null || return 0
+      while IFS= read -r stored; do
+        if ! is_language "$stored"; then
+          printf 'ichy-models: invalid language: %s in %s\n' "$stored" "$CONFIG_FILE" >&2
+          exit 2
+        fi
+      done < <(stored_language_values)
+      ;;
+    max_effort)
+      stored_max_effort >/dev/null || return 0
+      while IFS= read -r stored; do
+        if ! is_max_effort "$stored"; then
+          printf 'ichy-models: invalid max_effort: %s in %s\n' "$stored" "$CONFIG_FILE" >&2
+          exit 2
+        fi
+      done < <(stored_max_effort_values)
+      ;;
+  esac
+}
+
+cmd_menu_values() {
+  local kind="" save="" effective p n=0 level
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --save)
+        [[ $# -ge 2 ]] || die "--save needs a value"
+        save="$2"
+        shift 2
+        ;;
+      language | max_effort)
+        [[ -z "$kind" ]] || die "duplicate kind: $1"
+        kind="$1"
+        shift
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  [[ -n "$kind" ]] || {
+    menu_usage
+    exit 2
+  }
+  config_readable_or_die
+  menu_values_validate_stored "$kind"
+  case "$kind" in
+    language)
+      effective="$(effective_language)"
+      {
+        printf 'kind=language\n'
+        if [[ "$effective" == ja ]]; then p='*'; else p=' '; fi
+        printf '%s1\tja\t日本語（ja）\n' "$p"
+        if [[ "$effective" == en ]]; then p='*'; else p=' '; fi
+        printf '%s2\ten\t英語（en）\n' "$p"
+        printf ' 3\treset\t既定に戻す（キーを削除。未設定は ja）\n'
+      } | {
+        if [[ -n "$save" ]]; then
+          tee "$save" || {
+            printf 'ichy-models: cannot write %s\n' "$save" >&2
+            exit 3
+          }
+        else
+          cat
+        fi
+      }
+      ;;
+    max_effort)
+      effective="$(effective_max_effort)"
+      {
+        printf 'kind=max_effort\n'
+        n=0
+        for level in $THINKING_LEVELS; do
+          n=$((n + 1))
+          if [[ "$effective" == "$level" ]]; then p='*'; else p=' '; fi
+          printf '%s%d\t%s\t%s\n' "$p" "$n" "$level" "$level"
+        done
+        n=$((n + 1))
+        printf ' %d\treset\t既定に戻す（キーを削除。未設定は high）\n' "$n"
+      } | {
+        if [[ -n "$save" ]]; then
+          tee "$save" || {
+            printf 'ichy-models: cannot write %s\n' "$save" >&2
+            exit 3
+          }
+        else
+          cat
+        fi
+      }
+      ;;
+  esac
+}
+
+cmd_menu_resolve_value() {
+  local answer="" from="" trimmed="" n line kind="" 
+  local -a rows=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --answer)
+        [[ $# -ge 2 ]] || die "--answer needs a value"
+        answer="$2"
+        shift 2
+        ;;
+      --from)
+        [[ $# -ge 2 ]] || die "--from needs a value"
+        from="$2"
+        shift 2
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  [[ -n "$answer" && -n "$from" ]] || {
+    menu_usage
+    exit 2
+  }
+  [[ -f "$from" ]] || die "no saved menu: $from"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ "$line" =~ ^kind= ]]; then
+      kind="${line#kind=}"
+      continue
+    fi
+    [[ -n "$line" ]] || continue
+    rows+=("$line")
+  done <"$from"
+  [[ -n "$kind" && ${#rows[@]} -gt 0 ]] || menu_reprompt
+  trimmed="$(menu_trim_answer "$answer")"
+  n="$(menu_parse_single_number "$trimmed" "${#rows[@]}")"
+  line="${rows[n - 1]}"
+  line="$(printf '%s' "$line" | sed 's/^[* ]//')"
+  IFS=$'\t' read -r _num code label <<<"$line"
+  if [[ "$code" == reset ]]; then
+    printf 'reset=yes\n'
+  else
+    printf 'value=%s\n' "$code"
+  fi
+}
+
+cmd_menu() {
+  local sub="${1:-}"
+  shift || true
+  case "$sub" in
+    build) cmd_menu_build "$@" ;;
+    resolve) cmd_menu_resolve "$@" ;;
+    values) cmd_menu_values "$@" ;;
+    resolve-value) cmd_menu_resolve_value "$@" ;;
+    "")
+      menu_usage
+      exit 2
+      ;;
+    *)
+      die "unknown menu subcommand: $sub"
+      ;;
+  esac
+}
+
 # --host <pi|cursor|claude> may appear anywhere; it only overrides detection.
 HOST_ARGS=()
 while [[ $# -gt 0 ]]; do
@@ -2098,6 +2395,14 @@ case "$cmd" in
   convert) die "convert is retired: format v1 is not supported (move the file aside and $REBUILD_HINT)" ;;
   migrate) die "migrate is retired: format v0 is not converted ($REBUILD_HINT)" ;;
   candidates) cmd_candidates "$@" ;;
+  menu)
+    sub="${1:-}"
+    if [[ "$sub" == values ]]; then
+      cloud_models_conf_pull
+      load_config
+    fi
+    cmd_menu "$@"
+    ;;
   launch) die "launch is retired: roles have no settings (use list)" ;;
   -h | --help)
     usage

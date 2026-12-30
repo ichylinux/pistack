@@ -60,6 +60,31 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - エフォート上限は `[pistack]` の `max_effort`（8段のいずれか、未設定は `high`）。任意設定で、全ホスト共通。`get max_effort` が実効値を出し、`set --max-effort <段>` で書き、`set --max-effort ""` で既定に戻す。`unset` は上限を消さない。
 - Cursor Cloud Agent で `models.conf` をユーザストアと同期する手順は `HOSTS.md` の「Cursor Cloud Agent と models.conf」に従う。
 
+## 設定項目の選択
+
+依頼で設定項目が特定されていないときだけ、この節の番号付き一覧を出す（`ichy-mode` の「選択肢の提示」と同様、番号で答えられること。自由記述で設定項目を書いたときは番号に当てはめない）。項目が依頼ですでに分かっているとき（例: モデル一覧だけ、言語だけ、ADR 翻訳だけ）は一覧を出さず、その手順へ進む。
+
+1. **現状を見る**（下の手順1）のあと、`show` の `host:` と `config:` をそのまま見せる。ホストは検出結果の表示だけで、選択肢には入れない。
+2. **設定項目を番号で選ぶ**
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh menu build --save <保存先>
+   ```
+   - 保存先は `mktemp` などで1回だけ作る。出す行は次の4件だけ（ホストは含めない）。
+     1. モデル一覧（このホスト）
+     2. プロンプトの言語
+     3. エフォート上限
+     4. ADR の翻訳設定
+   - ユーザの答えは次で解釈する（`--from` を省かない）。
+     ```bash
+     bash <skill-dir>/scripts/ichy-models.sh menu resolve --answer "<答え>" --from <保存先>
+     ```
+   - 出力の `item=` に従う。`pool` / `cursor_pool` / `claude_pool` は手順3〜6（一覧）。`language` / `max_effort` は下の「値の番号選択」。`adr` は「ADR の翻訳設定」の手順（3キーは自由記述）。
+3. **値の番号選択**（`language` と `max_effort`）
+   - `menu values <language|max_effort> --save <保存先>` を実行し、番号付きで出す。いまの実効値の行には `*` を付ける（スクリプトが付ける）。
+   - `language` は `ja` / `en` / 既定に戻す（`set --language ""`）。`max_effort` は8段（`off` … `max`）/ 既定に戻す（`set --max-effort ""`）。
+   - 答えは `menu resolve-value --answer "<答え>" --from <保存先>`。`reset=yes` なら空文字で `set`、`value=` ならその値で `set` する。
+   - ADR の3キー（`adr_canonical_lang` / `adr_translation_lang` / `adr_translation_dir`）は番号にせず、従来どおり自由記述で聞く。
+
 ## 手順
 
 1. **現状を見る**
@@ -108,11 +133,11 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - 再度 `show` を実行し、選んだ要素がすべてあり、LC_ALL=C の昇順で並んでいることを確認する。
    - 一覧は次回のサブエージェント起動から効く。PdM のモデルは設定項目ではない（実行中は `/model` で変える）。
    - `validate` で3セクションの整合を確認できる。
-   - プロンプトの言語を変えるときは、一覧の質問とは別に `ja` か `en` を聞き、次で書く。空にするときは `--language ""`。
+   - プロンプトの言語を変えるときは、「設定項目の選択」の `menu values language` で番号付きに聞き、解決結果で書く（依頼で値が指定されていればそれを使い、番号選択は省略してよい）。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set --language en
    ```
-   - エフォート上限を変えるときは、任意設定であることを伝え、8段（`off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`）と既定 `high` を案内し、次で書く。空にするときは `--max-effort ""`。
+   - エフォート上限を変えるときは、任意設定であることを伝え、「設定項目の選択」の `menu values max_effort` で番号付きに聞き、解決結果で書く（依頼で段が指定されていればそれを使い、番号選択は省略してよい）。
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set --max-effort medium
    ```
@@ -135,6 +160,10 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `range <role>` | ロールの強さの幅（固定）と基準を表示する（`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
 | `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（v0・未知のバージョン・git config の構文エラー・読めない設定・不正な一覧は exit 2。存在しない設定は `no config` で exit 0） |
 | `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider があれば同じ行）。`--provider` はその provider の実モデル ID（候補が slug のホストでは exit 2）。`--name` はそのモデル名の実候補（provider とモデル ID、または slug）。`--annotate` は `--name` と一緒に使い、最後の列に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。ZDR 有効時は ZDR 非対応の commandcode モデルを外す。一覧コマンドの不在、失敗、slug が0件のときは exit 3。出どころは `HOSTS.md` のモデル節に従う |
+| `menu build [--save <file>]` | 設定項目メニューを出す（先頭行 `host=` は表示専用。続く4行が選択肢） |
+| `menu resolve --answer "<答え>" --from <file>` | 保存した設定項目メニューで番号を解釈し `item=` / `label=` を1行で出す |
+| `menu values <language\|max_effort> [--save <file>]` | 言語またはエフォート上限の番号付き値一覧（実効値に `*`） |
+| `menu resolve-value --answer "<答え>" --from <file>` | 保存した値一覧で番号を解釈し `value=` または `reset=yes` を出す |
 
 終了コード: `0` 成功 / `1` 未設定（`get` / `list`）/ `2` 引数・検証エラー（`validate` の v0・未知バージョン・読取不可を含む）、設定の読取失敗と構文エラー、未対応バージョンへの `set` / `unset`、廃止した `convert` / `migrate`、または書き込みの失敗（設定のパスが通常のファイル以外のときを含む。何も書かない） / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・slug 0件。v2 の読み取りと書き込みに要る `git` の不在）。
 

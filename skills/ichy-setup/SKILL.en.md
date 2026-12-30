@@ -62,6 +62,31 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - The effort cap is `max_effort` in `[pistack]` (one of the eight levels, default `high` when unset). It is optional and shared by every host. `get max_effort` prints the effective value, `set --max-effort <level>` writes it, and `set --max-effort ""` returns to the default. `unset` does not delete the cap.
 - Follow `HOSTS.en.md` "Cursor Cloud Agent and models.conf" for syncing `models.conf` with the user store on Cursor Cloud Agent.
 
+## Choosing a setting item
+
+Show the numbered list in this section only when the request does not already name a setting item (same contract as ichy-mode "Presenting choices": answer by number). When the request already names an item (for example only the model list, only language, or only ADR translation), skip the list and go to that procedure.
+
+1. **Look at the current state** (procedure step 1 below). Show `host:` and `config:` from `show` as-is. The host is display-only and is not a menu choice.
+2. **Pick a setting item by number**
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh menu build --save <save path>
+   ```
+   - Create the save path once (for example with `mktemp`). Offer exactly these four rows (not the host).
+     1. Model list (this host)
+     2. Prompt language
+     3. Effort cap
+     4. ADR translation settings
+   - Resolve the answer with (do not omit `--from`):
+     ```bash
+     bash <skill-dir>/scripts/ichy-models.sh menu resolve --answer "<answer>" --from <save path>
+     ```
+   - Follow `item=` from the output. `pool` / `cursor_pool` / `claude_pool` → procedure steps 3–6 (the list). `language` / `max_effort` → "Numbered value choices" below. `adr` → "ADR translation settings" (the three keys stay free-form).
+3. **Numbered value choices** (`language` and `max_effort`)
+   - Run `menu values <language|max_effort> --save <save path>` and show the numbered rows. The script puts `*` on the row that matches the effective current value.
+   - `language`: `ja` / `en` / return to default (`set --language ""`). `max_effort`: the eight levels (`off` … `max`) / return to default (`set --max-effort ""`).
+   - Resolve with `menu resolve-value --answer "<answer>" --from <save path>`. On `reset=yes`, `set` with an empty string; on `value=`, `set` that value.
+   - The three ADR keys (`adr_canonical_lang` / `adr_translation_lang` / `adr_translation_dir`) are not numbered; ask for them in free form as before.
+
 ## Procedure
 
 1. **Look at the current state**
@@ -110,11 +135,11 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - Run `show` again, and confirm every chosen entry is present and sorted in LC_ALL=C order.
    - The list takes effect from the next subagent launch. The PdM model is not a setting (change it with `/model` while running).
    - `validate` can check consistency of the 3 sections.
-   - To change the prompt language, ask `ja` or `en` separately from the list question, and write with the following. To clear it, use `--language ""`.
+   - To change the prompt language, use `menu values language` from "Choosing a setting item" and write from the resolved value (if the request already gave the value, use it and skip the numbered choices).
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set --language en
    ```
-   - To change the effort cap, say that it is optional, name the eight levels (`off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`) and the default `high`, and write with the following. To clear it, use `--max-effort ""`.
+   - To change the effort cap, say that it is optional, use `menu values max_effort`, and write from the resolved value (if the request already gave the level, use it and skip the numbered choices).
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh set --max-effort medium
    ```
@@ -137,6 +162,10 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `range <role>` | Show the role's strength range (fixed) and baseline (`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`. The baseline is only the ichy-mode start snapshot. See `HOSTS.en.md`) |
 | `validate [--host H]` | Validate the config file format version and every section (v0, unknown version, git config syntax error, unreadable config, or invalid list is exit 2. A missing config is `no config` and exit 0) |
 | `candidates [--name N] [--provider P] [--annotate]` | Print model names (no args. The same model name is one line, with providers on the same line if present). `--provider` prints that provider's real model ids (exit 2 on a host whose candidates are slugs). `--name` prints the real candidates of that model name (provider and model id, or slug). `--annotate` is used with `--name` and adds family and kind in the last column (`composer-2.5:slow` → `composer-2-5, slow`). When ZDR is enabled, drop commandcode models that do not support ZDR. A missing or failing list command, or 0 slugs, is exit 3. The source follows the model section of `HOSTS.en.md` |
+| `menu build [--save <file>]` | Print the setting-item menu (first line `host=` is display-only; the next four lines are choices) |
+| `menu resolve --answer "<answer>" --from <file>` | Resolve a number against a saved setting-item menu; prints `item=` / `label=` on one line |
+| `menu values <language\|max_effort> [--save <file>]` | Numbered value choices for language or effort cap (`*` on the effective value) |
+| `menu resolve-value --answer "<answer>" --from <file>` | Resolve a number against a saved value list; prints `value=` or `reset=yes` |
 
 Exit codes: `0` ok / `1` unset (`get` / `list`) / `2` usage or validation error (including v0, unknown version, and unreadable for `validate`), config read failure and syntax error, `set` / `unset` on an unsupported version, retired `convert` / `migrate`, or a failed write (including when the config path is not a regular file; nothing is written) / `3` prerequisite missing (the `--check` target is missing, or the `candidates` list command is missing, failed, or listed 0 slugs; `git` missing for v2 reads and writes).
 
