@@ -440,7 +440,7 @@ ASK の行も振り返り対象も残っている RETRO も0件の `no open sess
    - `fix` の直前に `bash <skill-dir>/scripts/fix-record.sh fix --report <渡す REVIEW> --model <モデル>` で残す。値は実際に渡す `<provider>/<model>`（または slug）。`inherit` と自分でやるとき親のモデル（`baseline=`）。
    - 親のモデルが分からない（`none`）とき `-`。利用上限か接続の中断で代替したとき、再起動直前にその値で書き直す。「指摘に対応して」の `fix` でも残す。
    - 「指摘に対応して」は重要度に関係なく `fix` を1回だけ起動し、戻ったら止める。周回しない。retro も cleanup もしない。
-   - `--must-fix` が空の REVIEW は解決済み。low と info が open でも `review-open` に残さない。low と info（旧レポートのみ）は open でも `review-open` に残さない。残件の蒸留は `ichy-retrospective`。
+   - `--must-fix` が空の REVIEW は解決済み。low と info（旧レポートのみ）は open でも `review-open` に残さない。残件の蒸留は `ichy-retrospective`。
    - ループとは、`review` → `fix` → 同タイトルの再レビュー（最大3周。前の周より must-fix が減らない、または前の周の指摘が must-fix のまま残るとき打ち切る）。
    - 周の数と打ち切りは、`review` が戻るたびに `loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --start <始めた REVIEW> --latest <最新 REVIEW>` の1行で決める。
    - `--start` は初回 `review` の REVIEW、または `review-open` の再開ファイル。`--latest` は `latest-session-file.sh` の出力。

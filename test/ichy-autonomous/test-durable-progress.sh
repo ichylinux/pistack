@@ -1008,14 +1008,14 @@ elif scenario == "dead":
     with open(dead_file, "w") as fh:
         fh.write("1\n")
     live = subprocess.Popen(["sleep", "60"])
+    live_file = os.path.join(tmp, "pistack-title-stack-%d-%d-%d" % (t.dev, t.ino, live.pid))
+    link = os.path.join(tmp, "pistack-title-stack-%d-%d-%d" % (t.dev, t.ino, dead_proc.pid + 1000000))
     try:
-        live_file = os.path.join(tmp, "pistack-title-stack-%d-%d-%d" % (t.dev, t.ino, live.pid))
         with open(live_file, "w") as fh:
             fh.write("\n")
         target = os.path.join(tmp, "stack-target")
         with open(target, "w") as fh:
             fh.write("1")
-        link = os.path.join(tmp, "pistack-title-stack-%d-%d-%d" % (t.dev, t.ino, dead_proc.pid + 1000000))
         os.symlink(target, link)
         rc = t.run_until_exit(base_env(), cmd)
         if rc != 0:
@@ -1038,6 +1038,11 @@ elif scenario == "dead":
     finally:
         live.kill()
         live.wait()
+        for path in (live_file, link):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
     t.close()
 
 elif scenario in ("tmux", "screen"):
