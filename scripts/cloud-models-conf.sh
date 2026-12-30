@@ -2,7 +2,7 @@
 # Sync ichy-setup models.conf between the Cursor Cloud user store and ~/.config.
 #
 #   cloud-models-conf.sh pull   # user store -> runtime (~/.config/pistack/models.conf)
-#   cloud-models-conf.sh push   # runtime -> user store (after ichy-models.sh set/unset/convert)
+#   cloud-models-conf.sh push   # runtime -> user store (after ichy-models.sh set/unset)
 #   cloud-models-conf.sh paths  # print store= and runtime= (for docs and debugging)
 #   cloud-models-conf.sh active # exit 0 when the user store directory is available
 #

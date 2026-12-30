@@ -185,8 +185,8 @@ ICHY_SETUP_CONFIG="$cur" bash "$MODELS_SH" set --cursor-pool \
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" candidates --pick 'claude-sonnet-4,gpt-5,gemini-2.5-pro')"
 want="$(printf '%s\n%s\n%s' 'claude-sonnet-4' 'gpt-5' 'gemini-2.5-pro')"
 [[ "$got" == "$want" ]] || fail "cursor candidates should be the first 3 slugs: $got"
-# 親が分からない（スナップショットも --parent も無い）と exit 3。旧 pdm_cursor_model は読まない
-printf 'version=1\n[cursor]\npdm_cursor_model=claude-sonnet-4\ncursor_pool=claude-sonnet-4,gpt-5,gemini-2.5-pro,grok-4,claude-haiku-4,gpt-5-mini\n' >"$tmpd/cursor-pdmkey.conf"
+# 親が分からない（スナップショットも --parent も無い）と exit 3。旧 pdm_cursor_model 相当のキーは読まない
+printf '[pistack]\n\tversion = 2\n[cursor]\n\tpdm-cursor-model = claude-sonnet-4\n\tmodel = claude-sonnet-4\n\tmodel = gpt-5\n\tmodel = gemini-2.5-pro\n\tmodel = grok-4\n\tmodel = claude-haiku-4\n\tmodel = gpt-5-mini\n' >"$tmpd/cursor-pdmkey.conf"
 set +e
 ICHY_MODE_PDM_BASELINE_FILE="$tmpd/no-such-snapshot" ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-pdmkey.conf" bash "$ARENA" pick-judge --judge 'gpt-5' >/dev/null 2>&1; ec=$?
 set -e
@@ -218,9 +218,9 @@ set +e
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-noparent.conf" bash "$ARENA" pick-judge --judge 'claude-a' >/dev/null 2>&1; ec=$?
 set -e
 [[ "$ec" -eq 3 ]] || fail "unknown parent slug should exit 3 (got $ec)"
-# a hand-written v1 Cursor list with spaces around the commas: the entries are the
+# a hand-written v2 Cursor list with padding around the values: the entries are the
 # trimmed slugs, for --pick, --judge-from, and the vendor of the default judge
-printf 'version=1\n[cursor]\ncursor_pool=claude-haiku, claude-sonnet, gpt-5\n' >"$tmpd/cursor-space.conf"
+printf '[pistack]\n\tversion = 2\n[cursor]\n\tmodel =   claude-haiku  \n\tmodel = claude-sonnet\n\tmodel = gpt-5\n' >"$tmpd/cursor-space.conf"
 got="$(ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$tmpd/cursor-space.conf" bash "$ARENA" candidates --pick 'claude-haiku,gpt-5')" ||
   fail "cursor: --pick takes trimmed entries of a spaced list"
 [[ "$got" == "$(printf 'claude-haiku\ngpt-5')" ]] || fail "cursor: --pick of a spaced list: $got"

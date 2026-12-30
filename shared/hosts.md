@@ -107,7 +107,7 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 
 フィールド名は CLI と診断だけで使う。ファイルのキーは、`pool` が `pi.model`、`cursor_pool` が `cursor.model`、`claude_pool` が `claude.model` である。
 
-- CLI は一覧をカンマ区切りの1行で受け取り、出す。並びは LC_ALL=C の昇順である（`set` と `convert` が書く。渡した順は保存されない）。`inherit` は要素にしない。
+- CLI は一覧をカンマ区切りの1行で受け取り、出す。並びは LC_ALL=C の昇順である（`set` が書く。渡した順は保存されない）。`inherit` は要素にしない。
 - 読み方: `ichy-models.sh list` が選択中ホストの一覧を1行で出す（未設定は exit 1）。`get pool` / `get cursor_pool` / `get claude_pool` はホストを問わずその一覧を出す。
 - 一覧が空か未設定なら、サブエージェントは全員 PdM（親）のモデルを継承する。
 - PdM はサブエージェントを起動するたびに、一覧を「PdM 基準の強さの幅」で絞り、難易度とサブスク優先で1件を選んで、その起動に渡す（「難易度で一覧から選ぶ」）。選ばないとき、または一覧が無いときは親を継承する。
@@ -119,9 +119,11 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 
 `dispatch.sh` は `models.conf` からモデルもエフォートも解決しない（一覧の先頭を既定にしない）。ステップのロール（強さの幅を選ぶためだけに使う）は、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`（`dispatch.sh --dry-run` の `cfg_role=`）。`provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。
 
-`get pool` と `list` は、`pi --list-models` に無い要素を外して返す（順序は保つ）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は未設定として扱う。
+`get pool` と `list` は、`pi --list-models` に無い要素を外して返す（順序は保つ）。pi が無い、または一覧が失敗するときは、保存された列をそのまま返す。1件も残らない列は未設定として扱う。ZDR が有効なときは、pi が無い・一覧が失敗するときも、保存された列から ZDR 非対応の commandcode モデルを外す。
 
 候補は `pi --list-models` で確認する。`ichy-models.sh set --pool ... --check` は各要素を `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。`--annotate` を `--name` と一緒に渡すと、3列目に家族と種類を出す（`.`→`-`、先頭の `claude-` を除き、`:fast`/`:slow`/`@<n>k` を種類として分ける）。候補は減らない。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名を複数選び、選んだモデル名ごとに `--name` の実候補も複数選ぶ2段を1回だけ行い、選んだ要素で一覧を作る（保存順は `set` が昇順にする）。同じモデル名を別の provider から選んでよい。
+
+commandcode の ZDR 有効判定は、環境変数 `CMD_ZDR=1` または `COMMANDCODE_ZDR=1` が優先で、どちらも無ければ `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json` の `commandcode.enableZDR` がリテラル `true` のときだけ有効である（先頭の UTF-8 BOM を許容。ファイルが無い・読めない・JSON 不正・形が違う・`1` や `"true"` は無効）。ZDR 有効時は、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否して何も書かない。読み取りは保存値を書き換えず、`show` は保存値をそのまま表示する。この除外は pi の commandcode の一覧だけで、Cursor / Claude Code の slug 一覧には適用しない。
 
 ### Cursor
 
@@ -147,7 +149,7 @@ Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、�
 - 出せないとき、`candidates` は何も出さず exit 3 で終わる。そのときは2段にせず、slug はユーザがカンマ区切りで書く。
 - 推測で slug を作らない。
 
-`models.conf` は1ファイルで、書式はバージョン v2（git config 形式）である。`pistack.version` は `2`、一覧は `pi.model` / `cursor.model` / `claude.model` の複数値で、1つの値が1要素、`set` と `convert` が書く一覧は LC_ALL=C の昇順で並ぶ（読み出しは並べ替えない。`set` で指定した一覧だけを並べ、指定しなかった一覧は並べ替えない）。`set` が作るファイルは、ヘッダーのコメントに続けて `[pistack]` と `version = 2` を書く。一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける（フィールドがセクションを決める）。空文字はその一覧を消す。`unset` は選択中ホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）の一覧を消す。ロールの引数と、廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2 である。`launch` は廃止した。
+`models.conf` は1ファイルで、書式はバージョン v2（git config 形式）である。`pistack.version` は `2`、一覧は `pi.model` / `cursor.model` / `claude.model` の複数値で、1つの値が1要素、`set` が書く一覧は LC_ALL=C の昇順で並ぶ（読み出しは並べ替えない。`set` で指定した一覧だけを並べ、指定しなかった一覧は並べ替えない）。`set` が作るファイルは、ヘッダーのコメントに続けて `[pistack]` と `version = 2` を書く。一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける（フィールドがセクションを決める）。空文字はその一覧を消す。`unset` は選択中ホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）の一覧を消す。ロールの引数と、廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2 である。`launch` は廃止した。
 
 例（実在のモデル ID ではない）:
 
@@ -166,20 +168,19 @@ Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、�
 
 書式の互換性:
 
-- v1（最初のセクションより前に `version=1` の行がある旧形式）は、読めるが書けない。`show` / `list` / `get` は一覧を返し、stderr に案内を1回出す。`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 である。
-- `ichy-models.sh convert` は、有効な v1 を3ホスト分まとめて v2 に変換する。要素と件数は変わらず、並びは LC_ALL=C の昇順になる（重複は残す）。コメントは残し、一覧として読まれていなかった行は `# v1: ` のコメントにする。読み取りや `set` の中で自動では変換しない。変換は、ユーザの承諾を得て ichy-setup が行う。
-- どの書式にも当てはまらない既存ファイルは、さらに古い形式（暗黙の v0）で、v0 は互換なしである。v0 の内容（旧版のロール別の設定行、`pdm_*` の行、設定ディレクトリの旧い分割設定ファイル `models-pi.conf` / `models-cursor.conf`）は一覧として読まず、移行も変換も削除もせず、検査・報告もしない。設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの新しい v2 ファイルで置き換え、`unset` は v0 のファイルを書き換えない。`convert` は exit 2 で何も書かない。一覧は ichy-setup で v2 として作り直す。`ichy-models.sh migrate` は廃止したままで、実行すると exit 2 で何も変えない。
-- 未知のバージョンは未対応で、読み取りは未設定として警告し、`set` / `unset` / `convert` は exit 2 で何も書かず、`validate` は exit 2 である。
-- git config の構文エラーは、未設定と区別する。設定を読むコマンド、`validate`、`convert` のどれも exit 2 で、何も書かない。
+- v1（最初のセクションより前に `version=1` の行がある旧形式）は未対応で、未知のバージョンと同じ扱いである。読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 である。ファイルを別の名前に退避してから、一覧を v2 として作り直す。
+- どの書式にも当てはまらない既存ファイルは、さらに古い形式（暗黙の v0）で、v0 は互換なしである。v0 の内容（旧版のロール別の設定行、`pdm_*` の行、設定ディレクトリの旧い分割設定ファイル `models-pi.conf` / `models-cursor.conf`）は一覧として読まず、移行も変換も削除もせず、検査・報告もしない。設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの新しい v2 ファイルで置き換え、`unset` は v0 のファイルを書き換えない。一覧は ichy-setup で v2 として作り直す。`ichy-models.sh convert` と `migrate` は廃止したままで、実行すると exit 2 で何も変えない。
+- 未知のバージョンは未対応で、読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 である。
+- git config の構文エラーは、未設定と区別する。設定を読むコマンドと `validate` は exit 2、`set` / `unset` も exit 2 で、何も書かない。
 
-`set` は一時ファイルからの1回の `mv` で全部の一覧を置き換え、コメントと一覧以外の行は残す。読み込みは全体を読み切って I/O の成否を判定し、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（`validate` は `ok:` を出さない）、`set` / `unset` / `convert` は exit 2 で何も書かず、`mv` を呼ばず一時ファイルも残さない。解析と編集は `git config` で行い、`include` は追わず、リポジトリやユーザの git 設定の影響を受けない。`git` が無いと、v2 の読み取りと書き込みは exit 3 である。ロックは取らない。
+`set` は一時ファイルからの1回の `mv` で全部の一覧を置き換え、コメントと一覧以外の行は残す。読み込みは全体を読み切って I/O の成否を判定し、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（`validate` は `ok:` を出さない）、`set` / `unset` は exit 2 で何も書かず、`mv` を呼ばず一時ファイルも残さない。解析と編集は `git config` で行い、`include` は追わず、リポジトリやユーザの git 設定の影響を受けない。`git` が無いと、v2 の読み取りと書き込みは exit 3 である。ロックは取らない。
 
 ### Cursor Cloud Agent と models.conf
 
 Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザストアの `/cursor/stores/user/pistack/models.conf` を正本とする。同期は pistack リポジトリの `scripts/cloud-models-conf.sh` が行う。
 
-- `ichy-models.sh` が自動で同期する。`show` / `list` / `get` / `set` / `unset` / `convert` の前にユーザストアから取り込み、`set` / `unset` / `convert` の後に書き戻す。手作業の同期は要らない。
-- `convert` で v2 にする前に、同じユーザストアを使う全環境の pistack を更新する。古い pistack は v2 を v0 とみなし、一覧を未設定として扱い、`set` すると中身を捨てる。
+- `ichy-models.sh` が自動で同期する。`show` / `list` / `get` / `set` / `unset` の前にユーザストアから取り込み、`set` / `unset` の後に書き戻す。手作業の同期は要らない。
+- `set` で v2 にする前に、同じユーザストアを使う全環境の pistack を更新する。古い pistack は v2 を v0 とみなし、一覧を未設定として扱い、`set` すると中身を捨てる。
 - 設定ファイルを直接編集すると、次の取り込みで上書きされて消える。変更には `set` / `unset` を使う。
 - `ICHY_SETUP_CONFIG` を指定したとき、または `scripts/cloud-models-conf.sh` が無いときは同期しない。ユーザストアが無い環境（手元、Claude Code on the web など）では何も起きない。
 

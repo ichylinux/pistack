@@ -10,13 +10,12 @@
 #   ichy-models.sh unset [--host H]
 #   ichy-models.sh range <implementer|reviewer|techlead|staff> [--host H]
 #   ichy-models.sh validate [--host H]
-#   ichy-models.sh convert
 #   ichy-models.sh candidates [--name N] [--provider P] [--annotate] [--host H]
 #   ichy-models.sh pdm-baseline <capture [--slug S] [--effort LEVEL]|show>
 #
 # One list per host. The commands name the lists pool (pi: provider/model
 # entries), cursor_pool and claude_pool (model slugs), and take and print them
-# comma-separated, in LC_ALL=C order (set and convert sort them), concrete values only
+# comma-separated, in LC_ALL=C order (set sorts them), concrete values only
 # (inherit is not an entry). An empty or missing list means every child
 # inherits the PdM (parent) model. Roles have no settings: a child's role only
 # picks its strength range, and the PdM picks one entry per launch.
@@ -24,10 +23,16 @@
 # list prints the list of the selected host on one line (exit 1 when unset).
 # get prints one list. get pool and list on pi drop the entries
 # `pi --list-models` does not list (order kept); without pi or with a failing
-# list they print the stored list as is. A list with no entry left is unset.
-# The model of a pi entry is everything after the first /, so an @ is part of
-# the model id. set writes lists; an empty value deletes the list. --check
-# looks up every --pool entry in `pi --list-models` (exit 3 without pi).
+# list they print the stored list as is. When commandcode ZDR is enabled (env
+# CMD_ZDR=1 or COMMANDCODE_ZDR=1, else commandcode.enableZDR is literal true in
+# ${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json), commandcode models
+# known not to support ZDR are also dropped from list, get pool and candidates
+# (the stored list is never rewritten; without pi the stored list still drops
+# them). A list with no entry left is unset. The model of a pi entry is
+# everything after the first /, so an @ is part of the model id. set writes
+# lists; an empty value deletes the list. --check looks up every --pool entry
+# in `pi --list-models` (exit 3 without pi) and refuses commandcode ZDR-
+# unsupported entries when ZDR is enabled.
 # unset deletes the list of the selected host.
 #
 # Config: ${ICHY_SETUP_CONFIG} if set, else
@@ -42,27 +47,20 @@
 #           	model = provider/model-b
 #         git parses and edits the file; include.path is not followed, and the
 #         git settings around the call do not matter.
-#         - Format v1 (a version=1 line before the first section, and one
-#           comma-separated line per list) is read, never written. show, list
-#           and get name convert once on stderr. set and unset refuse (exit 2),
-#           and validate fails (exit 2).
-#         - convert turns a valid v1 file into v2, all three lists at once, with
-#           the same entries, sorted in the same way as set (duplicates kept). Comments stay, and lines v1 did
-#           not read as a list become "# v1: " comments. No other command
-#           converts, and there is no way back.
 #         - A file with neither format is the old format, v0. It is never read
 #           as a list and never converted. Read commands, set and unset warn
-#           once on stderr and treat the list as unset, validate and convert
-#           fail (exit 2), set replaces the file with a fresh v2 file holding
-#           only the given lists, and unset leaves it unchanged. The old split
-#           files (models-pi.conf / models-cursor.conf) are ignored entirely.
-#         - Any other version is unsupported: reads warn and see no list,
-#           set/unset/convert refuse (exit 2), validate fails (exit 2).
+#           once on stderr and treat the list as unset, validate fails (exit 2),
+#           set replaces the file with a fresh v2 file holding only the given
+#           lists, and unset leaves it unchanged. The old split files
+#           (models-pi.conf / models-cursor.conf) are ignored entirely.
+#         - Any other version (including the old v1 format with a version=1
+#           line before the first section) is unsupported: reads warn and see
+#           no list, set/unset refuse (exit 2), validate fails (exit 2).
 #         - A git config syntax error is not an unset list: every command that
 #           reads the file exits 2 with the path and writes nothing.
 #         - A read error, including an I/O error in the middle of the file, is
 #           never EOF: read commands and validate exit 2 with the path, and
-#           set/unset/convert exit 2 without writing. validate exits 0 only for
+#           set/unset exit 2 without writing. validate exits 0 only for
 #           a missing config or a valid one.
 #         - A config path that exists but is not a regular file is refused.
 #         - write commands replace the file through a temporary file and one
@@ -219,7 +217,7 @@ is_host() {
 CONFIG_FILE=""
 CONFIG_CONTENT=""
 CONFIG_STATE="" # "", missing, ok, error, notfile, syntax, nogit
-CONFIG_FORMAT="" # v0, v1, v2 or unsupported; set when the state is ok
+CONFIG_FORMAT="" # v0, v2 or unsupported; set when the state is ok
 CONFIG_VERSION="" # the version as written (missing and invalid included)
 CONFIG_RECORDS="" # v2: the parse_git_config output
 CONFIG_ERROR="" # syntax: what git said
@@ -227,7 +225,6 @@ WARN_ON_LOAD=1
 REBUILD_HINT="rebuild the list with ichy-setup"
 # set and unset refuse an unsupported version, so rebuilding alone cannot work.
 VERSION_HINT="set version = 2 under [pistack], or move the file aside and $REBUILD_HINT"
-CONVERT_HINT="run: ichy-models.sh convert"
 config_file_path() {
   if [[ -n "$CONFIG_FILE" ]]; then
     printf '%s\n' "$CONFIG_FILE"
@@ -305,7 +302,6 @@ classify_config() { # <contents>
   if ! has_pistack_section "$1"; then
     if CONFIG_VERSION="$(version_of_contents "$1")"; then
       CONFIG_FORMAT=unsupported
-      if [[ "$CONFIG_VERSION" == 1 ]]; then CONFIG_FORMAT=v1; fi
       return 0
     fi
     if ! has_model_key "$1"; then
@@ -468,21 +464,6 @@ field_of_host() { # <host>
   esac
 }
 
-# v1: a headerless key lands in the section that owns its field. After a
-# header, the key stays in that section.
-place_of_key() { # <key> <current-section-or-empty>
-  local key="$1" current="$2"
-  if [[ -n "$current" ]]; then
-    printf '%s\n' "$current"
-    return 0
-  fi
-  case "$key" in
-    cursor_pool | *_cursor_model | *_cursor_pool) printf 'cursor\n' ;;
-    claude_pool | *_claude_model | *_claude_pool) printf 'claude\n' ;;
-    *) printf 'pi\n' ;;
-  esac
-}
-
 # Values come from a shell-like file but are never sourced. Restrict them to a
 # safe token set so a hand-edited config cannot smuggle in an argv option.
 # A leading - stays out. ~ is allowed: `pi --list-models` lists real ids such as
@@ -598,6 +579,90 @@ sort_list() { # <list>
   printf '%s\n' "$1" | tr ',' '\n' | LC_ALL=C sort | paste -sd, -
 }
 
+# commandcode models documented as not supporting ZDR (model ids after the
+# provider prefix). pi-commandcode-provider resolves ZDR from CMD_ZDR /
+# COMMANDCODE_ZDR first, then a literal true in commandcode.enableZDR in the
+# agent settings.json (a leading UTF-8 BOM is tolerated).
+ZDR_UNSUPPORTED_COMMANDCODE="typesafe/jev typesafe/jev-1.14.0 claude-fable-5 claude-fable-5-1"
+ZDR_STATE=""
+zdr_detect() {
+  local settings
+  if [[ "${CMD_ZDR:-}" == "1" || "${COMMANDCODE_ZDR:-}" == "1" ]]; then
+    return 0
+  fi
+  settings="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/settings.json"
+  [[ -f "$settings" ]] || return 1
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 - "$settings" <<'PY' 2>/dev/null
+import json
+import sys
+
+try:
+    with open(sys.argv[1], "r", encoding="utf-8-sig") as f:
+        data = json.load(f)
+except Exception:
+    sys.exit(1)
+if not isinstance(data, dict):
+    sys.exit(1)
+section = data.get("commandcode")
+if not isinstance(section, dict):
+    sys.exit(1)
+sys.exit(0 if section.get("enableZDR") is True else 1)
+PY
+}
+
+zdr_enabled() {
+  if [[ -z "$ZDR_STATE" ]]; then
+    if zdr_detect; then ZDR_STATE=on; else ZDR_STATE=off; fi
+  fi
+  [[ "$ZDR_STATE" == on ]]
+}
+
+zdr_unsupported_entry() { # <provider/model>
+  local provider model id
+  [[ "$1" == */* ]] || return 1
+  provider="${1%%/*}"
+  model="${1#*/}"
+  [[ "$provider" == "commandcode" ]] || return 1
+  for id in $ZDR_UNSUPPORTED_COMMANDCODE; do
+    [[ "$model" == "$id" ]] && return 0
+  done
+  return 1
+}
+
+zdr_filter_pool() { # <pool>; drops ZDR-unsupported commandcode entries when ZDR is on
+  local rest="$1" out="" entry
+  if ! zdr_enabled; then
+    printf '%s\n' "$rest"
+    return 0
+  fi
+  while [[ -n "$rest" ]]; do
+    entry="${rest%%,*}"
+    if [[ "$rest" == *","* ]]; then rest="${rest#*,}"; else rest=""; fi
+    if ! zdr_unsupported_entry "$entry"; then
+      out="${out:+$out,}$entry"
+    fi
+  done
+  [[ -n "$out" ]] || return 1
+  printf '%s\n' "$out"
+}
+
+zdr_filter_model_list() { # <pi --list-models output>
+  if ! zdr_enabled; then
+    printf '%s\n' "$1"
+    return 0
+  fi
+  printf '%s\n' "$1" | awk -v unsupported="$ZDR_UNSUPPORTED_COMMANDCODE" '
+    BEGIN {
+      n = split(unsupported, ids, " ")
+      for (i = 1; i <= n; i++) bad[ids[i]] = 1
+    }
+    NR == 1 { print; next }
+    $1 == "commandcode" && ($2 in bad) { next }
+    { print }
+  '
+}
+
 # The pi model list, read once per process. Fails when pi is missing or
 # `pi --list-models` fails: the pool cannot be checked then.
 MODEL_LIST=""
@@ -616,12 +681,13 @@ read_model_list() {
 }
 
 # The pool entries pi lists, in the stored order. Without a model list the
-# stored pool is printed as is. Fails when no entry is left.
+# stored pool is printed as is (ZDR-unsupported commandcode entries still
+# drop when ZDR is on). Fails when no entry is left.
 usable_pool() { # <pool>
   local out
   if ! read_model_list; then
-    printf '%s\n' "$1"
-    return 0
+    zdr_filter_pool "$1"
+    return
   fi
   out="$(normalize_pool "$1")" || return 1
   out="$(printf '%s\n' "$MODEL_LIST" | awk -v pool="$out" '
@@ -636,29 +702,7 @@ usable_pool() { # <pool>
       print out
     }
   ')" || return 1
-  printf '%s\n' "$out"
-}
-
-# v1: print <line number>:<value> of the line that holds the list. The last
-# line of the field in its section wins, also when its value is empty.
-v1_list_line() { # <field>; fails when there is no such line
-  local field="$1" section current="" place line k n=0 found=""
-  section="$(section_of_field "$field")"
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    n=$((n + 1))
-    if [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
-      current="${BASH_REMATCH[1]}"
-      continue
-    fi
-    [[ "$line" =~ ^([A-Za-z0-9_]+)=(.*)$ ]] || continue
-    k="${BASH_REMATCH[1]}"
-    [[ "$k" == "$field" ]] || continue
-    place="$(place_of_key "$k" "$current")"
-    [[ "$place" == "$section" ]] || continue
-    found="$n:${BASH_REMATCH[2]}"
-  done <<<"$CONFIG_CONTENT"
-  [[ -n "$found" ]] || return 1
-  printf '%s\n' "$found"
+  zdr_filter_pool "$out"
 }
 
 # v2: the stored entries, one per line, unchecked. A key without a value and an
@@ -712,11 +756,6 @@ read_value() { # <field>; fails when unset/empty or the format is not read
   config_readable_or_die
   [[ "$CONFIG_STATE" == "ok" ]] || return 1
   case "$CONFIG_FORMAT" in
-    v1)
-      value="$(v1_list_line "$1")" || return 1
-      value="${value#*:}"
-      [[ -n "$value" ]] || return 1
-      ;;
     v2) value="$(v2_entries "$1" | tr '\n' ',')" || return 1 ;;
     *) return 1 ;;
   esac
@@ -800,8 +839,8 @@ write_lists() { # <field> <list> [<field> <list>...]; an empty list is removed
   check_config_target "$file" "nothing was written"
   if [[ "$CONFIG_STATE" == ok ]]; then
     case "$CONFIG_FORMAT" in
-      v1) die "$file has old format v1; convert it first ($CONVERT_HINT); nothing was written" ;;
-      unsupported) die "unsupported format version $CONFIG_VERSION in $file; nothing was written" ;;
+      v0 | v2) ;;
+      *) die "unsupported format version $CONFIG_VERSION in $file; nothing was written" ;;
     esac
   fi
   have_git || die_no_git
@@ -830,97 +869,12 @@ count_entries() { # <list>
   fi
 }
 
-# Print the v1 config as v2. Lines v1 did not read as a list become comments:
-# an old key such as implementer_pool is a syntax error in git config (_).
-v2_from_v1() { # <pool> <cursor_pool> <claude_pool>; the normalized lists
-  local line n=0 in_section=0 field list pool_at cursor_at claude_at
-  local kept=$'^[ \t\r]*([#;].*)?$'
-  pool_at="$(v1_list_line pool || true)"
-  cursor_at="$(v1_list_line cursor_pool || true)"
-  claude_at="$(v1_list_line claude_pool || true)"
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    n=$((n + 1))
-    field=""
-    case "$n" in
-      "${pool_at%%:*}") field=pool; list="$1" ;;
-      "${cursor_at%%:*}") field=cursor_pool; list="$2" ;;
-      "${claude_at%%:*}") field=claude_pool; list="$3" ;;
-    esac
-    if [[ -n "$field" ]]; then
-      [[ -n "$list" ]] || continue
-      if [[ $in_section -eq 0 ]]; then printf '[%s]\n' "$(section_of_field "$field")"; fi
-      printf '%s\n' "$list" | tr ',' '\n' | sed $'s/^/\tmodel = /'
-    elif [[ "$line" =~ ^\[(pi|cursor|claude)\][[:space:]]*$ ]]; then
-      in_section=1
-      printf '%s\n' "$line"
-    elif [[ $in_section -eq 0 && "$line" == version=* ]]; then
-      printf '[pistack]\n\tversion = %s\n' "$FORMAT_VERSION"
-    elif [[ "$line" =~ $kept ]]; then
-      printf '%s\n' "$line"
-    else
-      printf '# v1: %s\n' "$line"
-    fi
-  done <<<"$CONFIG_CONTENT"
-}
-
-# Turn a valid v1 config into v2. The new file is read back before it replaces
-# the old one, so the three lists are the same before and after.
-cmd_convert() {
-  local file field value list content
-  local -a lists=()
-  [[ $# -eq 0 ]] || die "convert takes no arguments: $1"
-  config_readable_or_die "; nothing was written"
-  file="$CONFIG_FILE"
-  if [[ "$CONFIG_STATE" == missing ]]; then
-    printf 'no config: %s\n' "$file"
-    return 0
-  fi
-  case "$CONFIG_FORMAT" in
-    v1) ;;
-    v2)
-      printf 'already v2: %s\n' "$file"
-      return 0
-      ;;
-    v0) die "$file has old format v0; it is not converted ($REBUILD_HINT); nothing was written" ;;
-    *) die "unsupported format version $CONFIG_VERSION in $file; nothing was written" ;;
-  esac
-  for field in $LIST_FIELDS; do
-    list=""
-    if value="$(read_value "$field")"; then
-      list="$(normalize_list "$field" "$value")" || die "invalid $field: $value; nothing was written"
-      list="$(sort_list "$list")"
-    fi
-    lists+=("$list")
-  done
-  have_git || die_no_git
-  create_tmp_config "$file"
-  content="$(v2_from_v1 "${lists[@]}" && printf .)"
-  printf '%s' "${content%.}" >"$TMP_CONFIG" ||
-    die "cannot write a temporary file next to $file; nothing was written"
-  content="$(cat -- "$TMP_CONFIG")" || die "cannot read $TMP_CONFIG; nothing was written"
-  classify_config "$content"
-  [[ "$CONFIG_STATE" == ok && "$CONFIG_FORMAT" == v2 ]] ||
-    die "the converted $file is not valid format v2; nothing was written"
-  set -- "${lists[@]}"
-  for field in $LIST_FIELDS; do
-    [[ "$(read_value "$field" || true)" == "$1" ]] ||
-      die "the converted $field differs from the one in $file; nothing was written"
-    shift
-  done
-  replace_config "$file"
-  printf 'converted: %s (v1 -> v2)\n' "$file"
-  printf 'models: pool=%s cursor_pool=%s claude_pool=%s\n' "$(count_entries "${lists[0]}")" \
-    "$(count_entries "${lists[1]}")" "$(count_entries "${lists[2]}")"
-}
-
 show_list() { # <host> <label>
   local host="$1" label="$2" field value entries=""
   field="$(field_of_host "$host")"
   # The dot keeps an empty entry apart from no entry.
   if [[ "$CONFIG_FORMAT" == v2 ]]; then
     entries="$(v2_entries "$field" && printf .)" || entries=""
-  elif value="$(read_value "$field")"; then
-    entries="$(printf '%s\n' "$value" | tr ',' '\n' && printf .)"
   fi
   printf '\n[%s] %s（%s）\n' "$host" "$field" "$label"
   if [[ -z "$entries" ]]; then
@@ -941,7 +895,6 @@ cmd_show() {
     ok)
       case "$CONFIG_FORMAT" in
         v2) printf 'status: found\n' ;;
-        v1) printf 'status: found (old format v1; %s)\n' "$CONVERT_HINT" ;;
         v0) printf 'status: unsupported format v0 (%s)\n' "$REBUILD_HINT" ;;
         *) printf 'status: unsupported format version %s (%s)\n' "$CONFIG_VERSION" "$VERSION_HINT" ;;
       esac
@@ -1007,6 +960,9 @@ check_pool_entries() { # <pool>; exits 3 without pi, 2 for an unlisted entry
       END { exit(found ? 0 : 1) }
     '; then
       die "model not found in pi --list-models: $entry"
+    fi
+    if zdr_enabled && zdr_unsupported_entry "$entry"; then
+      die "model not supported with ZDR: $entry; nothing was written"
     fi
   done
 }
@@ -1147,10 +1103,6 @@ validate_file() { # <file>
       errors=$((errors + 1))
     fi
   done
-  if [[ "$CONFIG_FORMAT" == v1 ]]; then
-    printf 'old format v1 (%s): %s\n' "$CONVERT_HINT" "$file" >&2
-    return 2
-  fi
   [[ $errors -eq 0 ]] || return 2
   printf 'ok: %s\n' "$file"
 }
@@ -1640,6 +1592,7 @@ cmd_candidates() {
     printf 'ichy-models: pi --list-models failed\n' >&2
     exit 3
   fi
+  list_out="$(zdr_filter_model_list "$list_out")"
 
   if [[ -n "$name_lc" ]]; then
     mode="pairs"
@@ -1733,25 +1686,17 @@ is_host "$HOST" || die "unknown host: $HOST (expected: $HOSTS)"
 cmd="${1:-}"
 if [[ $# -gt 0 ]]; then shift; fi
 # Commands that read the config load it here, in the main shell, so it is read
-# once and the format warning is printed once. validate and convert report the
-# format themselves.
+# once and the format warning is printed once. validate reports the format
+# itself.
 case "$cmd" in
-  validate | convert) WARN_ON_LOAD=0 ;;
+  validate) WARN_ON_LOAD=0 ;;
 esac
 case "$cmd" in
-  show | list | get | set | unset | convert)
+  show | list | get | set | unset)
     cloud_models_conf_pull
     load_config
     ;;
   validate) load_config ;;
-esac
-case "$cmd" in
-  show | list | get)
-    if [[ "$CONFIG_FORMAT" == v1 ]]; then
-      printf 'ichy-models: %s has old format v1; its lists are read, but set and unset need format v2 (%s)\n' \
-        "$CONFIG_FILE" "$CONVERT_HINT" >&2
-    fi
-    ;;
 esac
 case "$cmd" in
   show) cmd_show ;;
@@ -1764,8 +1709,8 @@ case "$cmd" in
   range) cmd_range "$@" ;;
   pdm-baseline) cmd_pdm_baseline "$@" ;;
   validate) cmd_validate ;;
-  convert) cmd_convert "$@" ;;
-  migrate) die "migrate is retired: format v0 is not converted ($REBUILD_HINT); to turn format v1 into v2, $CONVERT_HINT" ;;
+  convert) die "convert is retired: format v1 is not supported (move the file aside and $REBUILD_HINT)" ;;
+  migrate) die "migrate is retired: format v0 is not converted ($REBUILD_HINT)" ;;
   candidates) cmd_candidates "$@" ;;
   launch) die "launch is retired: roles have no settings (use list)" ;;
   -h | --help)

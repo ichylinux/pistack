@@ -685,7 +685,7 @@ set -e
 [[ "$(sed -n '2p' "$proj_max/.pistack/tmp/runs/20261224-050000-500/queue" | cut -f1)" == "stopped" ]] ||
   fail "AC-009: row should be stopped"
 
-# --- AC-014: wait モードの一時 models.conf（サブスクのみ・set がソート・元の models.conf は v2 でも v1 でも不変・0件なら exit 2） ---
+# --- AC-014: wait モードの一時 models.conf（サブスクのみ・set がソート・元の models.conf は不変・0件なら exit 2） ---
 mkdir -p "$HOME/.pi/agent"
 cat >"$HOME/.pi/agent/auth.json" <<'JSON'
 {
@@ -722,15 +722,9 @@ chmod +x "$wait_pi"
 wait_pool="anthropic/claude-sonnet-4-5,cursor/composer-2,mysteryprov/m-1,claude-code/claude-opus-4-6"
 orig_v2="$tmpd/user-models-v2.conf"
 ICHY_PI="$wait_pi" ICHY_SETUP_CONFIG="$orig_v2" bash "$MODELS_SH" set --pool "$wait_pool" >/dev/null
-orig_v1="$tmpd/user-models-v1.conf"
-printf 'version=1\n[pi]\npool=%s\n' "$wait_pool" >"$orig_v1"
 
-for fmt in v2 v1; do
-  if [[ "$fmt" == v2 ]]; then
-    orig_conf="$orig_v2"; w_run="20261224-060000-600"
-  else
-    orig_conf="$orig_v1"; w_run="20261224-060000-610"
-  fi
+for fmt in v2; do
+  orig_conf="$orig_v2"; w_run="20261224-060000-600"
   cp "$orig_conf" "$tmpd/user-models.conf.before"
   rm -f "$seen_cfg" "$seen_cfg_path"
   IFS=$'\t' read -r w_slug w_ask <<<"$(create_task_ask "$proj_wait" "waitモード設定テスト $fmt")"

@@ -78,7 +78,7 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 
 次の2つを設定する。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
 
-- サブエージェントが使ってよいモデルの一覧（ホストごとに1本）。作業ごとに、この一覧から合うモデルが選ばれる。空なら、依頼したセッションと同じモデルを使う。旧形式 v1（`version=1` の行がある）の `models.conf` は読めるが、一覧を変える前に `ichy-setup` で v2 に変換する。さらに古い形式は読まれないので、`ichy-setup` で作り直す。
+- サブエージェントが使ってよいモデルの一覧（ホストごとに1本）。作業ごとに、この一覧から合うモデルが選ばれる。空なら、依頼したセッションと同じモデルを使う。旧形式 v1（`version=1` の行がある）とそれより古い形式の `models.conf` は読まれないので、ファイルを退避してから `ichy-setup` で作り直す。
 - プロジェクトの ADR の言語と、翻訳版の言語・保存先（`.pistack/config`）。
 
 詳しい手順は [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md) にある。

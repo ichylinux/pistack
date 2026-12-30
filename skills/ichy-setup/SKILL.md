@@ -37,7 +37,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 
 - ホスト判定は `ichy-models.sh host`。判定順（上書きを含む）は `HOSTS.md` を見る。通常は質問せず、検出結果を使う。
 - 1ファイルで、ホストごとのセクションに一覧が1本ずつある（セクションと CLI のフィールド名は `HOSTS.md` のモデル節を見る）。
-- 書式はバージョン v2 で、git config 形式である。`pistack.version` は `2`、一覧はホストのセクションの `model` の複数値で、1行に1要素、`set` と `convert` が書くファイルは一覧を LC_ALL=C の昇順で並べる（読み出しは並べ替えない）。コメントを書いてよい。次は形だけの例で、全ホストを並べた例は `HOSTS.md` のモデル節にある:
+- 書式はバージョン v2 で、git config 形式である。`pistack.version` は `2`、一覧はホストのセクションの `model` の複数値で、1行に1要素、`set` が書くファイルは一覧を LC_ALL=C の昇順で並べる（読み出しは並べ替えない）。コメントを書いてよい。次は形だけの例で、全ホストを並べた例は `HOSTS.md` のモデル節にある:
   ```text
   [pistack]
       version = 2
@@ -45,15 +45,15 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
       model = <要素>
       model = <要素>
   ```
-- 解析と編集は `git config` に任せる。`include` は追わず、リポジトリやユーザの git 設定の影響を受けない。構文エラーは未設定と区別し、設定を読むコマンド、`validate`、`convert` のどれも exit 2 で、何も書かない。
-- v1（最初のセクションより前に `version=1` の行がある、カンマ区切りの旧形式）は、読めるが書けない。`show` / `list` / `get` は一覧を返し、stderr に案内を1回出す。`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 になる。`convert` で変換する。
-- `convert` は、有効な v1 を3ホスト分まとめて v2 に変換する。要素と件数は変わらず、並びは LC_ALL=C の昇順になる（重複は残す）。コメントは残し、一覧として読まれていなかった行は `# v1: ` のコメントにする。読み取りや `set` の中で自動では変換しない。v2 から v1 へは戻せない。
+- 解析と編集は `git config` に任せる。`include` は追わず、リポジトリやユーザの git 設定の影響を受けない。構文エラーは未設定と区別し、設定を読むコマンドと `validate` は exit 2、`set` / `unset` も exit 2 で何も書かない。
+- v1（最初のセクションより前に `version=1` の行がある、カンマ区切りの旧形式）は未対応で、未知のバージョンと同じ扱いである。読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 になる。ファイルを別の名前に退避してから、一覧を v2 として作り直す。
 - 互換性の方針: どの書式にも当てはまらない既存ファイルは、さらに古い形式（暗黙の v0）である。v0 は互換なし。v0 の内容（旧ロールのキー・`pdm_*`・旧い分割設定ファイル `models-*.conf`）は一覧として読まず、移行も変換も削除もせず、検査・報告もしない。
-- v0 の扱い: 設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの v2 ファイルで置き換える（一覧はこのスキルで作り直す）。`unset` は v0 のファイルを書き換えない。`convert` は exit 2 で何も書かない。`migrate` は廃止したままで、実行すると exit 2 で何も変えない。
-- 未知のバージョンは未対応。読み取りは未設定として警告し、`set` / `unset` / `convert` は exit 2 で何も書かず、`validate` は exit 2。
-- 読み込みは I/O の成否を判定できる操作で全体を読み、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（診断にパス、`validate` は `ok:` を出さない）、`set` / `unset` / `convert` は exit 2 で何も書かない（`mv` を呼ばず、一時ファイルも残さない）。
-- CLI の一覧の入出力はカンマ区切りの1行で、`set` / `convert` は渡された順によらず LC_ALL=C の昇順で保存する。並び順は優先順位ではない（サブエージェントのモデルは PdM が難易度で選ぶ）。使いたい順に書くよう求めない。並び順は選択に使われない（arena の候補と judge は PdM が難易度で選んで `--pick` / `--judge` で渡し、利用上限の代替は課金種別と単価で選ぶ）（ホスト差は `HOSTS.md`）。要素の書式（`provider/model` か slug か）は `HOSTS.md` のモデル節に従う。具体値だけを書く（`inherit` は不可）。完全に同じ要素の重複は書き込み時に除く（先のものを残す）。
+- v0 の扱い: 設定を読むコマンド（`show` / `list` / `get` / `set` / `unset`）は stderr に v0 の警告を1回出し、一覧は未設定として扱う。`validate` は v0 をパス付きで報告して exit 2、`set` は v0 の内容を捨てて指定した一覧だけの v2 ファイルで置き換える（一覧はこのスキルで作り直す）。`unset` は v0 のファイルを書き換えない。`convert` と `migrate` は廃止したままで、実行すると exit 2 で何も変えない。
+- 未知のバージョンは未対応。読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2。
+- 読み込みは I/O の成否を判定できる操作で全体を読み、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（診断にパス、`validate` は `ok:` を出さない）、`set` / `unset` は exit 2 で何も書かない（`mv` を呼ばず、一時ファイルも残さない）。
+- CLI の一覧の入出力はカンマ区切りの1行で、`set` は渡された順によらず LC_ALL=C の昇順で保存する。並び順は優先順位ではない（サブエージェントのモデルは PdM が難易度で選ぶ）。使いたい順に書くよう求めない。並び順は選択に使われない（arena の候補と judge は PdM が難易度で選んで `--pick` / `--judge` で渡し、利用上限の代替は課金種別と単価で選ぶ）（ホスト差は `HOSTS.md`）。要素の書式（`provider/model` か slug か）は `HOSTS.md` のモデル節に従う。具体値だけを書く（`inherit` は不可）。完全に同じ要素の重複は書き込み時に除く（先のものを残す）。
 - `provider/model` の要素の `@` はモデル ID の一部である（例: `<provider>/<model>@300k`）。一覧は effort を持たない。一覧 CLI に無い要素は、一覧を返すときに外れる（保存値は書き換えない）。
+- commandcode の ZDR が有効なときは、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否する（何も書かない）。読み取りで保存値は書き換えず、`show` は保存値をそのまま表示する。ZDR の有効判定と適用する一覧のホスト差は `HOSTS.md` のモデル節に従う。
 - **source しない**。値は安全な文字種に限定して検証する。
 - 空文字を渡すとその一覧を消す。`unset` は選択中ホストの一覧を消す。
 - Cursor Cloud Agent で `models.conf` をユーザストアと同期する手順は `HOSTS.md` の「Cursor Cloud Agent と models.conf」に従う。
@@ -66,19 +66,13 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    ```
    - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。続けて、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅（固定）が出る。
    - stderr に v0（旧形式）の警告が出たら、その設定は読まれていないことと、一覧はこのあと手順3で v2 として作り直すことを伝える。v0 のファイルは `set` が指定した一覧だけの v2 に置き換える（旧い内容は残らない）。旧い分割ファイルには触れない。
-   - stderr に未対応バージョンの警告が出たら、その設定は読まれていないことと、`set` も書けない（exit 2）ことを伝え、`set` に進む前に、次のどちらで直すかをユーザに確認する。
+   - stderr に未対応バージョンの警告が出たら、その設定は読まれていないことと、`set` も書けない（exit 2）ことを伝え、`set` に進む前に、次のどちらで直すかをユーザに確認する。v1（`version=1` の旧形式）も同じ未対応バージョンとして扱う。
      - `[pistack]` の `version = 2` を直す（行が無ければ足す）。直したら、もう一度 `show` で読めることを確かめる。
      - ファイルを別の名前に退避してから、手順3で一覧を作り直す。
      - 承諾なしにファイルを書き換えない、退避しない、消さない。断られたら、設定を変えずに終える。
      - ユーザストアと同期する環境（`HOSTS.md`）では、対処する場所が変わる。
        - 版の行を直すときは、ストアの側のファイルを直す（手元は次の `pull` でストアの内容になる）。ストアにファイルが無ければ手元を直す。
        - 退避するときは、ストアの側と手元の両方のファイルを退避する（ストアにファイルが無いと `pull` は何もせず、手元のファイルが残る）。
-   - stderr に v1 の案内が出たら、先へ進む前に、v2 へ変換するかを1回だけ聞く。3ホストの一覧がまとめて変換され、要素と件数は変わらず、並びは昇順になることを添える。
-     - 承諾されたら次を実行し、もう一度 `show` で一覧と件数が同じことを見せてから先へ進む。
-       ```bash
-       bash <skill-dir>/scripts/ichy-models.sh convert
-       ```
-     - 断られたら変換しない。`set` は v1 に書けないことを伝え、設定を変えずに終える（いまの一覧はそのまま使われる）。
 2. **ホストを確定する（質問しない）**
    - `show` の `host:` をそのまま使う。書き込み先は `HOSTS.md` のモデル節に従う。
    - 検出が実態と違うとユーザが言ったときだけホストの上書きを付ける（値は `HOSTS.md` を見る。この確認のために質問を増やさない）。
@@ -124,16 +118,15 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 | `show [--host H]` | 検出したホスト、設定パス、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅と基準を表示 |
 | `host` | 検出したホスト id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示 |
-| `list` | 選択中ホストの一覧をカンマ区切りで1行表示（未設定は exit 1。PdM がサブエージェントを起動するたびに選ぶ元） |
-| `get <pool\|cursor_pool\|claude_pool> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。ロールやロールのフィールドは exit 2 |
-| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--check] [--host H]` | 一覧を書く（空文字で消す）。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ホスト固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせる |
+| `list` | 選択中ホストの一覧をカンマ区切りで1行表示（未設定は exit 1。PdM がサブエージェントを起動するたびに選ぶ元）。ZDR 有効時は ZDR 非対応の commandcode モデルを外す |
+| `get <pool\|cursor_pool\|claude_pool> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。ロールやロールのフィールドは exit 2。`get pool` は ZDR 有効時に ZDR 非対応の commandcode モデルを外す |
+| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--check] [--host H]` | 一覧を書く（空文字で消す）。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ホスト固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせ、ZDR 有効時は ZDR 非対応の commandcode モデルを拒否する |
 | `unset [--host H]` | 選択中ホストの一覧を消す |
-| `convert` | v1 の設定ファイルを v2 に変換し、3つの一覧の件数を表示する。引数は取らない。v2 なら `already v2`、存在しなければ `no config` で exit 0。v0・未知のバージョン・構文エラー・不正な一覧・読めない設定は exit 2 で何も書かない。ユーザの承諾を得てから実行する |
 | `range <role>` | ロールの強さの幅（固定）と基準を表示する（`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
-| `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（v0・v1・未知のバージョン・git config の構文エラー・読めない設定・不正な一覧は exit 2。存在しない設定は `no config` で exit 0） |
-| `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider があれば同じ行）。`--provider` はその provider の実モデル ID（候補が slug のホストでは exit 2）。`--name` はそのモデル名の実候補（provider とモデル ID、または slug）。`--annotate` は `--name` と一緒に使い、最後の列に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。一覧コマンドの不在、失敗、slug が0件のときは exit 3。出どころは `HOSTS.md` のモデル節に従う |
+| `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（v0・未知のバージョン・git config の構文エラー・読めない設定・不正な一覧は exit 2。存在しない設定は `no config` で exit 0） |
+| `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider があれば同じ行）。`--provider` はその provider の実モデル ID（候補が slug のホストでは exit 2）。`--name` はそのモデル名の実候補（provider とモデル ID、または slug）。`--annotate` は `--name` と一緒に使い、最後の列に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。ZDR 有効時は ZDR 非対応の commandcode モデルを外す。一覧コマンドの不在、失敗、slug が0件のときは exit 3。出どころは `HOSTS.md` のモデル節に従う |
 
-終了コード: `0` 成功 / `1` 未設定（`get` / `list`）/ `2` 引数・検証エラー（`validate` の v0・v1・未知バージョン・読取不可を含む）、設定の読取失敗と構文エラー、v1 への `set` / `unset`、または書き込みの失敗（設定のパスが通常のファイル以外のときを含む。何も書かない） / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・slug 0件。v2 の読み取りと書き込みに要る `git` の不在）。
+終了コード: `0` 成功 / `1` 未設定（`get` / `list`）/ `2` 引数・検証エラー（`validate` の v0・未知バージョン・読取不可を含む）、設定の読取失敗と構文エラー、未対応バージョンへの `set` / `unset`、廃止した `convert` / `migrate`、または書き込みの失敗（設定のパスが通常のファイル以外のときを含む。何も書かない） / `3` 前提不足（`--check` の確認対象不在、または `candidates` の一覧コマンド不在・失敗・slug 0件。v2 の読み取りと書き込みに要る `git` の不在）。
 
 ## ADR の翻訳設定
 
@@ -163,7 +156,6 @@ bash <skill-dir>/scripts/adr-config.sh show --root <repo>
 - 強さの幅やエフォートを設定として聞く・書き込むこと（幅は固定、エフォートは PdM が起動ごとに決める）。
 - PdM（`pdm`）を設定対象として聞く・書き込むこと（PdM はロールではない）。
 - ユーザの確認なしに `unset` や上書きをする。
-- ユーザの承諾なしに v1 を変換する（`convert` を実行する）。
 - 複数選べることを伝えずに第1段で1件だけ聞くこと。第2段でも複数選べることを伝えること。
 - 同じモデル名の第2段で、別の provider の候補を選ぶことを禁じること（同じモデルを2つの provider から選ぶ等）。同じ `provider/モデルID` の重複だけを取り除く。
 - 候補を数件に絞ること。一覧が出せたときは `candidates` の全件を出す。

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ichy-models.sh の契約テスト。ホストごとのモデル一覧1本の v2 書式（git config 形式）の読み書き・検証と、
 # v0（旧形式）を一覧として読まず移行もせず、読み取り・検証の失敗で設定を失わないことを確認する。
-# v1 の読み取りと convert は test-convert.sh で確かめる。
+# v1 が未対応バージョンとして扱われることと convert が廃止されていることは test-convert.sh で確かめる。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -22,6 +22,9 @@ export HOME="$tmpd/home-default"
 export ICHY_SETUP_HOST=pi
 # 実 pi の一覧を読まない（一覧のフィルタは偽の pi で確かめる）
 export ICHY_PI="$tmpd/nope-pi"
+# 外側の ZDR 環境変数や実 ~/.pi/agent/settings.json を持ち込まない。
+unset CMD_ZDR COMMANDCODE_ZDR
+export PI_CODING_AGENT_DIR="$tmpd/no-agent-dir"
 
 fail() {
   echo "test-ichy-models: FAIL: $*" >&2
@@ -264,7 +267,7 @@ for head in '[pistack]\nversion = 2\n' ''; do
   # shellcheck disable=SC2059
   printf "$head"'[pi]\nmodel = a/b\n[cursor\n' >"$syn"
   sum_syn="$(cksum <"$syn")"
-  for args in "show" "list" "get pool" "get cursor_pool" "validate" "set --claude-pool opus" "unset" "convert"; do
+  for args in "show" "list" "get pool" "get cursor_pool" "validate" "set --claude-pool opus" "unset"; do
     set +e
     # shellcheck disable=SC2086
     ICHY_SETUP_CONFIG="$syn" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
@@ -274,7 +277,7 @@ for head in '[pistack]\nversion = 2\n' ''; do
     assert_eq "" "$(cat "$tmpd/last.out")" "$args prints nothing for a syntax error"
     assert_contains "$(cat "$tmpd/last.err")" "cannot parse $syn: " "$args names the syntax error"
     case "$args" in
-      set* | unset | convert) assert_contains "$(cat "$tmpd/last.err")" "; nothing was written" "$args says nothing was written" ;;
+      set* | unset) assert_contains "$(cat "$tmpd/last.err")" "; nothing was written" "$args says nothing was written" ;;
     esac
     assert_eq "$sum_syn" "$(cksum <"$syn")" "$args leaves a file with a syntax error"
   done
@@ -296,7 +299,7 @@ while IFS='|' read -r head shown; do
   assert_contains "$(cat "$tmpd/last.err")" "unsupported format version $shown; it is not read" "version $shown warns"
   assert_contains "$(cat "$tmpd/last.err")" "set version = 2 under [pistack], or move the file aside" \
     "version $shown says how to recover"
-  for args in "set --claude-pool opus" "unset" "convert" "validate"; do
+  for args in "set --claude-pool opus" "unset" "validate"; do
     set +e
     # shellcheck disable=SC2086
     ICHY_SETUP_CONFIG="$ver" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
@@ -361,16 +364,21 @@ nogit_status() { # <expected> <config> <args...>
   assert_status "$expected" "$ec" "without git: $conf $*"
 }
 for args in "v2.conf get pool" "v2.conf list" "v2.conf show" "v2.conf validate" "v2.conf unset" \
-  "v2.conf set --pool n/1" "dir/none.conf set --pool n/1" "v1.conf convert"; do
+  "v2.conf set --pool n/1" "dir/none.conf set --pool n/1"; do
   # shellcheck disable=SC2086
   nogit_status 3 $args
   assert_eq "" "$(cat "$nogit/out")" "without git nothing is printed: $args"
   assert_eq "ichy-models: git not found" "$(cat "$nogit/err")" "without git the reason is named: $args"
 done
 [[ ! -e "$nogit/dir" ]] || fail "without git set creates nothing"
-nogit_status 0 v1.conf get pool
-assert_eq "a/b" "$(cat "$nogit/out")" "a v1 list needs no git"
+# v1 is unsupported before git is needed, so it sees no list and refuses writes with exit 2
+nogit_status 1 v1.conf get pool
+assert_eq "" "$(cat "$nogit/out")" "a v1 list prints nothing"
+assert_contains "$(cat "$nogit/err")" "unsupported format version 1; it is not read" "a v1 list warns as unsupported"
 nogit_status 2 v1.conf set --pool n/1
+assert_contains "$(cat "$nogit/err")" "unsupported format version 1 in" "a v1 write refuses the unsupported version"
+nogit_status 2 v1.conf convert
+assert_contains "$(cat "$nogit/err")" "convert is retired" "convert is retired without git"
 nogit_status 0 v2.conf path
 nogit_status 0 v2.conf range reviewer
 assert_eq "$sum_v2$sum_v1" "$(cksum <"$nogit/v2.conf")$(cksum <"$nogit/v1.conf")" "without git no file changes"
@@ -498,7 +506,7 @@ assert_status 3 "$ec" "--check without pi exits 3"
 # --- AC-004: range is fixed per role ----------------------------------------
 # range reads no stored value: a retired strength key changes nothing, and
 # range leaves the file as it is.
-printf 'version=1\n[pi]\nreviewer_strength_min=weaker\npool=a/b\n' >"$tmpd/range-only.conf"
+printf '[pistack]\nversion = 2\n[pi]\nreviewer_strength_min=weaker\npool=a/b\n' >"$tmpd/range-only.conf"
 sum_range="$(cksum <"$tmpd/range-only.conf")"
 out="$(ICHY_SETUP_CONFIG="$tmpd/range-only.conf" bash "$S" range reviewer 2>/dev/null)"
 assert_contains "$out" "min=same" "range ignores the retired strength key"
@@ -519,7 +527,7 @@ expect_status 2 "range pdm is refused" range pdm
 expect_status 2 "range needs a role" range
 
 # --- AC-002: v0 is ignored; no migration and no old-line preservation --------
-# A v0 file has no version=1 before the sections and no git config key of v2. Reads never rewrite it,
+# A v0 file has no [pistack] version=2 and no git config key of v2. Reads never rewrite it,
 # warn once, and return no list. validate reports v0 and exits 2. set replaces
 # the whole file with a fresh v2 holding only the requested list; unset leaves
 # it alone. Old split files are ignored completely.
@@ -654,7 +662,7 @@ set -e
 assert_status 2 "$ec" "migrate is retired (exit 2)"
 assert_contains "$(cat "$ro/mig.err")" "migrate is retired" "migrate says it is retired"
 assert_contains "$(cat "$ro/mig.err")" "rebuild the list with ichy-setup" "migrate points to ichy-setup"
-assert_contains "$(cat "$ro/mig.err")" "ichy-models.sh convert" "migrate points to convert for v1"
+assert_not_contains "$(cat "$ro/mig.err")" "ichy-models.sh convert" "migrate gives no convert guidance"
 assert_eq "" "$(cat "$ro/mig.out")" "migrate prints nothing on stdout"
 assert_eq "$sum_ro" "$(cksum <"$ro/role.conf")" "migrate leaves the v0 file byte for byte"
 # old split files are ignored completely: no read, write, delete, warning or report
@@ -780,7 +788,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
   assert_contains "$out" "ok:" "validate after chmod accepts the config"
 fi
 
-# R-001: a read error in the middle of the file (after an empty line or a
+# A read error in the middle of the file (after an empty line or a
 # non-empty line) is not EOF. A stub cat prints a prefix and fails; set/unset
 # must not call mv, must leave the file byte for byte, leave no temp file and
 # print no success line. validate and read commands must exit 2.
@@ -957,6 +965,123 @@ assert_contains "$(cat "$hand_conf")" "# end" "AC-003: the comment after stays"
 # AC-004: reads do not reorder a hand-written list
 assert_eq "b/x,a/y" "$(ICHY_SETUP_CONFIG="$hand_conf" bash "$S" get pool)" "AC-004: get pool keeps the file order"
 assert_eq "b/x,a/y" "$(ICHY_SETUP_CONFIG="$hand_conf" bash "$S" list)" "AC-004: list keeps the file order"
+
+# --- commandcode ZDR --------------------------------------------------------
+zdr_pi="$tmpd/bin/pi-zdr"
+cat >"$zdr_pi" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--list-models" ]]; then
+  printf 'provider model context max-out thinking images\n'
+  printf 'commandcode typesafe/jev 1 1 yes no\n'
+  printf 'commandcode typesafe/jev-1.14.0 1 1 yes no\n'
+  printf 'commandcode claude-fable-5 1 1 yes no\n'
+  printf 'commandcode claude-fable-5-1 1 1 yes no\n'
+  printf 'commandcode claude-fable-5-2 1 1 yes no\n'
+  printf 'commandcode claude-sonnet-5 1 1 yes no\n'
+  printf 'openrouter claude-fable-5 1 1 yes no\n'
+  exit 0
+fi
+exit 1
+FAKE
+chmod +x "$zdr_pi"
+zconf="$tmpd/zdr.conf"
+printf '[pistack]\nversion = 2\n[pi]\nmodel = openrouter/claude-fable-5\nmodel = commandcode/claude-fable-5\nmodel = commandcode/claude-fable-5-1\nmodel = commandcode/claude-fable-5-2\nmodel = commandcode/claude-sonnet-5\nmodel = commandcode/typesafe/jev\nmodel = commandcode/typesafe/jev-1.14.0\n' >"$zconf"
+zsum="$(cksum <"$zconf")"
+all_z='openrouter/claude-fable-5,commandcode/claude-fable-5,commandcode/claude-fable-5-1,commandcode/claude-fable-5-2,commandcode/claude-sonnet-5,commandcode/typesafe/jev,commandcode/typesafe/jev-1.14.0'
+kept_z='openrouter/claude-fable-5,commandcode/claude-fable-5-2,commandcode/claude-sonnet-5'
+
+# AC-003: ZDR enabled by env drops only the known unsupported commandcode entries
+assert_eq "$kept_z" "$(CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
+  "ZDR (CMD_ZDR=1) drops unsupported commandcode entries from get pool"
+assert_eq "$kept_z" "$(CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" list)" \
+  "ZDR (CMD_ZDR=1) drops unsupported commandcode entries from list"
+assert_eq "$kept_z" "$(COMMANDCODE_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
+  "ZDR (COMMANDCODE_ZDR=1) drops unsupported commandcode entries"
+assert_eq "$kept_z" "$(CMD_ZDR=1 ICHY_PI="$tmpd/no-such-pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
+  "ZDR drops unsupported commandcode entries even without pi"
+assert_eq "openrouter/claude-fable-5,commandcode/claude-fable-5,commandcode/claude-fable-5-1,commandcode/claude-fable-5-2,commandcode/claude-sonnet-5,commandcode/typesafe/jev,commandcode/typesafe/jev-1.14.0" \
+  "$(ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool)" \
+  "without ZDR no entries are dropped"
+assert_eq "$zsum" "$(cksum <"$zconf")" "ZDR reads do not rewrite the stored list"
+
+# AC-003: all entries removed reads as unset (exit 1)
+zonly="$tmpd/zdr-only.conf"
+printf '[pistack]\nversion = 2\n[pi]\nmodel = commandcode/claude-fable-5\nmodel = commandcode/typesafe/jev\n' >"$zonly"
+for args in "get pool" "list"; do
+  set +e
+  # shellcheck disable=SC2086
+  CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zonly" bash "$S" $args >"$tmpd/last.out" 2>"$tmpd/last.err"
+  ec=$?
+  set -e
+  assert_status 1 "$ec" "ZDR removes every entry and $args is unset"
+  assert_eq "" "$(cat "$tmpd/last.out")" "ZDR all-removed $args prints nothing"
+done
+
+# AC-006: show prints the stored entries even when ZDR is on
+show_z="$(CMD_ZDR=1 ICHY_SETUP_CONFIG="$zconf" bash "$S" show)"
+assert_contains "$show_z" "  2. commandcode/claude-fable-5" "show keeps unsupported entries with ZDR on"
+assert_contains "$show_z" "  7. commandcode/typesafe/jev-1.14.0" "show keeps every stored entry with ZDR on"
+
+# AC-002: ZDR resolution matches resolveZdr
+zdir="$tmpd/zdr-agent"
+mkdir -p "$zdir"
+write_settings() { # <contents|none>
+  if [[ "$1" == none ]]; then
+    rm -f "$zdir/settings.json"
+  else
+    printf '%s' "$1" >"$zdir/settings.json"
+  fi
+}
+zdr_get() { # <settings-dir> <extra env...>
+  local d="$1"
+  shift
+  env -u CMD_ZDR -u COMMANDCODE_ZDR "$@" PI_CODING_AGENT_DIR="$d" \
+    ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zconf" bash "$S" get pool
+}
+write_settings none
+assert_eq "$kept_z" "$(zdr_get "$zdir" CMD_ZDR=1)" "env CMD_ZDR=1 enables ZDR without a settings file"
+assert_eq "$kept_z" "$(zdr_get "$zdir" COMMANDCODE_ZDR=1)" "env COMMANDCODE_ZDR=1 enables ZDR"
+write_settings '{"commandcode":{"enableZDR":true}}'
+assert_eq "$kept_z" "$(zdr_get "$zdir")" "settings commandcode.enableZDR literal true enables ZDR"
+write_settings $'\357\273\277{"commandcode":{"enableZDR":true}}'
+assert_eq "$kept_z" "$(zdr_get "$zdir")" "a leading UTF-8 BOM still enables ZDR"
+write_settings '{"commandcode":{"enableZDR":false}}'
+assert_eq "$all_z" "$(zdr_get "$zdir")" "enableZDR false is off"
+write_settings '{"commandcode":{"enableZDR":false}}'
+assert_eq "$kept_z" "$(zdr_get "$zdir" CMD_ZDR=1)" "env wins over settings false"
+write_settings '{"commandcode":{"enableZDR":1}}'
+assert_eq "$all_z" "$(zdr_get "$zdir")" "enableZDR 1 is not literal true"
+write_settings '{"commandcode":{"enableZDR":"true"}}'
+assert_eq "$all_z" "$(zdr_get "$zdir")" "enableZDR string true is not literal true"
+write_settings '{"commandcode":[]}'
+assert_eq "$all_z" "$(zdr_get "$zdir")" "a non-object commandcode section is off"
+write_settings '[]'
+assert_eq "$all_z" "$(zdr_get "$zdir")" "a non-object settings root is off"
+write_settings '{bad json'
+assert_eq "$all_z" "$(zdr_get "$zdir")" "invalid settings JSON is off"
+write_settings none
+assert_eq "$all_z" "$(zdr_get "$zdir")" "a missing settings file is off"
+
+# AC-005: set --check refuses ZDR-unsupported entries when ZDR is on
+zcheck="$tmpd/zdr-check.conf"
+set +e
+CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck" bash "$S" set --pool 'commandcode/claude-fable-5,commandcode/claude-sonnet-5' --check >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "set --check refuses a ZDR-unsupported entry when ZDR is on"
+assert_contains "$(cat "$tmpd/last.err")" "ZDR" "set --check names ZDR"
+assert_contains "$(cat "$tmpd/last.err")" "nothing was written" "set --check says nothing was written"
+[[ ! -e "$zcheck" ]] || fail "a refused set --check creates no config"
+ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck" bash "$S" set --pool 'commandcode/claude-fable-5,commandcode/claude-sonnet-5' --check >/dev/null ||
+  fail "set --check accepts the same entries when ZDR is off"
+assert_eq "commandcode/claude-fable-5,commandcode/claude-sonnet-5" \
+  "$(ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck" bash "$S" get pool)" \
+  "without ZDR set --check writes the entries"
+zcheck2="$tmpd/zdr-check2.conf"
+CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck2" bash "$S" set --pool 'commandcode/typesafe/jev' >/dev/null ||
+  fail "set without --check writes even when ZDR is on"
+assert_eq "commandcode/typesafe/jev" "$(git config -f "$zcheck2" --get pi.model)" \
+  "set without --check stores a ZDR-unsupported entry when ZDR is on"
 
 # --- isolation: an outer config dir is never read or rewritten ---------------
 # The test runs itself once more with ICHY_SETUP_CONFIG_DIR pointing at a dir

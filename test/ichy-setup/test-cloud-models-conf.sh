@@ -27,17 +27,17 @@ export ICHY_CLOUD_MODELS_STORE="$store"
 export ICHY_SETUP_CONFIG="$runtime"
 
 mkdir -p "$(dirname "$store")"
-printf 'version=1\n[cursor]\ncursor_pool=from-store\n' >"$store"
+printf '[pistack]\n\tversion = 2\n[cursor]\n\tmodel = from-store\n' >"$store"
 
 bash "$S" pull >"$tmpd/pull.out" 2>"$tmpd/pull.err"
 assert_eq "" "$(cat "$tmpd/pull.out")" "pull success prints nothing on stdout"
 assert_contains "$(cat "$tmpd/pull.err")" "cloud-models-conf: pull $store -> $runtime" "pull success notices on stderr"
-assert_eq from-store "$(grep cursor_pool= "$runtime" | cut -d= -f2)" "pull copies store to runtime"
+assert_eq from-store "$(git config -f "$runtime" --get cursor.model)" "pull copies store to runtime"
 
-printf 'version=1\n[cursor]\ncursor_pool=from-runtime\n' >"$runtime"
+printf '[pistack]\n\tversion = 2\n[cursor]\n\tmodel = from-runtime\n' >"$runtime"
 bash "$S" push >"$tmpd/push.out" 2>"$tmpd/push.err"
 assert_contains "$(cat "$tmpd/push.out")" "cloud-models-conf: push $runtime -> $store" "push success notices on stdout"
-assert_eq from-runtime "$(grep cursor_pool= "$store" | cut -d= -f2)" "push copies runtime to store"
+assert_eq from-runtime "$(git config -f "$store" --get cursor.model)" "push copies runtime to store"
 
 out="$(bash "$S" paths)"
 assert_contains "$out" "store=$store" "paths prints store"
