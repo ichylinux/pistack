@@ -1268,19 +1268,19 @@ set -e
 assert_status 2 "$ec" "get max_effort fails when any duplicate max_effort value is invalid"
 assert_contains "$(cat "$tmpd/last.err")" "turbo" "get max_effort names the invalid duplicate value"
 
-# --- R-002: max_effort follows git config comments and quoting ---------------
-r002_check() { # <name> <contents>
-  local f="$tmpd/r002-$1.conf"
+# --- max_effort follows git config comments and quoting ----------------------
+check_max_effort_git_syntax() { # <name> <contents>
+  local f="$tmpd/max-effort-git-$1.conf"
   printf '%s' "$2" >"$f"
-  assert_eq "medium" "$(ICHY_SETUP_CONFIG="$f" bash "$S" get max_effort)" "R-002: $1 get max_effort is medium"
-  assert_eq "en" "$(ICHY_SETUP_CONFIG="$f" bash "$S" get language)" "R-002: $1 get language is en"
-  ICHY_SETUP_CONFIG="$f" bash "$S" validate >/dev/null || fail "R-002: $1 validates"
-  assert_contains "$(ICHY_SETUP_CONFIG="$f" bash "$S" show)" "max_effort: medium" "R-002: $1 show prints medium"
+  assert_eq "medium" "$(ICHY_SETUP_CONFIG="$f" bash "$S" get max_effort)" "max_effort with $1 get max_effort is medium"
+  assert_eq "en" "$(ICHY_SETUP_CONFIG="$f" bash "$S" get language)" "max_effort with $1 get language is en"
+  ICHY_SETUP_CONFIG="$f" bash "$S" validate >/dev/null || fail "max_effort with $1 validates"
+  assert_contains "$(ICHY_SETUP_CONFIG="$f" bash "$S" show)" "max_effort: medium" "max_effort with $1 show prints medium"
 }
-r002_check inline $'[pistack]\n\tversion = 2\n\tmax_effort = medium # cost cap\n\tlanguage = en\n'
-r002_check semicolon $'[pistack]\n\tversion = 2\n\tmax_effort = medium ; cost cap\n\tlanguage = en\n'
-r002_check quoted $'[pistack]\n\tversion = 2\n\tmax_effort = "medium"\n\tlanguage = en\n'
-r002_check section-comment $'[pistack] # comment\n\tversion = 2\n\tmax_effort = medium\n\tlanguage = en\n'
+check_max_effort_git_syntax inline $'[pistack]\n\tversion = 2\n\tmax_effort = medium # cost cap\n\tlanguage = en\n'
+check_max_effort_git_syntax semicolon $'[pistack]\n\tversion = 2\n\tmax_effort = medium ; cost cap\n\tlanguage = en\n'
+check_max_effort_git_syntax quoted $'[pistack]\n\tversion = 2\n\tmax_effort = "medium"\n\tlanguage = en\n'
+check_max_effort_git_syntax section-comment $'[pistack] # comment\n\tversion = 2\n\tmax_effort = medium\n\tlanguage = en\n'
 
 # --- isolation: an outer config dir is never read or rewritten ---------------
 # The test runs itself once more with ICHY_SETUP_CONFIG_DIR pointing at a dir
