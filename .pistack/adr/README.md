@@ -226,6 +226,12 @@
 | セッション進行と retro / cleanup | [ADR-078](ichy-mode.md#adr-078-進行の発言では、修正が続くことを既定の続きとして予告しない) | 進行の発言では、修正が続くことを既定の続きとして予告しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-079](ichy-mode.md#adr-079-一覧の種別の絞り込みは、行を追加する箇所で行う) | 一覧の種別の絞り込みは、行を追加する箇所で行う | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-080](ichy-mode.md#adr-080-ホストの-hook-ではなくスクリプトで実績を記録する) | ホストの hook ではなくスクリプトで実績を記録する | accepted | ichy-mode.md |
+| 言語設定 | [ADR-001](language.md#adr-001-プロンプトと応答の言語は-modelsconf-の-pistack-language（jaen、既定-ja）で切り替える) | プロンプトと応答の言語は models.conf の [pistack] language（ja/en、既定 ja）で切り替える | accepted | language.md |
+| 言語設定 | [ADR-002](language.md#adr-002-言語切替はスキル本文を言語別ファイル-skilllangmd--hostslangmd-で選び、無ければ日本語版にフォールバックする) | 言語切替はスキル本文を言語別ファイル SKILL.<lang>.md / HOSTS.<lang>.md で選び、無ければ日本語版にフォールバックする | accepted | language.md |
+| 言語設定 | [ADR-003](language.md#adr-003-言語は-ichy-modelssh-get-language-が-en-のときだけ-en、それ以外は-ja-に解決する) | 言語は ichy-models.sh get language が en のときだけ en、それ以外は ja に解決する | accepted | language.md |
+| 言語設定 | [ADR-004](language.md#adr-004-レポート骨格テンプレートとスクリプトのメッセージ・hook・extension-は日本語のまま維持する) | レポート骨格テンプレートとスクリプトのメッセージ・hook・extension は日本語のまま維持する | accepted | language.md |
+| 言語設定 | [ADR-005](language.md#adr-005-重複した-pistacklanguage-は全値を検査し、書き込みは---replace-all----unset-all-で正規化する) | 重複した pistack.language は全値を検査し、書き込みは --replace-all / --unset-all で正規化する | accepted | language.md |
+| 言語設定 | [ADR-006](language.md#adr-006-arena-の英語版タスクは日本語版と同じ-判断--なし-形式を使い、タイトル-hook-は-skillenmd-も認識する) | arena の英語版タスクは日本語版と同じ 判断: / なし 形式を使い、タイトル hook は SKILL.en.md も認識する | accepted | language.md |
 | モデル表示 | [ADR-001](model-display.md#adr-001-モデルは-stderr-の1行と-pdm-の最終報告の両方に出し、pi-はタイトルにも出す) | モデルは stderr の1行と PdM の最終報告の両方に出し、pi はタイトルにも出す | accepted | model-display.md |
 | モデル表示 | [ADR-002](model-display.md#adr-002-provider-と-model-の二重-vendor-表示は許容する) | provider と model の二重 vendor 表示は許容する | accepted | model-display.md |
 | モデル表示 | [ADR-003](model-display.md#adr-003-サブエージェントを起動するたびに、担当ロール・ステップ・providermodelエフォートを1文で伝える（3ホスト共通）) | サブエージェントを起動するたびに、担当ロール・ステップ・provider/model/エフォートを1文で伝える（3ホスト共通） | accepted | model-display.md |
@@ -335,11 +341,12 @@
 | スキルの追加 | [ADR-003](skill-add.md#adr-003-ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない) | ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない | superseded | skill-add.md |
 | スキルの追加 | [ADR-004](skill-add.md#adr-004-旧-linksh-が作った内部スキルの-symlink-は、リポジトリ所有のものだけ-linksh-と---unlink-で掃除する) | 旧 link.sh が作った内部スキルの symlink は、リポジトリ所有のものだけ link.sh と --unlink で掃除する | accepted | skill-add.md |
 | スキルの追加 | [ADR-005](skill-add.md#adr-005-readme-のスキル一覧には直接の入口だけを載せ、verifysh-もそれだけを突き合わせる) | README のスキル一覧には直接の入口だけを載せ、verify.sh もそれだけを突き合わせる | accepted | skill-add.md |
-| スキルの追加 | [ADR-006](skill-add.md#adr-006-応答の言語は配布スキルに書かず、このリポジトリの-agentsmd-にだけ書く) | 応答の言語は配布スキルに書かず、このリポジトリの AGENTS.md にだけ書く | accepted | skill-add.md |
+| スキルの追加 | [ADR-006](skill-add.md#adr-006-応答の言語は配布スキルに書かず、このリポジトリの-agentsmd-にだけ書く) | 応答の言語は配布スキルに書かず、このリポジトリの AGENTS.md にだけ書く | superseded | skill-add.md |
 | スキルの追加 | [ADR-007](skill-add.md#adr-007-利用者向け-readme-のセットアップ節に開発者向けの手順を置かない) | 利用者向け README のセットアップ節に開発者向けの手順を置かない | accepted | skill-add.md |
 | スキルの追加 | [ADR-008](skill-add.md#adr-008-直接の入口は-ichy-mode、ichy-setup、ichy-autonomous-の3つにし、入口だけをリンクする) | 直接の入口は ichy-mode、ichy-setup、ichy-autonomous の3つにし、入口だけをリンクする | superseded | skill-add.md |
 | スキルの追加 | [ADR-009](skill-add.md#adr-009-配布する入口スキルを-ichy-mode-と-ichy-setup-の2つにし、ichy-autonomous-は-ichy-durable-が---skill-で読み込む内部スキルにする) | 配布する入口スキルを ichy-mode と ichy-setup の2つにし、ichy-autonomous は ichy-durable が --skill で読み込む内部スキルにする | accepted | skill-add.md |
 | スキルの追加 | [ADR-010](skill-add.md#adr-010-旧サブエージェント定義のリンクは自リポジトリを指すものだけ外し、ほかは残しても失敗にしない) | 旧サブエージェント定義のリンクは自リポジトリを指すものだけ外し、ほかは残しても失敗にしない | accepted | skill-add.md |
+| スキルの追加 | [ADR-011](skill-add.md#adr-011-応答の言語は-modelsconf-の-pistacklanguage-に従い、配布スキルにも言語の規則と英語版を置く) | 応答の言語は models.conf の pistack.language に従い、配布スキルにも言語の規則と英語版を置く | accepted | skill-add.md |
 | pistack タイトル拡張 | [ADR-003](title.md#adr-003-サブエージェントのタイトル値は状態ファイル経由にし、サブエージェントの実行中だけ表示する) | サブエージェントのタイトル値は状態ファイル経由にし、サブエージェントの実行中だけ表示する | accepted | title.md |
 | pistack タイトル拡張 | [ADR-006](title.md#adr-006-制御文字を落とし、所有者が自分でないファイルは読まない) | 制御文字を落とし、所有者が自分でないファイルは読まない | accepted | title.md |
 | pistack タイトル拡張 | [ADR-008](title.md#adr-008-タイトルに出すモデルは、すべての-pistack-スキルで親の-ctx-から組む) | タイトルに出すモデルは、すべての pistack スキルで親の ctx から組む | accepted | title.md |
