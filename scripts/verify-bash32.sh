@@ -19,6 +19,7 @@ fi
 # コンテナ内は root なので、マウントした repo の所有権差を safe.directory で許可する。
 # quota-fallback のテストは python3 を、テストリソースのロックのテストは sqlite を要求する。
 # どちらも nodejs には含まれない。
+# test-skill-shape は tiktoken (o200k_base) を要求するので、pip で入れる。
 # test-hook-title-ancestor.sh は README が案内する `setsid -f` を使う。busybox の setsid には -f が無いので、
 # util-linux 版（util-linux-misc）を入れる。
 # 同じテストは実物の `ps` の TTY 列から端末のパスを得る。busybox の ps は `pts/0` でなく `136,0`（デバイス番号）を
@@ -26,6 +27,7 @@ fi
 # session-claim は pid 1 を見ない。--init の pid 1 は docker-init、その子の shell も pid を残さないので、
 # verify は python3 の下で動かす。--init は、親が先に死んだ子を回収し、kill -0 が zombie を生存と見ないようにする。
 exec docker run --rm --init -v "$ROOT":/repo -w /repo "$IMAGE" sh -c '
-  apk add --no-cache git nodejs python3 sqlite util-linux-misc procps-ng >/dev/null &&
+  apk add --no-cache git nodejs python3 py3-pip sqlite util-linux-misc procps-ng >/dev/null &&
+  python3 -m pip install --no-cache-dir --quiet --break-system-packages tiktoken &&
   git config --global --add safe.directory /repo &&
   python3 -c "import subprocess, sys; sys.exit(subprocess.call([\"bash\", \"./scripts/verify.sh\"]))"'

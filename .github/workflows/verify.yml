@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 22
+      # test/ichy-mode/test-skill-shape.sh は SKILL.md のトークン数と行長を
+      # tiktoken (o200k_base) で数える。
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python3 -m pip install tiktoken
       - run: ./scripts/verify.sh
       - name: README links (non-blocking)
         run: ./scripts/verify.sh --links-only
