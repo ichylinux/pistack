@@ -8,6 +8,8 @@ tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
 export ICHY_SETUP_HOST=pi
 export ICHY_SETUP_CONFIG="$tmpd/models.conf"
+unset CMD_ZDR COMMANDCODE_ZDR
+export PI_CODING_AGENT_DIR="$tmpd/no-agent-dir"
 
 fail() {
   echo "test-candidates: FAIL: $*" >&2
@@ -127,6 +129,41 @@ set -e
 assert_status 2 "$ec" "--annotate without --name exits 2"
 grep -qF -- '--annotate needs --name' "$tmpd/err" || fail "--annotate without --name should say why"
 
+# AC-004: ZDR drops known unsupported commandcode models from every candidates mode
+cat >"$tmpd/pi4" <<'FAKE'
+#!/usr/bin/env bash
+if [[ "${1:-}" == "--list-models" ]]; then
+  printf 'provider model context\n'
+  printf 'commandcode typesafe/jev 1\n'
+  printf 'commandcode typesafe/jev-1.14.0 1\n'
+  printf 'commandcode claude-fable-5 1\n'
+  printf 'commandcode claude-fable-5-1 1\n'
+  printf 'commandcode claude-fable-5-2 1\n'
+  printf 'commandcode claude-sonnet-5 1\n'
+  printf 'openrouter claude-fable-5 1\n'
+  exit 0
+fi
+exit 1
+FAKE
+chmod +x "$tmpd/pi4"
+zdr_names="$(CMD_ZDR=1 ICHY_PI="$tmpd/pi4" bash "$S" candidates --host pi)"
+assert_eq $'fable\tcommandcode,openrouter\nsonnet\tcommandcode' "$zdr_names"   "ZDR drops unsupported commandcode names and keeps other providers"
+zdr_ids="$(CMD_ZDR=1 ICHY_PI="$tmpd/pi4" bash "$S" candidates --provider commandcode --host pi)"
+assert_eq $'claude-fable-5-2\nclaude-sonnet-5' "$zdr_ids"   "ZDR --provider drops unsupported commandcode ids but keeps claude-fable-5-2"
+zdr_pairs="$(CMD_ZDR=1 ICHY_PI="$tmpd/pi4" bash "$S" candidates --name fable --host pi)"
+assert_eq $'commandcode\tclaude-fable-5-2\nopenrouter\tclaude-fable-5' "$zdr_pairs"   "ZDR --name keeps other providers of the same name"
+zdr_ann="$(CMD_ZDR=1 ICHY_PI="$tmpd/pi4" bash "$S" candidates --name fable --annotate --host pi)"
+assert_eq $'commandcode\tclaude-fable-5-2\tfable-5-2\nopenrouter\tclaude-fable-5\tfable-5' "$zdr_ann"   "ZDR --annotate drops unsupported commandcode rows"
+zdr_jev="$(CMD_ZDR=1 ICHY_PI="$tmpd/pi4" bash "$S" candidates --name jev --host pi)"
+assert_eq "" "$zdr_jev" "ZDR --name drops a model offered only by unsupported commandcode ids"
+off_jevs="$(ICHY_PI="$tmpd/pi4" bash "$S" candidates --provider commandcode --host pi)"
+expected_jevs=$'claude-fable-5\nclaude-fable-5-1\nclaude-fable-5-2\nclaude-sonnet-5\ntypesafe/jev\ntypesafe/jev-1.14.0'
+assert_eq "$expected_jevs" "$off_jevs" "without ZDR every commandcode model stays"
+mkdir -p "$tmpd/zdr-settings"
+printf '{"commandcode":{"enableZDR":true}}' >"$tmpd/zdr-settings/settings.json"
+settings_names="$(env -u CMD_ZDR -u COMMANDCODE_ZDR PI_CODING_AGENT_DIR="$tmpd/zdr-settings" ICHY_PI="$tmpd/pi4" bash "$S" candidates --host pi)"
+assert_eq $'fable\tcommandcode,openrouter\nsonnet\tcommandcode' "$settings_names"   "candidates applies the settings-file ZDR opt-in"
+
 # --- slug hosts (cursor / claude): fake list CLIs only --------------------------
 cat >"$tmpd/agent" <<'FAKE'
 #!/usr/bin/env bash
@@ -192,6 +229,8 @@ slug_run agent claude --host cursor
 assert_status 0 "$ec" "cursor lists model names"
 assert_eq $'grok\nopus' "$(cat "$tmpd/out")" "cursor model names"
 assert_eq "agent --list-models" "$(cat "$marker")" "cursor runs only its own list CLI"
+cursor_zdr="$(CMD_ZDR=1 ICHY_CURSOR_AGENT="$tmpd/agent" ICHY_CLAUDE="$tmpd/claude" ICHY_PI="$tmpd/badpi" bash "$S" candidates --host cursor)"
+assert_eq $'grok\nopus' "$cursor_zdr" "ZDR does not change Cursor slug candidates"
 
 # every real slug of one name, Fast included
 slug_run agent claude --name Grok --host cursor
@@ -249,6 +288,8 @@ slug_run agent claude --host claude
 assert_status 0 "$ec" "claude lists model names"
 assert_eq $'opus\nsonnet' "$(cat "$tmpd/out")" "claude model names"
 assert_eq "claude --list-models" "$(cat "$marker")" "claude runs only its own list CLI"
+claude_zdr="$(CMD_ZDR=1 ICHY_CURSOR_AGENT="$tmpd/agent" ICHY_CLAUDE="$tmpd/claude" ICHY_PI="$tmpd/badpi" bash "$S" candidates --host claude)"
+assert_eq $'opus\nsonnet' "$claude_zdr" "ZDR does not change Claude Code slug candidates"
 slug_run agent claude --name opus --host claude
 assert_eq "claude-opus-5-5" "$(cat "$tmpd/out")" "claude --name lists real slugs"
 
