@@ -40,6 +40,12 @@ for doc in README.md README.en.md; do
 done
 has README.md '対話が終わると同じ `ichy-durable` がそのまま無人の実行に入り'
 has README.en.md 'continues into the unattended run as soon as the session ends'
+has README.md 'チャットでは分割案の確認とフェーズごとの ASK 作成まで行い、続きは端末の `ichy-durable` で全フェーズを queue に入れて進める。'
+has README.md 'フェーズに分けた依頼は全フェーズを番号順に queue へ入れる'
+has README.en.md 'chat only confirms the split plan and creates an ASK for each phase; then run `ichy-durable` in a terminal to put all phases in the queue and work through them.'
+lacks README.en.md 'That session finishes only the first phase'
+has README.en.md 'Requests split into phases are all put in the queue in phase order'
+lacks README.md 'そのセッションでは最初のフェーズだけを進め'
 lacks README.md 'queue を作って終わる'
 lacks README.en.md 'write the queue, and exit'
 lacks README.md 'この対話ではサブエージェントも実装も起動せず、取得した claim をすべて解放する。'
@@ -62,6 +68,10 @@ for doc in README.md README.en.md; do
 done
 has docs/durable.md '内部の設計であり、利用者向けの README には置かない。'
 has docs/durable.en.md 'This is internal design and is not kept in the user-facing README.'
+has docs/durable.md 'フェーズに分けた依頼は、全フェーズ固有の質問を先に済ませて全フェーズの ASK を `ready` にし、全フェーズを番号順に queue へ入れる。'
+has docs/durable.md 'チャットで分割されて `in-progress` のまま残ったフェーズの ASK は、対話で一覧から番号を選んで準備する。'
+has docs/durable.en.md 'Requests split into phases have their questions answered first, all of their ASKs are marked ready, and then all phases are put in the queue in phase order.'
+has docs/durable.en.md 'Phase ASKs left in-progress by a split in chat are prepared in the interactive session by selecting them by number from the list.'
 has docs/durable.md 'runner.log'
 has docs/durable.en.md 'runner.log'
 lacks README.en.md 'Notes for Claude Code'

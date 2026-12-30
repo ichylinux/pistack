@@ -66,7 +66,7 @@ The direct entry points are `ichy-mode` and `ichy-setup`. The other skills are u
 
 Breaks down a request, hands the work to subagents, and returns only the results. Implementation, review, fixing findings, retrospectives, distilling decisions into ADRs, and cleaning up finished sessions are all requested through `ichy-mode`. In Pi use `/skill:ichy-mode`, in Cursor `/ichy-mode`, and in Claude Code `/skill-ichy-mode`.
 
-- Large requests: work too large for one session is split into phases after you confirm the plan. That session finishes only the first phase, and the rest continue in later sessions.
+- Large requests: chat only confirms the split plan and creates an ASK for each phase; then run `ichy-durable` in a terminal to put all phases in the queue and work through them.
 - GitHub issues: when a request names an issue number, the commit subject ends with it, as in `(refs #65)`. If there is no such issue, it says so and stops before any work starts. If `gh` cannot check the number, the work goes on and the report says so. The number is kept in the ASK of the session, so it need not be repeated when the session is resumed.
 - Cleanup: when a finished session is cleaned up, its SPEC, REVIEW, and ASK files are deleted together. When you request `解決済みを掃除して`, ASKs that were abandoned without being implemented are also deleted after you confirm (those that git cannot restore and those that belong to phases are kept).
 
@@ -117,7 +117,7 @@ flowchart LR
 
 `ichy-durable` is a command that works through several requests unattended, waiting across usage limits and resuming. It is not a skill, so it cannot be called from chat; run `ichy-durable` in a terminal. It is a good fit for running work overnight while you sleep and checking the results in the morning. Tasks run in `pi`.
 
-1. An interactive session opens first. Answer the questions about your requests and unfinished items, and the plan for the run (the queue, `.pistack/tmp/runs/<id>/queue`) is written
+1. An interactive session opens first. Answer the questions about your requests and unfinished items, and the plan for the run (the queue, `.pistack/tmp/runs/<id>/queue`) is written. Requests split into phases are all put in the queue in phase order
 2. The same `ichy-durable` continues into the unattended run as soon as the session ends, and works through the tasks in order
 3. Check the result in `.pistack/tmp/runs/<id>/summary.txt`: the state of each task, why it stopped, the question it asked, and how to continue
 

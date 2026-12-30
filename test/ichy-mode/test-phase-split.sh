@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 大きな要件をフェーズに分け、フェーズごとに ASK を残して最初のフェーズだけを進める、という契約。
+# 大きな要件をフェーズに分け、全フェーズの ASK を in-progress のまま残して端末の ichy-durable を案内する、という契約。
 # 文書の決まりと、その決まりが頼るスクリプトの振る舞い（slug、並び、cleanup、コミット）を検査する。
 set -euo pipefail
 
@@ -43,10 +43,38 @@ has_text "$rule" '全フェーズの ASK を質問より前に作る。レビュ
 has_text "$rule" '`- フェーズ: <n>/<総数>`、全フェーズの題名（実施順）、このフェーズの範囲、範囲外（どのフェーズで行うか）、前のフェーズへの依存' 'フェーズへの分割'
 has_text "$rule" '全体の回答は、受けたターンで全フェーズの ASK に記録する。' 'フェーズへの分割'
 # 質問の時期と status
+has_text "$rule" '質問はしない（全体の質問も含め）。' 'フェーズへの分割'
+has_text "$rule" '全体に関わる未決の論点は、フェーズ1の ASK に `（全体）` を付けて未回答のまま残し、各フェーズの ASK へは写さない。' 'フェーズへの分割'
+! grep -qF '全体に関わる未決の論点は、各フェーズの ASK に未回答のまま残す' "$mode" || fail 'overall questions must be recorded only in phase 1 with （全体）'
 has_text "$rule" '後のフェーズ固有の質問は、そのフェーズを始めるときに聞く。' 'フェーズへの分割'
-has_text "$rule" '固有の質問が残らない ASK は `finalize-ask.sh --status ready`、残る ASK は `in-progress`。' 'フェーズへの分割'
+has_text "$rule" '全フェーズの ASK は `in-progress` のまま残す（分割案への答えは記録する）。`ready` にはしない。' 'フェーズへの分割'
 # 進める範囲、前のフェーズ、再分割
-has_text "$rule" 'フェーズ1だけを標準パターンの終わりまで進めて止まる。' 'フェーズへの分割'
+has_text "$rule" 'フェーズ1は起動せず、実装もしない。' 'フェーズへの分割'
+has_text "$rule" '端末で `ichy-durable` を実行して続きを準備・実行するよう案内する。' 'フェーズへの分割'
+has_text "$rule" '`in-progress` か `ready` の残りのフェーズの ASK があるときだけ、端末で `ichy-durable` を実行するよう案内し' 'フェーズへの分割'
+has_text "$rule" '分割直後は全フェーズの ASK を残りとして案内する。' 'フェーズへの分割'
+has_text "$rule" '残りの ASK が0件になったときは案内しない。' 'フェーズへの分割'
+! grep -qF '報告: 端末で `ichy-durable` を実行するよう案内する。' "$mode" || fail 'the durable hint must be conditional on remaining phases'
+for old in \
+  'フェーズ1だけを標準パターンの終わりまで進めて止まる。' \
+  '全体に関わる質問とフェーズ1固有の質問だけ'; do
+  if grep -qF -- "$old" "$mode"; then
+    fail "the old phase-split wording must be gone: $old"
+  fi
+done
+steps_t="$(section "$mode" '## 手順')"
+patterns_t="$(section "$mode" '## 標準パターン')"
+has_text "$steps_t" 'フェーズに分けたときは、実装フェーズの順序を計画しない。分割案の確認と全フェーズの ASK の作成で止まる（「フェーズへの分割」）。' '手順'
+has_text "$steps_t" 'フェーズに分けたときは、進めるフェーズの題名を決めない。' '手順'
+has_text "$patterns_t" '後からフェーズを始めるときは、そのフェーズの1つにこの行を適用する。' '標準パターン'
+for old in 'フェーズ1だけ' '次のセッションで選ぶ' '`execute` に渡す仕様タイトルと揃える'; do
+  if grep -qF -- "$old" "$mode"; then
+    fail "the old phase-split wording must be gone: $old"
+  fi
+done
+gate="$(section "$mode" '## セッショントーク')"
+has_text "$gate" '分けるとき、レビュータイトルはフェーズ1の題名になり、質問と ASK の作り方と閉じ方はその節が優先する。' 'セッショントーク'
+has_text "$gate" '分けたときは質問せず、フェーズ1も起動しない（「フェーズへの分割」）。' 'セッショントーク'
 has_text "$rule" '1. `前のフェーズ「<題名>」を先に進める` 2. `選んだフェーズを進める`' 'フェーズへの分割'
 has_text "$rule" '`- フェーズ:` がある ASK を使うとき。' 'フェーズへの分割'
 has_text "$rule" '分割し直さず、新しい ASK も作らない。' 'フェーズへの分割'

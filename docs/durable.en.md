@@ -2,7 +2,7 @@
 
 How `ichy-durable` handles the queue, stopping and resuming, and progress records. This is internal design and is not kept in the user-facing README. The conditions for stashing and restoring are defined in the 「夜間実行」 section of `shared/hosts.md`.
 
-The overnight queue (`.pistack/tmp/runs/<id>/queue`) is written by the internal skill `ichy-autonomous`. It is never started from chat: run `ichy-durable` in a terminal, and when no queue exists it opens this interactive session first. In the session, complete the session talk for multiple requests and unfinished items, and write the queue. When a queue was written, the same `ichy-durable` continues into the unattended run as soon as the session ends, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits.
+The overnight queue (`.pistack/tmp/runs/<id>/queue`) is written by the internal skill `ichy-autonomous`. It is never started from chat: run `ichy-durable` in a terminal, and when no queue exists it opens this interactive session first. In the session, complete the session talk for multiple requests and unfinished items, and write the queue. Requests split into phases have their questions answered first, all of their ASKs are marked ready, and then all phases are put in the queue in phase order. Phase ASKs left in-progress by a split in chat are prepared in the interactive session by selecting them by number from the list. When a queue was written, the same `ichy-durable` continues into the unattended run as soon as the session ends, running each task in a fresh `pi` process with `ichy-mode` and waiting across usage limits.
 
 Operating options of `ichy-durable` (see `ichy-durable --help` for all of them):
 

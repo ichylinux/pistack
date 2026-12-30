@@ -46,6 +46,13 @@ check_autonomous_skill() { # <skill_md> <mode_md>
   grep -qF 'request-menu.sh resolve' "$skill_file" || return 1
   grep -qF '別のタスクを選び直す' "$skill_file" || return 1
   grep -qF '外した slug は `run-queue.sh create` に渡さない' "$skill_file" || return 1
+  grep -qF '全フェーズ固有の質問を番号順に聞き、全フェーズの ASK を `status: ready` にし、全フェーズを番号順に queue へ入れる' "$skill_file" || return 1
+  grep -qF 'チャットで分割されて `in-progress` のまま残ったフェーズの ASK は、一覧から複数の番号' "$skill_file" || return 1
+  grep -qF '選ばれた ASK の未回答の質問を選ばれた順に聞き、それぞれ `status: ready` にする' "$skill_file" || return 1
+  grep -qF 'その節の「質問」「閉じ方」「進める範囲」「報告」をここに書く内容で置き換える。' "$skill_file" || return 1
+  grep -qF '全フェーズ固有の質問より先に、対話で1回だけ聞く。' "$skill_file" || return 1
+  grep -qF '回答はそのターンで全フェーズの ASK に記録し、聞いた質問をフェーズ1の未解決から外す。' "$skill_file" || return 1
+  grep -qF '全 ASK を `in-progress` のまま残さず `ready` にし、端末で `ichy-durable` を実行する案内は出さない' "$skill_file" || return 1
 
   # ホスト固有語を含まない（HOSTS.md 参照行は除外して検査）
   local stripped
@@ -94,6 +101,9 @@ check_autonomous_skill() { # <skill_md> <mode_md>
 
 # 肯定検査: 本番の SKILL.md が通る
 check_autonomous_skill "$SKILL" "$MODE" || fail "production SKILL.md failed contract check"
+if grep -qF '選ばなかった残りのフェーズの ASK は `in-progress` または `ready` のまま残し、queue には入れない' "$SKILL"; then
+  fail "the old phase-split queue wording must be gone"
+fi
 
 # 否定検査1: 参照する ichy-mode の節名が実在しないコピーは落ちる
 sed 's/`## セッショントーク`/`## 存在しないセッショントーク`/' "$SKILL" >"$tmpd/bad-heading.md"

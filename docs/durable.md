@@ -2,7 +2,7 @@
 
 `ichy-durable` の queue、停止と再開、進捗の記録の仕組み。内部の設計であり、利用者向けの README には置かない。退避と復元の条件は `shared/hosts.md` の「夜間実行」が正本である。
 
-夜間実行の queue（`.pistack/tmp/runs/<id>/queue`）は内部スキル `ichy-autonomous` が作る。チャットからは起動しない。端末で `ichy-durable` を実行すると（queue が無ければ）先にこの対話が開く。対話では複数の依頼や未完了タスクのセッショントークを済ませ、queue を作る。queue ができたときは、対話が終わると同じ `ichy-durable` がそのまま無人の実行に入り、タスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら進める。
+夜間実行の queue（`.pistack/tmp/runs/<id>/queue`）は内部スキル `ichy-autonomous` が作る。チャットからは起動しない。端末で `ichy-durable` を実行すると（queue が無ければ）先にこの対話が開く。対話では複数の依頼や未完了タスクのセッショントークを済ませ、queue を作る。フェーズに分けた依頼は、全フェーズ固有の質問を先に済ませて全フェーズの ASK を `ready` にし、全フェーズを番号順に queue へ入れる。チャットで分割されて `in-progress` のまま残ったフェーズの ASK は、対話で一覧から番号を選んで準備する。queue ができたときは、対話が終わると同じ `ichy-durable` がそのまま無人の実行に入り、タスクごとに新しい `pi` プロセスで `ichy-mode` を起動し、利用上限の待機と再開をはさみながら進める。
 
 `ichy-durable` の運用オプション（全体は `ichy-durable --help`）:
 
