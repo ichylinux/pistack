@@ -234,7 +234,8 @@ slug: "setup"
 ## ADR-023 models.conf の v1 は読めるが書けない
 
 - id: ADR-023
-- status: accepted
+- status: superseded
+- superseded-by: ADR-031
 - source: models.conf-の-git-config-形式化 D-002
 - 背景: 変換前のファイルを持つ環境でも、サブエージェントの起動は一覧を使う。
 - 決定: `show` / `list` / `get` は v1 を読んで案内を出し、`set` / `unset` は exit 2 で書かずに変換を案内する。
@@ -244,7 +245,8 @@ slug: "setup"
 ## ADR-024 models.conf の v1 から v2 への変換は明示の `convert` だけにし、バックアップは作らない
 
 - id: ADR-024
-- status: accepted
+- status: superseded
+- superseded-by: ADR-031
 - source: models.conf-の-git-config-形式化 D-003
 - 背景: 以前の自動移行と `migrate` は廃止済みで、読み込み時の書き換えとロックが回帰の原因だった。
 - 決定: 有効な v1 だけを入力にする `convert` を足す。読み取りや `set` からは変換しない。`migrate` の名前は再利用せず、v0 は変換しない。`ichy-setup` は1回聞き、承諾されたときだけ変換する。
@@ -310,4 +312,24 @@ slug: "setup"
 - 決定: push 通知の扱いを変えない。
 - 理由: 今回の範囲は list / get の stdout から pull 通知を外すことであり、push も stderr へ移す案は範囲外とした。
 - 影響: push 成功時はこれまでどおり stdout に通知が出る。ストアが runtime の内容になる動作も変えない。
+
+## ADR-031 v1 形式の読み取りと `convert` コマンドを廃止する
+
+- id: ADR-031
+- status: accepted
+- source: models.conf-の-v1-サポート廃止 D-001
+- 背景: モデル一覧は v2（git config 形式）に一本化済みで、`ichy-models.sh` が v1 の読み取りと `convert`、v1 変換の案内を残していた。
+- 決定: v1 の読み取り・`convert` 実装・v1 固有の警告や表示・案内を削除する。`convert` は設定をロードする前の廃止コマンド（`migrate` と同じ retired）とし、引数やファイルの有無によらず exit 2 で何も読まず書かない。`migrate` のメッセージからも v1 の `convert` 案内を除く。文書・テストも新しい契約に合わせる。
+- 理由: 一覧の書式は v2 に一本化されており、v1 の読み取りと変換を残す保守コストと誤案内をなくすため。`convert` を設定ロード前に `die` させることで「何も変えない」を機械的に満たす。
+- 影響: v1 フィクスチャに対する `list` / `get` は exit 1、`validate` は exit 2、`convert` は引数によらず exit 2 になる。v2 / v0 / 補完・未知バージョン・構文エラー・読取エラー・ZDR の既存契約は変えない。関連テスト（`test-convert.sh` の置き換えと v1 フィクスチャ更新）と文書6件および同期スクリプトの記述を更新する。
+
+## ADR-032 既存の v1 ファイルは未知バージョンと同じ扱いにする
+
+- id: ADR-032
+- status: accepted
+- source: models.conf-の-v1-サポート廃止 D-002
+- 背景: v1 を読めなくした後、既存の v1 ファイルを `set` で黙って置き換えてよいか（v0 と同じ扱い）か、書き換えを拒否するか（未知バージョンと同じ扱い）を決める必要があった。
+- 決定: v1 を未知バージョンと同じ `unsupported` として扱う。読み取りは未設定として警告し、`set` / `unset` は exit 2 で何も書かず、`validate` は exit 2 でパス付きで報告する。利用者はファイルを別名に退避してから `ichy-setup` で v2 として作り直す。
+- 理由: ユーザの回答（ASK Q-001、確定）が v0 と同じ置き換えではなく、未知バージョンと同じく書き換えを拒否して退避・再作成を促す案だったため。既存の未知バージョン経路に載せることで警告文・終了コード・復旧案内を完全に一致させられる。
+- 影響: v1 のファイル内容は読み取りでも書き込みでもバイト単位で不変（`mv` を呼ばず一時ファイルも残さない）。`classify_config` は `version_of_contents` を持つファイルを常に `unsupported` にし、v1 形式判定と専用分岐を消す。`pistack.version = 1` を持つ v2 ヘッダー形式も引き続き unsupported version 1 になる。
 
