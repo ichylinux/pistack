@@ -111,7 +111,8 @@ exit 0
 STUB
 chmod +x "$tmpd/pi"
 ICHY_SETUP_CONFIG="$tmpd/arena.conf" bash "$MODELS_SH" set --pool 'p/s1,p/w1,p/e1,p/s2,p/w2' >/dev/null
-# arena の手順: --count を付けず、mode=in-range の出力の先頭3件を --pick にする
+# arena candidates --pick は必須（省くと exit 1 で、一覧の先頭から候補を補う挙動はない）。
+# ここでは implementer の幅に入る3件（mode=in-range の出力）を --pick に渡し、arena が受け付けることを検査する。
 pick="$(ICHY_SETUP_CONFIG="$tmpd/arena.conf" ICHY_PI="$tmpd/pi" PI_MODEL=pdm bash "$SR" filter \
   --role implementer --entries 'p/s1,p/w1,p/e1,p/s2,p/w2' \
   --label p/s1=stronger --label p/s2=stronger 2>"$tmpd/arena-sr.err" | head -n 3 | paste -sd, -)"
