@@ -62,8 +62,8 @@ has_text "$(cat "$hosts")" '| `spec` | `techlead` | `ichy-execute`' 'hosts.md'
 
 # 題名指定の再開: 正本は仕様の委譲で、手順とセッショントークはそこを指す
 has_text "$rule" '- 題名指定の再開: `実装して` とセッション完了では、' '仕様の委譲'
-has_text "$rule" '`latest-session-file.sh --slug <slug> --kind SPEC`' '仕様の委譲'
-has_text "$rule" '`find-ask.sh --title "<レビュータイトル>" --status done,ready`' '仕様の委譲'
+has_text "$rule" '`bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug> --kind SPEC`' '仕様の委譲'
+has_text "$rule" '`bash <ichy-ask-dir>/scripts/find-ask.sh --title "<レビュータイトル>" --status done,ready`' '仕様の委譲'
 has_text "$rule" '`spec` は起動せず、新しい SPEC も作らない。' '仕様の委譲'
 # 途中で落ちて implementing で残った SPEC も、ready と同じく再開する
 has_text "$rule" '返った SPEC の `status` が `ready` か `implementing` で' '仕様の委譲'

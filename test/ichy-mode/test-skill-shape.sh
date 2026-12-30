@@ -276,4 +276,108 @@ has_text "$task" '`<ichy-retrospective-dir>` は `skills/ichy-retrospective` の
 has_text "$task" 'bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended' 'タスク文'
 has_text "$steps" 'skills/ichy-fix/scripts/list-findings.sh <report> --open' '手順'
 
+# 実行パスは bash <...>/scripts/... 。裸の名前は PATH に無い。
+# 節とサブコマンドごとに、実行手順の出現数を固定する。
+check_cmd() { # <section heading> <needle> <expected count>
+  local sec_body got
+  sec_body="$(section "$skill" "$1")"
+  [[ -n "$sec_body" ]] || fail "missing section: $1"
+  got="$({ grep -oF -- "$2" <<<"$sec_body" || true; } | wc -l | tr -d ' ')"
+  [[ "$got" -eq "$3" ]] || fail "section $1: expected $3 of '$2', got $got"
+}
+
+while IFS='|' read -r heading needle count; do
+  [[ -n "$heading" ]] || continue
+  check_cmd "$heading" "$needle" "$count"
+done <<'EOF'
+## ADR|bash <skill-dir>/scripts/self-step-start.sh|1
+## セッション完了のコミット|bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>|1
+## セッション完了のコミット|bash <skill-dir>/scripts/issue-refs.sh show --slug <slug>|1
+## セッション完了のコミット|bash <skill-dir>/scripts/session-commit.sh|1
+## Issue の番号|bash <skill-dir>/scripts/issue-refs.sh|4
+## Issue の番号|bash <skill-dir>/scripts/issue-refs.sh check|1
+## Issue の番号|bash <skill-dir>/scripts/issue-refs.sh record|1
+## Issue の番号|bash <skill-dir>/scripts/issue-refs.sh show|1
+## Issue の番号|bash <skill-dir>/scripts/session-commit.sh|1
+## モデルとホスト|bash <ichy-setup-dir>/scripts/ichy-models.sh|3
+## モデルとホスト|bash <ichy-setup-dir>/scripts/ichy-models.sh list|1
+## モデルとホスト|bash <ichy-setup-dir>/scripts/ichy-models.sh range|1
+## origin の取得|bash <skill-dir>/../../scripts/commit-mode.sh|1
+## origin の取得|bash <skill-dir>/scripts/fetch-origin.sh|1
+## origin の取得|bash <skill-dir>/scripts/pistack-layout.sh|1
+## PdM 基準のスナップショット|bash <skill-dir>/scripts/pdm-baseline.sh capture|1
+## PdM 基準のスナップショット|bash <skill-dir>/scripts/pdm-baseline.sh show|1
+## PdM 基準のスナップショット|bash <ichy-setup-dir>/scripts/ichy-models.sh range|1
+## PdM 基準のスナップショット|bash <skill-dir>/scripts/strength-range.sh filter|1
+## PdM 基準のスナップショット|bash <skill-dir>/scripts/quota-fallback.sh select|1
+## 選択肢の提示|bash <skill-dir>/scripts/request-menu.sh|4
+## 選択肢の提示|bash <skill-dir>/scripts/request-menu.sh build --save <保存先>|1
+## 選択肢の提示|bash <skill-dir>/scripts/request-menu.sh resolve|3
+## 選択肢の提示|bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh|1
+## 手順|bash <ichy-setup-dir>/scripts/ichy-models.sh|3
+## 手順|bash <ichy-setup-dir>/scripts/ichy-models.sh host|1
+## 手順|bash <ichy-setup-dir>/scripts/ichy-models.sh list|1
+## 手順|bash <ichy-setup-dir>/scripts/ichy-models.sh range|1
+## 手順|bash <skill-dir>/scripts/strength-range.sh filter|1
+## 手順|bash <skill-dir>/scripts/model-billing.sh|1
+## 手順|bash <skill-dir>/scripts/self-step-start.sh|1
+## 手順|bash <skill-dir>/scripts/fix-record.sh fix|1
+## 手順|bash <skill-dir>/scripts/loop-next.sh|1
+## 手順|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh|2
+## 手順|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug|1
+## 手順|bash <ichy-cleanup-dir>/scripts/review-state.sh|1
+## 実績の記録と統計|bash <skill-dir>/scripts/run-record.sh|4
+## 実績の記録と統計|bash <skill-dir>/scripts/run-record.sh stats|2
+## 実績の記録と統計|bash <skill-dir>/scripts/run-record.sh start|1
+## 実績の記録と統計|bash <skill-dir>/scripts/run-record.sh finish|1
+## セッショントーク|bash <ichy-ask-dir>/scripts/find-ask.sh|2
+## セッショントーク|bash <ichy-ask-dir>/scripts/find-ask.sh --title "<レビュータイトル>" --status done,ready|1
+## セッショントーク|bash <ichy-ask-dir>/scripts/find-ask.sh --title "<レビュータイトル>" --status in-progress|1
+## セッショントーク|bash <ichy-ask-dir>/scripts/new-ask-file.sh|1
+## セッショントーク|bash <ichy-ask-dir>/scripts/append-ask-answer.sh|1
+## セッショントーク|bash <ichy-ask-dir>/scripts/finalize-ask.sh|5
+## セッショントーク|bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status ready|2
+## セッショントーク|bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status abandoned|2
+## セッショントーク|bash <skill-dir>/scripts/request-menu.sh build|1
+## フェーズへの分割|bash <ichy-cleanup-dir>/scripts/session-slug.sh|1
+## フェーズへの分割|bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK の絶対パス>" --status in-progress|1
+## フェーズへの分割|bash <ichy-ask-dir>/scripts/find-ask.sh --slug|1
+## フェーズへの分割|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh|2
+## フェーズへの分割|bash <skill-dir>/scripts/loop-next.sh|1
+## 仕様の委譲|bash <ichy-cleanup-dir>/scripts/session-slug.sh|1
+## 仕様の委譲|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh|1
+## 仕様の委譲|bash <ichy-ask-dir>/scripts/find-ask.sh --title|1
+## 仕様の委譲|bash <skill-dir>/scripts/loop-next.sh|1
+## 未完了セッション|bash <ichy-cleanup-dir>/scripts/pick-resume-session.sh|1
+## 未完了セッション|bash <ichy-cleanup-dir>/scripts/session-scope.sh|1
+## 未完了セッション|bash <ichy-cleanup-dir>/scripts/review-state.sh|1
+## 未完了セッション|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh|1
+## 未完了セッション|bash <skill-dir>/scripts/loop-next.sh|2
+## 未完了セッション|bash <skill-dir>/scripts/loop-next.sh --request resume|2
+## 未完了セッション|bash <ichy-ask-dir>/scripts/find-ask.sh --slug|1
+## 未完了セッション|bash <skill-dir>/scripts/session-claim.sh acquire|2
+## 未完了セッション|bash <ichy-cleanup-dir>/scripts/session-slug.sh|1
+## 回帰の再 fix|bash <skill-dir>/scripts/fix-record.sh|3
+## 回帰の再 fix|bash <skill-dir>/scripts/fix-record.sh show|1
+## 回帰の再 fix|bash <skill-dir>/scripts/fix-record.sh refix|2
+## 回帰の再 fix|bash <skill-dir>/scripts/loop-next.sh|1
+## 回帰の再 fix|bash <skill-dir>/scripts/quota-fallback.sh select|1
+## arena|bash <skill-dir>/scripts/strength-range.sh filter|2
+## arena|bash <skill-dir>/scripts/arena.sh|8
+## arena|bash <skill-dir>/scripts/arena.sh pick-judge|1
+## arena|bash <skill-dir>/scripts/arena.sh prepare|1
+## arena|bash <skill-dir>/scripts/arena.sh frame|1
+## arena|bash <skill-dir>/scripts/arena.sh fanout|1
+## arena|bash <skill-dir>/scripts/arena.sh collect|1
+## arena|bash <skill-dir>/scripts/arena.sh judge|1
+## arena|bash <skill-dir>/scripts/arena.sh graft|1
+## arena|bash <skill-dir>/scripts/arena.sh finish|1
+## arena|bash <skill-dir>/scripts/new-arena-file.sh|1
+## サブエージェントへのタスク文（テンプレート）|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug|1
+## サブエージェントへのタスク文（テンプレート）|bash <ichy-retrospective-dir>/scripts/retro-slugs.sh|1
+## 利用上限|bash <skill-dir>/scripts/quota-fallback.sh select|1
+## 接続の中断|bash <skill-dir>/scripts/quota-fallback.sh select|1
+## 接続の中断|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh|1
+EOF
+
 echo "test-skill-shape: OK"

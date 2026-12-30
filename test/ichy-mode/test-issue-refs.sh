@@ -271,10 +271,10 @@ grep -qF -- '対応内容のコミットに refs を付ける Issue' <<<"$issue"
   fail "Issue の番号 should mention: 対応内容のコミットに refs を付ける Issue"
 grep -qF -- 'ユーザには聞かない' <<<"$issue" || fail "Issue の番号 should mention: ユーザには聞かない"
 has "$mode" '指定が無ければ refs を付けず、番号も聞かない。'
-has "$mode" '依頼を受けた時点（起動時の処理のあと、セッショントーク、claim、ASK の作成、起動より前）に `issue-refs.sh check'
+has "$mode" '依頼を受けた時点（起動時の処理のあと、セッショントーク、claim、ASK の作成、起動より前）に `bash <skill-dir>/scripts/issue-refs.sh check'
 has "$mode" '止まらず refs を付け、報告に「未確認」と書く。'
 has "$mode" 'フェーズに分けたときは、全フェーズの ASK に、slug ごとに `record` を実行する。'
-has "$mode" '使う slug が決まったら `issue-refs.sh show --slug <slug>` を実行する。'
+has "$mode" '使う slug が決まったら `bash <skill-dir>/scripts/issue-refs.sh show --slug <slug>` を実行する。'
 has "$mode" '番号は cleanup が消す ASK にあるので、`cleanup --apply` のあとでは読めない。'
 has "$mode" '--subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス>'
 has "$mode" '付けないもの: cleanup の削除コミット、レビュー結果、RETRO、ADR、タスクメモ、ASK だけのコミット。'

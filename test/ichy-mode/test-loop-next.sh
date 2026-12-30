@@ -223,7 +223,7 @@ part() { # <file> <start text> <end text>
   awk -v a="$2" -v b="$3" 'index($0, a) == 1 { f = 1 } f && index($0, b) == 1 { exit } f' "$1"
 }
 resume_rule="$(part "$MODE" '`resume` が `review-open` のときは、先に' 'それ以外の `review-open` では')"
-for needle in '`state=unfinished`' '`loop-next.sh --request resume` に再開ファイルを `--start` として渡し' \
+for needle in '`state=unfinished`' '`bash <skill-dir>/scripts/loop-next.sh --request resume` に再開ファイルを `--start` として渡し' \
   '`next=stop-not-in-loop` は、このレビューが今終わったので `next=retro` と読み替える' \
   'フェーズの ASK が無くても、`retro` の前に「フェーズへの分割」の「仕様のレビューの続き」で最新 SPEC の `status` を見る' \
   '`implemented` でない SPEC を残したまま `retro` にも `cleanup` にも進まない' \
