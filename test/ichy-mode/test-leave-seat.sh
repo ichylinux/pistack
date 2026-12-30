@@ -190,7 +190,7 @@ has_text "$seat" '`振り返り` では出さない。' '席を外せる一言'
 has_text "$seat" 'セッショントークの打ち切り（`abandoned`）では出さない。' '席を外せる一言'
 has_text "$seat" '`choose` の停止そのものでは出さない。' '席を外せる一言'
 lacks_text "$seat" '`choose` でサブエージェントを起動しないときも出さない。' '席を外せる一言'
-has_text "$seat" '起動せず、自分でやるステップも始めずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。' '席を外せる一言'
+has_text "$seat" '起動せず、自分でやるステップも始めずに止まるとき（`review-open` で最初から `--must-fix` が空で止まるときなど）は出さない。' '席を外せる一言'
 has_text "$seat" 'サブエージェントの再起動では出さない。' '席を外せる一言'
 
 # 手順は、最初に自律走行に入る直前に席節を1回指す行だけを持つ（条件の正本は席節）。
@@ -215,7 +215,7 @@ expect_drop_fails '席を外せる一言' "$seat" 'この判定より優先す�
 expect_drop_fails '席を外せる一言' "$seat" "$signal_first"
 expect_drop_fails '席を外せる一言' "$seat" "$signal_done"
 expect_drop_fails '席を外せる一言' "$seat" '例外では、この一文も、一文のための開始の合図も出さない。最初のステップを渡すなら合図は実行せず、自分でやるなら、そのステップの開始の合図だけを実行する。'
-expect_drop_fails '席を外せる一言' "$seat" '起動せず、自分でやるステップも始めずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。'
+expect_drop_fails '席を外せる一言' "$seat" '起動せず、自分でやるステップも始めずに止まるとき（`review-open` で最初から `--must-fix` が空で止まるときなど）は出さない。'
 expect_drop_fails '席を外せる一言' "$seat" 'そのあとの最初のサブエージェントの直前には重ねて出さない。2つ目以降の自分でやるステップでも出さない。'
 qualified='最初のサブエージェントより後に起動する `review` / `fix` / `retro` / `cleanup` の直前'
 expect_scope_mutation_fails '無限定の例外' "${seat/"$qualified"/'`review` / `fix` / `retro` / `cleanup` の各サブエージェントの直前'}"

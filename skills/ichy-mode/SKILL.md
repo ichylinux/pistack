@@ -71,7 +71,7 @@ RETRO を ADR へまとめる依頼も `ichy-mode` が受け、`ichy-adr` をイ
 `ichy-adr` の手順10を除き、PdM のコミットは1依頼につきこの1つだけ（起動時の `.pistack/.gitignore` の1コミットは別。「origin の取得」）。
 
 - 条件: 次のときだけコミットする。
-  - `実装して`、`レビューして直して`、セッション完了: 最新 REVIEW の `review-state.sh` が `state=resolved`（must-fix / question / regression がすべて0）で抜け、ループ出口の RETRO の保存を確認し、そのタイトルの `cleanup --apply` が成功した。
+  - `実装して`、`レビューして直して`、`続き`、セッション完了: 最新 REVIEW の `review-state.sh` が `state=resolved`（must-fix / question / regression がすべて0）で抜け、ループ出口の RETRO の保存を確認し、そのタイトルの `cleanup --apply` が成功した。
   - `振り返り`: `retro` が作成または追記したタイトルの `cleanup --apply` が成功した。`振り返り` が消せたタイトルは解決済み（残0件）とみなす。
   - `state=must-fix` / `question` / `regression` / `unclosed`、retro を起動しなかったとき、retro が失敗したとき、cleanup に進まなかったとき、`cleanup --apply` が失敗したときはコミットしない。
   - 他の依頼（`レビューして`、`指摘に対応して`、`仕様だけ先に`、`解決済みを掃除して`、`ADRにまとめる`）でもこのコミットを行わない。`ADRにまとめる` でも `ichy-adr` 自身は自身の変更を1コミットする（「ADR」）。
@@ -486,7 +486,7 @@ ASK の行も振り返り対象も残っている RETRO も0件の `no open sess
    - `next=refix-regression` と `next=stop-regression` は「回帰の打ち切り」に従う。それ以外は止まり、`reason` を報告に書く。
    - 回帰の再 fix の1回は `round` に数えず、直後の再レビューでは must-fix の件数を比べない。その REVIEW に通常の `fix` もしたとき、1周と数え、件数も比べる。
    - 前の周と同じ指摘かは、`- 前回: R-###` 行だけで照合する。番号が同じでも、`- 前回:` が無ければ別の指摘。
-   - このループを持つのは `実装して`、`レビューして直して`、`review-open` の再開で `--must-fix` が1行以上あってループに入ったあと、または回帰の再 fix を行ってループに入ったあと、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼。
+   - このループを持つのは `実装して`、`レビューして直して`、`続き`、`review-open` の再開で `--must-fix` が1行以上あってループに入ったあと、または回帰の再 fix を行ってループに入ったあと、およびセッション完了まで進めて SPEC / REVIEW / ASK を消す依頼。
    - **回帰の打ち切り（原因ベース）**: 最新 REVIEW に `--regression` が1件以上あれば、次の順で進む。(1) `next=refix-regression` なら「回帰の再 fix」の条件を見て、満たせば再 fix を1回だけ行い、同じタイトルで再レビューする。(2) `next=stop-regression`（再 fix は使用済み）、または (1) の条件を満たさないときは、「arena」の発動条件を見る。発動するとき arena を行い、その結果を見てから止めるかを決める。(3) 発動しないとき（条件を満たさない、または arena が起動できない）は、そこで周を止める。
    - 次の `fix` は起動しない。`retro` も `cleanup` も起動しない。この順序は `--must-fix` の件数より先。regression は数の対象外なので、`--must-fix` が空でも止める。最大3周と ID の規則より優先する。
    - レポートは `partial` のまま、`残` に regression の ID とタイトルと、再 fix を使用済みか、しなかった理由を書いて人に返す。
@@ -496,15 +496,15 @@ ASK の行も振り返り対象も残っている RETRO も0件の `no open sess
    - `state=regression` は回帰の打ち切り、`state=unclosed` はコメントかコードフェンスが閉じていない失敗、`state=unfinished` は書き終えていない REVIEW（`written` が `yes` でない）。どれも retro も cleanup もしない。
    - `written` 行の無い古い REVIEW では、`status: open` で指摘が0件、雛形の記入欄が残るものを unfinished とする。
    - そのループを `list-findings.sh --must-fix` が空で、かつ `--regression` も空で抜けたときだけ、同タイトルで `retro` を1回だけ起動する。初回レビューで既に空で `fix` を0回のときも起動する。
-   - これは `実装して` と `レビューして直して` とセッション完了の初回 `review` に限る。`review-open` の再開で最初から空のときはループに入らないので retro も cleanup もしない。
+   - これは `実装して` と `レビューして直して` とセッション完了の初回 `review` に限る。`review-open` の再開で最初から空ならループには入らない。依頼が `レビューして`・`仕様だけ先に`・`指摘に対応して` なら止まり、それ以外の依頼は `next=retro` としてループ出口に進む。
    - 最新 `*-REVIEW.md` の絶対パスを渡す。最新は `latest-session-file.sh --slug <slug>` の1行。NNN の順。mtime、`ls -t`、再開行のパス、要約のパスでは選ばない。
    - cleanup の `対象` に SPEC も含めるとき `--kind any`。exit 1 はその slug の REVIEW が無いこと。渡す対象と入力レポートはその絶対パスだけ。
    - 返った RETRO の絶対パスが実在することを確認してから成功とする。`retro` が失敗したとき、または RETRO が保存されていないとき cleanup しない。
-   - `実装して`、`レビューして直して`、セッション完了は、ループ出口の `retro` を1回だけにし、RETRO の保存を確認してから `cleanup --apply` する。`retro` を2回起動しない。`review-open` でも同じ。
+   - `実装して`、`レビューして直して`、`続き`、セッション完了は、ループ出口の `retro` を1回だけにし、RETRO の保存を確認してから `cleanup --apply` する。`retro` を2回起動しない。`review-open` でも同じ。
    - 最新 REVIEW の `list-findings.sh --must-fix` と `--regression` が両方空で、返った RETRO が実在するときだけ cleanup する。件数は再確認しない。ドライランでユーザに戻らない。
    - 削除はそのタイトルの SPEC / REVIEW / ASK だけ。RETRO は残す。他タイトルと未解決セッションは消さない。
    - `cleanup --apply` は渡す。タスク文に「ユーザは削除を承認済み」と明記する。PdM が直接削除しない。
-   - この3依頼の `cleanup --apply` では、`対象` に最新 `*-REVIEW.md` または SPEC の絶対パスを書き、`入力レポート` は n/a。そのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` は書かない。
+   - これらの依頼の `cleanup --apply` では、`対象` に最新 `*-REVIEW.md` または SPEC の絶対パスを書き、`入力レポート` は n/a。そのパスを `cleanup-reviews.sh --apply` に渡し、引数なしでは実行しない。`--force` は書かない。
    - `cleanup --apply` 成功後の `ichy-adr` は「ADR」。`cleanup` を渡す前に「claim の解放、対象の控え、起動」の順。
    - `commit-mode.sh` が `resolved` のときは、`cleanup --apply` を渡す直前に対象を控え、その成功（と `ichy-adr`）のあとに「セッション完了のコミット」を1回行う。`振り返り` でも同じ。
    - must-fix が残ったまま抜けるとき（`stop-max-rounds` または `stop-no-progress`）、または regression で止まるときは retro を起動せず cleanup しない。理由を添えて報告して止まる。
@@ -703,7 +703,7 @@ ASK が無い resume、題名の無い `続き`、`choose` の選択後の resum
 `振り返り` では出さない。
 `ADRにまとめる` では出さない（サブエージェントを起動しない）。
 セッショントークの打ち切り（`abandoned`）では出さない。`choose` の停止そのものでは出さない。
-起動せず、自分でやるステップも始めずに止まる（`review-open` で最初から `--must-fix` が空のときなど）では出さない。
+起動せず、自分でやるステップも始めずに止まるとき（`review-open` で最初から `--must-fix` が空で止まるときなど）は出さない。
 サブエージェントの再起動では出さない。
 最初のサブエージェントより後に起動する `review` / `fix` / `retro` / `cleanup` の直前には重ねて出さない。`spec` のあとの `execute` も同じ。
 
@@ -763,14 +763,14 @@ regression が無ければ `list-findings.sh --must-fix` を見る。1行以上�
 このループに入ったあとのループ出口の `retro` と `cleanup --apply` は、手順の5に従う。
 フェーズの ASK を持つセッションで、最新の SPEC が `implemented` でなければ、ループ出口に進まない（「フェーズへの分割」の「仕様のレビューの続き」）。
 フェーズの ASK が無いセッションでも、最新の SPEC が `ready` か `implementing` なら進まない。
-最初から `--must-fix` が空ならループに入らず止め、残っている open を報告する。retro も cleanup もしない。その REVIEW は解決済みなので、次の再開では `review-open` に出ない。残った low と info は `ichy-retrospective` の対象。
+最初から `--must-fix` が空ならループには入らない。依頼が `レビューして`・`仕様だけ先に`・`指摘に対応して` なら止まり、残っている open を報告する（retro も cleanup もしない）。それ以外の依頼（`実装して`・`レビューして直して`・`続き`・セッション完了）は `next=stop-not-in-loop` を `next=retro` と読み替え、ループ出口に進む。その REVIEW は解決済みなので、次の再開では `review-open` に出ない。残った low と info は `ichy-retrospective` の対象。
 `fix` と再レビューには、再開ファイルの絶対パスを `対象` と `入力レポート` に渡す。
 ループ出口の `retro` へ渡すのは、再レビュー後の最新 `*-REVIEW.md` の絶対パスだけであり、再開ファイルではない。
 
 `resume` が `spec-pending` のとき、SPEC の `status` を読む。新しい SPEC は作らない。
 - `draft`、`implementing`、`blocked` は、その SPEC で `execute` を続ける。`draft` で要件が複雑なら、先に `spec` でその SPEC を書き上げる（「仕様の委譲」）。`blocked` は、セッショントークの1回だけの再起動に従う。
 - `ready` で、題名の無い `実装して` または `続き` なら、その SPEC の Phase 2 を `execute`（`今回の範囲: 実装のみ`）で続ける。`レビューして` なら、その SPEC をレビューする。
-- `implemented` は、レビューに入り、そのあと fix のループに入る。この再開でループ出口の `retro` を起動するのは、`実装して`、`レビューして直して`、またはセッション完了のときだけ。`retro` と `cleanup --apply` の条件は手順の5に従う。
+- `implemented` は、レビューに入り、そのあと fix のループに入る。この再開でループ出口の `retro` を起動するのは、`実装して`、`レビューして直して`、`続き`、またはセッション完了のときだけ。`retro` と `cleanup --apply` の条件は手順の5に従う。
 
 ASK が無い resume と、題名の無い `続き` でも、最初に自律走行に入る直前の一文は「席を外せる一言」に従う。
 `resume` のとき、同じ slug の ASK が `status: done` または `status: ready` なら、セッショントークはやり直さない。この再開でも、最初に自律走行に入る直前の一文は「席を外せる一言」に従う。
@@ -825,7 +825,7 @@ slug だけが要るとき `session-slug.sh "<レビュータイトル>"` の1�
 - ドライランは PdM が直接叩いてよい（読み取りのみ）。`--apply` は必ず渡し、タスク文に「ユーザは削除を承認済み」と明記する。
 - 実装完了を依頼されたときだけ、表の「セッション完了まで進め、蒸留して SPEC / REVIEW / ASK を消す」に入る。
 - 実装完了とは、同じ依頼がセッション完了まで進めることと SPEC / REVIEW / ASK の削除を言うこと。
-- `実装して`、`レビューして直して`、セッション完了のループ出口の `retro`、`cleanup --apply`、`ichy-adr`、「セッション完了のコミット」は、手順の5に従う。
+- `実装して`、`レビューして直して`、`続き`、セッション完了のループ出口の `retro`、`cleanup --apply`、`ichy-adr`、「セッション完了のコミット」は、手順の5に従う。
 - 表のループで再レビューに regression が出たとき、条件を満たせば「回帰の再 fix」を1回だけ挟む。`指摘に対応して` は対象外。
 - 表の `execute` は、要件が複雑なとき `spec` → `execute`（実装のみ）になる。`仕様だけ先に` では `execute`（仕様のみ）が `spec` になる。判断と引き継ぎは「仕様の委譲」。
 - フェーズに分けたときは、`実装して`、セッション完了、`仕様だけ先に` の行をその場では動かず、分割案の確認と全フェーズの ASK の作成で止まる（「フェーズへの分割」）。後からフェーズを始めるときは、そのフェーズの1つにこの行を適用する。
