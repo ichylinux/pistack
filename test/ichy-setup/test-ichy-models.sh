@@ -745,49 +745,47 @@ assert_contains "$(cat "$eqd/config=test")" "other=1" "set on a config named wit
 out="$(ICHY_SETUP_CONFIG="$tmpd/no-such.conf" bash "$S" validate)"
 assert_eq "no config: $tmpd/no-such.conf" "$out" "validate accepts a missing config"
 # a config that cannot be read is never replaced and never validated
-if [[ "$(id -u)" -ne 0 ]]; then
-  ur="$tmpd/unreadable"
-  mkdir -p "$ur"
-  printf '[pistack]\nversion = 2\n[pi]\nmodel = keep/me\n' >"$ur/m.conf"
-  sum_ur="$(cksum <"$ur/m.conf")"
-  chmod 000 "$ur/m.conf"
+ur="$tmpd/unreadable"
+mkdir -p "$ur"
+printf '[pistack]\nversion = 2\n[pi]\nmodel = keep/me\n' >"$ur/m.conf"
+sum_ur="$(cksum <"$ur/m.conf")"
+chmod 000 "$ur/m.conf"
+set +e
+ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" set --pool new/choice >"$ur/out" 2>"$ur/err" </dev/null
+ec=$?
+set -e
+assert_status 2 "$ec" "set on an unreadable config exits 2"
+assert_contains "$(cat "$ur/err")" "nothing was written" "set on an unreadable config says nothing was written"
+assert_not_contains "$(cat "$ur/out")" "updated:" "set on an unreadable config reports no update"
+set +e
+ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" unset >"$ur/u.out" 2>"$ur/u.err" </dev/null
+ec=$?
+set -e
+assert_status 2 "$ec" "unset on an unreadable config exits 2"
+assert_contains "$(cat "$ur/u.err")" "nothing was written" "unset on an unreadable config says nothing was written"
+assert_not_contains "$(cat "$ur/u.out")" "cleared" "unset on an unreadable config reports no clear"
+for args in "show" "list" "get pool"; do
   set +e
-  ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" set --pool new/choice >"$ur/out" 2>"$ur/err" </dev/null
+  # shellcheck disable=SC2086
+  ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" $args >"$ur/o.out" 2>"$ur/o.err" </dev/null
   ec=$?
   set -e
-  assert_status 2 "$ec" "set on an unreadable config exits 2"
-  assert_contains "$(cat "$ur/err")" "nothing was written" "set on an unreadable config says nothing was written"
-  assert_not_contains "$(cat "$ur/out")" "updated:" "set on an unreadable config reports no update"
-  set +e
-  ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" unset >"$ur/u.out" 2>"$ur/u.err" </dev/null
-  ec=$?
-  set -e
-  assert_status 2 "$ec" "unset on an unreadable config exits 2"
-  assert_contains "$(cat "$ur/u.err")" "nothing was written" "unset on an unreadable config says nothing was written"
-  assert_not_contains "$(cat "$ur/u.out")" "cleared" "unset on an unreadable config reports no clear"
-  for args in "show" "list" "get pool"; do
-    set +e
-    # shellcheck disable=SC2086
-    ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" $args >"$ur/o.out" 2>"$ur/o.err" </dev/null
-    ec=$?
-    set -e
-    assert_status 2 "$ec" "an unreadable config fails $args"
-    assert_eq "" "$(cat "$ur/o.out")" "$args prints nothing for an unreadable config"
-  done
-  set +e
-  ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" validate >"$ur/v.out" 2>"$ur/v.err" </dev/null
-  ec=$?
-  set -e
-  assert_status 2 "$ec" "validate on an unreadable config exits 2"
-  assert_contains "$(cat "$ur/v.err")" "$ur/m.conf" "validate names the unreadable path"
-  assert_not_contains "$(cat "$ur/v.out")" "ok:" "validate does not say ok for an unreadable config"
-  leftover="$(find "$ur" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
-  [[ -z "$leftover" ]] || fail "a refused write leaves no temporary file: $leftover"
-  chmod 600 "$ur/m.conf"
-  assert_eq "$sum_ur" "$(cksum <"$ur/m.conf")" "unreadable checks leave the config byte for byte"
-  out="$(ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" validate 2>/dev/null </dev/null || true)"
-  assert_contains "$out" "ok:" "validate after chmod accepts the config"
-fi
+  assert_status 2 "$ec" "an unreadable config fails $args"
+  assert_eq "" "$(cat "$ur/o.out")" "$args prints nothing for an unreadable config"
+done
+set +e
+ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" validate >"$ur/v.out" 2>"$ur/v.err" </dev/null
+ec=$?
+set -e
+assert_status 2 "$ec" "validate on an unreadable config exits 2"
+assert_contains "$(cat "$ur/v.err")" "$ur/m.conf" "validate names the unreadable path"
+assert_not_contains "$(cat "$ur/v.out")" "ok:" "validate does not say ok for an unreadable config"
+leftover="$(find "$ur" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
+[[ -z "$leftover" ]] || fail "a refused write leaves no temporary file: $leftover"
+chmod 600 "$ur/m.conf"
+assert_eq "$sum_ur" "$(cksum <"$ur/m.conf")" "unreadable checks leave the config byte for byte"
+out="$(ICHY_SETUP_CONFIG="$ur/m.conf" bash "$S" validate 2>/dev/null </dev/null || true)"
+assert_contains "$out" "ok:" "validate after chmod accepts the config"
 
 # A read error in the middle of the file (after an empty line or a
 # non-empty line) is not EOF. A stub cat prints a prefix and fails; set/unset

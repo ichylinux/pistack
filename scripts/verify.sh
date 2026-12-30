@@ -130,6 +130,9 @@ if [[ "$links_only" -eq 1 ]]; then
   exit 0
 fi
 
+# root は権限の制限を受けず、読めない・書けないケースのテストが成り立たない。
+[[ "$(id -u)" -ne 0 ]] || fail "tests must not run as root (run as a regular user)"
+
 require_readmes
 
 git check-ignore -q tmp || fail "tmp should be ignored"

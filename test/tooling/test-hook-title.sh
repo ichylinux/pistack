@@ -47,6 +47,19 @@ BEL=$'\007'
 DIR="$tmp/work/proj"
 mkdir -p "$DIR"
 
+# give_away <path> : 所有者を他人（65534）に変える。テストは非 root で動くので sudo -n を使う。
+# 権限エラーではなく所有者の判定で弾かれることを見るため、誰でも読めるようにしてから変える
+give_away() {
+  chmod a+rX "$1"
+  sudo -n chown 65534 "$1"
+}
+can_give_away=0
+if sudo -n true >/dev/null 2>&1; then
+  can_give_away=1
+else
+  echo "test-hook-title: skip: foreign-owner cases need passwordless sudo"
+fi
+
 # run_hook <json> : hook を1回動かす。stdout が空で exit 0 であることも確かめる
 run_hook() {
   local stdout
@@ -391,11 +404,11 @@ run_hook "$(claude s8 SessionStart '"source":"compact","model":"evil\u001b]0;pwn
 run_hook "$(claude s8 UserPromptSubmit '"prompt":"/ichy-fix"')"
 expect_out "$(title "● CC - proj · ichy-fix anthropic/evil]0;pwnedx")" "control characters stripped"
 
-# 他人の状態ファイルは読まない（root で動かすときだけ chown で確かめられる）
-if [[ "$(id -u)" == "0" ]]; then
+# 他人の状態ファイルは読まない（chown できる環境だけで確かめる）
+if [[ "$can_give_away" == 1 ]]; then
   run_hook "$(claude s9 UserPromptSubmit '"prompt":"/ichy-fix"')"
   state_file="$(ls "$TMPDIR"/pistack-hook-title-claude-s9)"
-  chown 65534 "$state_file"
+  give_away "$state_file"
   reset_out
   run_hook "$(claude s9 Stop '')"
   expect_out "" "foreign state file ignored"
@@ -538,20 +551,20 @@ expect_out "$(title "✓ CC - proj · ichy-fix")" "non-empty stale lock"
 ((ms < max_ms)) || fail "non-empty stale lock: took ${ms} ms (limit ${max_ms} ms)"
 no_lock_debris "$TMPDIR/pistack-hook-title-claude-s16" "non-empty stale lock"
 
-# 他人のロックは待たず、触らず、ロックなしでタイトルを書く（root で動かすときだけ chown で確かめられる）
-if [[ "$(id -u)" == "0" ]]; then
+# 他人のロックは待たず、触らず、ロックなしでタイトルを書く（chown できる環境だけで確かめる）
+if [[ "$can_give_away" == 1 ]]; then
   for age in now old; do
     sid="s17$age"
     run_hook "$(claude "$sid" UserPromptSubmit '"prompt":"/ichy-fix"')"
     lock17="$TMPDIR/pistack-hook-title-claude-$sid.lock"
     mkdir "$lock17"
     if [[ "$age" == "old" ]]; then age_1h "$lock17"; fi
-    chown 65534 "$lock17"
+    give_away "$lock17"
     reset_out
     ms="$(elapsed_ms "$(claude "$sid" Stop '')")"
     expect_out "$(title "✓ CC - proj · ichy-fix")" "foreign lock ($age)"
     ((ms < max_ms)) || fail "foreign lock ($age): took ${ms} ms (limit ${max_ms} ms)"
-    [[ -d "$lock17" && "$(stat -c %u "$lock17")" == "65534" ]] || fail "foreign lock ($age) was touched"
+    [[ -d "$lock17" && ! -O "$lock17" ]] || fail "foreign lock ($age) was touched"
   done
 fi
 
@@ -1412,9 +1425,9 @@ ln -s "$tmp/stack-target" "$(record "$dead")"
 start l1
 expect_out "$PUSH" "AC-011: symlink"
 [[ -L "$(record "$dead")" && "$(cat "$tmp/stack-target")" == 1 ]] || fail "AC-011: symlink or target changed"
-if [[ "$(id -u)" == 0 ]]; then
+if [[ "$can_give_away" == 1 ]]; then
   printf '1\n' >"$(record "$dead2")"
-  chown 65534 "$(record "$dead2")"
+  give_away "$(record "$dead2")"
   reset_out
   start l2
   expect_out "$PUSH" "AC-011: a file of another user"

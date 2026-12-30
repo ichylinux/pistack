@@ -1247,6 +1247,24 @@ case_test_timeout_help() {
   assert_contains "$out" "600" "(timeout-help) help names the default"
 }
 
+# root では始めない（権限のケースが成り立たないため）。--help は出せる
+case_refuses_root() {
+  local d="$tmpd/case-root" ec
+  skeleton_repo "$d"
+  printf '#!/usr/bin/env bash\ntouch "%s/ran"\n' "$d" >"$d/test/ichy-fix/test-ok.sh"
+  mkdir "$d/bin"
+  printf '#!/bin/sh\necho 0\n' >"$d/bin/id"
+  chmod +x "$d/test/ichy-fix/test-ok.sh" "$d/bin/id"
+  set +e
+  out="$(cd "$d" && PATH="$d/bin:$PATH" ./scripts/verify.sh 2>&1)"
+  ec=$?
+  set -e
+  [[ "$ec" -eq 1 ]] || fail "(root) verify as root exits 1 (got $ec)"
+  assert_contains "$out" "must not run as root" "(root) message names root"
+  [[ ! -e "$d/ran" ]] || fail "(root) no test may run as root"
+  (cd "$d" && PATH="$d/bin:$PATH" ./scripts/verify.sh --help >/dev/null 2>&1) || fail "(root) --help works as root"
+}
+
 # 各ジョブに timeout-minutes がある
 case_timeout_minutes_jobs() {
   local wf="$ROOT/.github/workflows/verify.yml" job
@@ -1273,6 +1291,7 @@ case_interrupt_ignores_term
 case_test_timeout_invalid
 case_test_timeout_within_limit
 case_test_timeout_help
+case_refuses_root
 case_timeout_minutes_jobs
 case_github_actions_main_only_triggers
 
