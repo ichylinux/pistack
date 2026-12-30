@@ -80,6 +80,8 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 
 - サブエージェントが使ってよいモデルの一覧（ホストごとに1本）。作業ごとに、この一覧から合うモデルが選ばれる。空なら、依頼したセッションと同じモデルを使う。旧形式 v1（`version=1` の行がある）とそれより古い形式の `models.conf` は読まれないので、ファイルを退避してから `ichy-setup` で作り直す。
 - プロジェクトの ADR の言語と、翻訳版の言語・保存先（`.pistack/config`）。
+- プロンプトの言語（`models.conf` の `pistack.language`。`ja` / `en`、未設定は `ja`）。
+- エフォート上限（`models.conf` の `pistack.max_effort`。8段のいずれか、未設定は `high`）。
 
 詳しい手順は [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md) にある。
 

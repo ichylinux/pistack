@@ -102,7 +102,7 @@ expect_status 1 "list is unset" list
 # --- set writes a new v2 file, byte for byte ---------------------------------
 new="$tmpd/new-v2.conf"
 ICHY_SETUP_CONFIG="$new" bash "$S" set --pool 'a/b, c/d:tee' --claude-pool opus >/dev/null
-printf '%s\n' '# ichy-setup: model list per host (managed by ichy-models.sh).' \
+printf '%s\n' '# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).' \
   '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = a/b' $'\tmodel = c/d:tee' '[claude]' $'\tmodel = opus' >"$tmpd/new-v2.want"
 cmp "$new" "$tmpd/new-v2.want" || fail "set writes the v2 file"
 assert_eq $'a/b\nc/d:tee' "$(git config -f "$new" --get-all pi.model)" "git reads the pi list"
@@ -117,7 +117,7 @@ assert_eq "" "$(cat "$tmpd/last.out" "$tmpd/last.err")" "an unset list in v2 pri
 
 # --- set writes one list per host ---------------------------------------------
 bash "$S" set --pool 'alpha/a-1, cursor/claude-opus-5.5@300k , beta/b-1' >/dev/null
-assert_eq '# ichy-setup: model list per host (managed by ichy-models.sh).' "$(sed -n 1p "$tmpd/models.conf")" \
+assert_eq '# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).' "$(sed -n 1p "$tmpd/models.conf")" \
   "set writes the header first"
 assert_eq 2 "$(git config -f "$tmpd/models.conf" pistack.version)" "set writes version 2"
 assert_eq "alpha/a-1,beta/b-1,cursor/claude-opus-5.5@300k" "$(bash "$S" get pool)" \
@@ -595,7 +595,7 @@ assert_not_contains "$(cat "$ro/v.out")" "ok:" "validate does not say ok for v0"
 # set replaces v0 with a fresh v2 holding only the requested list
 cp "$ro/role.conf" "$ro/set.conf"
 ICHY_SETUP_CONFIG="$ro/set.conf" bash "$S" set --pool p/new >"$ro/set.out" 2>"$ro/set.err"
-printf '%s\n' '# ichy-setup: model list per host (managed by ichy-models.sh).' \
+printf '%s\n' '# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).' \
   '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = p/new' >"$ro/set.want"
 cmp "$ro/set.conf" "$ro/set.want" || fail "set on v0 writes a v2 file with only the requested list"
 for gone in implementer_pool pdm_model reviewer_provider reviewer_model 'pool=p/old' 'should/not-join' staff_claude_pool; do
@@ -925,7 +925,7 @@ assert_contains "$(ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" show)" "status: mi
 leftover="$(find "$at" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
 [[ -z "$leftover" ]] || fail "a failed first set leaves no temporary file: $leftover"
 ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" set --pool new/choice >/dev/null
-assert_contains "$(cat "$at/new.conf")" "# ichy-setup: model list per host" "a first set writes the header"
+assert_contains "$(cat "$at/new.conf")" "# ichy-setup: model list per host and prompt language" "a first set writes the header"
 assert_eq 2 "$(git config -f "$at/new.conf" pistack.version)" "a first set writes version 2"
 assert_eq "new/choice" "$(ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" get pool)" "a first set writes the list"
 
@@ -1082,6 +1082,205 @@ CMD_ZDR=1 ICHY_PI="$zdr_pi" ICHY_SETUP_CONFIG="$zcheck2" bash "$S" set --pool 'c
   fail "set without --check writes even when ZDR is on"
 assert_eq "commandcode/typesafe/jev" "$(git config -f "$zcheck2" --get pi.model)" \
   "set without --check stores a ZDR-unsupported entry when ZDR is on"
+
+# --- language (AC-001 .. AC-007) ---------------------------------------------
+lang="$tmpd/lang.conf"
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$lang" bash "$S" get language)" "AC-001: missing config get language is ja"
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --pool 'alpha/a-1,beta/b-1' --cursor-pool s1 --claude-pool c1 >/dev/null
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$lang" bash "$S" get language)" "AC-001: unset language key is ja"
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --language en >/dev/null
+assert_eq "en" "$(ICHY_SETUP_CONFIG="$lang" bash "$S" get language)" "AC-002: set --language en then get language"
+assert_eq "en" "$(git config -f "$lang" --get pistack.language)" "AC-002: pistack.language is en"
+assert_eq "alpha/a-1,beta/b-1" "$(ICHY_SETUP_CONFIG="$lang" bash "$S" get pool)" "AC-002: pool is kept"
+assert_eq "s1" "$(ICHY_SETUP_CONFIG="$lang" bash "$S" get cursor_pool)" "AC-002: cursor_pool is kept"
+assert_eq "c1" "$(ICHY_SETUP_CONFIG="$lang" bash "$S" get claude_pool)" "AC-002: claude_pool is kept"
+before_lang="$(cksum <"$lang")"
+expect_status 2 "AC-003: set --language fr is refused" set --language fr
+# expect_status uses the default ICHY_SETUP_CONFIG; rerun against the language file
+set +e
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --language fr >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-003: set --language fr exits 2"
+assert_eq "$before_lang" "$(cksum <"$lang")" "AC-003: refused language leaves the file unchanged"
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --language "" >/dev/null
+assert_eq "" "$(git config -f "$lang" --get pistack.language || true)" "AC-004: empty --language deletes the key"
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$lang" bash "$S" get language)" "AC-004: get language returns to ja"
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --language en >/dev/null
+show_en="$(ICHY_SETUP_CONFIG="$lang" bash "$S" show)"
+assert_contains "$show_en" "language: en" "AC-005: show prints language en"
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --language "" >/dev/null
+show_ja="$(ICHY_SETUP_CONFIG="$lang" bash "$S" show)"
+assert_contains "$show_ja" "language: ja" "AC-005: show prints ja when unset"
+assert_contains "$show_ja" "default" "AC-005: show says the unset language is the default"
+# AC-006: validate
+ICHY_SETUP_CONFIG="$lang" bash "$S" validate >/dev/null || fail "AC-006: unset language validates"
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --language ja >/dev/null
+ICHY_SETUP_CONFIG="$lang" bash "$S" validate >/dev/null || fail "AC-006: language ja validates"
+ICHY_SETUP_CONFIG="$lang" bash "$S" set --language en >/dev/null
+ICHY_SETUP_CONFIG="$lang" bash "$S" validate >/dev/null || fail "AC-006: language en validates"
+git config -f "$lang" pistack.language fr
+set +e
+ICHY_SETUP_CONFIG="$lang" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-006: language fr fails validate"
+assert_contains "$(cat "$tmpd/last.err")" "invalid language: fr" "AC-006: validate names the invalid language"
+set +e
+ICHY_SETUP_CONFIG="$lang" bash "$S" get language >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "invalid stored language fails get language"
+assert_contains "$(cat "$tmpd/last.err")" "fr" "get language names the invalid value"
+assert_contains "$(cat "$tmpd/last.err")" "$lang" "get language names the path"
+show_bad="$(ICHY_SETUP_CONFIG="$lang" bash "$S" show)"
+assert_contains "$show_bad" "language: fr" "show prints an invalid language"
+assert_contains "$show_bad" "invalid" "show says the stored language is invalid"
+# AC-007: syntax error does not fall back to ja
+printf '[pistack]\n\tversion = 2\n\tlanguage = en\n[cursor\n' >"$tmpd/lang-syntax.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/lang-syntax.conf" bash "$S" get language >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-007: syntax error get language exits 2"
+assert_eq "" "$(cat "$tmpd/last.out")" "AC-007: syntax error prints no language"
+# v0 and unsupported versions read as ja
+printf 'pool=a/b\n' >"$tmpd/lang-v0.conf"
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$tmpd/lang-v0.conf" bash "$S" get language 2>/dev/null)" "v0 get language is ja"
+printf '[pistack]\n\tversion = 9\n\tlanguage = en\n' >"$tmpd/lang-v9.conf"
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$tmpd/lang-v9.conf" bash "$S" get language 2>/dev/null)" "unsupported version get language is ja"
+# language and a list can be set together; --language alone is enough
+lang2="$tmpd/lang2.conf"
+ICHY_SETUP_CONFIG="$lang2" bash "$S" set --language ja --pool 'p/q' >/dev/null
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$lang2" bash "$S" get language)" "set --language with --pool writes language"
+assert_eq "p/q" "$(ICHY_SETUP_CONFIG="$lang2" bash "$S" get pool)" "set --language with --pool writes the pool"
+# unset does not clear language
+ICHY_SETUP_CONFIG="$lang2" bash "$S" unset >/dev/null
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$lang2" bash "$S" get language)" "unset leaves language in place"
+# duplicate pistack.language keys: set/unset normalize; validate reports every invalid value
+dup="$tmpd/lang-dup.conf"
+printf '%s\n' '[pistack]' $'\tversion = 2' $'\tlanguage = en' $'\tlanguage = ja' >"$dup"
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$dup" bash "$S" get language)" "duplicate language get uses the last value"
+ICHY_SETUP_CONFIG="$dup" bash "$S" set --language en >/dev/null
+assert_eq "en" "$(git config -f "$dup" --get-all pistack.language)" "set --language en collapses duplicate language keys"
+assert_eq "en" "$(ICHY_SETUP_CONFIG="$dup" bash "$S" get language)" "set --language en after duplicates"
+printf '%s\n' '[pistack]' $'\tversion = 2' $'\tlanguage = en' $'\tlanguage = ja' >"$dup"
+ICHY_SETUP_CONFIG="$dup" bash "$S" set --language "" >/dev/null
+assert_eq "" "$(git config -f "$dup" --get-all pistack.language || true)" "set --language empty deletes every duplicate language key"
+assert_eq "ja" "$(ICHY_SETUP_CONFIG="$dup" bash "$S" get language)" "get language after deleting duplicates is ja"
+printf '%s\n' '[pistack]' $'\tversion = 2' $'\tlanguage = fr' $'\tlanguage = en' >"$dup"
+set +e
+ICHY_SETUP_CONFIG="$dup" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "validate fails when any duplicate language value is invalid"
+assert_contains "$(cat "$tmpd/last.err")" "invalid language: fr" "validate reports the invalid duplicate language value"
+set +e
+ICHY_SETUP_CONFIG="$dup" bash "$S" get language >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "get language fails when any duplicate language value is invalid"
+assert_contains "$(cat "$tmpd/last.err")" "fr" "get language names the invalid duplicate value"
+show_dup="$(ICHY_SETUP_CONFIG="$dup" bash "$S" show)"
+assert_contains "$show_dup" "language: fr (invalid)" "show reports the invalid duplicate language value"
+assert_not_contains "$show_dup" "language: en" "show does not hide the invalid duplicate language value"
+
+# --- max_effort (AC-001 .. AC-009) -------------------------------------------
+me="$tmpd/max-effort.conf"
+assert_eq "high" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get max_effort)" "AC-001: missing config get max_effort is high"
+ICHY_SETUP_CONFIG="$me" bash "$S" set --pool 'alpha/a-1,beta/b-1' --cursor-pool s1 --claude-pool c1 --language en >/dev/null
+assert_eq "high" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get max_effort)" "AC-001: unset max_effort key is high"
+ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort medium >/dev/null
+assert_eq "medium" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get max_effort)" "AC-002: set --max-effort medium then get max_effort"
+grep -q $'^[[:space:]]*max_effort = medium$' "$me" || fail "AC-002: pistack.max_effort is medium"
+assert_eq "alpha/a-1,beta/b-1" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get pool)" "AC-002: pool is kept"
+assert_eq "s1" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get cursor_pool)" "AC-002: cursor_pool is kept"
+assert_eq "c1" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get claude_pool)" "AC-002: claude_pool is kept"
+assert_eq "en" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get language)" "AC-002: language is kept"
+for level in off none minimal low medium high xhigh max; do
+  ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort "$level" >/dev/null
+  assert_eq "$level" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get max_effort)" "AC-003: set --max-effort $level roundtrips"
+done
+before_me="$(cksum <"$me")"
+set +e
+ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort turbo >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-004: set --max-effort turbo exits 2"
+assert_eq "$before_me" "$(cksum <"$me")" "AC-004: refused max_effort leaves the file unchanged"
+ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort medium >/dev/null
+ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort "" >/dev/null
+grep -q 'max_effort' "$me" && fail "AC-005: empty --max-effort deletes the key"
+assert_eq "high" "$(ICHY_SETUP_CONFIG="$me" bash "$S" get max_effort)" "AC-005: get max_effort returns to high"
+ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort medium >/dev/null
+show_me="$(ICHY_SETUP_CONFIG="$me" bash "$S" show)"
+assert_contains "$show_me" "max_effort: medium" "AC-006: show prints max_effort medium"
+ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort "" >/dev/null
+show_me_unset="$(ICHY_SETUP_CONFIG="$me" bash "$S" show)"
+assert_contains "$show_me_unset" "max_effort: high" "AC-006: show prints high when unset"
+assert_contains "$show_me_unset" "default" "AC-006: show says the unset max_effort is the default"
+ICHY_SETUP_CONFIG="$me" bash "$S" validate >/dev/null || fail "AC-007: unset max_effort validates"
+ICHY_SETUP_CONFIG="$me" bash "$S" set --max-effort high >/dev/null
+ICHY_SETUP_CONFIG="$me" bash "$S" validate >/dev/null || fail "AC-007: max_effort high validates"
+printf '[pistack]\n\tversion = 2\n\tmax_effort = turbo\n\tlanguage = en\n[pi]\n\tmodel = alpha/a-1\n\tmodel = beta/b-1\n[cursor]\n\tmodel = s1\n[claude]\n\tmodel = c1\n' >"$me"
+set +e
+ICHY_SETUP_CONFIG="$me" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-007: max_effort turbo fails validate"
+assert_contains "$(cat "$tmpd/last.err")" "invalid max_effort: turbo" "AC-007: validate names the invalid max_effort"
+set +e
+ICHY_SETUP_CONFIG="$me" bash "$S" get max_effort >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-008: invalid stored max_effort fails get max_effort"
+assert_contains "$(cat "$tmpd/last.err")" "turbo" "AC-008: get max_effort names the invalid value"
+assert_contains "$(cat "$tmpd/last.err")" "$me" "AC-008: get max_effort names the path"
+show_me_bad="$(ICHY_SETUP_CONFIG="$me" bash "$S" show)"
+assert_contains "$show_me_bad" "max_effort: turbo" "AC-006: show prints an invalid max_effort"
+assert_contains "$show_me_bad" "invalid" "AC-006: show says the stored max_effort is invalid"
+printf '[pistack]\n\tversion = 2\n\tmax_effort = medium\n[cursor\n' >"$tmpd/me-syntax.conf"
+set +e
+ICHY_SETUP_CONFIG="$tmpd/me-syntax.conf" bash "$S" get max_effort >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "AC-008: syntax error get max_effort exits 2"
+assert_eq "" "$(cat "$tmpd/last.out")" "AC-008: syntax error prints no max_effort"
+printf 'pool=a/b\n' >"$tmpd/me-v0.conf"
+assert_eq "high" "$(ICHY_SETUP_CONFIG="$tmpd/me-v0.conf" bash "$S" get max_effort 2>/dev/null)" "v0 get max_effort is high"
+printf '[pistack]\n\tversion = 9\n\tmax_effort = medium\n' >"$tmpd/me-v9.conf"
+assert_eq "high" "$(ICHY_SETUP_CONFIG="$tmpd/me-v9.conf" bash "$S" get max_effort 2>/dev/null)" "unsupported version get max_effort is high"
+me2="$tmpd/max-effort2.conf"
+ICHY_SETUP_CONFIG="$me2" bash "$S" set --max-effort medium --pool 'p/q' --language ja >/dev/null
+assert_eq "medium" "$(ICHY_SETUP_CONFIG="$me2" bash "$S" get max_effort)" "set --max-effort with --pool writes max_effort"
+assert_eq "p/q" "$(ICHY_SETUP_CONFIG="$me2" bash "$S" get pool)" "set --max-effort with --pool writes the pool"
+ICHY_SETUP_CONFIG="$me2" bash "$S" unset >/dev/null
+assert_eq "medium" "$(ICHY_SETUP_CONFIG="$me2" bash "$S" get max_effort)" "AC-009: unset leaves max_effort in place"
+grep -q $'^[[:space:]]*max_effort = medium$' "$me2" || fail "AC-009: unset keeps the max_effort key"
+dup_me="$tmpd/me-dup.conf"
+printf '%s\n' '[pistack]' $'\tversion = 2' $'\tmax_effort = high' $'\tmax_effort = medium' >"$dup_me"
+assert_eq "medium" "$(ICHY_SETUP_CONFIG="$dup_me" bash "$S" get max_effort)" "duplicate max_effort get uses the last value"
+printf '%s\n' '[pistack]' $'\tversion = 2' $'\tmax_effort = turbo' $'\tmax_effort = high' >"$dup_me"
+set +e
+ICHY_SETUP_CONFIG="$dup_me" bash "$S" get max_effort >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "get max_effort fails when any duplicate max_effort value is invalid"
+assert_contains "$(cat "$tmpd/last.err")" "turbo" "get max_effort names the invalid duplicate value"
+
+# --- R-002: max_effort follows git config comments and quoting ---------------
+r002_check() { # <name> <contents>
+  local f="$tmpd/r002-$1.conf"
+  printf '%s' "$2" >"$f"
+  assert_eq "medium" "$(ICHY_SETUP_CONFIG="$f" bash "$S" get max_effort)" "R-002: $1 get max_effort is medium"
+  assert_eq "en" "$(ICHY_SETUP_CONFIG="$f" bash "$S" get language)" "R-002: $1 get language is en"
+  ICHY_SETUP_CONFIG="$f" bash "$S" validate >/dev/null || fail "R-002: $1 validates"
+  assert_contains "$(ICHY_SETUP_CONFIG="$f" bash "$S" show)" "max_effort: medium" "R-002: $1 show prints medium"
+}
+r002_check inline $'[pistack]\n\tversion = 2\n\tmax_effort = medium # cost cap\n\tlanguage = en\n'
+r002_check semicolon $'[pistack]\n\tversion = 2\n\tmax_effort = medium ; cost cap\n\tlanguage = en\n'
+r002_check quoted $'[pistack]\n\tversion = 2\n\tmax_effort = "medium"\n\tlanguage = en\n'
+r002_check section-comment $'[pistack] # comment\n\tversion = 2\n\tmax_effort = medium\n\tlanguage = en\n'
 
 # --- isolation: an outer config dir is never read or rewritten ---------------
 # The test runs itself once more with ICHY_SETUP_CONFIG_DIR pointing at a dir

@@ -24,7 +24,8 @@
 #   --out-dir <dir>      Directory for --async output. Default: a new directory
 #                        under ${TMPDIR:-/tmp}. The caller removes it.
 #
-# The child gets the target skill's SKILL.md as an appended system prompt
+# The child gets the target skill's SKILL.md (or SKILL.en.md when the prompt
+# language is en and that file exists) as an appended system prompt
 # (`<skill-dir>` resolves to that skill's real directory), a restricted tool
 # list, and ICHY_MODE_SUBAGENT=1 so it cannot dispatch another subagent.
 #
@@ -32,9 +33,12 @@
 # ICHY_MODE_THINKING (the PdM passes the entry it picked from the ichy-setup
 # model list and the effort it chose), then the parent's PI_PROVIDER /
 # PI_MODEL. Effort without ICHY_MODE_THINKING: the start effort of the
-# ichy-mode snapshot (`ichy-models.sh range` baseline_effort; xhigh and max
-# become high, off and none pass no level), and only when the snapshot has no
-# start effort, the parent's PI_REASONING_LEVEL. models.conf holds no role settings, so an
+# ichy-mode snapshot (`ichy-models.sh range` baseline_effort), and only when
+# the snapshot has no start effort, the parent's PI_REASONING_LEVEL. Every
+# origin (explicit, start, parent) is lowered to max_effort, and off/none
+# passes no level.
+# max_effort is `ichy-models.sh get max_effort`; missing, non-zero, empty, or
+# not one of the eight levels means high. models.conf holds no role settings, so an
 # empty or missing list means the child inherits the parent. cfg_role is the
 # strength-range role of the step (execute/fix=implementer, review=reviewer,
 # cleanup=staff, retro/spec=techlead). spec runs ichy-execute, SPEC only.
@@ -266,6 +270,28 @@ config_get() { # <field>; prints the value, fails when unset
   printf '%s\n' "$out"
 }
 
+# Prompt language: en only when ichy-models.sh get language prints en.
+# Missing script, non-zero exit, empty output, and ja all mean ja.
+prompt_language() {
+  local out=""
+  if [[ -x "$models_sh" ]]; then
+    out="$("$models_sh" get language 2>/dev/null || true)"
+  fi
+  if [[ "$out" == en ]]; then
+    printf 'en\n'
+  else
+    printf 'ja\n'
+  fi
+}
+
+skill_prompt_file() { # prints the SKILL file to cat
+  if [[ "$prompt_lang" == en && -f "$skill_dir/SKILL.en.md" ]]; then
+    printf '%s\n' "$skill_dir/SKILL.en.md"
+  else
+    printf '%s\n' "$skill_dir/SKILL.md"
+  fi
+}
+
 [[ -d "$cwd" ]] || { echo "dispatch: --cwd is not a directory: $cwd" >&2; exit 2; }
 cwd="$(cd "$cwd" && pwd)"
 
@@ -320,6 +346,9 @@ finish_signaled() {
 tmp_dir="$(mktemp -d "${TMPDIR:-/tmp}/ichy-mode.XXXXXX")"
 trap cleanup_dispatch EXIT
 
+prompt_lang="$(prompt_language)"
+skill_file="$(skill_prompt_file)"
+
 sys_prompt="$tmp_dir/instructions.md"
 {
   printf '# ichy-mode subagent\n\n'
@@ -330,12 +359,16 @@ sys_prompt="$tmp_dir/instructions.md"
     printf -- '- review title: %s\n' "$title"
   fi
   if [[ "$role" == "spec" ]]; then
-    printf -- '- 今回の範囲: 仕様のみ (write the SPEC, stop after Phase 1, change no other file)\n'
+    if [[ "$prompt_lang" == en ]]; then
+      printf -- '- Scope this time: SPEC only (write the SPEC, stop after Phase 1, change no other file)\n'
+    else
+      printf -- '- 今回の範囲: 仕様のみ (write the SPEC, stop after Phase 1, change no other file)\n'
+    fi
   fi
   printf '\nIn the instructions below, `<skill-dir>` means `%s`.\n' "$skill_dir"
   printf 'Return only the summary described by the skill (12 lines at most).\n'
   printf 'Do not start another ichy-mode subagent; dispatch is flat.\n\n---\n\n'
-  cat "$skill_dir/SKILL.md"
+  cat "$skill_file"
 } >"$sys_prompt"
 
 prompt_file="$tmp_dir/task.md"
@@ -380,15 +413,70 @@ start_effort() {
   bash "$models_sh" range implementer 2>/dev/null | sed -n 's/^baseline_effort=//p' | head -n1 || true
 }
 
+# Effort cap from models.conf. Missing script, non-zero, empty, or a word
+# outside the eight levels means high.
+max_effort() {
+  local out=""
+  if [[ -x "$models_sh" ]]; then
+    out="$("$models_sh" get max_effort 2>/dev/null || true)"
+  fi
+  case "$out" in
+    off | none | minimal | low | medium | high | xhigh | max) printf '%s\n' "$out" ;;
+    *) printf 'high\n' ;;
+  esac
+}
+
+effort_rank() { # <level>; off/none=0 .. max=6; unknown fails
+  case "$1" in
+    off | none) printf '0' ;;
+    minimal) printf '1' ;;
+    low) printf '2' ;;
+    medium) printf '3' ;;
+    high) printf '4' ;;
+    xhigh) printf '5' ;;
+    max) printf '6' ;;
+    *) return 1 ;;
+  esac
+}
+
+# cap_effort <level>: lower the level to max_effort. Empty, off, and none
+# give nothing. A cap of off or none also gives nothing. Unknown words pass
+# through so an invalid ICHY_MODE_THINKING is still the caller's value.
+cap_effort() {
+  local level="$1" cap rank_level rank_cap
+  case "$level" in
+    "" | off | none) printf ''; return 0 ;;
+  esac
+  cap="$MAX_EFFORT"
+  case "$cap" in
+    off | none) printf ''; return 0 ;;
+  esac
+  rank_level="$(effort_rank "$level")" || {
+    printf '%s' "$level"
+    return 0
+  }
+  rank_cap="$(effort_rank "$cap")" || rank_cap=4
+  if [[ "$rank_level" -gt "$rank_cap" ]]; then
+    printf '%s' "$cap"
+  else
+    printf '%s' "$level"
+  fi
+}
+
+MAX_EFFORT="$(max_effort)"
+
 thinking="${ICHY_MODE_THINKING:-}"
 if [[ -z "$thinking" ]]; then
   start="$(start_effort)"
   case "$start" in
     "") thinking="${PI_REASONING_LEVEL:-}" ;;
     off | none) thinking="" ;;
-    xhigh | max) thinking="high" ;;
     *) thinking="$start" ;;
   esac
+fi
+# Every origin (explicit env, start effort, parent fallback) is capped.
+if [[ -n "$thinking" ]]; then
+  thinking="$(cap_effort "$thinking")"
 fi
 if [[ -n "$thinking" ]]; then
   args+=(--thinking "$thinking")

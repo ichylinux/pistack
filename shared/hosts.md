@@ -2,6 +2,32 @@
 
 pistack のスキルは3つのホストで動く。呼び出し記法・サブエージェントの起動方法・モデル解決・ネスト禁止の担保がホストごとに違うので、差分はこのファイルにだけ書く。各 `SKILL.md` は同じディレクトリの `HOSTS.md`（このファイルへの symlink）を先に読む。SKILL.md へホスト差分を戻さない。
 
+## プロンプトの言語
+
+pistack のセッションの言語は `models.conf` の `pistack.language` である。値は `ja` / `en` の2値で、未設定は `ja`。全ホスト共通の1キーである。
+
+解決は次のコマンドの1行の出力である。出力が `en` のときだけ `en`。それ以外（`ja`、スクリプト不在、非0終了、空出力）は `ja`。PdM はセッションで1回だけ解決する。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
+
+```bash
+bash <ichy-setup-dir>/scripts/ichy-models.sh get language
+```
+
+選択規則: 実効言語が `en` で `SKILL.en.md`（`HOSTS.en.md`）があればそれを使い、無ければ `SKILL.md`（`HOSTS.md`）にフォールバックする。`ja` は常に日本語版。エラーにしない。各 `skills/<name>/HOSTS.en.md` は `../../shared/hosts.en.md` への symlink である。
+
+`en` のとき、PdM は `skills/ichy-mode/SKILL.en.md` と `HOSTS.en.md` を読み直し、以後それに従う。サブエージェントへのタスク文・要約・ユーザへのチャット応答はその言語で書く。Cursor / Claude Code でプロンプト先頭に渡すパスもこの選択結果にする（`Read <path> before anything else.` の行の形は変えない）。`en` のときは `shared/hosts.en.md` の英語の「共通の規則」ブロックをそのまま貼る。
+
+## エフォート上限
+
+サブエージェントに渡す段の上限は `models.conf` の `pistack.max_effort` である。値は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` の8段で、未設定は `high`。全ホスト共通の1キーである。
+
+解決は次のコマンドの1行の出力である。出力が8段のいずれかならそれ。それ以外（スクリプト不在、非0終了、空出力）は `high`。PdM はセッションで1回だけ解決する。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
+
+```bash
+bash <ichy-setup-dir>/scripts/ichy-models.sh get max_effort
+```
+
+上限の意味は、その起動で決まった段と上限のうち低い方に切り詰めることである。段の順序は `off` = `none` < `minimal` < `low` < `medium` < `high` < `xhigh` < `max`。切り詰めは下げるだけで、決まった段を上限まで引き上げない。上限または決まった段が `off` / `none` のときは段を渡さない。`dispatch.sh` と `arena.sh` は、上限が読めない・非0・空・8段以外なら既定の `high` で継続する。PdM 自身の開始時エフォート（`range` の `baseline_effort=`）には適用しない。
+
 ## ホスト判定（この順で1つに決める）
 
 判定は次のコマンドの1行の出力（`pi` / `cursor` / `claude`）である。PdM はサブエージェントを起動する前に1回だけ実行し、その値で分岐する。env を自分で読んで表を手で評価しない。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
@@ -69,7 +95,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 
 `subagent_type` は、どのステップでも組み込みの汎用の種別である。Cursor は `generalPurpose`、Claude Code は `general-purpose` を明示して渡す。ステップの違いは、プロンプトの先頭で渡す SKILL.md だけで表す。先頭の行は `Read` から `before anything else.` まで形を変えない（タイトルの hook もこの行から役割を読む）。
 
-| ステップ | ロール（強さの幅） | 先頭で渡す `skills/<name>/SKILL.md` |
+| ステップ | ロール（強さの幅） | 先頭で渡す `skills/<name>/SKILL.md` または `SKILL.en.md` |
 | --- | --- | --- |
 | `spec` | `techlead` | `ichy-execute`（タスク文は `今回の範囲: 仕様のみ`） |
 | `execute` | `implementer` | `ichy-execute` |
@@ -115,7 +141,7 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 ### pi（`dispatch.sh`）
 
 1. 明示 env: `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が一覧から選んだ1件と、その起動のエフォート）
-2. 親の `PI_PROVIDER` / `PI_MODEL`。エフォートは、開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`。`xhigh` / `max` は `high`、`off` / `none` は段を渡さない）、それが記録されていないときだけ親の `PI_REASONING_LEVEL`
+2. 親の `PI_PROVIDER` / `PI_MODEL`。エフォートは、開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`。上限 `max_effort`（未設定は `high`）を超える段はその上限にし、`off` / `none` は段を渡さない）、それが記録されていないときだけ親の `PI_REASONING_LEVEL`
 
 `dispatch.sh` は `models.conf` からモデルもエフォートも解決しない（一覧の先頭を既定にしない）。ステップのロール（強さの幅を選ぶためだけに使う）は、`execute` / `fix` は `implementer`、`review` は `reviewer`、`cleanup` は `staff`、`retro` / `spec` は `techlead`（`dispatch.sh --dry-run` の `cfg_role=`）。`provider` だけが決まって `model` が無い場合は、警告して `provider` を捨てる。
 
@@ -200,7 +226,7 @@ Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザ�
 - サブスク優先（3ホスト共通）: 同程度の強さならサブスクの要素を選ぶ。強さの比較は PdM の判断であり、順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。課金種別は `bash <ichy-mode-dir>/scripts/model-billing.sh <provider> [--auth <path>]` が stdout に `subscription` か `payg` を1行で返す（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス）。0 以外で終わったとき（2: 引数誤り、3: auth.json が読めない・壊れている・python3 が無い）は stdout に何も出さないので、課金種別を使わず従来どおり選ぶ。
 - 課金種別の推定: 既知サブスク provider 表にある provider は、auth.json に関係なく `subscription`。表は pi の `docs/subscriptions.md` の一覧すべて（`openai` / `openai-codex` / `github-copilot` / `google-ai-ultra` / `kimi-coding` / `meta` / `xai` / `opencode-go` / `zai` / `zai-coding-cn` / `qwen-token-plan` / `qwen-token-plan-cn` / `qwen-token-plan-individual` / `qwen-token-plan-individual-cn` / `xiaomi-token-plan-ams` / `xiaomi-token-plan-sgp` / `xiaomi-token-plan-cn`）と `claude-code` / `cursor` である。`commandcode` は表に無いので、`api_key` なら payg である。表に無い provider は auth.json で決め、そのエントリの `type` が `oauth` なら `subscription`、それ以外・エントリ無し・auth.json が無いときは `payg`。auth.json は `--auth`、無ければ `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json`。読むのは `type` だけで、鍵は出さない。
 - slug プール: Cursor / Claude Code の slug の一覧は、全要素が同じ課金種別とみなす。`model-billing.sh` を呼ばず、実質は難易度だけの選択になる。
-- エフォート: 選んだ1件のあと、「サブエージェント起動時のエフォート」のとおり、その起動ごとに PdM が判断する。`spec` / `execute` / `review` では、初回レビューで must-fix が空になることを目指して段を選ぶ。判断が付かないときは PdM の開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）。上限 `high`。
+- エフォート: 選んだ1件のあと、「サブエージェント起動時のエフォート」のとおり、その起動ごとに PdM が判断する。`spec` / `execute` / `review` では、初回レビューで must-fix が空になることを目指して段を選ぶ。判断が付かないときは PdM の開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）。上限は `max_effort`（未設定は `high`。「エフォート上限」）。
 - ADR との関係: `.pistack/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、一覧の中から選ぶ場合に限って変わる。一覧の外のモデルは選ばない。ADR の文言は PdM が `ichy-adr` で更新する。
 - 回帰の再 fix との関係: 3ホストとも行う。モデルは通常どおり一覧を `implementer` の幅で絞って選ぶ。直前の `fix` より強いモデルを使った方が直せると判断するときだけ、`implementer` の幅に絞らずに一覧から強い要素を選ぶ（PdM より強くてもよい。一覧の外と `inherit` は選ばない）。強いモデルが一覧に無いことだけを理由に止めない。渡し方は上の表と同じである。`fix-record.sh --model` には、pi は `provider/model`、Cursor と Claude Code は渡した slug（継承したときは親のモデル。通常の `fix` と回帰の再 fix のどちらでも、親のモデルも分からなければ `-`）を書く。条件と手順は ichy-mode の SKILL.md の「回帰の再 fix」が正。
 - arena との関係: 候補は PdM が一覧を implementer の幅で絞った中から、難易度とサブスク優先で2〜3件を選び、`--pick "<要素>,<要素>[,<要素>]"` で必ず渡す（`candidates` と `prepare` は `--pick` が無いと exit 1）。一覧の並び順では選ばない。幅の外の要素で件数を埋めない。`--pick` の要素は一覧の中にあり、重複せず、件数は2件以上 `min(3, 一覧の件数)` 以下でなければならず、違反は exit 1（worktree もブランチも作らない）。空の `--pick ""` も exit 1。judge は PdM が reviewer の幅で絞った中から、親と別 provider の1件を選び、`--judge "<要素>"` で渡す（親と別 provider の制約が優先）。`--judge` を省くと exit 1、空の `--judge ""` は exit 3 で、別の要素には戻らない。Claude Code は arena を起動しない。
@@ -242,7 +268,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 - Cursor の候補の並列は Task の `run_in_background: true` で行う。候補の列は slug で、`provider` は vendor として扱う。
 - 表の `run_in_background` の行（Cursor / Claude の `true`）は、Cursor の arena の候補だけに当てはまる。
 - `prepare` は選んだ judge を run dir の `judge` に残す。pi の `judge` はそれを使い、Cursor は `arena.sh show-judge --run <dir>` の `model=` を使う。`--judge ""`（空）は exit 3 で、別の要素には戻らない。`--judge` を省くと exit 1。`<run>/judge` が無い `judge` は exit 1 で、起動しない。
-- pi のサブエージェントのモデルとエフォート: `frame` / `graft` は、PdM がその起動のロールの幅で一覧から選んだ1件を `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` としてその1回だけ前置する（例: `ICHY_MODE_PROVIDER=<p> ICHY_MODE_MODEL=<m> ICHY_MODE_THINKING=<段> ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh frame ...`）（一覧が無ければ前置しない）。`judge` のモデルは `prepare` の記録。段は、前置した `ICHY_MODE_THINKING`（`frame` / `judge` / `graft`）、`fanout --efforts "<段>,..."`（候補の順。空は既定）で渡す。渡さない起動は開始時エフォート（`range` の `baseline_effort=`）を使う。どちらも `xhigh` / `max` は `high` にし、`off` / `none` は渡さない。
+- pi のサブエージェントのモデルとエフォート: `frame` / `graft` は、PdM がその起動のロールの幅で一覧から選んだ1件を `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` としてその1回だけ前置する（例: `ICHY_MODE_PROVIDER=<p> ICHY_MODE_MODEL=<m> ICHY_MODE_THINKING=<段> ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/arena.sh frame ...`）（一覧が無ければ前置しない）。`judge` のモデルは `prepare` の記録。段は、前置した `ICHY_MODE_THINKING`（`frame` / `judge` / `graft`）、`fanout --efforts "<段>,..."`（候補の順。空は既定）で渡す。渡さない起動は開始時エフォート（`range` の `baseline_effort=`）を使う。どちらも上限 `max_effort`（未設定は `high`）を超える段はその上限にし、`off` / `none` は渡さない。読めないときは `high` で継続する。
 
 ### Cursor の arena 手順
 
@@ -250,12 +276,12 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 - C0（手順 0）: `arena.sh pick-judge --parent <親 slug> --judge "<reviewer の幅から選んだ1件>"`。不発の事前判定だけに使い、ここの `model=` は起動に使わない。exit 3 なら止める。`--judge` の選び方と、`mode=nearest` のときの `--judge ""` は SKILL.md の手順 0 と同じ。
 - C2（手順 2）: `arena.sh prepare --cwd <cwd> --parent <親 slug> --judge "<C0 と同じ要素>" --pick "<implementer の幅から選んだ2〜3件>"`。`--judge` と `--pick` は必ず付ける（省くと exit 1）。slug の一覧は全要素が同じ課金種別なので、サブスク優先の入れ替えはしない。
-- エフォート（C3〜C7 の候補・judge・graft すべて）: Task の `model` に渡す slug は、通常の起動と同じく「サブエージェント起動時のエフォート」で接尾辞を替えてから渡す。その起動ごとに判断した段、付かなければ開始時エフォート（`baseline_effort=`）を `effort-slug.sh --slug <slug> --effort <段>` に渡し、stdout の slug を使う。上限 `high`（`…-xhigh` の slug もそのままにせず `high` にする）。報告のモデル行は実際に渡した slug である。
-- C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `cursor_pool` を techlead の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md の絶対パス> before anything else.`。
-- C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `generalPurpose`、`model`: その行の slug の接尾辞を調整した値、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「共通の規則」のブロック。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
+- エフォート（C3〜C7 の候補・judge・graft すべて）: Task の `model` に渡す slug は、通常の起動と同じく「サブエージェント起動時のエフォート」で接尾辞を替えてから渡す。その起動ごとに判断した段、付かなければ開始時エフォート（`baseline_effort=`）を `effort-slug.sh --slug <slug> --effort <段>` に渡し、stdout の slug を使う。上限は `max_effort`（未設定は `high`。`…-xhigh` の slug も、上限が `high` ならそのままにせず `high` にする）。報告のモデル行は実際に渡した slug である。
+- C3（手順 3）: `arena.sh task frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `cursor_pool` を techlead の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にして起動し、戻りを待つ。prompt の先頭は `Read <ichy-retrospective の SKILL.md または SKILL.en.md の絶対パス（言語の選択規則）> before anything else.`。
+- C4（手順 4）: `arena.sh tasks --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス>` が `c<n>|<slug>|<worktree>|<task file>` を1行ずつ出す。行ごとに Task を1件ずつ起動する（`subagent_type`: `generalPurpose`、`model`: その行の slug の接尾辞を調整した値、`run_in_background`: `true`）。prompt は、先頭に `Read <ichy-execute の SKILL.md または SKILL.en.md の絶対パス（言語の選択規則）> before anything else.`、次に「作業ディレクトリはこの行の worktree（絶対パス）。主作業ツリーには触らない」、続けて `<task file>` の中身、最後に「共通の規則」のブロック。起動の前に `bash <skill-dir>/scripts/arena.sh snapshot --run <dir>` を実行し、主作業ツリーの状態を `<run>/main.snapshot` に控えさせる（`git status --porcelain` と `git diff HEAD | sha256sum` に当たる値と、未追跡ファイルの中身のハッシュ。すでに変更済みのファイルへの書き込みも検出するため）。PdM は自分で控えない。
 - C5（手順 4 の判定と 5）: 全候補の Task が戻るまで待つ（全件の完了通知を受けるまで collect しない）。戻ったあと `bash <skill-dir>/scripts/arena.sh verify-main --run <dir>` を実行する。exit 0（`main=unchanged`）のときだけ先へ進む。exit 1（`main=changed` と変わった項目）なら候補が主作業ツリーに書いたので、`collect` と `finish` だけ行って回帰で人に返して止める。PdM は自分で比べない。失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いときである。1件でも失敗の戻りなら、SKILL.md の手順 4 のとおり 6 と 7 を行わず、`collect` と `finish` で止める。全部戻ったら `arena.sh collect --run <dir>`。
-- C6（手順 6）: `arena.sh task judge --run <dir> --arena <ARENA> --title <タイトル>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `arena.sh show-judge --run <dir>` の `model=`（`prepare` が保存した judge。C0 の値ではない）の接尾辞を調整した値、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-review の SKILL.md の絶対パス> before anything else.`。
-- C7（手順 7）: `arena.sh task graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル> --judgement <なし または ASK の絶対パス>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `cursor_pool` を implementer の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-execute の SKILL.md の絶対パス> before anything else.`。作業ディレクトリは主作業ツリー。
+- C6（手順 6）: `arena.sh task judge --run <dir> --arena <ARENA> --title <タイトル>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `arena.sh show-judge --run <dir>` の `model=`（`prepare` が保存した judge。C0 の値ではない）の接尾辞を調整した値、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-review の SKILL.md または SKILL.en.md の絶対パス（言語の選択規則）> before anything else.`。
+- C7（手順 7）: `arena.sh task graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル> --judgement <なし または ASK の絶対パス>` の出力を、Task（`subagent_type`: `generalPurpose`、`model`: `cursor_pool` を implementer の幅で絞って選んだ slug の接尾辞を調整した値。一覧が無ければ省く、`run_in_background`: `false`）の prompt にする。prompt の先頭は `Read <ichy-execute の SKILL.md または SKILL.en.md の絶対パス（言語の選択規則）> before anything else.`。作業ディレクトリは主作業ツリー。
 - frame・候補・judge・graft の prompt の最後には「共通の規則」のブロックを書く。`run_in_background: true` は候補の Task だけである。
 
 ## ネスト禁止
@@ -283,7 +309,7 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 - 内部スキル名の位置に、symlink でない実体や別の場所を指す symlink があるときは削除・上書きしない。通常実行は `skip:` を stderr に出して exit 1、`--unlink` はそれを残して exit 0 にする。`--dry-run` は衝突があれば `skip:` を出して exit 1 になり、何も変更しない。
 - サブエージェント定義は、どのホストにも配布しない。旧版の `link.sh` が `~/.cursor/agents` と `~/.claude/agents` に作った5つのリンク（`ichy-cleanup.md` / `ichy-execute.md` / `ichy-fix.md` / `ichy-retrospective.md` / `ichy-review.md`）は、通常のリンク実行と `--unlink` が外す。判定は上の内部スキルのリンクと同じで、比べる先はリポジトリの `agents/<name>.md`（今は無い）である。この5つの名前の位置に、symlink でない実体や別の場所を指す symlink があるときも削除・上書きしないが、そこには何も置かないので衝突とは扱わない。通常実行と `--dry-run` は `skip:` を stderr に出すだけで終了コードは変えず、`--unlink` は残す。ほかの定義には触らない。
 - `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（10スキルすべて）。配布リンクされる `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
-- サブエージェントは3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` の絶対パスを読む（「サブエージェントの起動方法」の絶対パス指定）。
+- サブエージェントは3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` または `SKILL.en.md` の絶対パスを読む（「サブエージェントの起動方法」の絶対パス指定。言語の選択規則）。
 
 ## サブエージェントのモデル表示
 
@@ -341,7 +367,7 @@ PdM が自分でやるステップの前と、「席を外せる一言」の前�
 
 ### pi
 
-その1回の `dispatch.sh` だけ、選んだ値を `ICHY_MODE_THINKING` として命令の前置で付ける。後続のサブエージェントへ export しない。優先順は、明示 env > 開始時エフォート > 親の `PI_REASONING_LEVEL` である。`dispatch.sh` は前置が無いとき、開始時エフォートを `range` の `baseline_effort=` から読み、`xhigh` / `max` は `high` にして渡し、`off` / `none` なら段を渡さない（実行中に変わった `PI_REASONING_LEVEL` も渡さない）。親の `PI_REASONING_LEVEL` を使うのは、開始時エフォートが記録されていないときだけである。判断が付かずに開始時エフォートを使う起動は、前置しない。選んだ値が、この優先順で付く値と同じときも前置しない。選んだ値も開始時エフォートも親の値も無いときは thinking を足さない。`off` と `none` は前置しない。
+その1回の `dispatch.sh` だけ、選んだ値を `ICHY_MODE_THINKING` として命令の前置で付ける。後続のサブエージェントへ export しない。優先順は、明示 env > 開始時エフォート > 親の `PI_REASONING_LEVEL` である。`dispatch.sh` は前置が無いとき、開始時エフォートを `range` の `baseline_effort=` から読み、上限 `max_effort`（未設定は `high`）を超える段はその上限にして渡し、`off` / `none` なら段を渡さない（実行中に変わった `PI_REASONING_LEVEL` も渡さない）。上限が読めないときは `high` で継続する。親の `PI_REASONING_LEVEL` を使うのは、開始時エフォートが記録されていないときだけである。判断が付かずに開始時エフォートを使う起動は、前置しない。選んだ値が、この優先順で付く値と同じときも前置しない。選んだ値も開始時エフォートも親の値も無いときは thinking を足さない。`off` と `none` は前置しない。
 
 ### Cursor / Claude Code
 
@@ -351,7 +377,7 @@ PdM が自分でやるステップの前と、「席を外せる一言」の前�
 
 末尾の `fast` はエフォートではない。エフォートは `fast` の直前のトークンであり、`fast` は残す。直前がエフォート語でなければ exit 2 とし、そのまま起動する。
 
-使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は親が選ばない。親が選ぶ段の上限は `high` である。`xhigh` と `max` は選ばない。開始時エフォートや slug の段がその上でも、その起動では `high` を使う。
+使える段の語は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` である。`off` と `none` は親が選ばない。親が選ぶ段の上限は `max_effort`（未設定は `high`）である。上限より上の段は選ばない。開始時エフォートや slug の段がその上でも、その起動では上限の段を使う。
 
 `--show --slug <slug>` は、今のエフォートトークンだけを stdout に出す。無ければ exit 2。
 

@@ -56,6 +56,8 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - commandcode の ZDR が有効なときは、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否する（何も書かない）。読み取りで保存値は書き換えず、`show` は保存値をそのまま表示する。ZDR の有効判定と適用する一覧のホスト差は `HOSTS.md` のモデル節に従う。
 - **source しない**。値は安全な文字種に限定して検証する。
 - 空文字を渡すとその一覧を消す。`unset` は選択中ホストの一覧を消す。
+- プロンプトの言語は `[pistack]` の `language`（`ja` / `en`、未設定は `ja`）。全ホスト共通。`get language` が実効値を出し、`set --language ja|en` で書き、`set --language ""` で既定に戻す。`unset` は言語を消さない。
+- エフォート上限は `[pistack]` の `max_effort`（8段のいずれか、未設定は `high`）。任意設定で、全ホスト共通。`get max_effort` が実効値を出し、`set --max-effort <段>` で書き、`set --max-effort ""` で既定に戻す。`unset` は上限を消さない。
 - Cursor Cloud Agent で `models.conf` をユーザストアと同期する手順は `HOSTS.md` の「Cursor Cloud Agent と models.conf」に従う。
 
 ## 手順
@@ -64,7 +66,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh show
    ```
-   - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。続けて、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅（固定）が出る。
+   - 先頭に `host:`（検出ホスト）と `config:`（設定ファイル）が出る。続けて `language:`（設定値、未設定なら既定の `ja`）と `max_effort:`（設定値、未設定なら既定の `high`）、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅（固定）が出る。
    - stderr に v0（旧形式）の警告が出たら、その設定は読まれていないことと、一覧はこのあと手順3で v2 として作り直すことを伝える。v0 のファイルは `set` が指定した一覧だけの v2 に置き換える（旧い内容は残らない）。旧い分割ファイルには触れない。
    - stderr に未対応バージョンの警告が出たら、その設定は読まれていないことと、`set` も書けない（exit 2）ことを伝え、`set` に進む前に、次のどちらで直すかをユーザに確認する。v1（`version=1` の旧形式）も同じ未対応バージョンとして扱う。
      - `[pistack]` の `version = 2` を直す（行が無ければ足す）。直したら、もう一度 `show` で読めることを確かめる。
@@ -106,6 +108,14 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    - 再度 `show` を実行し、選んだ要素がすべてあり、LC_ALL=C の昇順で並んでいることを確認する。
    - 一覧は次回のサブエージェント起動から効く。PdM のモデルは設定項目ではない（実行中は `/model` で変える）。
    - `validate` で3セクションの整合を確認できる。
+   - プロンプトの言語を変えるときは、一覧の質問とは別に `ja` か `en` を聞き、次で書く。空にするときは `--language ""`。
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set --language en
+   ```
+   - エフォート上限を変えるときは、任意設定であることを伝え、8段（`off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`）と既定 `high` を案内し、次で書く。空にするときは `--max-effort ""`。
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set --max-effort medium
+   ```
 
 ## スクリプト
 
@@ -115,12 +125,12 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 | コマンド | 用途 |
 | --- | --- |
-| `show [--host H]` | 検出したホスト、設定パス、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅と基準を表示 |
+| `show [--host H]` | 検出したホスト、設定パス、言語、エフォート上限、このホストの一覧（番号付き）、他ホストの一覧、ロールごとの強さの幅と基準を表示 |
 | `host` | 検出したホスト id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示 |
 | `list` | 選択中ホストの一覧をカンマ区切りで1行表示（未設定は exit 1。PdM がサブエージェントを起動するたびに選ぶ元）。ZDR 有効時は ZDR 非対応の commandcode モデルを外す |
-| `get <pool\|cursor_pool\|claude_pool> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。ロールやロールのフィールドは exit 2。`get pool` は ZDR 有効時に ZDR 非対応の commandcode モデルを外す |
-| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--check] [--host H]` | 一覧を書く（空文字で消す）。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ホスト固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせ、ZDR 有効時は ZDR 非対応の commandcode モデルを拒否する |
+| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。`get language` は実効値 `ja` または `en` を出す（未設定は `ja`、exit 0）。`get max_effort` は実効値（8段のいずれか、未設定は `high`、exit 0）。ロールやロールのフィールドは exit 2。`get pool` は ZDR 有効時に ZDR 非対応の commandcode モデルを外す |
+| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--check] [--host H]` | 一覧を書く（空文字で消す）。`--language` は `ja` / `en` を書き、空文字でキーを消す。`--max-effort` は8段のいずれかを書き、空文字でキーを消す。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ホスト固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせ、ZDR 有効時は ZDR 非対応の commandcode モデルを拒否する |
 | `unset [--host H]` | 選択中ホストの一覧を消す |
 | `range <role>` | ロールの強さの幅（固定）と基準を表示する（`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
 | `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（v0・未知のバージョン・git config の構文エラー・読めない設定・不正な一覧は exit 2。存在しない設定は `no config` で exit 0） |

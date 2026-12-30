@@ -199,7 +199,7 @@ done
 out="$(start_run off ICHY_MODE_THINKING=low)"
 assert_contains "$out" $'arg=--thinking\narg=low' "an explicit ICHY_MODE_THINKING still wins over the start effort"
 out="$(start_run "")"
-assert_contains "$out" $'arg=--thinking\narg=xhigh' "without a recorded start effort the parent effort is used"
+assert_contains "$out" $'arg=--thinking\narg=high' "without a recorded start effort the parent effort is used and capped"
 # a real run passes the same argv to pi as the dry-run reports
 printf 'baseline=parent-provider/parent-model\neffort=off\n' >"$tmpd/snap-effort"
 ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-effort" \
@@ -1438,5 +1438,63 @@ run_interrupted 1 "GoUsageLimitError"$'\n'"$interrupted_msg" "$tmpd/quota.conf"
 assert_status 5 "$ec" "a usage limit wins over an interruption"
 assert_contains "$(cat "$tmpd/pi.err")" "dispatch: usage limit" "the usage-limit line wins"
 assert_not_contains "$(cat "$tmpd/pi.err")" "dispatch: provider interrupted" "no interrupted line with a usage limit"
+
+# --- max_effort cap (AC-010 .. AC-013) ---------------------------------------
+me_conf="$tmpd/max-effort.conf"
+printf 'baseline=parent-provider/parent-model\neffort=xhigh\n' >"$tmpd/snap-me"
+ICHY_SETUP_CONFIG="$me_conf" bash "$MODELS_SH" set --max-effort medium >/dev/null
+out="$(ICHY_SETUP_CONFIG="$me_conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+  bash "$D" review --title "Cap" --task "x" --dry-run)"
+assert_contains "$out" $'arg=--thinking\narg=medium' "AC-010: max_effort medium caps a start effort of xhigh to medium"
+assert_not_contains "$out" $'arg=xhigh' "AC-010: max_effort medium does not pass xhigh"
+out="$(ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+  bash "$D" review --title "Cap" --task "x" --dry-run)"
+assert_contains "$out" $'arg=--thinking\narg=high' "AC-010: unset max_effort still caps a start effort of xhigh to high"
+for cap in off none; do
+  ICHY_SETUP_CONFIG="$me_conf" bash "$MODELS_SH" set --max-effort "$cap" >/dev/null
+  printf 'baseline=parent-provider/parent-model\neffort=high\n' >"$tmpd/snap-me-high"
+  out="$(ICHY_SETUP_CONFIG="$me_conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me-high" \
+    PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+    bash "$D" review --title "Cap" --task "x" --dry-run)"
+  assert_not_contains "$out" $'arg=--thinking' "AC-011: max_effort $cap passes no --thinking"
+done
+printf '[pistack]\n\tversion = 2\n\tmax_effort = turbo\n' >"$me_conf"
+out="$(ICHY_SETUP_CONFIG="$me_conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+  bash "$D" review --title "Cap" --task "x" --dry-run)"
+assert_contains "$out" $'arg=--thinking\narg=high' "AC-012: invalid max_effort still caps a start effort of xhigh to high"
+printf '[pistack]\n\tversion = 2\n\tmax_effort = medium\n[cursor\n' >"$tmpd/me-syntax.conf"
+out="$(ICHY_SETUP_CONFIG="$tmpd/me-syntax.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+  bash "$D" review --title "Cap" --task "x" --dry-run)"
+assert_contains "$out" $'arg=--thinking\narg=high' "AC-012: unreadable max_effort still caps a start effort of xhigh to high"
+ICHY_SETUP_CONFIG="$me_conf" bash "$MODELS_SH" set --max-effort medium >/dev/null
+out="$(ICHY_SETUP_CONFIG="$me_conf" ICHY_MODE_THINKING=xhigh \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+  bash "$D" review --title "Cap" --task "x" --dry-run)"
+assert_contains "$out" $'arg=--thinking\narg=medium' "AC-013: max_effort medium caps explicit ICHY_MODE_THINKING=xhigh to medium"
+
+# --- R-001: unset / high cap still caps explicit env and parent fallback ----
+printf '[pistack]\n\tversion = 2\n\tmax_effort = high\n' >"$tmpd/me-high.conf"
+for cap_conf in "$tmpd/empty.conf" "$tmpd/me-high.conf"; do
+  label="unset"
+  [[ "$cap_conf" == "$tmpd/me-high.conf" ]] && label="high"
+  out="$(ICHY_SETUP_CONFIG="$cap_conf" ICHY_MODE_THINKING=max \
+    PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+    bash "$D" review --title "Cap" --task "x" --dry-run)"
+  assert_contains "$out" $'arg=--thinking\narg=high' "R-001: max_effort $label caps explicit max to high"
+  for eff in off none; do
+    out="$(ICHY_SETUP_CONFIG="$cap_conf" ICHY_MODE_THINKING="$eff" \
+      PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=low \
+      bash "$D" review --title "Cap" --task "x" --dry-run)"
+    assert_not_contains "$out" $'arg=--thinking' "R-001: max_effort $label drops explicit $eff"
+  done
+done
+out="$(ICHY_SETUP_CONFIG="$tmpd/empty.conf" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/no-snapshot" \
+  PI_PROVIDER=parent-provider PI_MODEL=parent-model PI_REASONING_LEVEL=max \
+  bash "$D" review --title "Cap" --task "x" --dry-run)"
+assert_contains "$out" $'arg=--thinking\narg=high' "R-001: parent PI_REASONING_LEVEL=max without a snapshot is capped to high"
 
 echo "test-dispatch: OK"

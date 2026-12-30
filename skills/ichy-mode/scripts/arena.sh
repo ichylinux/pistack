@@ -41,7 +41,9 @@
 # Effort (pi): fanout takes one level per candidate from --efforts (in candidate order; an
 # empty piece means the default). frame / judge / graft take ICHY_MODE_THINKING from the
 # caller's prefix. Without a level, the start effort of the snapshot (`ichy-models.sh range`
-# baseline_effort) is used; xhigh and max become high, off and none pass nothing. Without a
+# baseline_effort) is used; a level above max_effort is lowered to that cap, off and none
+# pass nothing. max_effort is `ichy-models.sh get max_effort`; missing, non-zero, empty, or
+# not one of the eight levels means high. Without a
 # start effort no level is passed. frame / graft take ICHY_MODE_PROVIDER / ICHY_MODE_MODEL
 # from the caller's prefix (the entry the PdM picked for that launch).
 # Each step is one dispatch.sh call. frame / judge / graft run in the foreground; fanout
@@ -56,6 +58,47 @@ DISPATCH="$SCRIPT_DIR/dispatch.sh"
 AWAIT="$SCRIPT_DIR/dispatch-await.sh"
 MODELS="$SCRIPT_DIR/../../ichy-setup/scripts/ichy-models.sh"
 MAX_CANDIDATES=3
+
+# Prompt language: en only when ichy-models.sh get language prints en.
+prompt_language() {
+  local out=""
+  if [[ -x "$MODELS" ]]; then
+    out="$("$MODELS" get language 2>/dev/null || true)"
+  fi
+  if [[ "$out" == en ]]; then
+    printf 'en\n'
+  else
+    printf 'ja\n'
+  fi
+}
+PROMPT_LANG="$(prompt_language)"
+
+# Effort cap from models.conf. Missing script, non-zero, empty, or a word
+# outside the eight levels means high. Resolved once per process.
+max_effort() {
+  local out=""
+  if [[ -x "$MODELS" ]]; then
+    out="$("$MODELS" get max_effort 2>/dev/null || true)"
+  fi
+  case "$out" in
+    off | none | minimal | low | medium | high | xhigh | max) printf '%s\n' "$out" ;;
+    *) printf 'high\n' ;;
+  esac
+}
+MAX_EFFORT="$(max_effort)"
+
+effort_rank() { # <level>; off/none=0 .. max=6; unknown fails
+  case "$1" in
+    off | none) printf '0' ;;
+    minimal) printf '1' ;;
+    low) printf '2' ;;
+    medium) printf '3' ;;
+    high) printf '4' ;;
+    xhigh) printf '5' ;;
+    max) printf '6' ;;
+    *) return 1 ;;
+  esac
+}
 
 die() {
   echo "arena: $*" >&2
@@ -77,15 +120,24 @@ pool_entries() {
   printf '%s\n' "$pool" | tr ',' '\n'
 }
 
-# cap_effort <level>: the level a child gets. xhigh and max become high; off,
-# none, and an empty value give nothing. Any other word fails.
+# cap_effort <level>: the level a child gets. The level is lowered to
+# MAX_EFFORT; off, none, and an empty value give nothing. A cap of off or
+# none also gives nothing. Any other word fails.
 cap_effort() {
-  case "$1" in
-    "" | off | none) printf '' ;;
-    minimal | low | medium | high) printf '%s' "$1" ;;
-    xhigh | max) printf 'high' ;;
-    *) return 1 ;;
+  local level="$1" rank_level rank_cap
+  case "$level" in
+    "" | off | none) printf ''; return 0 ;;
   esac
+  rank_level="$(effort_rank "$level")" || return 1
+  case "$MAX_EFFORT" in
+    off | none) printf ''; return 0 ;;
+  esac
+  rank_cap="$(effort_rank "$MAX_EFFORT")" || rank_cap=4
+  if [[ "$rank_level" -gt "$rank_cap" ]]; then
+    printf '%s' "$MAX_EFFORT"
+  else
+    printf '%s' "$level"
+  fi
 }
 
 # start_effort: the snapshot start effort, capped (empty when there is none).
@@ -97,10 +149,14 @@ start_effort() {
 
 # no_current <effort>: prints "-u PI_REASONING_LEVEL" when no level is passed
 # on purpose (the start effort, or the caller's ICHY_MODE_THINKING, is off or
-# none). An unknown start effort (empty) leaves dispatch's own order alone.
+# none, or max_effort is off or none). An unknown start effort (empty) leaves
+# dispatch's own order alone, unless the cap itself passes no level.
 no_current() {
   local e
   [[ -z "$1" ]] || return 0
+  case "$MAX_EFFORT" in
+    off | none) printf '%s' "-u PI_REASONING_LEVEL"; return 0 ;;
+  esac
   e="${ICHY_MODE_THINKING:-}"
   if [[ -z "$e" ]]; then
     e="$("$MODELS" range implementer 2>/dev/null | sed -n 's/^baseline_effort=//p' | head -n1 || true)"
@@ -394,6 +450,20 @@ arena_run_slug() { # <arena file>
 
 task_frame() {
   local review_line=""
+  if [[ "$PROMPT_LANG" == en ]]; then
+    [[ -n "${OPT_review:-}" ]] && review_line="- REVIEW that reported the regression: \`$OPT_review\` (read the regression lines)"
+    cat <<TASK
+## Task
+
+As techlead, write only the \`## Frame（ルーブリック）\` section of the ARENA file \`$OPT_arena\`.
+${review_line}
+- The rubric has 3 to 6 items. Each item is an observable criterion that can be judged by reading the candidate diffs.
+- Shared instructions (passed to the candidates) may also be written as one paragraph in the same section.
+- Do not create a new RETRO. Do not rewrite the SPEC or the REVIEW. Do not rewrite any section of the ARENA file other than the one named above.
+- Do not start a subagent.
+TASK
+    return
+  fi
   [[ -n "${OPT_review:-}" ]] && review_line="- 回帰を出した REVIEW: \`$OPT_review\`（regression の行を読む）"
   cat <<TASK
 ## Task
@@ -425,7 +495,21 @@ write_candidate_tasks() {
   local run="$1" arena="$2" spec="$3" judgement="$4" n e prov model thinking wt branch
   while IFS='|' read -r n e prov model thinking wt branch; do
     [[ -n "$n" ]] || continue
-    cat >"$run/c$n.task" <<TASK
+    if [[ "$PROMPT_LANG" == en ]]; then
+      cat >"$run/c$n.task" <<TASK
+## Task
+
+- SPEC: \`$spec\` (read the existing SPEC. Do not create a new SPEC and do not revise it. Implement Phase 2 only).
+- Rubric: \`## Frame（ルーブリック）\` in \`$arena\`.
+- The working directory is the candidate worktree. Do not touch the main work tree.
+- Do not commit, create or switch branches, or push. Leave the changes uncommitted in the work tree.
+- Run the tests and verification, and write the results in the final summary.
+- Do not create a new SPEC / REVIEW / ASK under .pistack.
+- 判断: $judgement
+- Do not start a subagent.
+TASK
+    else
+      cat >"$run/c$n.task" <<TASK
 ## Task
 
 - SPEC: \`$spec\`（既存の SPEC を読む。新規 SPEC は作らず、改訂もしない。Phase 2 の実装だけを行う）。
@@ -437,6 +521,7 @@ write_candidate_tasks() {
 - 判断: $judgement
 - サブエージェントを起動しない。
 TASK
+    fi
   done < <(candidate_rows "$run")
 }
 
@@ -447,7 +532,11 @@ cmd_tasks() {
   parse_opts run arena spec judgement -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --spec "${OPT_spec:-}"
   local run="$OPT_run" n e prov model thinking wt branch
-  write_candidate_tasks "$run" "$OPT_arena" "$OPT_spec" "${OPT_judgement:-なし}"
+  local judgement="${OPT_judgement:-}"
+  if [[ -z "$judgement" ]]; then
+    judgement="なし"
+  fi
+  write_candidate_tasks "$run" "$OPT_arena" "$OPT_spec" "$judgement"
   while IFS='|' read -r n e prov model thinking wt branch; do
     [[ -n "$n" ]] || continue
     printf 'c%s|%s|%s|%s\n' "$n" "$e" "$wt" "$run/c$n.task"
@@ -458,7 +547,10 @@ cmd_fanout() {
   require_pi_only fanout
   parse_opts run arena spec judgement efforts -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --spec "${OPT_spec:-}"
-  local run="$OPT_run" judgement="${OPT_judgement:-なし}" n e prov model thinking wt branch
+  local run="$OPT_run" judgement="${OPT_judgement:-}" n e prov model thinking wt branch
+  if [[ -z "$judgement" ]]; then
+    judgement="なし"
+  fi
   local outs=() out label default_effort one rows
   local -a efforts=()
   rows="$(candidate_rows "$run")"
@@ -527,8 +619,24 @@ task_judge() {
   local run="$OPT_run" patches="" n e p m t wt branch
   while IFS='|' read -r n e p m t wt branch; do
     [[ -n "$n" ]] || continue
-    patches="${patches}- c$n（$e）: \`$run/c$n.patch\`"$'\n'
+    if [[ "$PROMPT_LANG" == en ]]; then
+      patches="${patches}- c$n ($e): \`$run/c$n.patch\`"$'\n'
+    else
+      patches="${patches}- c$n（$e）: \`$run/c$n.patch\`"$'\n'
+    fi
   done < <(candidate_rows "$run")
+  if [[ "$PROMPT_LANG" == en ]]; then
+    cat <<TASK
+## Task
+
+Act as a read-only judge. Do not change code. Do not create a REVIEW file.
+- ARENA file: \`$OPT_arena\` (score the candidates on each item of \`## Frame（ルーブリック）\`).
+- Candidate diffs (patches from HEAD):
+${patches}- Write only the \`## ジャッジ\` section of the ARENA file. Write the score table and the base recommendation (which candidate to start from, and why).
+- Do not start a subagent.
+TASK
+    return
+  fi
   cat <<TASK
 ## Task
 
@@ -568,8 +676,32 @@ task_graft() {
   local run="$OPT_run" patches="" n e p m t wt branch
   while IFS='|' read -r n e p m t wt branch; do
     [[ -n "$n" ]] || continue
-    patches="${patches}- c$n（$e）: \`$run/c$n.patch\`"$'\n'
+    if [[ "$PROMPT_LANG" == en ]]; then
+      patches="${patches}- c$n ($e): \`$run/c$n.patch\`"$'\n'
+    else
+      patches="${patches}- c$n（$e）: \`$run/c$n.patch\`"$'\n'
+    fi
   done < <(candidate_rows "$run")
+  local judgement="${OPT_judgement:-}"
+  if [[ -z "$judgement" ]]; then
+    judgement="なし"
+  fi
+  if [[ "$PROMPT_LANG" == en ]]; then
+    cat <<TASK
+## Task
+
+Act as the integrator. Take the candidate diffs as input and combine the good parts into one change.
+- SPEC: \`$OPT_spec\` (implement the existing SPEC. Do not create a new SPEC).
+- Candidate diffs (patches from HEAD; each is material that has not been applied):
+${patches}- Judge recommendation and scores: \`## ジャッジ\` in \`$OPT_arena\`. Choose the base with that as a reference.
+- The working directory is this repository's main work tree. Leave the changes uncommitted. Do not commit or push.
+- Write the integration notes in the \`## 統合\` section of \`$OPT_arena\` (why this base, where each graft came from, what was rejected and why).
+- Run the tests and verification, and write the results in the \`## 検証と残回帰\` section.
+- 判断: $judgement
+- Do not start a subagent.
+TASK
+    return
+  fi
   cat <<TASK
 ## Task
 

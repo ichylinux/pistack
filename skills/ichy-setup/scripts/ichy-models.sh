@@ -5,8 +5,8 @@
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
 #   ichy-models.sh list [--host pi|cursor|claude]
-#   ichy-models.sh get <pool|cursor_pool|claude_pool> [--host H]
-#   ichy-models.sh set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--check] [--host H]
+#   ichy-models.sh get <pool|cursor_pool|claude_pool|language|max_effort> [--host H]
+#   ichy-models.sh set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja|en] [--max-effort LEVEL] [--check] [--host H]
 #   ichy-models.sh unset [--host H]
 #   ichy-models.sh range <implementer|reviewer|techlead|staff> [--host H]
 #   ichy-models.sh validate [--host H]
@@ -34,6 +34,15 @@
 # in `pi --list-models` (exit 3 without pi) and refuses commandcode ZDR-
 # unsupported entries when ZDR is enabled.
 # unset deletes the list of the selected host.
+# language is one key for every host: pistack.language, ja or en. Unset means
+# ja. get language prints the effective value (ja or en). A stored value other
+# than ja or en is exit 2. set --language writes it; an empty value deletes the
+# key. unset does not touch language.
+# max_effort is one key for every host: pistack.max_effort, one of off none
+# minimal low medium high xhigh max. Unset means high. get max_effort prints
+# the effective value. A stored value other than those eight words is exit 2.
+# set --max-effort writes it; an empty value deletes the key. unset does not
+# touch max_effort.
 #
 # Config: ${ICHY_SETUP_CONFIG} if set, else
 #         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
@@ -42,6 +51,7 @@
 #         claude.model (claude_pool), one entry per value, in file order:
 #           [pistack]
 #           	version = 2
+#           	language = ja
 #           [pi]
 #           	model = provider/model-a
 #           	model = provider/model-b
@@ -119,15 +129,22 @@ set -euo pipefail
 
 ROLES="implementer reviewer techlead staff"
 LIST_FIELDS="pool cursor_pool claude_pool"
+LANGUAGES="ja en"
 HOSTS="pi cursor claude"
 THINKING_LEVELS="off none minimal low medium high xhigh max"
 # A value that means "inherit the parent session". Never a list entry.
 INHERIT="inherit"
 FORMAT_VERSION=2
+WRITE_LANGUAGE_SET=0
+WRITE_LANGUAGE_VAL=""
+WRITE_MAX_EFFORT_SET=0
+WRITE_MAX_EFFORT_VAL=""
 # Stands for a newline in the records of parse_git_config. No entry may hold it.
 US=$'\037'
 NL=$'\n'
 UTF8_BOM=$'\357\273\277'
+# Filled by save_stdout. Assignment keeps trailing blank lines that $(...) drops.
+SAVED_TEXT=""
 
 usage() {
   awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "${BASH_SOURCE[0]}" >&2
@@ -294,10 +311,87 @@ has_model_key() { # <contents>
   return 1
 }
 
+# git config rejects '_' in a key, so pistack.max_effort is renamed to a
+# valid key before git parses the file, and its records are renamed back.
+# Every other key still goes through git unchanged.
+is_pistack_header() { # <line>
+  [[ "$1" =~ ^[[:space:]]*\[[Pp][Ii][Ss][Tt][Aa][Cc][Kk]\][[:space:]]*([#;].*)?$ ]]
+}
+
+is_section_header() { # <line>
+  [[ "$1" =~ ^[[:space:]]*\[[^]]*\][[:space:]]*([#;].*)?$ ]]
+}
+
+rename_max_effort_key() { # <contents>
+  local line in_pistack=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if is_section_header "$line"; then
+      in_pistack=0
+      is_pistack_header "$line" && in_pistack=1
+      printf '%s\n' "$line"
+      continue
+    fi
+    if [[ $in_pistack -eq 1 && "$line" =~ ^([[:space:]]*)[Mm][Aa][Xx]_[Ee][Ff][Ff][Oo][Rr][Tt]([[:space:]]*=.*)$ ]]; then
+      line="${BASH_REMATCH[1]}max-effort${BASH_REMATCH[2]}"
+    fi
+    printf '%s\n' "$line"
+  done <<<"$1"
+}
+
+max_effort_line_value() { # <line>; prints the value when the line is the key
+  local line="$1" key value
+  [[ "$line" =~ ^[[:space:]]*[Mm][Aa][Xx]_[Ee][Ff][Ff][Oo][Rr][Tt][[:space:]]*=(.*)$ ]] || return 1
+  value="${BASH_REMATCH[1]}"
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  printf '%s\n' "$value"
+}
+
+strip_max_effort() { # <contents>
+  local line in_pistack=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if is_section_header "$line"; then
+      in_pistack=0
+      is_pistack_header "$line" && in_pistack=1
+      printf '%s\n' "$line"
+      continue
+    fi
+    if [[ $in_pistack -eq 1 ]] && max_effort_line_value "$line" >/dev/null; then
+      continue
+    fi
+    printf '%s\n' "$line"
+  done <<<"$1"
+}
+
+rename_max_effort_records() { # <records>
+  local rec
+  [[ -n "$1" ]] || return 0
+  while IFS= read -r rec || [[ -n "$rec" ]]; do
+    case "$rec" in
+      pistack.max-effort | pistack.max-effort"$US"*)
+        rec="pistack.max_effort${rec#pistack.max-effort}" ;;
+    esac
+    printf '%s\n' "$rec"
+  done <<<"$1"
+}
+
+# Capture stdout into SAVED_TEXT, keeping trailing blank lines. Only the last
+# newline is dropped, matching load_config.
+save_stdout() { # <command> [<arg>...]
+  local out
+  out="$("$@" && printf .)" || return 1
+  out="${out%.}"
+  SAVED_TEXT="${out%"$NL"}"
+}
+
+save_file() { # <file>
+  save_stdout cat -- "$1"
+}
+
 # Set CONFIG_FORMAT and CONFIG_VERSION, and for a git config file
 # CONFIG_RECORDS. A file git cannot parse changes CONFIG_STATE.
 classify_config() { # <contents>
-  local rec count=0
+  local rec count=0 renamed
   CONFIG_RECORDS=""
   if ! has_pistack_section "$1"; then
     if CONFIG_VERSION="$(version_of_contents "$1")"; then
@@ -313,11 +407,13 @@ classify_config() { # <contents>
     CONFIG_STATE=nogit
     return 0
   fi
-  if ! CONFIG_RECORDS="$(parse_git_config "$1")"; then
+  renamed="$(rename_max_effort_key "$1")"
+  if ! CONFIG_RECORDS="$(parse_git_config "$renamed")"; then
     CONFIG_STATE=syntax
-    CONFIG_ERROR="$(git_config_error "$1")"
+    CONFIG_ERROR="$(git_config_error "$renamed")"
     return 0
   fi
+  CONFIG_RECORDS="$(rename_max_effort_records "$CONFIG_RECORDS")"
   CONFIG_VERSION=missing
   while IFS= read -r rec; do
     [[ "${rec%%"$US"*}" == pistack.version ]] || continue
@@ -419,6 +515,89 @@ is_list_field() {
     *" $1 "*) return 0 ;;
   esac
   return 1
+}
+
+is_language() { # <value>; ja or en, exactly
+  case " $LANGUAGES " in
+    *" $1 "*) return 0 ;;
+  esac
+  return 1
+}
+
+# All stored pistack.language values, one per line. Fails when the key is absent.
+stored_language_values() {
+  local rec found=0
+  [[ "$CONFIG_FORMAT" == v2 ]] || return 1
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == pistack.language ]] || continue
+    found=1
+    record_value "$rec"
+  done <<<"$CONFIG_RECORDS"
+  [[ $found -eq 1 ]] || return 1
+}
+
+# Stored pistack.language, or empty when the key is absent. Last value wins.
+stored_language() {
+  local rec value="" found=0
+  [[ "$CONFIG_FORMAT" == v2 ]] || return 1
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == pistack.language ]] || continue
+    found=1
+    value="$(record_value "$rec")"
+  done <<<"$CONFIG_RECORDS"
+  [[ $found -eq 1 ]] || return 1
+  printf '%s\n' "$value"
+}
+
+# Effective language: ja unless the stored value is en. Invalid stored values
+# are not rewritten here; get language reports them.
+effective_language() {
+  local value
+  if value="$(stored_language)" && [[ "$value" == en ]]; then
+    printf 'en\n'
+  else
+    printf 'ja\n'
+  fi
+}
+
+is_max_effort() { # <value>; one word of THINKING_LEVELS, exactly
+  is_thinking "$1"
+}
+
+# All stored pistack.max_effort values, one per line. Fails when the key is absent.
+stored_max_effort_values() {
+  local rec found=0
+  [[ "$CONFIG_FORMAT" == v2 ]] || return 1
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == pistack.max_effort ]] || continue
+    found=1
+    record_value "$rec"
+  done <<<"$CONFIG_RECORDS"
+  [[ $found -eq 1 ]] || return 1
+}
+
+# Stored pistack.max_effort, or empty when the key is absent. Last value wins.
+stored_max_effort() {
+  local rec value="" found=0
+  [[ "$CONFIG_FORMAT" == v2 ]] || return 1
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == pistack.max_effort ]] || continue
+    found=1
+    value="$(record_value "$rec")"
+  done <<<"$CONFIG_RECORDS"
+  [[ $found -eq 1 ]] || return 1
+  printf '%s\n' "$value"
+}
+
+# Effective max_effort: high unless the stored value is one of the eight levels.
+# Invalid stored values are not rewritten here; get max_effort reports them.
+effective_max_effort() {
+  local value
+  if value="$(stored_max_effort)" && is_max_effort "$value"; then
+    printf '%s\n' "$value"
+  else
+    printf 'high\n'
+  fi
 }
 
 is_thinking() { # <level>; one word of THINKING_LEVELS, exactly
@@ -846,9 +1025,11 @@ write_lists() { # <field> <list> [<field> <list>...]; an empty list is removed
   have_git || die_no_git
   create_tmp_config "$file"
   if [[ "$CONFIG_FORMAT" == v2 ]]; then
-    content="$CONFIG_CONTENT"
+    save_stdout strip_max_effort "$CONFIG_CONTENT" ||
+      die "cannot write a temporary file next to $file; nothing was written"
+    content="$SAVED_TEXT"
   else
-    content='# ichy-setup: model list per host (managed by ichy-models.sh).'
+    content='# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).'
     content="$content"$'\n[pistack]\n\tversion = '"$FORMAT_VERSION"
   fi
   printf '%s\n' "$content" >"$TMP_CONFIG" ||
@@ -858,7 +1039,74 @@ write_lists() { # <field> <list> [<field> <list>...]; an empty list is removed
       die "cannot write a temporary file next to $file; nothing was written"
     shift 2
   done
+  if [[ "${WRITE_LANGUAGE_SET:-0}" -eq 1 ]]; then
+    write_language "$TMP_CONFIG" "$WRITE_LANGUAGE_VAL" ||
+      die "cannot write a temporary file next to $file; nothing was written"
+  fi
+  if [[ "${WRITE_MAX_EFFORT_SET:-0}" -eq 1 ]]; then
+    write_max_effort "$TMP_CONFIG" "$WRITE_MAX_EFFORT_VAL" ||
+      die "cannot write a temporary file next to $file; nothing was written"
+  elif [[ "$CONFIG_FORMAT" == v2 ]]; then
+    restore_max_effort "$TMP_CONFIG" ||
+      die "cannot write a temporary file next to $file; nothing was written"
+  fi
   replace_config "$file"
+}
+
+# Set or delete pistack.language. An empty value deletes the key (exit 5: it
+# was already absent). --replace-all / --unset-all collapse duplicate keys.
+write_language() { # <file> <ja|en|empty>
+  local ec=0
+  if [[ -z "$2" ]]; then
+    git_config -f "$1" --unset-all pistack.language || ec=$?
+    [[ $ec -eq 0 || $ec -eq 5 ]]
+    return
+  fi
+  git_config -f "$1" --replace-all pistack.language "$2"
+}
+
+# Set or delete pistack.max_effort. git config cannot name a key with '_', so
+# this rewrites the [pistack] lines directly. An empty value deletes the key.
+write_max_effort() { # <file> <level|empty>
+  save_file "$1" || return 1
+  save_stdout strip_max_effort "$SAVED_TEXT" || return 1
+  if [[ -n "$2" ]]; then
+    save_stdout insert_max_effort_line "$SAVED_TEXT" "$2" || return 1
+  fi
+  printf '%s\n' "$SAVED_TEXT" >"$1"
+}
+
+restore_max_effort() { # <file>
+  local value
+  save_file "$1" || return 1
+  save_stdout strip_max_effort "$SAVED_TEXT" || return 1
+  while IFS= read -r value; do
+    save_stdout insert_max_effort_line "$SAVED_TEXT" "$value" || return 1
+  done < <(stored_max_effort_values || true)
+  printf '%s\n' "$SAVED_TEXT" >"$1"
+}
+
+insert_max_effort_line() { # <contents> <value>
+  local line in_pistack=0 inserted=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if is_section_header "$line"; then
+      if [[ $in_pistack -eq 1 && $inserted -eq 0 ]]; then
+        printf '\tmax_effort = %s\n' "$2"
+        inserted=1
+      fi
+      in_pistack=0
+      is_pistack_header "$line" && in_pistack=1
+      printf '%s\n' "$line"
+      continue
+    fi
+    printf '%s\n' "$line"
+  done <<<"$1"
+  if [[ $inserted -eq 0 ]]; then
+    if [[ $in_pistack -eq 0 ]]; then
+      printf '[pistack]\n'
+    fi
+    printf '\tmax_effort = %s\n' "$2"
+  fi
 }
 
 count_entries() { # <list>
@@ -890,6 +1138,8 @@ cmd_show() {
   file="$CONFIG_FILE"
   printf 'host: %s (detected; override with --host or ICHY_SETUP_HOST)\n' "$HOST"
   printf 'config: %s\n' "$file"
+  show_language
+  show_max_effort
   case "$CONFIG_STATE" in
     missing) printf 'status: missing (every child inherits the PdM model)\n' ;;
     ok)
@@ -922,22 +1172,110 @@ cmd_list() {
   printf '%s\n' "$value"
 }
 
+show_language() {
+  local value stored invalid=0
+  if value="$(stored_language)"; then
+    while IFS= read -r stored; do
+      if ! is_language "$stored"; then
+        printf 'language: %s (invalid)\n' "$stored"
+        invalid=1
+      fi
+    done < <(stored_language_values)
+    if [[ $invalid -eq 0 ]]; then
+      printf 'language: %s\n' "$value"
+    fi
+  else
+    printf 'language: ja (default; unset)\n'
+  fi
+}
+
+show_max_effort() {
+  local value
+  if value="$(stored_max_effort)"; then
+    if is_max_effort "$value"; then
+      printf 'max_effort: %s\n' "$value"
+    else
+      printf 'max_effort: %s (invalid)\n' "$value"
+    fi
+  else
+    printf 'max_effort: high (default; unset)\n'
+  fi
+}
+
 cmd_get() {
   local field value
-  [[ $# -ge 1 ]] || die "get needs a field ($LIST_FIELDS)"
+  [[ $# -ge 1 ]] || die "get needs a field ($LIST_FIELDS language max_effort)"
   field="$1"
   shift
   [[ $# -eq 0 ]] || die "unknown option: $1"
   if is_role "$field"; then
     die "roles have no settings (the model list is one per host; use: get $LIST_FIELDS)"
   fi
-  is_list_field "$field" || die "unknown field: $field (expected: $LIST_FIELDS)"
+  if [[ "$field" == language ]]; then
+    cmd_get_language
+    return
+  fi
+  if [[ "$field" == max_effort ]]; then
+    cmd_get_max_effort
+    return
+  fi
+  is_list_field "$field" || die "unknown field: $field (expected: $LIST_FIELDS language max_effort)"
   config_readable_or_die
   v2_list_valid_or_die "$field"
   if [[ "$field" == "pool" ]] && read_value pool >/dev/null; then read_model_list || true; fi
   value="$(resolve_list "$field")" || exit 1
   value="$(normalize_list "$field" "$value")" || die "invalid $field: $value"
   printf '%s\n' "$value"
+}
+
+cmd_get_language() {
+  local value stored
+  config_readable_or_die
+  if [[ "$CONFIG_STATE" != ok || "$CONFIG_FORMAT" != v2 ]]; then
+    printf 'ja\n'
+    return 0
+  fi
+  if ! value="$(stored_language)"; then
+    printf 'ja\n'
+    return 0
+  fi
+  while IFS= read -r stored; do
+    if ! is_language "$stored"; then
+      printf 'ichy-models: invalid language: %s in %s\n' "$stored" "$CONFIG_FILE" >&2
+      exit 2
+    fi
+  done < <(stored_language_values)
+  if is_language "$value"; then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  printf 'ichy-models: invalid language: %s in %s\n' "$value" "$CONFIG_FILE" >&2
+  exit 2
+}
+
+cmd_get_max_effort() {
+  local value stored
+  config_readable_or_die
+  if [[ "$CONFIG_STATE" != ok || "$CONFIG_FORMAT" != v2 ]]; then
+    printf 'high\n'
+    return 0
+  fi
+  if ! value="$(stored_max_effort)"; then
+    printf 'high\n'
+    return 0
+  fi
+  while IFS= read -r stored; do
+    if ! is_max_effort "$stored"; then
+      printf 'ichy-models: invalid max_effort: %s in %s\n' "$stored" "$CONFIG_FILE" >&2
+      exit 2
+    fi
+  done < <(stored_max_effort_values)
+  if is_max_effort "$value"; then
+    printf '%s\n' "$value"
+    return 0
+  fi
+  printf 'ichy-models: invalid max_effort: %s in %s\n' "$value" "$CONFIG_FILE" >&2
+  exit 2
 }
 
 check_pool_entries() { # <pool>; exits 3 without pi, 2 for an unlisted entry
@@ -969,6 +1307,8 @@ check_pool_entries() { # <pool>; exits 3 without pi, 2 for an unlisted entry
 
 cmd_set() {
   local pl_set=0 pl_val="" cp_set=0 cp_val="" clp_set=0 clp_val="" check=0
+  local lang_set=0 lang_val=""
+  local max_effort_set=0 max_effort_val=""
   local pl="" cp="" clp=""
   if [[ $# -ge 1 && "$1" != -* ]]; then
     if is_role "$1"; then
@@ -993,6 +1333,16 @@ cmd_set() {
         clp_val="$2"; clp_set=1; shift 2 ;;
       --claude-pool=*)
         clp_val="${1#*=}"; clp_set=1; shift ;;
+      --language)
+        [[ $# -ge 2 ]] || die "--language needs a value"
+        lang_val="$2"; lang_set=1; shift 2 ;;
+      --language=*)
+        lang_val="${1#*=}"; lang_set=1; shift ;;
+      --max-effort)
+        [[ $# -ge 2 ]] || die "--max-effort needs a value"
+        max_effort_val="$2"; max_effort_set=1; shift 2 ;;
+      --max-effort=*)
+        max_effort_val="${1#*=}"; max_effort_set=1; shift ;;
       --check)
         check=1; shift ;;
       --provider | --provider=* | --model | --model=* | --thinking | --thinking=* | \
@@ -1007,8 +1357,14 @@ cmd_set() {
         die "unknown option: $1" ;;
     esac
   done
-  [[ $pl_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 ]] ||
-    die "nothing to set (use --pool / --cursor-pool / --claude-pool)"
+  [[ $pl_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 || $lang_set -eq 1 || $max_effort_set -eq 1 ]] ||
+    die "nothing to set (use --pool / --cursor-pool / --claude-pool / --language / --max-effort)"
+  if [[ $lang_set -eq 1 && -n "$lang_val" ]] && ! is_language "$lang_val"; then
+    die "invalid language: $lang_val; nothing was written"
+  fi
+  if [[ $max_effort_set -eq 1 && -n "$max_effort_val" ]] && ! is_max_effort "$max_effort_val"; then
+    die "invalid max_effort: $max_effort_val; nothing was written"
+  fi
   if [[ $pl_set -eq 1 && -n "$pl_val" ]]; then
     pl="$(normalize_pool "$pl_val")" || die "invalid pool: $pl_val"
     pl="$(sort_list "$(dedupe_list "$pl")")"
@@ -1029,7 +1385,19 @@ cmd_set() {
   if [[ $pl_set -eq 1 ]]; then writes+=(pool "$pl"); fi
   if [[ $cp_set -eq 1 ]]; then writes+=(cursor_pool "$cp"); fi
   if [[ $clp_set -eq 1 ]]; then writes+=(claude_pool "$clp"); fi
-  write_lists "${writes[@]}"
+  WRITE_LANGUAGE_SET=$lang_set
+  WRITE_LANGUAGE_VAL="$lang_val"
+  WRITE_MAX_EFFORT_SET=$max_effort_set
+  WRITE_MAX_EFFORT_VAL="$max_effort_val"
+  if [[ ${#writes[@]} -gt 0 ]]; then
+    write_lists "${writes[@]}"
+  else
+    write_lists
+  fi
+  WRITE_LANGUAGE_SET=0
+  WRITE_LANGUAGE_VAL=""
+  WRITE_MAX_EFFORT_SET=0
+  WRITE_MAX_EFFORT_VAL=""
   load_config
   printf 'updated: pool=%s cursor_pool=%s claude_pool=%s\n' \
     "$(read_value pool || printf -- -)" "$(read_value cursor_pool || printf -- -)" \
@@ -1103,6 +1471,24 @@ validate_file() { # <file>
       errors=$((errors + 1))
     fi
   done
+  if [[ "$CONFIG_FORMAT" == v2 ]]; then
+    if stored_language >/dev/null; then
+      while IFS= read -r value; do
+        if ! is_language "$value"; then
+          printf 'invalid language: %s\n' "$value" >&2
+          errors=$((errors + 1))
+        fi
+      done < <(stored_language_values)
+    fi
+    if stored_max_effort >/dev/null; then
+      while IFS= read -r value; do
+        if ! is_max_effort "$value"; then
+          printf 'invalid max_effort: %s\n' "$value" >&2
+          errors=$((errors + 1))
+        fi
+      done < <(stored_max_effort_values)
+    fi
+  fi
   [[ $errors -eq 0 ]] || return 2
   printf 'ok: %s\n' "$file"
 }

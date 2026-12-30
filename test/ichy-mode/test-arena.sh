@@ -372,11 +372,11 @@ grep -q -- '--thinking' "$ARGV_LOG" && fail "graft passes no --thinking when the
 : >"$ARGV_LOG"
 ICHY_PI="$tmpd/pi-argv" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-off" PI_REASONING_LEVEL=xhigh PI_PROVIDER=openai   bash "$ARENA" frame --run "$run" --arena "$ARENA_FILE" --title "arena test" --review "$REVIEW" >/dev/null 2>&1
 grep -q -- '--thinking' "$ARGV_LOG" && fail "frame passes no --thinking when the start effort is off: $(cat "$ARGV_LOG")"
-# 開始時の段が無い（未取得）なら dispatch の通常の優先順（現在の段）のまま
+# 開始時の段が無い（未取得）なら dispatch の通常の優先順（現在の段）に落ち、上限 high で切られる
 : >"$ARGV_LOG"
 ICHY_PI="$tmpd/pi-argv" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/none-snap" PI_REASONING_LEVEL=xhigh PI_PROVIDER=openai \
   bash "$ARENA" graft --run "$run" --arena "$ARENA_FILE" --spec "$SPEC" --title "arena test" >/dev/null 2>&1
-grep -q -- '--thinking xhigh' "$ARGV_LOG" || fail "an unknown start effort keeps the usual order: $(cat "$ARGV_LOG")"
+grep -q -- '--thinking high' "$ARGV_LOG" || fail "an unknown start effort falls back to the parent and is capped: $(cat "$ARGV_LOG")"
 
 # fanout の段: --efforts は候補の順、空は開始時エフォート（上限 high）。現在の PI_REASONING_LEVEL は使わない
 ARENA_E="$(bash "$NEW_ARENA" --session "$REVIEW")"
@@ -569,5 +569,106 @@ chmod +x "$tmpd/pi-ac9"
 ICHY_PI="$tmpd/pi-ac9" ICHY_SETUP_CONFIG="$tmpd/ac9.conf" bash "$MODELS_SH" set --pool 'anthropic/a,google/g' >/dev/null
 got="$(ICHY_PI="$tmpd/pi-ac9" ICHY_SETUP_CONFIG="$tmpd/ac9.conf" PI_PROVIDER=openai bash "$ARENA" pick-judge --judge 'google/g')"
 [[ "$got" == "$(printf 'provider=google\nmodel=g\nthinking=')" ]] || fail "AC-009: the given judge, not an earlier entry: $got"
+
+# AC-012: language en switches the generated prompts; unset keeps the Japanese text
+# The original $run was finished above, and AC-011 narrowed the default pool, so restore it.
+bash "$MODELS_SH" set --pool \
+  'openai/impl-a,gone/impl-x,anthropic/impl-b@300k,google/impl-c,xai/impl-d,openai/rev-same,anthropic/rev-other@1m' >/dev/null
+ARENA_L="$(bash "$NEW_ARENA" --session "$REVIEW")"
+prepL="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
+runL="$(printf '%s\n' "$prepL" | sed -n 's/^run=//p')"
+[[ -d "$runL" ]] || fail "AC-012: prepare should make a run dir for language prompts"
+ja_frame="$(bash "$ARENA" task frame --run "$runL" --arena "$ARENA_L" --title "arena test")"
+[[ "$ja_frame" == *"techlead として"* ]] || fail "unset language keeps the Japanese frame prompt"
+ja_judge="$(bash "$ARENA" task judge --run "$runL" --arena "$ARENA_L" --title "arena test")"
+[[ "$ja_judge" == *"読み取り専用のジャッジとして動く"* ]] || fail "unset language keeps the Japanese judge prompt"
+ja_graft="$(bash "$ARENA" task graft --run "$runL" --arena "$ARENA_L" --spec "$SPEC" --title "arena test")"
+[[ "$ja_graft" == *"統合役として動く"* ]] || fail "unset language keeps the Japanese graft prompt"
+bash "$ARENA" tasks --run "$runL" --arena "$ARENA_L" --spec "$SPEC" >/dev/null
+grep -q '既存の SPEC を読む' "$runL/c1.task" || fail "unset language keeps the Japanese candidate task"
+lang_en="$tmpd/lang-en.conf"
+ICHY_SETUP_CONFIG="$lang_en" bash "$MODELS_SH" set --pool \
+  'openai/impl-a,gone/impl-x,anthropic/impl-b@300k,google/impl-c,xai/impl-d,openai/rev-same,anthropic/rev-other@1m' --language en >/dev/null
+en_frame="$(ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" task frame --run "$runL" --arena "$ARENA_L" --title "arena test")"
+[[ "$en_frame" == *"As techlead"* ]] || fail "AC-012: en frame prompt is English: $en_frame"
+[[ "$en_frame" != *"techlead として"* ]] || fail "AC-012: en frame prompt is not Japanese"
+en_judge="$(ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" task judge --run "$runL" --arena "$ARENA_L" --title "arena test")"
+[[ "$en_judge" == *"read-only judge"* ]] || fail "AC-012: en judge prompt is English: $en_judge"
+en_graft="$(ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" task graft --run "$runL" --arena "$ARENA_L" --spec "$SPEC" --title "arena test")"
+[[ "$en_graft" == *"Act as the integrator"* ]] || fail "AC-012: en graft prompt is English: $en_graft"
+ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" tasks --run "$runL" --arena "$ARENA_L" --spec "$SPEC" >/dev/null
+grep -q 'Implement Phase 2 only' "$runL/c1.task" || fail "AC-012: en candidate task is English"
+grep -q '既存の SPEC を読む' "$runL/c1.task" && fail "AC-012: en candidate task is not Japanese"
+ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" tasks --run "$runL" --arena "$ARENA_L" --spec "$SPEC" --judgement なし >/dev/null
+grep -q '^- 判断: なし$' "$runL/c1.task" || fail "AC-012: en candidate task with --judgement なし writes - 判断: なし"
+grep -q 'Judgement:' "$runL/c1.task" && fail "AC-012: en candidate task must not write Judgement:"
+en_graft_none="$(ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" task graft --run "$runL" --arena "$ARENA_L" --spec "$SPEC" --title "arena test" --judgement なし)"
+[[ "$en_graft_none" == *"- 判断: なし"* ]] || fail "AC-012: en graft with --judgement なし writes - 判断: なし: $en_graft_none"
+[[ "$en_graft_none" != *"Judgement:"* ]] || fail "AC-012: en graft must not write Judgement:"
+ask_path="$tmpd/arena-ask.md"
+printf 'ask\n' >"$ask_path"
+ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" tasks --run "$runL" --arena "$ARENA_L" --spec "$SPEC" --judgement "$ask_path" >/dev/null
+grep -q "^- 判断: ${ask_path}$" "$runL/c1.task" || fail "AC-012: en candidate task with ASK path writes - 判断: <path>"
+en_graft_ask="$(ICHY_SETUP_CONFIG="$lang_en" bash "$ARENA" task graft --run "$runL" --arena "$ARENA_L" --spec "$SPEC" --title "arena test" --judgement "$ask_path")"
+[[ "$en_graft_ask" == *"- 判断: ${ask_path}"* ]] || fail "AC-012: en graft with ASK path writes - 判断: <path>: $en_graft_ask"
+PI_PROVIDER=openai bash "$ARENA" finish --run "$runL" --arena "$ARENA_L" >/dev/null
+
+# AC-014 / AC-015: max_effort caps arena launches
+bash "$MODELS_SH" set --pool \
+  'openai/impl-a,gone/impl-x,anthropic/impl-b@300k,google/impl-c,xai/impl-d,openai/rev-same,anthropic/rev-other@1m' >/dev/null
+ARENA_M="$(bash "$NEW_ARENA" --session "$REVIEW")"
+prepM="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
+runM="$(printf '%s\n' "$prepM" | sed -n 's/^run=//p')"
+[[ -d "$runM" ]] || fail "AC-014: prepare should make a run dir for max_effort"
+printf 'baseline=openai/pdm\neffort=max\n' >"$tmpd/snap-me-max"
+bash "$MODELS_SH" set --max-effort xhigh >/dev/null
+: >"$STUB_LOG"
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me-max" PI_PROVIDER=openai \
+  bash "$ARENA" frame --run "$runM" --arena "$ARENA_M" --title "arena test" --review "$REVIEW" >/dev/null
+grep -qxF "cwd=$repo provider= model= thinking=xhigh" "$STUB_LOG" || fail "AC-014: max_effort xhigh lets a start effort of max pass xhigh: $(cat "$STUB_LOG")"
+bash "$MODELS_SH" set --max-effort off >/dev/null
+cat >"$tmpd/pi-argv-me" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$ARGV_LOG"
+printf 'reasoning=%s\n' "${PI_REASONING_LEVEL-unset}" >>"$ARGV_LOG"
+echo ok
+STUB
+chmod +x "$tmpd/pi-argv-me"
+: >"$ARGV_LOG"
+printf 'baseline=openai/pdm\neffort=high\n' >"$tmpd/snap-me-high"
+ICHY_PI="$tmpd/pi-argv-me" ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me-high" PI_REASONING_LEVEL=xhigh PI_PROVIDER=openai \
+  bash "$ARENA" frame --run "$runM" --arena "$ARENA_M" --title "arena test" --review "$REVIEW" >/dev/null 2>&1
+grep -q -- '--thinking' "$ARGV_LOG" && fail "AC-014: max_effort off passes no --thinking: $(cat "$ARGV_LOG")"
+grep -qxF 'reasoning=unset' "$ARGV_LOG" || fail "AC-014: max_effort off unsets PI_REASONING_LEVEL: $(cat "$ARGV_LOG")"
+bash "$MODELS_SH" set --max-effort medium >/dev/null
+ARENA_ME="$(bash "$NEW_ARENA" --session "$REVIEW")"
+prepME="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
+runME="$(printf '%s\n' "$prepME" | sed -n 's/^run=//p')"
+: >"$STUB_LOG"
+printf 'baseline=openai/pdm\neffort=high\n' >"$tmpd/snap-me-high"
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me-high" PI_PROVIDER=openai \
+  bash "$ARENA" fanout --run "$runME" --arena "$ARENA_ME" --spec "$SPEC" --efforts 'low,,xhigh' >/dev/null
+for want in \
+  "cwd=$runME/wt/1 provider=openai model=impl-a thinking=low" \
+  "cwd=$runME/wt/2 provider=anthropic model=impl-b@300k thinking=medium" \
+  "cwd=$runME/wt/3 provider=google model=impl-c thinking=medium"; do
+  grep -qxF "$want" "$STUB_LOG" || fail "AC-015: fanout max_effort medium record missing: $want ($(cat "$STUB_LOG"))"
+done
+PI_PROVIDER=openai bash "$ARENA" finish --run "$runME" --arena "$ARENA_ME" >/dev/null
+bash "$MODELS_SH" set --max-effort "" >/dev/null
+ARENA_MD="$(bash "$NEW_ARENA" --session "$REVIEW")"
+prepMD="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
+runMD="$(printf '%s\n' "$prepMD" | sed -n 's/^run=//p')"
+: >"$STUB_LOG"
+ICHY_MODE_PDM_BASELINE_FILE="$tmpd/snap-me-high" PI_PROVIDER=openai \
+  bash "$ARENA" fanout --run "$runMD" --arena "$ARENA_MD" --spec "$SPEC" --efforts 'low,,xhigh' >/dev/null
+for want in \
+  "cwd=$runMD/wt/1 provider=openai model=impl-a thinking=low" \
+  "cwd=$runMD/wt/2 provider=anthropic model=impl-b@300k thinking=high" \
+  "cwd=$runMD/wt/3 provider=google model=impl-c thinking=high"; do
+  grep -qxF "$want" "$STUB_LOG" || fail "AC-015: unset max_effort still caps xhigh to high: $want ($(cat "$STUB_LOG"))"
+done
+PI_PROVIDER=openai bash "$ARENA" finish --run "$runMD" --arena "$ARENA_MD" >/dev/null
+PI_PROVIDER=openai bash "$ARENA" finish --run "$runM" --arena "$ARENA_M" >/dev/null
 
 echo "test-arena: OK"

@@ -1,0 +1,180 @@
+---
+name: ichy-setup
+description: Configure the list of models pistack may use, one list per host. Roles have no model settings; ichy-mode picks one entry from the list for each child launch, narrowed by the role's fixed strength range relative to the PdM model. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file. Use when asked to set or inspect the models (モデルを設定, モデルの設定, 使えるモデル, モデル一覧, 使用モデルを確認, ホストのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版).
+---
+
+# ichy-setup
+
+Configure **one list of available models per host**. Values are stored in the config file, and `ichy-mode` picks one entry from this list each time it starts a subagent. The skill itself decides the list in dialogue, and leaves deterministic reads and writes to the script.
+
+Read `HOSTS.en.md` in the same directory first for host differences (detection order, section names, field names, model-resolution priority, and link targets). This SKILL.en.md holds only the meaning of the lists and the commands.
+
+Write reports, summaries, and ASK files in English.
+
+## Roles and lists
+
+There is no per-role model setting. Do not store provider / model / effort / slug / fallback columns / strength range per role.
+
+| Role | Skills that use it | Strength range (relative to the PdM. Fixed) |
+| --- | --- | --- |
+| `implementer` | `ichy-execute` / `ichy-fix` | `weaker`〜`same` |
+| `reviewer` | `ichy-review` | `same`〜`stronger` |
+| `techlead` | `ichy-retrospective` / `ichy-execute` (spec only for complex requirements) | `same`〜`stronger` |
+| `staff` | `ichy-cleanup` | `weaker`〜`same` |
+
+- Subagent role differences are expressed only as a strength range relative to the PdM (`ichy-mode` itself) model. The range is fixed at the default and is not configured. The PdM is not a role and is not configured (the baseline is the snapshot at ichy-mode start).
+- Each time the PdM starts a subagent, it narrows the list by that subagent role's range and picks one entry by difficulty and subscription preference (when it cannot decide, `inherit`: inherit the PdM model). The PdM also decides effort per launch (when it cannot decide, the PdM start effort).
+- If the list is empty or unset, every subagent inherits the PdM model.
+- Usage-limit fallbacks are also re-picked from the same list (excluding the failed model; last is parent inherit).
+- Arena candidates are 2 to 3 entries the PdM picked from the list narrowed to the `implementer` range, passed with `--pick` (do not fill from outside the range). The judge is one entry the PdM picked from the `reviewer` range, from a provider other than the parent, passed with `--judge`.
+
+Details of how to pick follow `HOSTS.en.md` "Picking from the list by difficulty" and "Strength range relative to the PdM".
+
+## Config file
+
+```text
+explicit:  ${ICHY_SETUP_CONFIG}
+default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
+```
+
+- Host detection is `ichy-models.sh host`. See `HOSTS.en.md` for the detection order (including overrides). Usually do not ask; use the detected result.
+- One file, with one list in each host section (see the model section of `HOSTS.en.md` for sections and CLI field names).
+- The format is version v2, git config form. `pistack.version` is `2`, lists are multi-valued `model` in the host section, one entry per line, and a file written by `set` sorts lists in LC_ALL=C order (reads do not reorder). Comments are allowed. The following is only the shape; an example with every host is in the model section of `HOSTS.en.md`:
+  ```text
+  [pistack]
+      version = 2
+  [<host section>]
+      model = <entry>
+      model = <entry>
+  ```
+- Leave parsing and editing to `git config`. Do not follow `include`, and do not take influence from repository or user git settings. Distinguish a syntax error from unset: commands that read the config and `validate` exit 2, and `set` / `unset` also exit 2 and write nothing.
+- v1 (the old comma-separated format with a `version=1` line before the first section) is unsupported and treated like an unknown version. Reads warn and treat the list as unset, `set` / `unset` exit 2 and write nothing, and `validate` exits 2. Move the file aside under another name, then rebuild the list as v2.
+- Compatibility policy: an existing file that matches neither format is an even older format (implicit v0). v0 has no compatibility. Do not read v0 content (old role keys, `pdm_*`, old split config files `models-*.conf`) as a list, and do not migrate, convert, delete, inspect, or report it.
+- v0 handling: commands that read the config (`show` / `list` / `get` / `set` / `unset`) print the v0 warning once on stderr and treat the list as unset. `validate` reports v0 with the path and exits 2, `set` discards the v0 content and replaces it with a v2 file holding only the given lists (rebuild the lists with this skill). `unset` does not rewrite a v0 file. `convert` and `migrate` stay retired; running them exits 2 and changes nothing.
+- An unknown version is unsupported. Reads warn and treat the list as unset, `set` / `unset` exit 2 and write nothing, and `validate` exits 2.
+- Loading reads the whole file with an operation whose success reports I/O success, and distinguishes a mid-file read error from EOF or unset. A read error exits 2 for read commands and `validate` (the path is in the diagnostic; `validate` does not print `ok:`), and `set` / `unset` exit 2 and write nothing (do not call `mv`, and leave no temporary file).
+- CLI list input and output is one comma-separated line, and `set` stores in LC_ALL=C order regardless of the order given. Order is not priority (the PdM picks the subagent model by difficulty). Do not ask the user to write in the order they want to use. Order is not used for selection (arena candidates and the judge are picked by the PdM by difficulty and passed with `--pick` / `--judge`, and usage-limit fallbacks are picked by billing kind and unit price) (host differences are in `HOSTS.en.md`). Entry format (`provider/model` or slug) follows the model section of `HOSTS.en.md`. Write concrete values only (`inherit` is not allowed). Exact duplicate entries are dropped on write (the first stays).
+- An `@` in a `provider/model` entry is part of the model id (for example `<provider>/<model>@300k`). Lists do not hold effort. Entries missing from the list CLI are dropped when the list is returned (the stored value is not rewritten).
+- When commandcode ZDR is enabled, commandcode models known not to support ZDR (`typesafe/jev`, `typesafe/jev-1.14.0`, `claude-fable-5`, `claude-fable-5-1`) are dropped from `list` / `get pool` / `candidates`, and `set --pool ... --check` refuses those entries with exit 2 (writes nothing). Reads do not rewrite stored values, and `show` prints stored values as-is. ZDR detection and which host lists it applies to follow the model section of `HOSTS.en.md`.
+- **Do not source.** Validate values to a safe character set.
+- An empty string deletes that list. `unset` deletes the selected host's list.
+- The prompt language is `language` in `[pistack]` (`ja` / `en`, default `ja` when unset). It is shared by every host. `get language` prints the effective value, `set --language ja|en` writes it, and `set --language ""` returns to the default. `unset` does not delete the language.
+- The effort cap is `max_effort` in `[pistack]` (one of the eight levels, default `high` when unset). It is optional and shared by every host. `get max_effort` prints the effective value, `set --max-effort <level>` writes it, and `set --max-effort ""` returns to the default. `unset` does not delete the cap.
+- Follow `HOSTS.en.md` "Cursor Cloud Agent and models.conf" for syncing `models.conf` with the user store on Cursor Cloud Agent.
+
+## Procedure
+
+1. **Look at the current state**
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh show
+   ```
+   - The first lines are `host:` (detected host) and `config:` (config file). Then `language:` (the stored value, or the default `ja` when unset) and `max_effort:` (the stored value, or the default `high` when unset), this host's list (numbered), the other hosts' lists, and the fixed strength range per role.
+   - If stderr shows a v0 (old format) warning, tell the user that the config is not being read and that the list will be rebuilt as v2 in step 3. A v0 file is replaced by `set` with a v2 holding only the given lists (old content does not remain). Do not touch old split files.
+   - If stderr shows an unsupported-version warning, tell the user that the config is not being read and that `set` also cannot write (exit 2), and before going to `set`, ask the user which of the following to use to fix it. v1 (the old format with `version=1`) is treated as the same unsupported version.
+     - Fix `version = 2` in `[pistack]` (add the line if missing). After fixing, run `show` again and confirm it can be read.
+     - Move the file aside under another name, then rebuild the list in step 3.
+     - Do not rewrite, move aside, or delete the file without consent. If refused, finish without changing the config.
+     - In an environment that syncs with the user store (`HOSTS.en.md`), the place to act changes.
+       - When fixing the version line, fix the file on the store side (the local copy becomes the store content on the next `pull`). If the store has no file, fix the local file.
+       - When moving aside, move aside both the store file and the local file (if the store has no file, `pull` does nothing and the local file remains).
+2. **Fix the host (do not ask)**
+   - Use `host:` from `show` as-is. The write target follows the model section of `HOSTS.en.md`.
+   - Attach a host override only when the user says detection does not match reality (see `HOSTS.en.md` for the value. Do not add a question just for this check).
+3. **Ask for the list only once**
+   - Do not ask per role. Build this host's list only once.
+   - Put candidate lines in a code block (```` ```text ````). Bare lines are rendered as a markdown numbered list, numbers are rewritten, and `*` lines break. Number **one item per line, vertically** (for example `*2. ` / ` 3. `). Do not put two or more items on one line. Do not write "do not change" (it can be read as leaving the current setting, which is confusing).
+   - Put `*` before the number of candidates that are in the current list. Lines without it start with one space to align columns. Put `*` on rows whose model name matches each list entry (there can be as many `*` as entries). If the list is unset, put `*` on the `一覧なし` row.
+   - Do not ask for effort. Do not attach `@<effort>` to list entries (an `@` in an entry is read as part of the model id).
+   - Both stage 1 (model name) and stage 2 (real candidates) can select several numbers separated by commas (the stored list order is unrelated to selection order; `set` sorts ascending). Write that in the question text.
+   - The values that become list entries (`provider/model id` or slug) are only the ones chosen. Which one it is, and on which host a list can be printed, follow the model section of `HOSTS.en.md`.
+   - Run `candidates` first. If it succeeds (exit 0) and prints one or more model names, settle in two stages. `candidates` builds the model names; the skill does not rebuild them.
+     1. Stage 1 prints every model name from `candidates`, numbered. The last number is `一覧なし` (every subagent inherits the PdM model). Several numbers can be chosen, separated by commas (for example `25, 46, 9`). Stored order is unrelated to selection order; `set` sorts ascending.
+     2. For each chosen model name, in the order chosen, print stage 2. Print every real candidate from `candidates --name "<chosen model name>" --annotate`, in the same numbered form. Attach the last column (family and kind) as a note on the same line, like `composer-2.5:slow  [composer-2-5, slow]`. Do not drop candidates (also print alternate spellings, :fast, :slow, and @300k). This stage can also choose several numbers separated by commas (for example ` 1, 5`). The chosen `provider/model id` (or slug on a host whose candidates are slugs) becomes the list entry as-is. Do not put `一覧なし` in stage 2. Put `*` on the pair of provider and model id that matches a current list entry (the same slug on a slug host). The same model id may be chosen from different providers (for example `opus` from provider A and `opus` from provider B). Drop only exact duplicate `provider/model id` (keep the first chosen; slugs the same).
+     3. The same model name may be chosen more than once in stage 1 (print stage 2 that many times, so different providers can be picked). After stage 2 for every model name, write the settled entries as the list. If stage 1 chose `一覧なし`, empty the list and finish (do not print stage 2).
+   - When a list cannot be printed (`candidates` exits 3, or there are 0 model names), do not use two stages. Do not stop setup because `candidates` failed. Do not invent slugs to list. Ask the user to write slugs comma-separated in one message (the written order is not stored; `set` sorts ascending). If there is a current list, show it in a code block. If they answer `一覧なし`, empty the list. On a host whose entries are `provider/model`, ask them to write that form instead of a slug.
+4. **Decide the values (inside the question)**
+   - If the user specified a value, use it. Do not invent a model id or slug.
+   - When a list can be printed, use every line of `candidates` output. Do not narrow to a few. Print all. Do not rebuild model names.
+   - When a list cannot be printed, use the slug the user wrote as-is. Do not list candidates.
+5. **Write**
+   Order does not matter; write once with the detected host's list flag (model section of `HOSTS.en.md`). `set` stores the list sorted in LC_ALL=C order. Write even a single entry as a list.
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set --<list flag> "<entry>, <entry>"
+   ```
+   If `一覧なし` was chosen, empty the list (every subagent inherits the PdM model).
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set --<list flag> ""
+   ```
+   - To confirm that entries exist, attach `--check` (only for a `provider/model` list; a slug list cannot be checked). If `--check` exits 3 because the check target is missing, tell the user, write without `--check`, and show the result with `show` (do not skip silently).
+6. **Confirm and tell the user**
+   - Run `show` again, and confirm every chosen entry is present and sorted in LC_ALL=C order.
+   - The list takes effect from the next subagent launch. The PdM model is not a setting (change it with `/model` while running).
+   - `validate` can check consistency of the 3 sections.
+   - To change the prompt language, ask `ja` or `en` separately from the list question, and write with the following. To clear it, use `--language ""`.
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set --language en
+   ```
+   - To change the effort cap, say that it is optional, name the eight levels (`off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`) and the default `high`, and write with the following. To clear it, use `--max-effort ""`.
+   ```bash
+   bash <skill-dir>/scripts/ichy-models.sh set --max-effort medium
+   ```
+
+## Script
+
+```bash
+bash <skill-dir>/scripts/ichy-models.sh <command>
+```
+
+| Command | Purpose |
+| --- | --- |
+| `show [--host H]` | Show the detected host, config path, language, effort cap, this host's list (numbered), the other hosts' lists, and the strength range and baseline per role |
+| `host` | Show only the detected host id |
+| `path [--host H]` | Show only the config file path |
+| `list` | Print the selected host's list on one comma-separated line (exit 1 when unset; the source the PdM picks from each time it starts a subagent). When ZDR is enabled, drop commandcode models that do not support ZDR |
+| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort> [--host H]` | Print the named list on one line (exit 1 when unset). `get language` prints the effective value `ja` or `en` (`ja` when unset, exit 0). `get max_effort` prints the effective value (one of the eight levels, `high` when unset, exit 0). A role or a role field is exit 2. `get pool` drops commandcode models that do not support ZDR when ZDR is enabled |
+| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--check] [--host H]` | Write lists (an empty string deletes). `--language` writes `ja` / `en`, and an empty string deletes the key. `--max-effort` writes one of the eight levels, and an empty string deletes the key. Role arguments and retired flags (`--provider` / `--model` / `--thinking` / `--effort` / host-specific slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`) are exit 2. `--check` looks up every entry of a `provider/model` list in the list CLI, and refuses commandcode models that do not support ZDR when ZDR is enabled |
+| `unset [--host H]` | Delete the selected host's list |
+| `range <role>` | Show the role's strength range (fixed) and baseline (`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`. The baseline is only the ichy-mode start snapshot. See `HOSTS.en.md`) |
+| `validate [--host H]` | Validate the config file format version and every section (v0, unknown version, git config syntax error, unreadable config, or invalid list is exit 2. A missing config is `no config` and exit 0) |
+| `candidates [--name N] [--provider P] [--annotate]` | Print model names (no args. The same model name is one line, with providers on the same line if present). `--provider` prints that provider's real model ids (exit 2 on a host whose candidates are slugs). `--name` prints the real candidates of that model name (provider and model id, or slug). `--annotate` is used with `--name` and adds family and kind in the last column (`composer-2.5:slow` → `composer-2-5, slow`). When ZDR is enabled, drop commandcode models that do not support ZDR. A missing or failing list command, or 0 slugs, is exit 3. The source follows the model section of `HOSTS.en.md` |
+
+Exit codes: `0` ok / `1` unset (`get` / `list`) / `2` usage or validation error (including v0, unknown version, and unreadable for `validate`), config read failure and syntax error, `set` / `unset` on an unsupported version, retired `convert` / `migrate`, or a failed write (including when the config path is not a regular file; nothing is written) / `3` prerequisite missing (the `--check` target is missing, or the `candidates` list command is missing, failed, or listed 0 slugs; `git` missing for v2 reads and writes).
+
+## ADR translation settings
+
+Separate from model settings. Write to the project's `<repo>/.pistack/config`, not to `models.conf`. Do not change the global model config file.
+
+The keys are `adr_canonical_lang`, `adr_translation_lang`, and `adr_translation_dir`. Translation settings exist only when all three are present. If the file is missing, or all three keys are missing, the result is `absent`.
+
+Do not ask during the list questions. Run the following only when asked for translation settings.
+
+```bash
+bash <skill-dir>/scripts/adr-config.sh set --root <repo> \
+  --canonical-lang ja --translation-lang en --translation-dir .pistack/adr/en
+bash <skill-dir>/scripts/adr-config.sh show --root <repo>
+```
+
+- A language code is a non-empty short token of lowercase letters. Refuse the same language for canonical and translation. `ja` and `en` are the values used now.
+- The destination is only another directory directly under the ADR directory `.pistack/adr`. `.pistack/adr/en` is allowed. Refuse an absolute path, `..`, empty, `.pistack/adr` itself, its ancestors (including `.pistack`), a deeper path, outside `.pistack/adr`, and under `.git`.
+- `set` takes all three at once. `unset` deletes only those 3 keys and leaves other lines.
+- `path` prints the config file path. Do not create the file if it is missing.
+- `get` fields are `canonical_lang`, `translation_lang`, and `translation_dir`. Unset is exit 1.
+- Do not source the file. Do not write to a symlink `.pistack` or config file.
+
+## Do not
+
+- Embed models by editing the subagent launch script or other SKILL.md files directly (settings are gathered in this skill).
+- Ask for or write models per role (the list is one per host. Role differences are only the fixed strength range).
+- Ask for or write the strength range or effort as settings (the range is fixed; the PdM decides effort per launch).
+- Ask for or write the PdM (`pdm`) as a setting target (the PdM is not a role).
+- `unset` or overwrite without the user's confirmation.
+- Ask for only one item in stage 1 without saying that several can be chosen. Also say that several can be chosen in stage 2.
+- Forbid choosing candidates from another provider in stage 2 of the same model name (choosing the same model from two providers, and so on). Drop only exact duplicate `provider/model id`.
+- Narrow candidates to a few. When a list can be printed, print every `candidates` line.
+- Ask for effort. Attach `@<effort>` to list entries.
+- Invent slugs to list when a list cannot be printed. Or stop setup.
+- List candidates without putting `*` on the current list (it becomes unclear which is the current value).
+- Write a model id that does not exist when `--check` has no check target (when it cannot be checked, say so).
+- Copy a model id across hosts. Do not create a slug unless the user said one. Re-ask about the same entry only once.
+- `source` the config file, or write a shell fragment as a value (treat values only as tokens).
+- Write translation settings into `models.conf`. Ask for translation settings in the middle of the list questions.

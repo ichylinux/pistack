@@ -179,8 +179,8 @@ for needle in \
   'ホスト差分とスクリプトとテストにまたがる変更' \
   'off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`' \
   'off` と `none` は親が選ばない' \
-  '上限は `high`' \
-  '`xhigh` と `max` は選ばない' \
+  '上限は `models.conf` の `max_effort`（未設定は `high`）' \
+  '上限より上の段は選ばない' \
   '族を推測して名前を作らず' \
   'そのまま起動する' \
   '末尾の `fast` はエフォートではない' \
@@ -248,6 +248,9 @@ grep -qF 'tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md' "$hosts_doc"
 
 setup_doc="$ROOT/skills/ichy-setup/SKILL.md"
 assert_not_contains "$(cat "$setup_doc")" "effort-slug.sh" "setup skill does not gain the launch override"
+assert_contains "$(cat "$ROOT/skills/ichy-mode/SKILL.md")" 'max_effort' "AC-017: ichy-mode SKILL names max_effort"
+assert_contains "$(cat "$ROOT/shared/hosts.md")" 'get max_effort' "AC-017: hosts.md names get max_effort"
+assert_contains "$(cat "$setup_doc")" 'max_effort' "AC-017: ichy-setup SKILL names max_effort"
 
 dispatch_doc="$ROOT/skills/ichy-mode/scripts/dispatch.sh"
 dispatch_body="$(cat "$dispatch_doc")"
