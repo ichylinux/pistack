@@ -86,6 +86,8 @@ export ICHY_SETUP_CONFIG="$tmpd/models.conf"
 export ICHY_MODE_TITLE_STATE="$tmpd/title-state"
 # No start snapshot unless a test names one (a real one would set the effort).
 export ICHY_MODE_PDM_BASELINE_FILE="$tmpd/no-snapshot"
+# An effort set by the caller (e.g. inside a subagent) must not reach the cases.
+unset ICHY_MODE_THINKING
 
 # --- dry-run: role, skill dir, inherited model args -------------------------
 out="$(
