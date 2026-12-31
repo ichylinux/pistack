@@ -135,8 +135,10 @@ save_fails() { # <label>
   [[ -s "$tmp/err" ]] || fail "$1: stderr should explain the failure"
 }
 # 今日と明日の両方に置き、日付が変わっても同じ条件にする
+# （busybox の date は `-d tomorrow` を解釈できないので、明日は sqlite3 で求める）
 SD="$P/.pistack/tmp/stats"
-days="$(date +%Y-%m-%d) $(date -d tomorrow +%Y-%m-%d)"
+today="$(date +%Y-%m-%d)"
+days="$today $(sqlite3 -init /dev/null -batch :memory: "SELECT date('$today', '+1 day');")"
 rm -rf "$SD"
 mkdir "$SD"
 printf 'keep\n' >"$tmp/victim"
