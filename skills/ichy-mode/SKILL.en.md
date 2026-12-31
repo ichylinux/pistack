@@ -5,7 +5,7 @@ description: Act as the product manager for ichy-* work, the only entry point fo
 
 # ichy-mode
 
-The PdM decomposes the request, starts `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` as **subagents**, and returns the aggregated result. If doing the step immediately before a start yourself would be more efficient, you may do it without asking. The PdM writes the session-talk ASK.
+The PdM decomposes the request, starts `ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup` as **subagents**, and returns the aggregated result. The PdM may do light steps itself. The PdM writes the ASK.
 
 `ichy-mode` is the only entry point for ichy-* except `ichy-setup`. Do not accept overnight-run preparation from chat; point to `ichy-durable` in a terminal. Other skills, including `ichy-adr` / `ichy-ask`, are run by this skill (the PdM).
 
@@ -22,7 +22,7 @@ Prompt language is resolved once at session start (the rule is `HOSTS.en.md` "Pr
 - Reading, counting, and checking only are allowed. Session talk is run inline. The PdM writes the ASK file.
 - ADR updates follow "ADR". Subagents cannot ask the user a question.
 - Subagents are **one level only**. They cannot start further ones. The guarantee follows `HOSTS.en.md` "Nesting is forbidden".
-- Subagents write "subagent" in user-facing text, task text, and reports, and do not call them "child" or "child agent".
+- In text to the user, task text, and reports as well, write "subagent" for a subagent; do not call it "child" or "child agent".
 - Handoff is a **report file**. Do not paste the full report into chat. Read only the summary, the finding list, and remaining open items.
 - 1 request = 1 PdM run. **Do not change the review title midway** (same title = 1 session; a re-review uses the same title and increments the number).
 - Commits and pull requests follow `scripts/commit-mode.sh` (conditions are in `HOSTS.en.md`).
@@ -44,7 +44,7 @@ Prompt language is resolved once at session start (the rule is `HOSTS.en.md` "Pr
 `.pistack/adr` holds ADRs that record decisions. Read them only when needed for a request judgement.
 
 When running `ichy-adr` inline, on every path below, run the start cue `bash <skill-dir>/scripts/self-step-start.sh` before the first `ichy-adr` command.
-The writing restriction is the same as procedure 3 (alone, with no args and no concatenation). You may run it even when the mark is already `▶`.
+The writing restriction is the same as procedure 3 (alone, with no args and no concatenation). Run it even when the mark is already `▶`.
 
 If a RETRO at session end contradicts or diverges from ADRs already seen, after that `cleanup --apply` succeeds, run `ichy-adr` inline targeting only that RETRO's absolute path.
 Follow the `ichy-adr` SKILL.md. Do not process other RETROs. Do not pass them.
@@ -69,9 +69,9 @@ Write the titles in `残`, not `範囲外`, and add that they can be continued f
 
 ## Session-completion commit
 
-Only when `scripts/commit-mode.sh` is `resolved`, at the end of session completion, make that session's changes one commit. Do not push or create a pull request. For `none`, do not use this section and do not commit (`ichy-adr`'s own commit is "ADR"). Do not change `pr` handling (`HOSTS.en.md`). Decide the mode by running `commit-mode.sh` once before recording targets.
+Only when `scripts/commit-mode.sh` is `resolved`, at the end of session completion, make that session's changes one commit. Do not push or create a pull request. For `none`, do not use this section and do not commit (`ichy-adr`'s own commit is "ADR"). Do not change `pr` handling (`HOSTS.en.md`). Decide the mode by running `bash <skill-dir>/../../scripts/commit-mode.sh` once before recording targets.
 
-Subagents do not commit or push even for `resolved` (except cleanup's deletion commit). The PdM itself does this commit, and does not pass it. It is not a commit of a step done by yourself.
+Subagents do not commit or push even for `resolved` (except cleanup's deletion commit). The PdM itself does this commit, and does not pass it.
 Except `ichy-adr` step 10, the PdM's commit is this one per request (the start-time `.pistack/.gitignore` commit is separate; "Fetch origin").
 
 - Conditions: commit only in the following cases.
@@ -81,10 +81,10 @@ Except `ichy-adr` step 10, the PdM's commit is this one per request (the start-t
   - Do not do this commit for other requests (`レビューして`, `指摘に対応して`, `仕様だけ先に`, `解決済みを掃除して`, `ADRにまとめる`) either. For `ADRにまとめる` as well, `ichy-adr` itself makes one commit of its own changes ("ADR").
 - Recording targets: `session-scope.sh` decides `in` from citations in the slug's SPEC / REVIEW, so it cannot be used after `cleanup --apply`.
 - Before passing `cleanup`, do "release the claim, record targets, start" in that order.
-- Immediately before passing `cleanup --apply`, run `session-scope.sh --slug <slug>` and record the `in` lines and `out` lines.
+- Immediately before passing `cleanup --apply`, run `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` at the project root and record the `in` lines and `out` lines.
 - Save stdout as-is to a file created with `mktemp`. For `振り返り`, record each slug to a separate file.
 - Immediately before the commit, the PdM judges from that session's context whether a recorded `out` path is related.
-- At the same moment, run `issue-refs.sh show --slug <slug>` per slug and record the Issue numbers. The numbers are in ASKs that cleanup deletes, so they cannot be read after `cleanup --apply`.
+- At the same moment, run `bash <skill-dir>/scripts/issue-refs.sh show --slug <slug>` per slug and record the Issue numbers. The numbers are in ASKs that cleanup deletes, so they cannot be read after `cleanup --apply`.
 - Targets: recorded `in` lines, `out` judged related, that slug's RETRO (the absolute path `retro` returned), remaining-phase ASKs ("Splitting into phases").
 - Do not include `.pistack/adr` files that `ichy-adr` updated and task memos that `ichy-adr` created, because `ichy-adr` itself makes them one commit ("ADR").
 - Drop `.pistack/sessions/` session files themselves from `in` lines, because cleanup deletes them and makes a deletion commit.
@@ -102,7 +102,7 @@ Except `ichy-adr` step 10, the PdM's commit is this one per request (the start-t
 - If `commit=<short hash>` (a commit of only RETRO and so on), write the hash and subject, and add `実装は既にコミット済み`. Do not report another commit's subject or contents.
 - When it is not in HEAD, the change is lost. Write that fact as one line in `残`, and still use the safety-valve rule.
 - Timing: after `cleanup --apply` succeeds, and after `ichy-adr` if it was run, commit once.
-- Procedure: run once `session-commit.sh --scope <record> [--scope <record> ...] --subject "<subject>" [--issue <number> ...] --add <RETRO absolute path> [--add <remaining-phase ASK> ...] [--add <path judged related> ...]`.
+- Procedure: at the project root, run once `bash <skill-dir>/scripts/session-commit.sh --scope <record> [--scope <record> ...] --subject "<subject>" [--issue <number> ...] --add <RETRO absolute path> [--add <remaining-phase ASK> ...] [--add <path judged related> ...]`.
 - Pass every recorded Issue number to `--issue`. If the record is empty, do not attach them. `--scope` is a recorded file; pass one per slug.
 - Pass to `--add` the RETRO, remaining-phase ASKs, and `out` paths judged related.
 - The script decides targets, `範囲外`, and the safety valve from the records. Then it runs `git --literal-pathspecs add -A -- <targets in the work tree or index>` (do not run it if there are none).
@@ -121,24 +121,24 @@ Except `ichy-adr` step 10, the PdM's commit is this one per request (the start-t
 - Report: in `コミット`, write the short hash and subject when committed, and `なし` plus the reason when not ("Report format").
 ## Issue numbers
 
-Only when the request specifies a GitHub Issue number, attach `(refs #<number>)` at the end of the commit subject of the work. If none is specified, do not attach refs and do not ask for the number. A pull-request number, or a number mentioned only as history, is not treated as specified. If judgement cannot be made, also do not treat it as specified. Validation, existence check, recording, reading, and the subject are done by `issue-refs.sh`; do not assemble them by hand.
+Only when the request specifies a GitHub Issue number, attach `(refs #<number>)` at the end of the commit subject of the work. If none is specified, do not attach refs and do not ask for the number. A pull-request number, or a number mentioned only as history, is not treated as specified. If judgement cannot be made, also do not treat it as specified. Validation, existence check, recording, reading, and the subject are done by `bash <skill-dir>/scripts/issue-refs.sh`; do not assemble them by hand. Run it at the project root.
 
-- Existence check: at the moment the request is received (after start-time processing, before session talk, claim, ASK creation, and start), run `issue-refs.sh check <number> ...` once. GitHub is read-only.
+- Existence check: at the moment the request is received (after start-time processing, before session talk, claim, ASK creation, and start), run `bash <skill-dir>/scripts/issue-refs.sh check <number> ...` once. GitHub is read-only.
   - On exit 1 (a `not-found` line exists), do not start work. Tell the missing number and the reason (including that it is a pull request), ask one question for the correct number, and stop. If the answer is to proceed without refs, proceed as a request with no specification.
   - Exit 2 means the number is not in the right form (including another repository's `owner/repo#65`). Stop the same as exit 1.
   - On exit 0, proceed. `unverified` only means it could not be confirmed, so do not stop; attach refs and write "unverified" in the report. Do not install or log in to `gh`.
 - Recording: leave the number on the `- refs を付ける Issue: #<number>` line under `## 前提` of the session ASK. Even when resumed in another agent session, read it from this line.
-  - Immediately after creating an ASK, or immediately after the ASK to use is decided (before starting a subagent), run `issue-refs.sh record --slug <slug> <number> ...`. ASK `status` does not matter.
-  - An existing line is replaced with this request's numbers. When the same slug has several ASKs, write to the latest ASK, and `show` reads from the latest ASK that has the line. When abandoning, `--none`.
+  - Immediately after creating an ASK, or immediately after the ASK to use is decided (before starting a subagent), run `bash <skill-dir>/scripts/issue-refs.sh record --slug <slug> <number> ...`. ASK `status` does not matter.
+  - An existing line is replaced with this request's numbers. When the same slug has several ASKs, write to the latest ASK, and `show` reads from the latest ASK that has the line. To stop attaching refs, pass `--none` instead of numbers.
   - When there is no ASK to use (the session-talk question list is empty, or resuming a session with no ASK), create an ASK to leave the number.
-  - After `new-ask-file.sh "<review title>"`, ask "the Issue to attach refs to on the work commit" with `append-ask-answer.sh`, record the specified number as the answer to one question, `record` it, and close according to session talk 6 (`ready` if a SPEC will be created, `done` if not). Do not ask the user. Pass that ASK to `判断:`.
+  - After `bash <ichy-ask-dir>/scripts/new-ask-file.sh "<review title>"`, ask "the Issue to attach refs to on the work commit" with `append-ask-answer.sh`, record the specified number as the answer to one question, `record` it, and close according to session talk 6 (`ready` if a SPEC will be created, `done` if not). Do not ask the user. Pass that ASK to `判断:`.
   - When split into phases, run `record` per slug on every phase ASK.
   - For `pr`, an unpushed ASK is lost if the container disappears. Write that ASK's absolute path and "before starting, commit this ASK and push it to the work branch" in the first `制約`. Do not attach refs to this commit.
-- Reading: even if the request has no number, on resume (`resume`, a `choose` line, an ASK line, resume by title), once the slug to use is decided, run `issue-refs.sh show --slug <slug>`.
+- Reading: even if the request has no number, on resume (`resume`, a `choose` line, an ASK line, resume by title), once the slug to use is decided, run `bash <skill-dir>/scripts/issue-refs.sh show --slug <slug>`.
   - A printed number is this session's specification. Run `check` again, and handle the result as above. If nothing is printed, there is no specification.
   - Exit 1 means the line cannot be read, so do not start a subagent; report that ASK and stop.
 - Targets: attach only to commits of the work.
-  - `resolved`: the one "Session-completion commit". Pass `--issue <number>` to `session-commit.sh` per number. The script does not attach it to a commit that includes nothing outside `.pistack/`.
+  - `resolved`: the one "Session-completion commit". Pass `--issue <number>` to `bash <skill-dir>/scripts/session-commit.sh` per number. The script does not attach it to a commit that includes nothing outside `.pistack/`.
   - `pr`, and when a subagent commit was made explicit: implementation and fix commits. Write `Issue: #<number>` only in `execute` and `fix` task text. The subject is `issue-refs.sh subject` (`HOSTS.en.md` "Commits and pull requests").
   - Do not attach: cleanup deletion commits, review results, RETRO, ADR, task memos, ASK-only commits. Do not write an `Issue:` line in `review` / `retro` / `cleanup` / `spec` task text.
 - Do not use keywords that close an Issue, such as closes / fixes.
@@ -166,6 +166,8 @@ Resolution priority and how to pass the chosen value are in `HOSTS.en.md`.
 
 Decide only one launch target per step. Do not use several hosts in the same step. How to decide the launch target, type, and `model` follows `HOSTS.en.md`.
 Resolve `<skill-dir>` from this SKILL.md that the parent is reading. Workers are the `skills/<name>/SKILL.md` or `SKILL.en.md` chosen by the language selection rule. Pass an absolute path; do not have them search home.
+Scripts are not on PATH. Run them as `bash <directory>/scripts/<name>`, replacing the directory with its absolute path. `<skill-dir>` is `skills/ichy-mode`. `<ichy-ask-dir>`, `<ichy-cleanup-dir>`, `<ichy-fix-dir>`, `<ichy-retrospective-dir>`, and `<ichy-setup-dir>` are `skills/ichy-ask`, `skills/ichy-cleanup`, `skills/ichy-fix`, `skills/ichy-retrospective`, and `skills/ichy-setup` (`<skill-dir>/../<name>`).
+Where only a script name is written, it refers to the script in these directories: `cleanup-reviews.sh`, `latest-session-file.sh`, `list-in-progress-asks.sh`, `list-open-sessions.sh`, `pick-resume-session.sh`, `review-state.sh`, and `session-scope.sh` are in `<ichy-cleanup-dir>`; `list-findings.sh` is in `<ichy-fix-dir>`; `list-retro-targets.sh` is in `<ichy-retrospective-dir>`; `list-retros.sh` is in `skills/ichy-adr`; `append-ask-answer.sh` is in `<ichy-ask-dir>`; `ichy-models.sh` is in `<ichy-setup-dir>`; `commit-mode.sh` is `<skill-dir>/../../scripts/commit-mode.sh`; the others that the PdM runs are in `<skill-dir>`.
 
 ## Fetch origin
 
@@ -319,12 +321,12 @@ Every scene that asks with choices uses this section's form. Targets are: when t
 - When there are no choices, always end with a question that ends in `？` (for example `進めてよいですか？`, `PR の URL は何ですか？`). Do not end by asking for an answer with `〜してください。`.
 - The exception is only the boilerplate one line when there is no request: `依頼を文章で書いてください。`. Do not continue a paragraph of progress or plans after it.
 
-The list when there is no request is built after start-time processing by creating a save path with `mktemp` and running `request-menu.sh build --save <save path>` once.
+The list when there is no request is built after start-time processing by creating a save path with `mktemp` and running `bash <skill-dir>/scripts/request-menu.sh build --save <save path>` once.
 This command runs `pick-resume-session.sh`, `list-in-progress-asks.sh`, `list-retro-targets.sh`, and `list-retros.sh` with no args, and also reads the `cleanup-reviews.sh` dry run (when `resume`, also runs `list-open-sessions.sh` and attaches each session's `dirty` / `clean`).
 stdout line 1 is `state=<no open session|resume|choose|busy>`. Each following line is `<number>` TAB `<kind>` TAB `<display name>` TAB `<slug>` TAB `<absolute path>` (kind is `ask` / `resume` / `session` / `handoff` / `other-request` / `wait` / `retro` / `adr` / `cleanup`).
 When there are no lines, line 2 is `prompt=free-text`, and print only one line asking to write the request in prose.
 The PdM turns the line numbers and display names into a numbered bullet list as-is, and does not recount the numbers.
-Resolve the answer with `request-menu.sh resolve --answer "<answer>" --from <save path>`. Do not omit `--from` (omitting it is exit 2).
+Resolve the answer with `bash <skill-dir>/scripts/request-menu.sh resolve --answer "<answer>" --from <save path>`. Do not omit `--from` (omitting it is exit 2).
 `resolve` reads only the saved list, and does not rebuild the input. Even if the state changed, the number is the number of the presented list.
 stdout is one line `kind=<kind>` TAB `slug=<slug>` TAB `path=<absolute path>`. On exit 1 and `reprompt`, reshow the same list.
 Exit 1 and `multiple` is an answer of several numbers, an instruction error. Do not split the numbers and pass them one by one to `resolve`.
@@ -353,11 +355,11 @@ Task memos (ASK lines) are placed at the start of the list when there is no requ
 - The list is the output of `bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh`. No args. Newest first, one item per line, `date` TAB `title` TAB `absolute path`.
 - Each line is `タスクメモ「<title>」（<date>）`. If a claim is held (`held` of `claim_classify`), attach `（保持 <host>:<owner>）` at the end. Do not attach it for `own`, `stale`, or no claim.
 - Print ASK lines in all of `no open session`, `resume`, `choose`, and `busy`. There is no count cap; print every item.
-- Table numbers are the numbers when there are 0 ASK lines. When there are k items, every table number (including `振り返り`) shifts back by k. `ADRにまとめる` is the same. The shift is built into `request-menu.sh build`. Read numbers with `request-menu.sh resolve`.
+- Table numbers are the numbers when there are 0 ASK lines. When there are k items, every table number (including `振り返り`) shifts back by k. `ADRにまとめる` is the same. The shift is built into `request-menu.sh build`. Read numbers with `bash <skill-dir>/scripts/request-menu.sh resolve`.
 - When an ASK line is chosen, the request is `実装して`, and the title is that ASK's `title`.
 - Session talk continues from the same slug's `status: in-progress` ASK, then enters the usual flow.
 - If `status: ready`, do not ask; pass that absolute path to `判断:` and enter the same flow from `execute`.
-- When an ASK line is chosen, in every state, start session talk only when that slug can be acquired with `session-claim.sh acquire --slug <slug>` (if `ready`, start `execute`). Do not attach `--steal`. If it cannot be acquired, stop the same as `busy`.
+- When an ASK line is chosen, in every state, start session talk only when that slug can be acquired with `bash <skill-dir>/scripts/session-claim.sh acquire --slug <slug>` (if `ready`, start `execute`). Do not attach `--steal`. If it cannot be acquired, stop the same as `busy`.
 - When the chosen ASK's `## 前提` has `- フェーズ:`, check whether a previous phase is unfinished ("Splitting into phases").
 - When an ASK line is chosen on `choose`, do not treat it as a `choose` stop. A session-line number enters that line's continuation.
 
@@ -365,7 +367,7 @@ A `resume` answer is the path of the line the number chooses. Trailing `振り�
 The first line is the one item to resume, and enters "Unfinished sessions" `resume`. When a line other than the first is chosen, acquire that slug, then enter the same continuation.
 Free text other than a number is a request on `resume` (do not choose a line even if it matches a slug or path).
 
-A `choose` answer is the path of the line the number chooses (resolution is `request-menu.sh resolve`). Trailing `振り返り` and `ADRにまとめる` are those requests, not paths.
+A `choose` answer is the path of the line the number chooses (resolution is `bash <skill-dir>/scripts/request-menu.sh resolve`). Trailing `振り返り` and `ADRにまとめる` are those requests, not paths.
 Free text other than a number chooses a line only when it matches a session line's slug or absolute path. Do not choose an ASK line by free text; choose it by number. A session line and an ASK line of the same slug may sit next to each other.
 When free text exactly matches `振り返り`, prefer the request and do not reselect a line.
 The same when free text exactly matches `ADRにまとめる`.
@@ -431,11 +433,11 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - When judgement cannot be made, `inherit` (do not pass a model; inherit the parent; the parent need not be on the list). Do not pick by order. Do not pick outside the list (this inherit is the only exception).
    - When there is no list (exit 1), or it cannot be read, do not pass a model and inherit the parent. Do not pick `pdm` from the list.
    - Strength range: when there is a list, before picking, read `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`.
-   - If `apply=yes`, label each element and run `strength-range.sh filter --role <role> --entries "<list>" --label "<element>=<label>" ...`. Attach the same prefix.
+   - If `apply=yes`, label each element and run `bash <skill-dir>/scripts/strength-range.sh filter --role <role> --entries "<list>" --label "<element>=<label>" ...`. Attach the same prefix.
    - From that output, pick one entry by difficulty and subscription preference. When none are in range, print the element closest to the baseline (pick even if out of range, and continue the start).
    - Labels are the parent's judgement. Do not make an order table. Do not label an element whose judgement cannot be made. If `apply=no`, or non-zero, pick from the list without using the range.
    - The one "Regression re-fix" usually picks with this narrowing, and only when judging that a stronger model than the previous `fix` would fix it, picks as in that section.
-   - If strength is comparable, pick subscription. Billing kind is the one line of `model-billing.sh <provider>` (`subscription` or `payg`).
+   - If strength is comparable, pick subscription. Billing kind is the one line of `bash <skill-dir>/scripts/model-billing.sh <provider>` (`subscription` or `payg`).
    - When the subscription side has no fitting element, or when the work is judged heavy, payg may also be a candidate. When judgement cannot be made, `inherit`. If `model-billing.sh` is non-zero, pick as before without using billing kind.
    - Lower a clearly light subagent. Raise a clearly heavy subagent within that model's level range, with `max_effort` (unset is `high`) as the cap.
    - Do not lower `spec` / first `execute` / first `review`, because they aim for empty must-fix on the first review.
@@ -452,7 +454,7 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - Even when doing it yourself, follow the artifacts and completion conditions that step's subagent would produce. Do not change loop start conditions (must-fix, retro, cleanup). Keep effort selection for when a subagent is started.
    - When it cannot start because of a missing prerequisite, do not make this judgement; follow the no-proxy rule in On failure.
    - If you decide to do it yourself, run the start cue `bash <skill-dir>/scripts/self-step-start.sh` before the work. The title becomes `▶` (autonomous run). Run only this command in one shell call.
-   - Args, `cd`, `&&`, `;`, pipes, and redirects are not detected. You may run it per step done by yourself. Running it any number of times has the same result. There is no end cue.
+   - With args, `cd`, `&&`, `;`, a pipe, or a redirect attached, the cue is not detected. You may run it per step done by yourself. Running it any number of times has the same result. There is no end cue.
    - Run the same cue before `ichy-adr` ("ADR"). Also run it before the sentence that says the user may leave, regardless of whether the first step is passed to a subagent.
    - Do not run it during session talk, a read-only check, a passed step (except before saying the user may leave), or a `choose` / `busy` stop.
    - The one sentence immediately before first entering an autonomous run in that session (starting a subagent, or starting work of a step done by yourself) follows "The leave-your-seat sentence" below.
@@ -470,7 +472,7 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - What the PdM looks at is the summary, the report's verification commands and results, and that the report exists.
    - If verification was not run or is insufficient, do not run it on their behalf; restart that subagent.
    - Only when you did that step yourself, verify yourself as a completion condition.
-   - Count remaining items with `skills/ichy-fix/scripts/list-findings.sh <report> --open` and `--must-fix` (read only a few TSV lines). Look at `*-REVIEW.md` for remaining items (do not count `*-SPEC.md`).
+   - Count remaining items with `bash <ichy-fix-dir>/scripts/list-findings.sh <report> --open` and `--must-fix` (read only a few TSV lines). Look at `*-REVIEW.md` for remaining items (do not count `*-SPEC.md`).
    - For `ichy-fix`, also look at verification commands and results in `## 対応ログ`. "fixed without verification" is unfinished.
    - For a request with `判断:`, do not return a question to the user. Restart follows session talk. The PdM does not decide that question.
    - For a request with no `判断:`, when one question is returned, return that one to the user. The PdM does not decide it.
@@ -483,8 +485,8 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - `指摘に対応して` starts `fix` once regardless of severity, and stops when it returns. Do not loop. Do not retro or cleanup.
    - A REVIEW whose `--must-fix` is empty is resolved. low and info (old reports only) do not leave a REVIEW as `review-open` even if they are open. Distilling leftovers is `ichy-retrospective`.
    - A loop is `review` → `fix` → re-review with the same title (at most 3 rounds; stop when must-fix did not decrease from the previous round, or when a previous-round finding remains as must-fix).
-   - Round count and stopping are decided, each time `review` returns, by the one line of `loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --start <REVIEW started> --latest <latest REVIEW>`.
-   - `--start` is the REVIEW of the first `review`, or the `review-open` resume file. `--latest` is the output of `latest-session-file.sh`.
+   - Round count and stopping are decided, each time `review` returns, by the one line of `bash <skill-dir>/scripts/loop-next.sh --request <implement|review-fix|session-complete|resume|fix-once> --start <REVIEW started> --latest <latest REVIEW>`.
+   - `--start` is the REVIEW of the first `review`, or the `review-open` resume file. `--latest` is the output of `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh` with `--slug <slug>`.
    - stdout is `next=<fix|retro|refix-regression|stop-regression|stop-question|stop-unclosed|stop-unfinished|stop-no-progress|stop-max-rounds|stop-not-in-loop>` TAB `round=<n>` TAB `reason=<one line>`.
    - Start the next `fix` only when `next=fix`, and proceed to the loop-exit `retro` only when `next=retro` (for a session that has a phase ASK, first look at "Continuation of spec review" in "Splitting into phases". The same when resumed from an unfinished REVIEW, and when the latest SPEC is `ready` or `implementing`).
    - `next=refix-regression` and `next=stop-regression` follow "Stopping on regression". Otherwise stop, and write `reason` in the report.
@@ -492,22 +494,22 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - Whether a finding is the same as the previous round is checked only by the `- 前回: R-###` line. Even if the number is the same, if there is no `- 前回:`, it is a different finding.
    - This loop is held by `実装して`, `レビューして直して`, `続き`, a `review-open` resume that entered the loop because `--must-fix` had one or more lines, or after a regression re-fix entered the loop, and a request to proceed to session completion and delete SPEC / REVIEW / ASK.
    - **Stopping on regression (cause-based)**: if the latest REVIEW has one or more `--regression`, proceed in this order. (1) If `next=refix-regression`, look at the "Regression re-fix" conditions; if they hold, re-fix once and re-review with the same title. (2) If `next=stop-regression` (re-fix already used), or the (1) conditions do not hold, look at the "arena" trigger conditions. If it triggers, run arena, look at the result, then decide whether to stop. (3) If it does not trigger (conditions do not hold, or arena cannot start), stop the round there.
-   - Do not start the next `fix`. Do not start `retro` or `cleanup`. This order takes priority over the `--must-fix` count. regression is outside the count, so stop even if `--must-fix` is empty. It takes priority over the max of 3 rounds and the ID rule.
-   - Leave the report `partial`, write the regression IDs and titles and whether re-fix was used or why it was not done in `残`, and return to a person.
+   - Do not start the next `fix`. Do not start `retro` or `cleanup`. This order takes priority over the `--must-fix` count. Stop even if `--must-fix` is empty.
+   - Leave the report `partial`, write the regression IDs and titles and whether re-fix was used or why it was not done in `残`.
    - The loop exit is done only by the one line of `bash <ichy-cleanup-dir>/scripts/review-state.sh <latest REVIEW>`. The exit is only when `state=resolved`.
    - stdout is `state=<resolved|must-fix|question|regression|unclosed|unfinished>` TAB `must_fix=<n>` TAB `question=<n>` TAB `regression=<n>`. Every exit written as "`--must-fix` and `--regression` are both empty" means `state=resolved`.
-   - `state=question` stops because a question remains. Do not retro or cleanup. Question lines are `list-findings.sh <report> --question`.
+   - `state=question` stops because a question remains. Do not retro or cleanup. Question lines are `bash <ichy-fix-dir>/scripts/list-findings.sh <report> --question`.
    - `state=regression` is stopping on regression, `state=unclosed` is a failure because a comment or code fence is unclosed, `state=unfinished` is a REVIEW that is not finished writing (`written` is not `yes`). None of them retro or cleanup.
    - For an old REVIEW with no `written` line, treat as unfinished one with `status: open`, 0 findings, and leftover template fields.
    - Only when that loop was left with `list-findings.sh --must-fix` empty and `--regression` also empty, start `retro` once with the same title. Also start it when the first review was already empty and `fix` was 0 times.
    - This is limited to the first `review` of `実装して`, `レビューして直して`, and session completion. A `review-open` resume that is empty from the start does not enter the loop. If the request is `レビューして`, `仕様だけ先に`, or `指摘に対応して`, it stops; otherwise read it as `next=retro` and proceed to the loop exit.
-   - Pass the absolute path of the latest `*-REVIEW.md`. Latest is the one line of `latest-session-file.sh --slug <slug>`. NNN order. Do not choose by mtime, `ls -t`, the resume-line path, or the summary path.
+   - Pass the absolute path of the latest `*-REVIEW.md`. Latest is the one line of `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug>`. NNN order. Do not choose by mtime, `ls -t`, the resume-line path, or the summary path.
    - When cleanup's `対象` also includes a SPEC, `--kind any`. Exit 1 means that slug has no REVIEW. The target and input report to pass are only that absolute path.
    - Treat as success only after confirming the returned RETRO absolute path exists. If `retro` failed, or the RETRO was not saved, do not cleanup.
    - `実装して`, `レビューして直して`, `続き`, and session completion start the loop-exit `retro` only once, and after confirming the RETRO is saved, `cleanup --apply`. Do not start `retro` twice. The same for `review-open`.
    - Cleanup only when the latest REVIEW's `list-findings.sh --must-fix` and `--regression` are both empty, and the returned RETRO exists. Do not reconfirm counts. Do not return to the user with a dry run.
    - Deletion is only that title's SPEC / REVIEW / ASK. Leave the RETRO. Do not delete other titles or unresolved sessions.
-   - Pass `cleanup --apply`. Write "the user has approved deletion" in the task text. The PdM does not delete directly.
+   - Pass `cleanup --apply` to a subagent. Write "the user has approved deletion" in the task text. The PdM does not delete directly.
    - For these requests' `cleanup --apply`, write the absolute path of the latest `*-REVIEW.md` or SPEC in `対象`, and `入力レポート` is n/a. Pass that path to `cleanup-reviews.sh --apply`; do not run it with no args. Do not write `--force`.
    - `ichy-adr` after `cleanup --apply` succeeds is "ADR". Before passing `cleanup`, do "release the claim, record targets, start" in that order.
    - When `commit-mode.sh` is `resolved`, record targets immediately before passing `cleanup --apply`, and after that success (and `ichy-adr`) do "Session-completion commit" once. The same for `振り返り`.
@@ -533,14 +535,14 @@ It is distinct from a claim, and is not a substitute for a claim. The procedure 
 
 ## Run records and stats
 
-Each launch leaves one row in the `runs` table (the DB is `.pistack/tmp/db/stats.db`, separate from the lock DB; a legacy `runs` table in `locks.db` is migrated). Stats are `ichy-stats` (`run-record.sh stats`).
+Each launch leaves one row in the `runs` table (the DB is `.pistack/tmp/db/stats.db`, separate from the lock DB; a legacy `runs` table in `locks.db` is migrated). Stats are `ichy-stats` (`bash <skill-dir>/scripts/run-record.sh stats`).
 
 - The recording procedure differs per host (the pi PdM does not call it). See `HOSTS.en.md` "Run records".
-- Before and after a launch, call `run-record.sh start --step <step> --client <client> --slug <slug> --model <model> --cwd <working directory>` and `run-record.sh finish --id <ID> --outcome <outcome> --exit <exit code> --cwd <working directory>` with the args of `HOSTS.en.md` "Run records".
+- Before and after a launch, call `bash <skill-dir>/scripts/run-record.sh start --step <step> --client <client> --slug <slug> --model <model> --cwd <working directory>` and `bash <skill-dir>/scripts/run-record.sh finish --id <ID> --outcome <outcome> --exit <exit code> --cwd <working directory>` with the args of `HOSTS.en.md` "Run records".
 - If `start` output is empty, do not call `finish`.
 - step is one of `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` / `arena-frame` / `arena-candidate` / `arena-judge` / `arena-graft`.
 - Do not stop a step because recording failed (sqlite3 missing, DB broken, lock wait exceeded the limit, and so on).
-- Stats need no judgement. Run `ichy-stats` (`run-record.sh stats`) directly, and print the table as-is (outside the 12 lines).
+- Stats need no judgement. Run `ichy-stats` (`bash <skill-dir>/scripts/run-record.sh stats`) directly, and print the table as-is (outside the 12 lines).
 - Do not use session talk, claims, or subagents. If it prints `記録がありません`, say so as-is.
 
 ## Session talk
@@ -550,7 +552,7 @@ Session talk (product judgements only the user knows) remains. It is not a diffi
 Targets are only `実装して`, `仕様だけ先に`, `レビューして直して`, and `指摘に対応して`.
 `レビューして` alone and `cleanup` do not run it. When unfinished sessions are `choose`, do not start session talk.
 
-A judgement means the task has a `判断:` line. The value is an absolute ASK path or `なし`.
+There is a judgement when the task has a `判断:` line. The value is an absolute ASK path or `なし`.
 When the line is present, the subagent does not stop on a question. If a path, close with the ASK answers. If `なし`, close with `現状維持`.
 Only when the line is missing may the subagent return one question.
 
@@ -585,7 +587,7 @@ Only the session-talk ASK file is written by the PdM. Subagents cannot ask the u
    - When the ASK's `## 前提` has `- 作業:`, attach `作業: <summary>` as one line immediately before the question text on each question. The summary is 1–2 sentences, including what to do and, if written, the state that means finished and out of scope. Do not add what is not on that line, and do not paste the full text. After an answer that changes the scope, make the summary reflect that answer. When asking together, attach it once at the start. Do not attach it on an ASK with no such line, and do not guess the work.
    - When a question has choices, print them as the numbered bullet list of "Presenting choices". Ask a question with no choices without numbering.
    - Record each answer on the spot with `bash <ichy-ask-dir>/scripts/append-ask-answer.sh`. When answered by number, write the chosen choice name as the answer.
-   - Add to the list and print only additions that change scope, behavior, acceptance criteria, or verification. Otherwise make a memo, and do not make a new question.
+   - Before leaving session talk, add to the list only additions that change scope, behavior, acceptance criteria, or verification. Make anything else a memo, and do not make a new question.
 6. Do not start execute, review, or fix until the ASK is closed.
    - How to close is decided by the answer content. If there is content to turn into a SPEC and implement, `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK absolute path>" --status ready`; otherwise `--status done`. Wait until exit 0.
    - `ready` is an ASK that finished the hearing and is waiting for implementation. `execute` sets it to `done` when it creates a SPEC from that ASK.
@@ -600,7 +602,7 @@ When an ASK line (task memo) was chosen ("Presenting choices"), regardless of wh
 When unanswered items remain, list only those items and ask one at a time.
 If every item is answered, run `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK absolute path>" --status ready` or `--status done` according to procedure 6 (usually `ready`), confirm exit 0, pass that path to `判断:`, and start.
 The exception is when a question of a task memo created by `ichy-adr` (`## 前提` has `- 申し送り元:`) is answered `行わない`. Even if every item is answered, do not set `ready` or `done`; treat it the same as an abort. Record the answer, run `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK absolute path>" --status abandoned`, confirm exit 0, do not start, release the claim, report that it was decided not to do it, and finish. The same when requested by title.
-When the same question is answered `別のタスクを選び直す`, do not record the answer, and leave the ASK `in-progress`. Do not start; release the claim with `session-claim.sh release --slug <slug>`, reshow the list when there is no request (`request-menu.sh build`; recreate the save path), and wait. Do not report an abort.
+When the same question is answered `別のタスクを選び直す`, do not record the answer, and leave the ASK `in-progress`. Do not start; release the claim with `bash <skill-dir>/scripts/session-claim.sh release --slug <slug>`, reshow the list when there is no request (`bash <skill-dir>/scripts/request-menu.sh build`; recreate the save path), and wait. Do not report an abort.
 When a `status: ready` ASK line is chosen, do not append, and do not ask. Do not run `bash <ichy-ask-dir>/scripts/finalize-ask.sh` either. Pass that absolute path to `判断:` and start `execute`. The exception is only the previous-phase check.
 
 After session talk, the PdM does not decide those questions itself.
@@ -622,12 +624,12 @@ A large requirement that does not finish in one session is split into phases. Cr
 - Not-large example: the change is wide, but it is a repetition of the same change.
 - How to split: each phase is a unit that can finish in one session, and stopping does not break existing features. Order them so they depend only on previous phases.
 - Title: `フェーズ<n> <content>`. The number is at the start. The slug is truncated at 40 characters, so putting the number at the end collapses to the same slug. Two digits from 10.
-- Title check: pass every title to `session-slug.sh "<title>"`, and confirm the outputs differ from each other.
-- Confirm that `find-ask.sh --slug <slug> --status in-progress,ready,done,abandoned` and `latest-session-file.sh --slug <slug> --kind any --include-superseded` both exit 1 for each slug. If they overlap, change `<content>`.
+- Title check: pass every title to `bash <ichy-cleanup-dir>/scripts/session-slug.sh "<title>"`, and confirm the outputs differ from each other.
+- Confirm that `bash <ichy-ask-dir>/scripts/find-ask.sh --slug <slug> --status in-progress,ready,done,abandoned` and `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug> --kind any --include-superseded` both exit 1 for each slug. If they overlap, change `<content>`.
 - Confirming the split plan: before creating ASKs, print the plan once. Per phase, write the title, scope, and dependence on previous phases in 1–2 lines. Then, in the "Presenting choices" form, print 1. `この分割案で進める` 2. `分割せずに進める`.
 - Accept free text as a revision of the plan, reflect it, and proceed. If a title changed, redo the confirmation. Do not reshow the plan. This confirmation alone is asked with no ASK, and the answer is recorded immediately after the ASK is created.
 - If `分割せずに進める`, do not use this section and return to usual session talk. If aborted, do not create ASKs, do not start, report, and stop.
-- Creating ASKs: after approval, acquire the phase-1 slug claim (do not acquire before approval). Run `new-ask-file.sh "<title>"` once per phase in phase order, and create every phase ASK before questions. The review title is the phase-1 title.
+- Creating ASKs: after approval, acquire the phase-1 slug claim (do not acquire before approval). Run `bash <ichy-ask-dir>/scripts/new-ask-file.sh "<title>"` once per phase in phase order, and create every phase ASK before questions. The review title is the phase-1 title.
 - What to write in the ASK: immediately after creating, write to every phase so it can be started from that ASK alone. `## 目的`, `- フェーズ: <n>/<total>`, every phase title (execution order), this phase's scope, out of scope (which phase does it), dependence on previous phases. Also write facts decided from the request and the files read.
 - When the request specifies an Issue number: the `- refs を付ける Issue:` line under `## 前提`.
 - First `Q-###`: the answer to the split plan. Record it on every phase ASK with `append-ask-answer.sh`. An ASK with no answers cannot be made `ready`.
@@ -639,13 +641,13 @@ A large requirement that does not finish in one session is split into phases. Cr
 - Previous-phase check: when starting `実装して`, session completion, or `仕様だけ先に` from a phase ASK, do this whether from a list line or a title (do not do it on unfinished-session resume).
 - Before claim acquire, run the same two commands as the title check for each previous-phase title. If a file is found by any of them, that phase is unfinished (cleanup deletes files of a completed session). If unfinished remains, even if `ready`, ask once in the "Presenting choices" form: 1. `前のフェーズ「<title>」を先に進める` 2. `選んだフェーズを進める`. The title is the unfinished one with the smallest number.
 - For 1, treat the request as `実装して`, and acquire the claim with that phase's slug. Do not stack confirmations. If `list-open-sessions.sh` has a line, treat it as that resume.
-- Even if there is no line, if there is a SPEC that is not `superseded`, treat the latest SPEC as a `spec-pending` resume even if the latest REVIEW is resolved (if `ready` or `implementing`, start from `execute` (implement only); if `implemented`, start from `review`). If neither exists, the same as choosing that ASK line. If `abandoned`, reopen with `finalize-ask.sh --status in-progress`, then use it.
+- Even if there is no line, if there is a SPEC that is not `superseded`, treat the latest SPEC as a `spec-pending` resume even if the latest REVIEW is resolved (if `ready` or `implementing`, start from `execute` (implement only); if `implemented`, start from `review`). If neither exists, the same as choosing that ASK line. If `abandoned`, reopen with `bash <ichy-ask-dir>/scripts/finalize-ask.sh "<ASK absolute path>" --status in-progress`, then use it.
 - For 2, write in `前提:` that the previous phase remains unfinished. If there is an unanswered `（全体）`, ask it before the chosen phase's questions. Record the answer on every `in-progress` phase, and remove the asked question from phase 1's unresolved list.
 - If an ASK requested by title is `in-progress`, the same as choosing an ASK line: append to that ASK, close it, then start.
-- Continuation of spec review: in a session that has a phase ASK, if `next=retro`, regardless of the request and resume state, before `retro` read the latest SPEC (`latest-session-file.sh --slug <slug> --kind SPEC`) `status`.
+- Continuation of spec review: in a session that has a phase ASK, if `next=retro`, regardless of the request and resume state, before `retro` read the latest SPEC (`bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug> --kind SPEC`) `status`.
 - If it is not `implemented` (including when there is no SPEC that is not `superseded`), implementation is not finished, so do not proceed to `retro` or `cleanup`.
 - If `ready`, start `execute` (implement only); for any other `status`, continue with "Unfinished sessions" `spec-pending`; if there is no SPEC, the same as choosing that ASK line.
-- In the loop after implementation, pass `--request implement` to `loop-next.sh`, and the REVIEW created by the first `review` after implementation as `--start`.
+- In the loop after implementation, pass `--request implement` to `bash <skill-dir>/scripts/loop-next.sh`, and the REVIEW created by the first `review` after implementation as `--start`.
 - If `レビューして直して` or `仕様だけ先に`, stop without implementing, and write in `残` that it is unimplemented. Even if `execute` was already started, do not start it again; stop the same way.
 - In a session with no phase ASK, use this rule only when the latest SPEC is `ready` or `implementing`. For any other `status`, or when there is no SPEC, proceed to the usual loop exit.
 - The exception is when resumed from an unfinished REVIEW; use it even if there is no phase ASK. In that case, if there is no SPEC that is not `superseded`, proceed to the usual loop exit.
@@ -659,7 +661,7 @@ A large requirement that does not finish in one session is split into phases. Cr
 
 When requirements are complex, `spec` writes the SPEC, and `execute` implements from that SPEC. When not complex, `execute` does both SPEC and implementation in one run.
 
-- Targets: `実装して`, session completion, `仕様だけ先に`. Do not use it for `レビューして`, `レビューして直して`, `指摘に対応して`, `振り返り`, `ADRにまとめる`, cleanup, or arena.
+- Targets: `実装して`, session completion, `仕様だけ先に`. Do not use it for other requests.
 - Judgement: the PdM does it once, after session talk, before starting the first subagent. Do not ask the user.
 - If told to have a tech lead write, or not to, follow that. Do not make a score or count table. When judgement cannot be made, do not treat it as complex.
 - Complex example: spans several components, skills, or hosts. Decides compatibility or migration.
@@ -670,11 +672,11 @@ When requirements are complex, `spec` writes the SPEC, and `execute` implements 
 - Handoff: then start `execute`. `仕様書:` is that SPEC, `今回の範囲: 実装のみ`, `判断:` is the same value as `spec`.
 - The implementer does not create a new SPEC, and does not rewrite requirements and acceptance criteria. Do not copy the SPEC contents into the task text. Do not insert a confirmation or `review` between `spec` and `execute`.
 - For `仕様だけ先に`, do not hand off; after `spec`, `review`. A later `実装して` has a `ready` SPEC, so do not start `spec`; start from `execute` (implement only).
-- Title-specified resume: for `実装して` and session completion, once the review title is decided, before judging phase split, session talk, and whether it is complex, print the slug with `session-slug.sh`, and run `latest-session-file.sh --slug <slug> --kind SPEC`.
+- Title-specified resume: for `実装して` and session completion, once the review title is decided, before judging phase split, session talk, and whether it is complex, print the slug with `bash <ichy-cleanup-dir>/scripts/session-slug.sh "<review title>"`, and run `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug> --kind SPEC`.
 - If the returned SPEC `status` is `ready` or `implementing`, and `list-open-sessions.sh` has no line for that slug (spec review is resolved), do not treat it as new work; it is the same as that `status` of "Unfinished sessions" `spec-pending`.
 - Write that absolute path in `仕様書:`, and start `execute` with `今回の範囲: 実装のみ`. Do not start `spec`, and do not create a new SPEC.
-  - Pass to `判断:` the absolute path of the ASK from `find-ask.sh --title "<review title>" --status done,ready`. If none, `なし`. If only `in-progress` exists, append to that ASK, close it, then pass it. If it is a phase ASK, first do "Previous-phase check".
-  - In the loop after implementation, pass `--request implement` to `loop-next.sh`, and the REVIEW created by the first `review` after implementation as `--start`.
+  - Pass to `判断:` the absolute path of the ASK from `bash <ichy-ask-dir>/scripts/find-ask.sh --title "<review title>" --status done,ready`. If none, `なし`. If only `in-progress` exists, append to that ASK, close it, then pass it. If it is a phase ASK, first do "Previous-phase check".
+  - In the loop after implementation, pass `--request implement` to `bash <skill-dir>/scripts/loop-next.sh`, and the REVIEW created by the first `review` after implementation as `--start`.
   - When there is no SPEC (exit 1), and when it is neither `ready` nor `implementing`, do not use this item. When that slug has a line in `list-open-sessions.sh`, treat it as that line's resume.
 - Pick model and effort separately for `spec` and `execute`. Write `spec → execute` in `実行`, and `techlead` and `implementer` in start order on the model line.
 
@@ -741,8 +743,8 @@ stdout is `no open session`, one `resume` line, `choose` and following lines, or
 
 `resume` is the one item to continue. After the tab are the state, slug, and absolute path of the resume file. Once the slug is decided, read the recorded Issue number ("Issue numbers").
 If there is one unfinished item, resume even if the work tree is clean or the file is tracked. When there are several, `resume` is only when exactly one session has an uncommitted diff. Do not switch to a newer clean session.
-Pass that absolute path as `対象` and `入力レポート`. Read `list-open-sessions.sh` only for the names of other unfinished items. Do not take them as the target. Do not parallelize.
-Write out-of-scope paths from `out` lines of `session-scope.sh --slug <slug>` (`out` TAB `<path>`). `in` lines are that session's changes.
+Pass that absolute path as `対象` and `入力レポート`. Read the output of `bash <ichy-cleanup-dir>/scripts/list-open-sessions.sh` only for the names of other unfinished items. Do not take them as the target. Do not parallelize.
+Write out-of-scope paths from `out` lines of `bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>` (`out` TAB `<path>`). `in` lines are that session's changes.
 
 `choose` stops. Either no session has an uncommitted diff, or two or more sessions do. Do not start. Do not start session talk. Do not pick the newest row. Do not default to `clean`. Exceptions for `振り返り`, `ADRにまとめる`, and `解決済みを掃除して` follow procedure 1.
 Do not print the leave-your-seat sentence on this stop itself. When an ASK line is chosen, it is not a target of this stop; follow "Presenting choices".
@@ -753,14 +755,14 @@ When `resume` is `review-open`, first look at `bash <ichy-cleanup-dir>/scripts/r
 If `state=unfinished`, it is a draft. The same even if findings are already written; do not look at `--must-fix` or `--regression` lines.
 Do not start `fix`; have `review` finish writing that file, then join `review-open` and `spec-pending`. For `指摘に対応して`, do not start `review` either; report that it is midway and stop.
 
-- Target: pass as `対象` the first found in this order. (1) The latest SPEC of the same slug (`latest-session-file.sh --slug <slug> --kind SPEC`). (2) The resume file's `target` and `scope` (when `target` is not `TBD`). (3) The previous REVIEW in the resume file's `supersedes`. If none of those exist, do not start `review`; report that the target is unknown and that a review is possible if the target is specified with the same title, and stop. Do not make the resume file itself the `対象`.
+- Target: pass as `対象` the first found in this order. (1) The latest SPEC of the same slug (`bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug> --kind SPEC`). (2) The resume file's `target` and `scope` (when `target` is not `TBD`). (3) The previous REVIEW in the resume file's `supersedes`. If none of those exist, do not start `review`; report that the target is unknown and that a review is possible if the target is specified with the same title, and stop. Do not make the resume file itself the `対象`.
 - How to pass: write in `前提` "書きかけのレポート: <resume file absolute path>。新しく作らず、このファイルを書き上げる。既にある指摘は消さず、番号も振り直さず、対象の全体をレビューして続きを書く".
-- After return: `レビューして` and `仕様だけ先に` stop after the review only. Otherwise pass the resume file as `--start` to `loop-next.sh --request resume`, and follow procedure 5. A regression re-fix used in a previous loop is also used up.
+- After return: `レビューして` and `仕様だけ先に` stop after the review only. Otherwise pass the resume file as `--start` to `bash <skill-dir>/scripts/loop-next.sh --request resume`, and follow procedure 5. A regression re-fix used in a previous loop is also used up.
 - Exit: `next=stop-not-in-loop` when the finished review has no must-fix is reread as `next=retro`, because this review just finished. A request that starts `retro` when `implemented`, or when there is no SPEC, is the same as `implemented` of `spec-pending` below.
 - On `next=retro`, even if there is no phase ASK, before `retro` look at the latest SPEC `status` with "Continuation of spec review" in "Splitting into phases". Do not proceed to `retro` or `cleanup` while leaving a SPEC that is not `implemented`.
 
 Otherwise, for `review-open`, first look at that report's `list-findings.sh --regression`.
-If one or more lines, pass the resume file as both `--start` and `--latest` to `loop-next.sh --request resume` (for `指摘に対応して`, do not pass it; proceed to the stop below).
+If one or more lines, pass the resume file as both `--start` and `--latest` to `bash <skill-dir>/scripts/loop-next.sh --request resume` (for `指摘に対応して`, do not pass it; proceed to the stop below).
 When `next=refix-regression` and the "Regression re-fix" conditions hold, re-fix, and re-review with the same title. This enters the loop, and from then on follow procedure 5 (`--start` stays the resume file).
 When `next=stop-regression`, or the conditions do not hold, start neither `fix` nor arena; write the regression IDs and reason in `残` and stop.
 If there is no regression, look at `list-findings.sh --must-fix`. If one or more lines, start `fix`, and when it returns, re-review with the same title.
@@ -778,7 +780,7 @@ When `resume` is `spec-pending`, read the SPEC `status`. Do not create a new SPE
 
 On a resume with no ASK, and on `続き` with no title, the sentence immediately before first entering an autonomous run follows "The leave-your-seat sentence".
 On `resume`, if an ASK of the same slug is `status: done` or `status: ready`, do not redo session talk. On this resume as well, the sentence immediately before first entering an autonomous run follows "The leave-your-seat sentence".
-If `status: in-progress`, continue that ASK. Do not create another ASK. Same slug means the resume-line slug matches the slug in the `*-ASK.md` file name. That ASK is decided by the output of `find-ask.sh --slug <slug> --status done,ready` and `--status in-progress` (each the one with the max `number`).
+If `status: in-progress`, continue that ASK. Do not create another ASK. Same slug means the resume-line slug matches the slug in the `*-ASK.md` file name. That ASK is decided by the output of `bash <ichy-ask-dir>/scripts/find-ask.sh --slug <slug> --status done,ready` and `--status in-progress` (each the one with the max `number`).
 
 `busy` is when there is one or more unfinished items and every one of them is held by another run. Line 1 is `busy`. Each following line is `busy`, state, slug, absolute path, `host:owner`. When only some are held, treat only the unheld sessions as `resume` and `choose`.
 Only when a list `handoff` line is chosen, `acquire --steal` and resume.
@@ -799,13 +801,13 @@ bash <skill-dir>/scripts/session-claim.sh acquire --title "<review title>"
 ```
 
 When the slug is written in the output, pass that slug to `--slug`. When starting with a new title, pass the review title to `--title`; do not make the slug by hand.
-When only the slug is needed, use the one-line output of `session-slug.sh "<review title>"`.
+When only the slug is needed, use the one-line output of `bash <ichy-cleanup-dir>/scripts/session-slug.sh "<review title>"`.
 If it fails, stdout is `busy` and the exit code is not 0. Do not start. Stealing and continuing is only with `acquire --steal` or `ICHY_SESSION_STEAL=1`. Then the claim is replaced with yours.
 
-Immediately before start, `session-claim.sh heartbeat --slug <slug> --child-running 1`; immediately after return, `--child-running 0`.
-On normal end, error, and EXIT / INT / TERM, release with `session-claim.sh release --slug <slug>`.
+Immediately before start, `bash <skill-dir>/scripts/session-claim.sh heartbeat --slug <slug> --child-running 1`; immediately after return, `--child-running 0`.
+On normal end, error, and EXIT / INT / TERM, release with `bash <skill-dir>/scripts/session-claim.sh release --slug <slug>`.
 Immediately before passing `cleanup`, release only if you hold the slug, and do not hold the claim during that step.
-`振り返り` does not hold a slug, so it neither heartbeats nor releases. When wrapping in one shell, `session-claim.sh run --slug <slug> -- <command>` does acquire through EXIT / INT / TERM release. After return, do not reacquire that slug.
+`振り返り` does not hold a slug, so it neither heartbeats nor releases. When wrapping in one shell, `bash <skill-dir>/scripts/session-claim.sh run --slug <slug> -- <command>` does acquire through EXIT / INT / TERM release. After return, do not reacquire that slug.
 ## Standard patterns
 
 On every row, start-time processing of "Fetch origin" has already succeeded (cloud environment: `fetch-origin.sh`; local development environment: `pistack-layout.sh`).
@@ -826,7 +828,7 @@ If either is not exit 0, do not proceed to that row. Do not start a subagent.
 - Pass a `review-open` path to `fix` and the re-review. Do not have them choose another report.
 - On `解決済みを掃除して` confirmation, if there are abandoned ASKs (`DELETE [ASK][abandoned ]`), also show that count.
 - After confirmation, have them run `cleanup-reviews.sh --apply` with no args. Only this request deletes abandoned ASKs.
-- The PdM may run the dry run directly (read-only). Always pass `--apply`, and write "the user has approved deletion" in the task text.
+- The PdM may run the dry run (`bash <ichy-cleanup-dir>/scripts/cleanup-reviews.sh` with no args) directly (read-only). Always pass `--apply` to a subagent, and write "the user has approved deletion" in the task text.
 - Enter the table's "Proceed to session completion, distill, and delete SPEC / REVIEW / ASK" only when implementation completion was requested.
 - Implementation completion means the same request says to proceed to session completion and to delete SPEC / REVIEW / ASK.
 - Loop-exit `retro`, `cleanup --apply`, `ichy-adr`, and "Session-completion commit" of `実装して`, `レビューして直して`, `続き`, and session completion follow procedure 5.
@@ -852,21 +854,21 @@ Do not stop only because a strong model is not on the list. Do this before arena
   - stdout is `refix=<available|used>` TAB `refix_report=<path|->` TAB `fix_model=<model|->`. If `-`, do not pick a strong element; pick with the usual range.
   - Effort stays procedure 3's rules, and the cap is `max_effort` (unset is `high`).
 - **Once only**: once per loop. Use is left in `regression_refix`, and `loop-next.sh` reads it from REVIEWs after `--start`.
-  - A different loop with a new `--start` can use it once again. For `--request resume`, records before `--start` are also used up. Do not judge from the PdM's memory.
+  - A different loop with a new `--start` can use it once again. For `--request resume`, records before `--start` are also used up.
 - **Procedure**:
-  1. Immediately before start, run `fix-record.sh refix --report <latest REVIEW> --model <model> --start <the --start passed to loop-next.sh>`.
+  1. Immediately before start, run `bash <skill-dir>/scripts/fix-record.sh refix --report <latest REVIEW> --model <model> --start <the --start passed to loop-next.sh>`.
      Write to `--model` the value actually passed to that launch. For `inherit`, pass the parent model; when the parent model is unknown (`none`), pass `-`.
      Do not attach `--start` on a `--request resume` loop. If not exit 0, do not re-fix; treat it the same as when the conditions do not hold.
   2. Start `fix` as a subagent. Do not do it yourself. `対象` and `入力レポート` are the latest REVIEW.
      `今回の範囲` is `回帰の再 fix: <every regression ID>。同じレポートの open の指摘も直す`.
-     Regression IDs are every line of `list-findings.sh <report> --regression`. If the same report has must-fix open items, fix them together in this one run.
+     Regression IDs are every line of `bash <ichy-fix-dir>/scripts/list-findings.sh <report> --regression`. If the same report has must-fix open items, fix them together in this one run.
      Write in `前提` the absolute path of the previous REVIEW that has the previous `fix` action log.
-  3. When it returns, `review` (re-review) with the same title, and run `loop-next.sh`.
+  3. When it returns, `review` (re-review) with the same title, and run `bash <skill-dir>/scripts/loop-next.sh`.
 - **Result**: if the re-review has 0 regressions, return to the usual loop. If one or more remain, do not repeat the re-fix; proceed to (2) of "Stopping on regression".
 - **question**: when both regression and question exist, look at regression first. If a question remains on the re-review, stop with `next=stop-question`.
 - **Usage limit**: when picked with the usual `implementer` range, pick candidates with `--strength` attached, the same as "Usage limit".
-  - When judging to use a strong model, do not attach `--strength` to `quota-fallback.sh select`, and pass elements not judged strong and `inherit` one by one with `--exclude`.
-  - Immediately before the restart, rewrite the value with `fix-record.sh refix --replace`. A connection-interruption restart is the same, plus `--other-provider`.
+  - When judging to use a strong model, do not attach `--strength` to `bash <skill-dir>/scripts/quota-fallback.sh select`, and pass elements not judged strong and `inherit` one by one with `--exclude`.
+  - Immediately before the restart, rewrite the value with `bash <skill-dir>/scripts/fix-record.sh refix --replace`. A connection-interruption restart is the same, plus `--other-provider`.
 
 ## arena
 
@@ -875,28 +877,28 @@ Before stopping a round on regression, have candidates implement in parallel, ju
 - **Trigger**: the latest REVIEW has one or more `--regression`, and "Regression re-fix" was already used or that round does not meet its conditions. Arena may also be instructed from the start. In that case, do the same procedure as a regression round after the first `execute`, against new implementation.
 - **No-op**: `pick-judge` exits 3 (`--judge` is empty, or the same provider as the parent), or `prepare` exits 1 (`--pick` or `--judge` is missing, the list has fewer than 2 entries, or fewer than 2 elements entered the implementer range). Then stop on regression as before.
 - **Procedure**:
-  0. Decide the judge source. If `range reviewer` is `apply=yes`, label and run `strength-range.sh filter --role reviewer --entries "<list>" --label "<element>=<label>" ...`.
+  0. Decide the judge source. If `range reviewer` is `apply=yes`, label and run `bash <skill-dir>/scripts/strength-range.sh filter --role reviewer --entries "<list>" --label "<element>=<label>" ...`.
      Only when stderr is `strength-range: mode=in-range`, pick one from that output whose provider differs from the parent, by difficulty and subscription preference (do not pick by output order).
      When `mode=nearest`, a non-zero exit, or judgement cannot be made, pass `--judge ""` (exit 3, no-op; does not fall back to another element).
-     If `apply=no`, pick from the whole list with the same rule. `arena.sh pick-judge --judge "<judge>"`. If exit 3, create neither ARENA nor worktree; return to a person on regression and stop.
-  1. `new-arena-file.sh --session <absolute path of the latest SPEC or REVIEW of the same slug>`. Output is the ARENA absolute path.
-  2. `arena.sh prepare --cwd <cwd> --judge "<judge>" --pick "<element>,<element>[,<element>]"`.
+     If `apply=no`, pick from the whole list with the same rule. `bash <skill-dir>/scripts/arena.sh pick-judge --judge "<judge>"`. If exit 3, create neither ARENA nor worktree; return to a person on regression and stop.
+  1. `bash <skill-dir>/scripts/new-arena-file.sh --session <absolute path of the latest SPEC or REVIEW of the same slug>`. Output is the ARENA absolute path.
+  2. `bash <skill-dir>/scripts/arena.sh prepare --cwd <cwd> --judge "<judge>" --pick "<element>,<element>[,<element>]"`.
      Candidates are 2–3 from the list narrowed to the implementer range, by difficulty and subscription preference. Do not pick by order. Do not fill the count from outside the range.
-     If `range implementer` is `apply=yes`, label and run `strength-range.sh filter --role implementer --entries "<list>" --label "<element>=<label>" ...` (do not attach `--count`; `--count` fills from outside the range when in-range is short). Prefix `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"`.
+     If `range implementer` is `apply=yes`, label and run `bash <skill-dir>/scripts/strength-range.sh filter --role implementer --entries "<list>" --label "<element>=<label>" ...` (do not attach `--count`; `--count` fills from outside the range when in-range is short). Prefix `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"`.
      Only when stderr is `strength-range: mode=in-range`, pick 2–3 from that output.
      If there is only 1 candidate, pass that one to `--pick`; when there are 0, `mode=nearest`, a non-zero exit, or judgement cannot pick 2 or more, pass `--pick ""`.
      When subscription and payg are mixed, payg may be swapped for a comparable subscription. When billing kind cannot be judged, pick by difficulty only. If `apply=yes` and an element's strength cannot be judged, pass it to `filter` without a label.
      `prepare` prefixes `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` only when `--parent` is not attached. Without the prefix and without `--parent`, the parent slug cannot be decided and it is exit 3. Prints `run=<dir>`.
      If exit 1, rewrite the ARENA `status: running` to `status: skipped`, return to a person on regression, and stop (there are no candidates, so finish is unnecessary).
-  3. `arena.sh frame --run <dir> --arena <ARENA> --title <title> --review <REVIEW>`.
+  3. `bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <title> --review <REVIEW>`.
      techlead writes a rubric (3–6 items) into `## Frame` once. Pass one model picked in the techlead range for this one launch. If not passed, start-time effort. Also start-time effort when judgement cannot be made.
-  4. `arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし or ASK absolute path> [--efforts "<level>,<level>[,<level>]"]`.
+  4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし or ASK absolute path> [--efforts "<level>,<level>[,<level>]"]`.
      Start candidates in parallel, and wait until every one finishes. `--efforts` lists levels in candidate order; empty is start-time effort with cap `max_effort` (unset is `high`). If even one `status` is not 0, do not run 6 and 7; run only `collect` and `finish`, return to a person on regression, and stop.
-  5. `arena.sh collect --run <dir>`. Write each candidate's changes to `c<n>.patch` (diff against the base commit recorded by prepare).
-  6. `arena.sh judge --run <dir> --arena <ARENA> --title <title>`. The model is the judge `prepare` left. Do not pass it.
-  7. `arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <title>`.
+  5. `bash <skill-dir>/scripts/arena.sh collect --run <dir>`. Write each candidate's changes to `c<n>.patch` (diff against the base commit recorded by prepare).
+  6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <title>`. The model is the judge `prepare` left. Do not pass it.
+  7. `bash <skill-dir>/scripts/arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <title>`.
      Pass one model picked in the implementer range for this one launch. The result remains uncommitted; the integration note is `## 統合`, and verification is `## 検証と残回帰`.
-  8. `arena.sh finish --run <dir> --arena <ARENA>`. Record candidate diff stats and patches in `## 候補差分`, and delete worktrees and branches. Even on a mid-failure, `finish` at the end.
+  8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`. Record candidate diff stats and patches in `## 候補差分`, and delete worktrees and branches. Even on a mid-failure, `finish` at the end.
   9. `review` (re-review) with the same title.
 - **Host**: candidate columns, how the judge is chosen, and how to start are `HOSTS.en.md` "arena". Steps 3–7 are replaced by the procedure written there (add `--parent` to 0 and 2). On a host that does not start, do not begin arena; return to a person on regression.
 - **Subagent handling**: print "The delegation sentence" immediately before start. Subagents do not create RETRO / REVIEW / SPEC.
@@ -926,7 +928,7 @@ Issue: <only for execute and fix, when the subagent commits and there is an Issu
 - This process is non-interactive. When there is `判断:`, do not stop on a question. If an ASK path, close with those answers. If `なし`, `現状維持`.
 - Only when there is no `判断:` line, gather what you want to ask into one, stop execution, and return it as a question in the final message.
 - On a re-review, state explicitly "confirm whether each R-### of the previous `<path>` is resolved, and create a new report with the same title using `new-review-file.sh --supersede-previous`".
-- Confirm whether the previous report became `superseded` by `latest-session-file.sh --slug <slug>` returning the new report.
+- Confirm whether the previous report became `superseded` by `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug>` returning the new report.
 - Write `回帰の再 fix:` only for the one "Regression re-fix". Do not write it on a normal `fix` (if not written, do not fix regression).
 - Always pass the report path to `fix`. If not passed, the subagent may choose another report.
 - For loop-exit `retro`, write only that session's latest `*-REVIEW.md` absolute path in target and input report. Do not write "the user has approved deletion". Do not write `--force`.
@@ -935,7 +937,7 @@ Issue: <only for execute and fix, when the subagent commits and there is an Issu
 - Write in `返すもの` that each `RETRO:` line is accompanied by that state (created / appended / skipped / failed).
 - Titles of `cleanup --apply` of `振り返り` are `slug` of RETROs that `retro` returned as created or appended and whose existence was confirmed. If none, do not cleanup.
 - `対象` is `名指しなし（今回 RETRO を作成または追記したタイトルの slug: <slug>, ...）`, and write "the user has approved deletion" in the task text.
-- The subagent runs `cleanup-reviews.sh --apply --slug <slug> ...` once per slug with `--slug <slug>`. Do not use `cleanup-reviews.sh --apply` with no args.
+- The subagent runs `cleanup-reviews.sh --apply --slug <slug> ...` once, attaching one `--slug <slug>` per slug. Do not use `cleanup-reviews.sh --apply` with no args.
 - Deletion targets are only those titles. Do not delete skipped and failed, other titles, unresolved, or sessions that still have an ASK that is not `done`. Leave the RETRO. Do not return with a dry run. Do not write `--force`.
 - Do not read these slugs by hand. Pass `RETRO:` lines to stdin and run `bash <ichy-retrospective-dir>/scripts/retro-slugs.sh --status created,appended`, and use only the slugs on that stdout. `<ichy-retrospective-dir>` is the absolute path of `skills/ichy-retrospective`. Confirm existence and `slug`, and drop skipped. If exit 1, do not cleanup.
 - Write in cleanup's constraint that even for `none` or `resolved`, the commit of successfully deleted tracked files is done as specified by ichy-cleanup.
@@ -949,7 +951,7 @@ A usage limit is only when the exit code is 5 and stderr has `dispatch: usage li
 If the exit code is 5 but that line is missing, it is a subagent failure, and do not restart.
 Detection, candidates, and selection are in `HOSTS.en.md` "Usage limit". Candidates are the list minus the failed model, and last is implicit inherit.
 Even for fallbacks, among candidates judged comparable by price, take subscription first. The PdM does not judge billing kind itself.
-Apply the strength range to fallbacks as well. If `range <role>` is `apply=yes`, label, call `quota-fallback.sh select`, and attach `--strength "<element>=<label>"` to `select` per element.
+Apply the strength range to fallbacks as well. If `range <role>` is `apply=yes`, label, call `bash <skill-dir>/scripts/quota-fallback.sh select`, and attach `--strength "<element>=<label>"` to `select` per element.
 The script skips out of range. When none are in range, try out of range in order of closeness to the baseline (group equal distances, and take subscription first inside a group), pick even if out of range, and continue the start.
 Only a "Regression re-fix" restart follows that section's "Usage limit".
 
@@ -976,7 +978,7 @@ The target is only when the exit code is 6 and stderr has `dispatch: provider in
 Timeout and cancel are out of scope. Use it for all of `spec` / `execute` / `review` / `fix` / `retro` / `cleanup`. Do not use it for arena candidates.
 Detection and selection are in `HOSTS.en.md` "Connection interruption".
 
-1. Call the same `quota-fallback.sh select` as "Usage limit", with the same `--state` and the same way of attaching `--strength`, and add `--other-provider`.
+1. Call the same `bash <skill-dir>/scripts/quota-fallback.sh select` as "Usage limit", with the same `--state` and the same way of attaching `--strength`, and add `--other-provider`.
 2. If it returns non-zero, do not restart. Do not start again on the same provider. Leave mid-work changes; do not undo them.
    Report as a failure and stop, and write in `残` that the change is midway and can be resumed later. Do not delete an unfinished REVIEW either.
 3. If chosen, look with `bash <ichy-cleanup-dir>/scripts/latest-session-file.sh --slug <slug> --kind any` whether this step created a SPEC / REVIEW.

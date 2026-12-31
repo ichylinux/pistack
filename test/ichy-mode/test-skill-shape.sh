@@ -278,10 +278,10 @@ has_text "$steps" 'skills/ichy-fix/scripts/list-findings.sh <report> --open' '�
 
 # 実行パスは bash <...>/scripts/... 。裸の名前は PATH に無い。
 # 節とサブコマンドごとに、実行手順の出現数を固定する。
-check_cmd() { # <section heading> <needle> <expected count>
-  local sec_body got
-  sec_body="$(section "$skill" "$1")"
-  [[ -n "$sec_body" ]] || fail "missing section: $1"
+check_cmd() { # <section heading> <needle> <expected count> [file]
+  local sec_body got file="${4:-$skill}"
+  sec_body="$(section "$file" "$1")"
+  [[ -n "$sec_body" ]] || fail "missing section in $file: $1"
   # busybox の grep -oF は1行に複数ある一致を1回と数えるので、awk で数える。
   got="$(NEEDLE="$2" awk '
     BEGIN { needle = ENVIRON["NEEDLE"] }
@@ -291,12 +291,35 @@ check_cmd() { # <section heading> <needle> <expected count>
     }
     END { print n + 0 }
   ' <<<"$sec_body")"
-  [[ "$got" -eq "$3" ]] || fail "section $1: expected $3 of '$2', got $got"
+  [[ "$got" -eq "$3" ]] || fail "$file section $1: expected $3 of '$2', got $got"
+}
+
+# 英語版も同じ表で数える。見出しは並び順で対応させ、差し込みの語だけを英語に写す。
+skill_en="skills/ichy-mode/SKILL.en.md"
+[[ -f "$skill_en" ]] || fail "missing $skill_en"
+
+headings() { # <file>
+  awk '/^```/ { fence = !fence; next } !fence && /^## /' "$1"
+}
+
+heading_pairs="$(paste -d '|' <(headings "$skill") <(headings "$skill_en"))"
+
+en_heading() { # <日本語版の見出し>
+  awk -F '|' -v ja="$1" '$1 == ja { print $2; exit }' <<<"$heading_pairs"
+}
+
+en_needle() { # <日本語版の needle>
+  sed -e 's/<レビュータイトル>/<review title>/g' \
+    -e 's/<ASK の絶対パス>/<ASK absolute path>/g' \
+    -e 's/<保存先>/<save path>/g' <<<"$1"
 }
 
 while IFS='|' read -r heading needle count; do
   [[ -n "$heading" ]] || continue
   check_cmd "$heading" "$needle" "$count"
+  heading_en="$(en_heading "$heading")"
+  [[ -n "$heading_en" ]] || fail "no English heading for: $heading"
+  check_cmd "$heading_en" "$(en_needle "$needle")" "$count" "$skill_en"
 done <<'EOF'
 ## ADR|bash <skill-dir>/scripts/self-step-start.sh|1
 ## セッション完了のコミット|bash <ichy-cleanup-dir>/scripts/session-scope.sh --slug <slug>|1
@@ -387,5 +410,115 @@ done <<'EOF'
 ## 接続の中断|bash <skill-dir>/scripts/quota-fallback.sh select|1
 ## 接続の中断|bash <ichy-cleanup-dir>/scripts/latest-session-file.sh|1
 EOF
+
+# 英語版だけが絶対パスで書く、引数なしの呼び出し。日本語版は名前だけなので、共有の表に入らない。
+while IFS='|' read -r heading needle count; do
+  check_cmd "$heading" "$needle" "$count" "$skill_en"
+done <<'EOF'
+## Session-completion commit|bash <skill-dir>/../../scripts/commit-mode.sh|1
+## Unfinished sessions|bash <ichy-cleanup-dir>/scripts/list-open-sessions.sh|1
+## Standard patterns|`bash <ichy-cleanup-dir>/scripts/cleanup-reviews.sh` with no args|1
+EOF
+
+# 英語版: 引数の付いた裸の呼び出しは、次の言及だけを許す（サブエージェントが実行するものと、別の箇所の呼び出しを指すもの）。
+bare_calls() { # <file>
+  grep -oE '`[^`]*`' "$1" |
+    grep -E '[a-z-]+\.sh ' |
+    grep -vE '^`(ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" )?bash <[a-z-]+>/' |
+    LC_ALL=C sort -u || true
+}
+
+# コードブロック内は引数の有無を問わず、絶対パスの呼び出しを除いて残る .sh の語をすべて出す。
+fenced_bare_calls() { # <file>
+  awk '/^ *```/ { fence = !fence; next } fence' "$1" |
+    sed -E 's#(^|[ (])bash <[a-z-]+>/[A-Za-z0-9./_-]+\.sh#\1#g' |
+    grep -oE '[^ ]*[a-z-]+\.sh[^ ]*' |
+    LC_ALL=C sort || true
+}
+
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+LC_ALL=C sort >"$tmpd/want" <<'EOF'
+`arena.sh prepare`
+`cleanup-reviews.sh --apply --slug <slug> ...`
+`cleanup-reviews.sh --apply`
+`cleanup-reviews.sh --porcelain`
+`ichy-models.sh range <role>`
+`issue-refs.sh check`
+`issue-refs.sh subject`
+`list-findings.sh --must-fix`
+`list-findings.sh --regression`
+`new-review-file.sh --supersede-previous`
+`request-menu.sh build`
+`strength-range.sh filter --role implementer`
+`名指しなし（list-retro-targets.sh の TARGET 行）`
+EOF
+bare_calls "$skill_en" >"$tmpd/got"
+diff "$tmpd/want" "$tmpd/got" >&2 ||
+  fail "bare script calls in $skill_en differ (< allowed, > found)"
+cp "$skill_en" "$tmpd/bare.md"
+printf '%s\n' 'Run `loop-next.sh --request resume`.' >>"$tmpd/bare.md"
+bare_calls "$tmpd/bare.md" >"$tmpd/got"
+! cmp -s "$tmpd/want" "$tmpd/got" || fail "a bare call must be detected"
+
+# タスク文の雛形にある、実行しない言及だけを許す。
+LC_ALL=C sort >"$tmpd/want" <<'EOF'
+`scripts/commit-mode.sh`
+list-retro-targets.sh).
+EOF
+fenced_bare_calls "$skill_en" >"$tmpd/got"
+diff "$tmpd/want" "$tmpd/got" >&2 ||
+  fail "bare script calls in code blocks of $skill_en differ (< allowed, > found)"
+for call in 'loop-next.sh --request resume' 'list-open-sessions.sh' 'bash scripts/commit-mode.sh'; do
+  { cat "$skill_en"; printf '%s\n' '```bash' "$call" '```'; } >"$tmpd/bare.md"
+  fenced_bare_calls "$tmpd/bare.md" >"$tmpd/got"
+  ! cmp -s "$tmpd/want" "$tmpd/got" || fail "a bare call in a code block must be detected: $call"
+done
+
+# 英語版: 絶対パスの呼び出しは実在のスクリプトを指し、ディレクトリの記号は英語版で定義されている。
+en_body="$(cat "$skill_en")"
+en_paths="$(grep -oE 'bash <[a-z-]+>/[A-Za-z0-9./_-]+\.sh' "$skill_en" | LC_ALL=C sort -u)"
+[[ -n "$en_paths" ]] || fail "no absolute script calls in $skill_en"
+while IFS= read -r call; do
+  path="${call#bash }"
+  dir="${path%%>*}"
+  dir="${dir#<}"
+  case "$dir" in
+    skill-dir) name=ichy-mode ;;
+    ichy-*-dir) name="${dir%-dir}" ;;
+    *) fail "unknown directory placeholder: $call" ;;
+  esac
+  [[ -f "skills/$name/${path#*>/}" ]] || fail "no such script: $call"
+  has_text "$en_body" "\`<$dir>\`" "$skill_en definitions"
+  has_text "$en_body" "\`skills/$name\`" "$skill_en definitions"
+done <<<"$en_paths"
+
+# 英語版: 照合で日本語版に合わせた規則
+for needle in \
+  'write "subagent" for a subagent' \
+  'Run it even when the mark is already `▶`.' \
+  'session-scope.sh --slug <slug>` at the project root' \
+  '- Procedure: at the project root, run once' \
+  'do not assemble them by hand. Run it at the project root.' \
+  'a pipe, or a redirect attached, the cue is not detected.' \
+  'add to the list only additions that change scope, behavior, acceptance criteria, or verification' \
+  'Do not use it for other requests.' \
+  'Always pass `--apply` to a subagent' \
+  'once, attaching one `--slug <slug>` per slug.' \
+  'To stop attaching refs, pass `--none` instead of numbers.' \
+  'Scripts are not on PATH.'
+do
+  has_text "$en_body" "$needle" "$skill_en"
+done
+for needle in \
+  'Subagents write "subagent"' \
+  'You may run it even when the mark' \
+  'redirects are not detected' \
+  'Add to the list and print only' \
+  'When abandoning, `--none`' \
+  'once per slug with `--slug <slug>`'
+do
+  lacks_text "$en_body" "$needle" "$skill_en"
+done
 
 echo "test-skill-shape: OK"
