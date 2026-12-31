@@ -570,14 +570,15 @@ is_language() { # <value>; ja or en, exactly
   return 1
 }
 
-# All stored pistack.language values, one per line. Fails when the key is absent.
+# All stored pistack.language values, one per line. A key without a value is an
+# empty line, so validate and show report it. Fails when the key is absent.
 stored_language_values() {
   local rec found=0
   [[ "$CONFIG_FORMAT" == v2 ]] || return 1
   while IFS= read -r rec; do
     [[ "${rec%%"$US"*}" == pistack.language ]] || continue
     found=1
-    record_value "$rec"
+    if [[ "$rec" == *"$US"* ]]; then record_value "$rec"; else printf '\n'; fi
   done <<<"$CONFIG_RECORDS"
   [[ $found -eq 1 ]] || return 1
 }

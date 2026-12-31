@@ -1248,6 +1248,32 @@ assert_contains "$(cat "$tmpd/last.err")" "$lang" "get language names the path"
 show_bad="$(ICHY_SETUP_CONFIG="$lang" bash "$S" show)"
 assert_contains "$show_bad" "language: fr" "show prints an invalid language"
 assert_contains "$show_bad" "invalid" "show says the stored language is invalid"
+# A language key without a value is invalid: validate, show and get language agree.
+lnoval="$tmpd/lang-no-value.conf"
+printf '[pistack]\nversion = 2\nlanguage\n' >"$lnoval"
+set +e
+ICHY_SETUP_CONFIG="$lnoval" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "a language key without a value fails validate"
+assert_contains "$(cat "$tmpd/last.err")" "invalid language:" "validate reports a language key without a value"
+assert_eq "" "$(cat "$tmpd/last.out")" "validate prints no ok for a language key without a value"
+show_noval="$(ICHY_SETUP_CONFIG="$lnoval" bash "$S" show)"
+assert_contains "$(grep '^language:' <<<"$show_noval")" "(invalid)" "show reports a language key without a value as invalid"
+set +e
+ICHY_SETUP_CONFIG="$lnoval" bash "$S" get language >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "a language key without a value fails get language"
+assert_eq "" "$(cat "$tmpd/last.out")" "a language key without a value prints no language"
+ldup="$tmpd/lang-no-value-dup.conf"
+printf '[pistack]\nversion = 2\nlanguage\nlanguage = en\n' >"$ldup"
+set +e
+ICHY_SETUP_CONFIG="$ldup" bash "$S" validate >"$tmpd/last.out" 2>"$tmpd/last.err"
+ec=$?
+set -e
+assert_status 2 "$ec" "a language key without a value before language en fails validate"
+assert_contains "$(cat "$tmpd/last.err")" "invalid language:" "validate reports the valueless duplicate language"
 # AC-007: syntax error does not fall back to ja
 printf '[pistack]\n\tversion = 2\n\tlanguage = en\n[cursor\n' >"$tmpd/lang-syntax.conf"
 set +e
