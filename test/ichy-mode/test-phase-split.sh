@@ -122,7 +122,9 @@ has_text "$report" '残りのフェーズを `残` に書く（「フェーズ�
 has_text "$(cat skills/ichy-execute/SKILL.md)" '`pr` に限り、実装の差分が無くても、着手の前にその ASK だけをコミットしてプッシュする' 'ichy-execute'
 has_text "$(cat skills/ichy-execute/SKILL.md)" 'そのフェーズの範囲だけを SPEC にする。' 'ichy-execute'
 has_text "$(cat shared/hosts.md)" '着手の前にその ASK をコミットしてプッシュする' 'hosts.md'
-has_text "$(cat skills/ichy-ask/SKILL.md)" 'それまで `in-progress` で残す。' 'ichy-ask'
+# チャットの分割は in-progress で残し、端末の対話（ichy-autonomous）では ready にする
+has_text "$(cat skills/ichy-ask/SKILL.md)" 'チャットで分割したときは、固有の質問をそのフェーズの開始時に聞くので、それまで `in-progress` で残す。端末の対話（`ichy-autonomous`）で分割したとき、または残っているフェーズの ASK を端末の対話で選んだときは、固有の質問をその対話の中で聞き、`ready` にする。' 'ichy-ask'
+has_text "$(cat skills/ichy-ask/SKILL.en.md)" 'When the split happens in chat, unique questions are asked when that phase starts, so the ASK stays `in-progress` until then. When the split happens in the terminal dialogue (`ichy-autonomous`), or a remaining phase ASK is selected in that dialogue, its unique questions are asked there and it becomes `ready`.' 'ichy-ask (en)'
 
 # 番号が先頭なら40文字の切り捨てに残り、末尾なら同じ slug に潰れる
 slug() { bash "$ROOT/skills/ichy-cleanup/scripts/session-slug.sh" "$1"; }
