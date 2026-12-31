@@ -68,6 +68,8 @@
 | 夜間の無人実行（ichy-durable） | [ADR-024](autonomous.md#adr-024-hup-と-pipe-は-exit-129--141-の-trap-を張り、記録する値を実際の終了コードに合わせる) | HUP と PIPE は exit 129 / 141 の trap を張り、記録する値を実際の終了コードに合わせる | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-025](autonomous.md#adr-025-park-の-save-は、起動時の-gitignore-の自動コミット1つ分の-head-の前進を許す) | park の save は、起動時の .gitignore の自動コミット1つ分の HEAD の前進を許す | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-026](autonomous.md#adr-026-「自動コミット」はコミットの中身で判定し、件名は見ない) | 「自動コミット」はコミットの中身で判定し、件名は見ない | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-027](autonomous.md#adr-027-queue-の準備は端末の対話だけが行い、全フェーズを-ready-にして番号順に入れる) | queue の準備は端末の対話だけが行い、全フェーズを `ready` にして番号順に入れる | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-028](autonomous.md#adr-028-ichy-autonomous-の差分は、ichy-mode-のどの項を置き換えるかを明示する) | `ichy-autonomous` の差分は、`ichy-mode` のどの項を置き換えるかを明示する | accepted | autonomous.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
@@ -226,6 +228,10 @@
 | セッション進行と retro / cleanup | [ADR-078](ichy-mode.md#adr-078-進行の発言では、修正が続くことを既定の続きとして予告しない) | 進行の発言では、修正が続くことを既定の続きとして予告しない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-079](ichy-mode.md#adr-079-一覧の種別の絞り込みは、行を追加する箇所で行う) | 一覧の種別の絞り込みは、行を追加する箇所で行う | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-080](ichy-mode.md#adr-080-ホストの-hook-ではなくスクリプトで実績を記録する) | ホストの hook ではなくスクリプトで実績を記録する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-081](ichy-mode.md#adr-081-ichy-mode-の-skillmd-は分割せず短く保ち、依頼種別の経路表で適用する節を絞る) | `ichy-mode` の SKILL.md は分割せず短く保ち、依頼種別の経路表で適用する節を絞る | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-082](ichy-mode.md#adr-082-依頼種別と分岐の判定に新しいスクリプトを作らない) | 依頼種別と分岐の判定に新しいスクリプトを作らない | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-083](ichy-mode.md#adr-083-skillmd-の呼び出しは-bash-dirscripts-の形で書き、節とサブコマンドごとの出現数をテストで固定する) | SKILL.md の呼び出しは `bash <dir>/scripts/...` の形で書き、節とサブコマンドごとの出現数をテストで固定する | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-084](ichy-mode.md#adr-084-チャットのフェーズ分割は質問せず、全フェーズの-ask-を作って止まる) | チャットのフェーズ分割は質問せず、全フェーズの ASK を作って止まる | accepted | ichy-mode.md |
 | 言語設定 | [ADR-001](language.md#adr-001-プロンプトと応答の言語は-modelsconf-の-pistack-language（jaen、既定-ja）で切り替える) | プロンプトと応答の言語は models.conf の [pistack] language（ja/en、既定 ja）で切り替える | accepted | language.md |
 | 言語設定 | [ADR-002](language.md#adr-002-言語切替はスキル本文を言語別ファイル-skilllangmd--hostslangmd-で選び、無ければ日本語版にフォールバックする) | 言語切替はスキル本文を言語別ファイル SKILL.<lang>.md / HOSTS.<lang>.md で選び、無ければ日本語版にフォールバックする | accepted | language.md |
 | 言語設定 | [ADR-003](language.md#adr-003-言語は-ichy-modelssh-get-language-が-en-のときだけ-en、それ以外は-ja-に解決する) | 言語は ichy-models.sh get language が en のときだけ en、それ以外は ja に解決する | accepted | language.md |
@@ -263,10 +269,12 @@
 | テストリソースのロック | [ADR-005](resource-lock.md#adr-005-主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の-umask-で作る) | 主作業ツリーに作るプロジェクトのディレクトリは呼び出し元の umask で作る | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-006](resource-lock.md#adr-006-db-はプロジェクトごとに置き、pistackdb-にまとめる) | DB はプロジェクトごとに置き、.pistack/db/ にまとめる | superseded | resource-lock.md |
 | テストリソースのロック | [ADR-007](resource-lock.md#adr-007-db-は-pistacktmpdb-に置く) | DB は .pistack/tmp/db に置く | accepted | resource-lock.md |
-| テストリソースのロック | [ADR-008](resource-lock.md#adr-008-実績はロックと同じ-db-の新しい表に置く) | 実績はロックと同じ DB の新しい表に置く | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-008](resource-lock.md#adr-008-実績はロックと同じ-db-の新しい表に置く) | 実績はロックと同じ DB の新しい表に置く | superseded | resource-lock.md |
 | テストリソースのロック | [ADR-009](resource-lock.md#adr-009-db-は-wal-にしない) | DB は WAL にしない | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-010](resource-lock.md#adr-010-起動1回につき1行を、開始時に作り終了時に更新する) | 起動1回につき1行を、開始時に作り終了時に更新する | accepted | resource-lock.md |
 | テストリソースのロック | [ADR-011](resource-lock.md#adr-011-トークン数と料金は記録しない) | トークン数と料金は記録しない | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-012](resource-lock.md#adr-012-ロックは-locksdb、実行実績は-statsdb-に分ける) | ロックは locks.db、実行実績は stats.db に分ける | accepted | resource-lock.md |
+| テストリソースのロック | [ADR-013](resource-lock.md#adr-013-旧-locksdb-の-runs-表は、通常の操作の入口で自動で-statsdb-へ移して削除する) | 旧 locks.db の runs 表は、通常の操作の入口で自動で stats.db へ移して削除する | accepted | resource-lock.md |
 | RETRO の保存と同一性 | [ADR-001](retrospective.md#adr-001-保存先は-pistackretrospecives（依頼の綴りのまま）) | 保存先は .pistack/retrospecives/（依頼の綴りのまま） | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-002](retrospective.md#adr-002-残す内容は5分類。決定は背景と理由が書けるものだけを-d-にする) | 残す内容は5分類。決定は背景と理由が書けるものだけを D にする | accepted | retrospective.md |
 | RETRO の保存と同一性 | [ADR-003](retrospective.md#adr-003-同じタイトル（同じ-slug）の-retro-は1本。後続セッションは既存-retro-に追記する) | 同じタイトル（同じ slug）の RETRO は1本。後続セッションは既存 RETRO に追記する | accepted | retrospective.md |
@@ -294,7 +302,7 @@
 | セッションの排他（claim） | [ADR-002](session-claim.md#adr-002-生存判定は-pid-を近道に、heartbeat-ttl-30分を基本にし、サブエージェントの実行中は失効しても自動で奪わない) | 生存判定は pid を近道に、heartbeat TTL 30分を基本にし、サブエージェントの実行中は失効しても自動で奪わない | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-003](session-claim.md#adr-003-未完了がすべて他端末に握られているときは-busy-で止まり、サブエージェントを起動しない) | 未完了がすべて他端末に握られているときは busy で止まり、サブエージェントを起動しない | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-004](session-claim.md#adr-004-名指しの明示指定でも-held-なら止め、奪うには---steal-か-ichy_session_steal1-を要求する) | 名指しの明示指定でも held なら止め、奪うには `--steal` か `ICHY_SESSION_STEAL=1` を要求する | accepted | session-claim.md |
-| セッションの排他（claim） | [ADR-005](session-claim.md#adr-005-所有者の表示は-pick-resume-sessionsh-だけで出し、list-open-sessionssh-の3列契約は変えない) | 所有者の表示は `pick-resume-session.sh` だけで出し、`list-open-sessions.sh` の3列契約は変えない | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-005](session-claim.md#adr-005-所有者の表示は-pick-resume-sessionsh-だけで出し、list-open-sessionssh-の3列契約は変えない) | 所有者の表示は `pick-resume-session.sh` だけで出し、`list-open-sessions.sh` の3列契約は変えない | superseded | session-claim.md |
 | セッションの排他（claim） | [ADR-007](session-claim.md#adr-007-cleanup-は親の-claim-を他人のまま扱い、pdm-が-cleanup-を渡す直前に-release-する) | cleanup は親の claim を他人のまま扱い、PdM が cleanup を渡す直前に release する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-008](session-claim.md#adr-008-待ち時間・ttl-の環境変数が不正値のときは既定に戻して1行警告する) | 待ち時間・TTL の環境変数が不正値のときは既定に戻して1行警告する | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-009](session-claim.md#adr-009-死んだロックの奪取は-lockdirsteal-の-mkdir-守りの下でだけ行い、meta-は動かさない) | 死んだロックの奪取は `<lockdir>.steal` の mkdir 守りの下でだけ行い、meta は動かさない | accepted | session-claim.md |
@@ -303,6 +311,7 @@
 | セッションの排他（claim） | [ADR-012](session-claim.md#adr-012-busy-の一覧では保持中セッションを見せ、番号で選んだときだけ---steal-で引き継ぐ) | busy の一覧では保持中セッションを見せ、番号で選んだときだけ `--steal` で引き継ぐ | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-013](session-claim.md#adr-013-死んだロックの奪取は、pid-の死亡を確かめたあとに-meta-を読み直し、同じ持ち主のときだけ消す) | 死んだロックの奪取は、pid の死亡を確かめたあとに meta を読み直し、同じ持ち主のときだけ消す | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-014](session-claim.md#adr-014-claim-は-git-追跡にし、実行データは-pistacktmp-に置く) | claim は Git 追跡にし、実行データは .pistack/tmp/ に置く | accepted | session-claim.md |
+| セッションの排他（claim） | [ADR-015](session-claim.md#adr-015-依頼なし一覧では、保持中の-ask-行にも保持元を表示し、選んでも奪わない) | 依頼なし一覧では、保持中の ASK 行にも保持元を表示し、選んでも奪わない | accepted | session-claim.md |
 | セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
 | セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
 | ichy-setup のホスト別設定 | [ADR-001](setup.md#adr-001-他ホストの-slug-フラグは-exit-2-で拒否する) | 他ホストの slug フラグは exit 2 で拒否する | superseded | setup.md |
@@ -336,6 +345,11 @@
 | ichy-setup のホスト別設定 | [ADR-030](setup.md#adr-030-push-成功通知は-stdout-のままにする) | push 成功通知は stdout のままにする | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-031](setup.md#adr-031-v1-形式の読み取りと-convert-コマンドを廃止する) | v1 形式の読み取りと `convert` コマンドを廃止する | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-032](setup.md#adr-032-既存の-v1-ファイルは未知バージョンと同じ扱いにする) | 既存の v1 ファイルは未知バージョンと同じ扱いにする | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-033](setup.md#adr-033-zdr-が有効なとき、非対応の-commandcode-モデルを一覧と候補から外し、--check-で拒否する) | ZDR が有効なとき、非対応の commandcode モデルを一覧と候補から外し、`--check` で拒否する | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-034](setup.md#adr-034-zdr-の有効判定は-modelsconf-の-pistackzdr-だけを使い、未設定は有効にする) | ZDR の有効判定は models.conf の `pistack.zdr` だけを使い、未設定は有効にする | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-035](setup.md#adr-035-不正な-pistackzdr-では、zdr-の除外を有効のままにする) | 不正な `pistack.zdr` では、ZDR の除外を有効のままにする | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-036](setup.md#adr-036-candidates-も、読み込む前にクラウドの-modelsconf-を-pull-する) | `candidates` も、読み込む前にクラウドの models.conf を pull する | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-037](setup.md#adr-037-設定項目と値の番号メニューは-ichy-modelssh-menu-に置き、保存した一覧で番号を解決する) | 設定項目と値の番号メニューは `ichy-models.sh menu` に置き、保存した一覧で番号を解決する | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-003](skill-add.md#adr-003-ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない) | ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない | superseded | skill-add.md |

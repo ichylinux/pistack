@@ -79,7 +79,8 @@ slug: "resource-lock"
 ## ADR-008 実績はロックと同じ DB の新しい表に置く
 
 - id: ADR-008
-- status: accepted
+- status: superseded
+- superseded-by: ADR-012
 - source: フェーズ2-sqlite-でロックと実績を管理する-実績の蓄積と統計 D-001
 - 背景: ロック用の SQLite があり、依頼はその同じ DB に対応実績を貯めて統計を見ることだった。
 - 決定: 別の `stats.db` を作らず、`.pistack/tmp/db/locks.db` に表 `runs` を足す。ファイル名は変えない。DB の共通処理は `db-lib.sh` に切り出してロックと共用する。
@@ -115,4 +116,24 @@ slug: "resource-lock"
 - 決定: effort、終了の種類、重要度別の指摘数などは残し、トークン数と料金は記録しない。
 - 理由: `dispatch.sh` の `--mode text` の出力に含まれず、出力形式を変えると要約の受け渡しに影響する。
 - 影響: 統計の効率指標は件数、時間、結果、レビュー指摘に限る。
+
+## ADR-012 ロックは locks.db、実行実績は stats.db に分ける
+
+- id: ADR-012
+- status: accepted
+- source: ロックと実績dbの分離 D-001
+- 背景: `locks` 表と `runs` 表が同じ `locks.db` に同居し、責務が分かれていなかった。
+- 決定: ロックは `.pistack/tmp/db/locks.db` の `locks` 表だけ、実績は `.pistack/tmp/db/stats.db` の `runs` 表だけに保存し、統計も `stats.db` から読む。
+- 理由: ロックの管理と実行履歴の責務を分けるためである。
+- 影響: 表の列と意味、CLI の引数、終了コード、`ICHY_RUN_RECORD=0` の契約は変えない。両方の DB に symlink の拒否と権限 600 を適用する。
+
+## ADR-013 旧 locks.db の runs 表は、通常の操作の入口で自動で stats.db へ移して削除する
+
+- id: ADR-013
+- status: accepted
+- source: ロックと実績dbの分離 D-002 ロックと実績dbの分離 D-003
+- 背景: 旧版の `locks.db` に実行履歴が残っている環境がある。並行する記録とロック取得の安全性も保つ必要がある。
+- 決定: `db-lib.sh` の `migrate_runs` が、`runs` 表があるときだけ `stats.db` を ATTACH し、`BEGIN IMMEDIATE` の中で表の作成、`INSERT OR IGNORE`、旧表の削除を行う。`run-record.sh` の各モードと `resource-lock.sh acquire` の入口で呼ぶ。別のプロセスが先に移行を終えた `no such table: main.runs` からも回復する。
+- 理由: ユーザが、移行して旧表を削除すると確定した。空の `stats.db` から始める案はこれに反し、手動の移行スクリプトは通常の操作で分離されないので却下した。
+- 影響: 行は失われず、`stats.db` にある同じ ID の行は壊さない。旧表が無ければ `stats.db` を作らない。12並列の混在起動のテストで確かめる。
 

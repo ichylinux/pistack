@@ -333,3 +333,57 @@ slug: "setup"
 - 理由: ユーザの回答（ASK Q-001、確定）が v0 と同じ置き換えではなく、未知バージョンと同じく書き換えを拒否して退避・再作成を促す案だったため。既存の未知バージョン経路に載せることで警告文・終了コード・復旧案内を完全に一致させられる。
 - 影響: v1 のファイル内容は読み取りでも書き込みでもバイト単位で不変（`mv` を呼ばず一時ファイルも残さない）。`classify_config` は `version_of_contents` を持つファイルを常に `unsupported` にし、v1 形式判定と専用分岐を消す。`pistack.version = 1` を持つ v2 ヘッダー形式も引き続き unsupported version 1 になる。
 
+## ADR-033 ZDR が有効なとき、非対応の commandcode モデルを一覧と候補から外し、`--check` で拒否する
+
+- id: ADR-033
+- status: accepted
+- source: commandcode-の-zdr-対応 D-002 commandcode-の-zdr-対応 D-004
+- 背景: ZDR を有効にすると、非対応の commandcode モデルが 422 `cmd_zdr_no_providers` で失敗する。
+- 決定: `ichy-models.sh` に固定の判定表（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を持ち、`list` / `get pool` / `candidates` から外し、`set --pool ... --check` は exit 2 で何も書かない。除外は既存の関門（`usable_pool`、`candidates` のフィルタ、`check_pool_entries`）に集約し、保存値は書き換えない。422 を受けた自動フォールバックはしない。
+- 理由: 候補や一覧から外すことをユーザが選び、自動フォールバックは却下した。判定表は、文書に非対応と書かれた4件に限る。保存値を書き換えると、`models.conf` の読み書きの契約と `show` の表示を壊す。
+- 影響: pi の commandcode の一覧だけに適用し、Cursor と Claude Code の slug の一覧には適用しない。`show` は保存値をそのまま出す。`--check` 無しの `set` と終了コードの契約は変えない。
+
+## ADR-034 ZDR の有効判定は models.conf の `pistack.zdr` だけを使い、未設定は有効にする
+
+- id: ADR-034
+- status: accepted
+- source: zdrのon-offをmodels.confで管理 D-001 zdrのon-offをmodels.confで管理 D-002 zdrのon-offをmodels.confで管理 D-003 commandcode-の-zdr-対応 D-003
+- 背景: 判定が pistack の設定の外にあり、`models.conf` で読み書きも表示もできなかった。
+- 決定: 値は `on` / `off` とし、`off` のときだけ無効にする。環境変数と pi の `settings.json` は、フォールバックにも使わない。`unset` は `zdr` を消さず、既定に戻すのは `set --zdr ""` とする。pi 自身の判定は変えない。
+- 理由: ユーザが、`models.conf` の値だけを使い未設定は有効、と確定した。`on` / `off` は既存の語の値と揃い、`show` で読める。`unset` は選択中のホストの一覧を消すコマンドで、`language` と `max_effort` も消さない。
+- 影響: 未設定でも非対応のモデルが外れる。pi 側の設定とは自動で揃わないので、利用者が同じ向きに合わせる。
+
+### 経緯
+
+最初は、provider と判定がずれて除外が空振りしないように、provider の `resolveZdr` と同じ結果（`CMD_ZDR` / `COMMANDCODE_ZDR` を優先し、無ければ `settings.json` の `commandcode.enableZDR` がリテラル `true` のときだけ有効）にした。直後に、ZDR を `models.conf` で管理する方針に変えた。
+
+## ADR-035 不正な `pistack.zdr` では、ZDR の除外を有効のままにする
+
+- id: ADR-035
+- status: accepted
+- source: zdrのon-offをmodels.confで管理 D-005
+- 背景: 値の無いキーや、不正な値と `off` の重複で、`validate` / `get zdr` と除外の結果が食い違った。
+- 決定: すべての保存値が `on` / `off` で、最後が `off` のときだけ無効にする。値の無いキーも不正として扱う。
+- 理由: 設定の書き間違いで、ZDR 非対応のモデルが選ばれないようにする。
+- 影響: 不正な値では、`validate` と `get zdr` は exit 2、`show` は `(invalid)` を出し、除外と `--check` の拒否は有効のままになる。
+
+## ADR-036 `candidates` も、読み込む前にクラウドの models.conf を pull する
+
+- id: ADR-036
+- status: accepted
+- source: zdrのon-offをmodels.confで管理 D-006
+- 背景: `candidates` の結果が `zdr` に依存するようになったのに、同期前の値を読んでいた。
+- 決定: `show` / `list` / `get` / `set` / `unset` と同じく、pull の対象にする。
+- 理由: クラウドの起動時の同期はバックグラウンドで動き、完了前に読まれうる。同期前だと `list` と `candidates` の結果が食い違う。
+- 影響: 通知は stderr だけで、stdout は変わらない。
+
+## ADR-037 設定項目と値の番号メニューは `ichy-models.sh menu` に置き、保存した一覧で番号を解決する
+
+- id: ADR-037
+- status: accepted
+- source: ichy-setupの番号選択 D-004 ichy-setupの番号選択 D-005
+- 背景: 番号付きメニューを決定的に出す処理の置き場所が要った。当初の `menu values` は設定の読取エラーや不正値を検査せず、既定値の一覧を exit 0 で返していた。
+- 決定: 別のスクリプトは作らず、`menu`（`build` / `resolve` / `values` / `resolve-value`）として実装する。一覧は保存ファイルに書き、番号は保存ファイルに対して解決する。`menu values` は `get` と同じ検証をし、読取エラー、構文エラー、不正値は exit 2 にする。
+- 理由: `request-menu.sh` の build / resolve の方式と整合する。検証が `get` とずれると、エージェントが未設定と誤認して既定値を案内する。
+- 影響: 表示のあとに設定が変わっても、番号の意味は変わらない。呼び出しごとに、保存先の書き込みの失敗を扱う。
+

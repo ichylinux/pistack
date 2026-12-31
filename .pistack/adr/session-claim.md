@@ -48,7 +48,8 @@ slug: "session-claim"
 ## ADR-005 所有者の表示は `pick-resume-session.sh` だけで出し、`list-open-sessions.sh` の3列契約は変えない
 
 - id: ADR-005
-- status: accepted
+- status: superseded
+- superseded-by: ADR-015
 - source: セッションの並列状態管理 D-006
 - 背景: 一覧と再開判断のどちらに所有者情報を足すかで、既存の出力契約とテストの更新範囲が変わる。
 - 決定: busy 行にだけ `host:owner` を載せる。`list-open-sessions.sh` は3列のまま。
@@ -133,4 +134,14 @@ slug: "session-claim"
 - 決定: <slug>.claim だけを追跡し、自動コミットと自動プッシュはしない。runs/、db/、ロック、状態ファイル、一時ファイルは .pistack/tmp/ 配下に置く。
 - 理由: sessions だけでは実行中か停止中かが分からない。拠点を移すときに利用者が WIP をコミットして push し、移動先で続けるかを判断する（Trunk ベースで main 上の最新を共有する想定）。追跡対象の限定は、claims/ に他のファイルを作らないという置き場所で行う。
 - 影響: 旧 runs/ と db/ は ichy-mode の起動時に移す。旧版のロックと fallback の state は移さず、claims/ に残っていれば未追跡として見える。
+
+## ADR-015 依頼なし一覧では、保持中の ASK 行にも保持元を表示し、選んでも奪わない
+
+- id: ADR-015
+- status: accepted
+- source: 依頼なし一覧のask行に保持中を表示 D-001 依頼なし一覧のask行に保持中を表示 D-002
+- 背景: 別の実行が保持しているタスクメモの行が素のラベルで並び、選ぶまで保持中だと分からなかった。ADR-005 は、所有者の表示を `pick-resume-session.sh` だけに限っていた。
+- 決定: `request-menu.sh build` が ASK の slug の claim を `claim_classify` で判定し、`held` のときだけ行の末尾に `（保持 <host>:<owner>）` を付ける。`own`、`stale`、claim 無しには付けない。保持中の ASK 行を選んでも `--steal` は付けず、取得できなければ止まる。
+- 理由: 判定の規則を再実装せず既存の分類に委ね、表示側のスクリプトに閉じる。他の実行の作業を一覧からの選択だけで奪わないように、引き継ぎは `busy` の引き継ぎ行を選んだときに限る。
+- 影響: 一覧の列、種別、番号、行の順、`resolve` の結果は変えない。ASK を列挙するスクリプトには判定を持ち込まず、ADR-005 の `list-open-sessions.sh` の3列の契約も引き継ぐ。
 
