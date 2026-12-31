@@ -124,7 +124,9 @@ set_db_paths() {
   STATS_DB_PATH="$DB_DIR/stats.db"
 }
 
-RUNS_TABLE_BODY="(id TEXT PRIMARY KEY, client TEXT NOT NULL, step TEXT NOT NULL, role TEXT NOT NULL, slug TEXT, provider TEXT, model TEXT, effort TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, outcome TEXT, exit_code INTEGER, review_state TEXT, critical INTEGER, high INTEGER, medium INTEGER, must_fix INTEGER, question INTEGER, regression INTEGER);"
+RUNS_TABLE_BODY="(id TEXT PRIMARY KEY, client TEXT NOT NULL, step TEXT NOT NULL, role TEXT NOT NULL, slug TEXT, provider TEXT, model TEXT, effort TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, outcome TEXT, exit_code INTEGER, review_state TEXT, critical INTEGER, high INTEGER, medium INTEGER, must_fix INTEGER, question INTEGER, regression INTEGER, host TEXT);"
+# The columns every version of the table has. A legacy table has no `host`, so
+# migrated rows keep it NULL.
 RUNS_COLUMNS="id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome, exit_code, review_state, critical, high, medium, must_fix, question, regression"
 
 # These become ordinary source directories, so they get the caller's umask.
@@ -207,6 +209,22 @@ is_busy_err() {
   return 1
 }
 
+
+# Add the `host` column to a `runs` table in stats.db that was created without
+# it. Existing rows keep NULL. Does nothing when the table does not exist yet.
+ensure_runs_host() {
+  run_sql "$STATS_DB_PATH" 5000 "SELECT count(*) > 0 AND sum(name = 'host') = 0 FROM pragma_table_info('runs');" || return 1
+  if [[ "$SQL_RC" -eq 0 ]]; then
+    [[ "${SQL_OUT%%[$'\r\n']*}" == "1" ]] || return 0
+    run_sql "$STATS_DB_PATH" 5000 "BEGIN IMMEDIATE; ALTER TABLE runs ADD COLUMN host TEXT; COMMIT;" || return 1
+    # Another process may have added the column first.
+    if [[ "$SQL_RC" -eq 0 || "$SQL_ERR" == *"duplicate column name: host"* ]]; then
+      return 0
+    fi
+  fi
+  printf '%s: sqlite3 failed: %s\n' "$DB_TAG" "$(one_line "$SQL_ERR")" >&2
+  return 1
+}
 
 # Move the legacy `runs` table from locks.db into stats.db, then drop it from
 # locks.db. Safe to run repeatedly and when locks.db or its `runs` table is

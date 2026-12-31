@@ -35,7 +35,7 @@ pistack/
 │   ├── .gitignore              # ignores tmp/ (created automatically when ichy-mode starts)
 │   ├── sessions/               # REVIEW / SPEC / ASK
 │   ├── claims/                 # owners of running sessions
-│   ├── tmp/                    # runtime data not committed to the repository (runs / db (locks.db, stats.db) / locks / state / titles)
+│   ├── tmp/                    # runtime data not committed to the repository (runs / db (locks.db, stats.db) / stats / locks / state / titles)
 │   └── retrospecives/          # RETRO (ichy-retrospective)
 └── skills/
     └── <skill-name>/
@@ -44,4 +44,4 @@ pistack/
         └── scripts/            # optional (tests go under test/)
 ```
 
-Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, and runtime data that does not go into the repository (`tmp/runs/` for queues and logs of unattended runs, `tmp/db/` for the test resource lock DB (`locks.db`) and run-record DB (`stats.db`), `tmp/locks/` for locks, `tmp/state/` for usage-limit state, and `tmp/titles/` for the slugs shown in the terminal title) goes under `tmp/` beneath the same root. When `ichy-mode` starts (via `pistack-layout.sh` in a local development environment, or `fetch-origin.sh` in a cloud environment), if `.pistack/.gitignore` (containing `tmp/`) is missing, it creates the file and, unless ignored, commits that file alone. Users who do not want `.pistack/` in Git at all should add `.pistack/` to their root `.gitignore` themselves. Do not share the namespace root with other pistack directories.
+Session files are kept in `sessions/`, and RETRO files go in its sibling `retrospecives/`. The owners of running sessions go in `claims/`, and runtime data that does not go into the repository (`tmp/runs/` for queues and logs of unattended runs, `tmp/db/` for the test resource lock DB (`locks.db`) and run-record DB (`stats.db`), `tmp/stats/` for the statistics tables saved by `ichy-stats --save`, `tmp/locks/` for locks, `tmp/state/` for usage-limit state, and `tmp/titles/` for the slugs shown in the terminal title) goes under `tmp/` beneath the same root. When `ichy-mode` starts (via `pistack-layout.sh` in a local development environment, or `fetch-origin.sh` in a cloud environment), if `.pistack/.gitignore` (containing `tmp/`) is missing, it creates the file and, unless ignored, commits that file alone. Users who do not want `.pistack/` in Git at all should add `.pistack/` to their root `.gitignore` themselves. Do not share the namespace root with other pistack directories.

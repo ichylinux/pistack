@@ -6,12 +6,15 @@
 #                       [--provider <p>] [--model <m>] [--effort <e>] [--cwd <dir>]
 #   run-record.sh finish --id <id> --outcome <ok|fail|usage-limit|interrupted|timeout|canceled>
 #                        [--exit <n>] [--cwd <dir>]
-#   run-record.sh stats [--cwd <dir>]
+#   run-record.sh stats [--save] [--cwd <dir>]
 #
 # start prints the run id (32 hex digits) and writes one row. finish sets
 # ended_at, outcome, exit_code; for a review run it also copies the newest
 # REVIEW of the slug when that REVIEW was written after the run started.
-# stats prints Markdown tables (the definitions are in SKILL.md).
+# stats prints Markdown tables (the definitions are in SKILL.md). With --save it
+# writes them to <project>/.pistack/tmp/stats/<YYYY-MM-DD>.md instead (replacing
+# the file of the same day) and prints only its absolute path. With no records,
+# --save writes no file and prints the message to stderr.
 # The database is <project>/.pistack/tmp/db/stats.db (see db-lib.sh).
 # A legacy `runs` table in locks.db is migrated to stats.db before use.
 # start does nothing when ICHY_RUN_RECORD=0 or <project>/.pistack is missing.
@@ -53,6 +56,8 @@ ID=""
 OUTCOME=""
 EXIT_ARG=""
 CWD_ARG=""
+SAVE=0
+SAVE_TMP=""
 ROLE=""
 SEEN=" "
 REVIEW_SETS=""
@@ -61,13 +66,17 @@ NO_RUNS_MSG="記録がありません"
 usage() {
   printf 'usage: run-record.sh start --step <step> --client <pi|cursor|claude> [--title <title> | --slug <slug>] [--provider <p>] [--model <m>] [--effort <e>] [--cwd <dir>]\n' >&2
   printf '       run-record.sh finish --id <id> --outcome <ok|fail|usage-limit|interrupted|timeout|canceled> [--exit <n>] [--cwd <dir>]\n' >&2
-  printf '       run-record.sh stats [--cwd <dir>]\n' >&2
+  printf '       run-record.sh stats [--save] [--cwd <dir>]\n' >&2
 }
 
 cleanup_files() {
   if [[ -n "$SQL_ERR_FILE" ]]; then
     rm -f "$SQL_ERR_FILE" 2>/dev/null || true
     SQL_ERR_FILE=""
+  fi
+  if [[ -n "$SAVE_TMP" ]]; then
+    rm -f "$SAVE_TMP" 2>/dev/null || true
+    SAVE_TMP=""
   fi
 }
 trap cleanup_files EXIT
@@ -106,11 +115,15 @@ parse_args() {
   case "$MODE" in
     start) ALLOWED=" step client title slug provider model effort cwd " ;;
     finish) ALLOWED=" id outcome exit cwd " ;;
-    stats) ALLOWED=" cwd " ;;
+    stats) ALLOWED=" save cwd " ;;
     *) usage; exit 2 ;;
   esac
   while [[ $# -gt 0 ]]; do
     case "$1" in
+      --save)
+        name=save
+        value=""
+        ;;
       --step | --client | --title | --slug | --provider | --model | --effort | --id | --outcome | --exit | --cwd)
         [[ $# -ge 2 ]] || { usage; exit 2; }
         name="${1#--}"
@@ -138,6 +151,11 @@ parse_args() {
       outcome) OUTCOME="$value" ;;
       exit) EXIT_ARG="$value" ;;
       cwd) CWD_ARG="$value" ;;
+      save)
+        SAVE=1
+        shift
+        continue
+        ;;
     esac
     shift 2
   done
@@ -174,7 +192,7 @@ validate_args() {
 }
 
 do_start() {
-  local id now sql
+  local id now sql host
   if [[ -n "$PROJECT_REL" ]]; then
     ensure_main_project_dir || return 1
   fi
@@ -192,9 +210,11 @@ do_start() {
     printf '%s: could not create an id\n' "$DB_TAG" >&2
     return 1
   fi
+  ensure_runs_host || return 1
+  host="$(field "$(claim_self_host)")"
   now="$(date +%s)"
   sql="BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS runs $RUNS_TABLE_BODY"
-  sql="$sql INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at) VALUES ($(sql_lit "$id"), $(sql_lit "$CLIENT"), $(sql_lit "$STEP"), $(sql_lit "$ROLE"), $(sql_lit "$SLUG"), $(sql_lit "$PROVIDER"), $(sql_lit "$MODEL"), $(sql_lit "$EFFORT"), $now);"
+  sql="$sql INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at, host) VALUES ($(sql_lit "$id"), $(sql_lit "$CLIENT"), $(sql_lit "$STEP"), $(sql_lit "$ROLE"), $(sql_lit "$SLUG"), $(sql_lit "$PROVIDER"), $(sql_lit "$MODEL"), $(sql_lit "$EFFORT"), $now, $(sql_lit "$host"));"
   sql="$sql COMMIT;"
   run_sql "$STATS_DB_PATH" 5000 "$sql" || return 1
   if [[ "$SQL_RC" -ne 0 ]]; then
@@ -365,10 +385,41 @@ do_stats_body() {
   return 0
 }
 
+# Replaces the file of the same day in one step and prints its path.
+save_stats() { # <report>
+  local dir="$PROJECT_DIR/.pistack/tmp/stats" path
+  claim_ensure_tmp_dir "$PROJECT_DIR/.pistack" "stats" "$DB_TAG" || return 1
+  path="$dir/$(date +%Y-%m-%d).md"
+  if [[ -L "$path" ]]; then
+    printf '%s: refusing symlink: %s\n' "$DB_TAG" "$path" >&2
+    return 1
+  fi
+  if [[ -e "$path" && ! -f "$path" ]]; then
+    printf '%s: not a regular file: %s\n' "$DB_TAG" "$path" >&2
+    return 1
+  fi
+  if ! SAVE_TMP="$(mktemp "$dir/.stats.XXXXXX")" ||
+    ! printf '%s\n' "$1" >"$SAVE_TMP" ||
+    ! mv -f "$SAVE_TMP" "$path"; then
+    printf '%s: cannot write %s\n' "$DB_TAG" "$path" >&2
+    return 1
+  fi
+  SAVE_TMP=""
+  printf '%s\n' "$path"
+}
+
 # The report is built first, so a failed query prints nothing to stdout.
 do_stats() {
   local out
   out="$(trap cleanup_files EXIT; do_stats_body)" || return 1
+  if [[ "$SAVE" -eq 1 ]]; then
+    if [[ "$out" == "$NO_RUNS_MSG" ]]; then
+      printf '%s\n' "$out" >&2
+      return 0
+    fi
+    save_stats "$out"
+    return
+  fi
   printf '%s\n' "$out"
 }
 

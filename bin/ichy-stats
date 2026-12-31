@@ -2,14 +2,15 @@
 # Show pistack run statistics for a project (direct command, not a skill).
 #
 # Usage:
-#   ichy-stats [--cwd <dir>]
+#   ichy-stats [--save] [--cwd <dir>]
 #   ichy-stats -h | --help
 #
 # Runs skills/ichy-mode/scripts/run-record.sh stats and prints its Markdown
-# tables as-is. No PdM, session talk, claim, or subagent is involved.
+# tables as-is. With --save the tables go to a file and only its path is
+# printed. No PdM, session talk, claim, or subagent is involved.
 #
 # Exit codes are those of run-record.sh stats:
-#   0  ok (including no records: prints "記録がありません")
+#   0  ok (including no records: prints "記録がありません", to stderr with --save)
 #   1  runtime error
 #   2  usage error
 #   3  sqlite3 missing or too old
@@ -18,10 +19,12 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage:
-  ichy-stats [--cwd <dir>]
+  ichy-stats [--save] [--cwd <dir>]
   ichy-stats -h | --help
 
 Prints the run statistics tables for the project.
+  --save        Save the tables to <project>/.pistack/tmp/stats/<YYYY-MM-DD>.md
+                (replacing the file of the same day) and print only its path
   --cwd <dir>   Read the project in <dir> instead of the current directory
   -h, --help    Show this help and exit 0
 EOF

@@ -66,4 +66,117 @@ set -e
 [[ "$rc" -eq 2 ]] || fail "unknown argument should exit 2 (got $rc)"
 grep -qF 'run-record.sh stats' "$tmp/err" || fail "unknown argument should print usage: $(cat "$tmp/err")"
 
+# --save: 表を <プロジェクト>/.pistack/tmp/stats/<今日>.md に保存し、パスだけを出す
+grep -qF -- '--save' <<<"$("$S" --help)" || fail "--help should mention --save"
+
+# 日付が変わる瞬間に当たっても落ちないよう、実行の前後の日付のどちらかと比べる
+save_ok() { # <expected project dir> <args...>: sets SAVED
+  local proj="$1" d1 d2
+  shift
+  d1="$(date +%Y-%m-%d)"
+  SAVED="$("$S" --save "$@" 2>"$tmp/err")" || fail "--save should succeed: $(cat "$tmp/err")"
+  d2="$(date +%Y-%m-%d)"
+  [[ "$SAVED" == "$proj/.pistack/tmp/stats/$d1.md" || "$SAVED" == "$proj/.pistack/tmp/stats/$d2.md" ]] \
+    || fail "--save should print only the saved path: $SAVED"
+  [[ ! -s "$tmp/err" ]] || fail "--save should print nothing to stderr: $(cat "$tmp/err")"
+}
+P="$(cd "$P" && pwd -P)"
+save_ok "$P" --cwd "$P"
+"$S" --cwd "$P" >"$tmp/plain"
+cmp -s "$tmp/plain" "$SAVED" || fail "the saved file differs from the plain output"
+[[ "$(stat -c '%a' "$SAVED")" == "600" ]] || fail "the saved file should have mode 600"
+
+# 同じ日の再実行は上書きし、ほかのファイルを残さない
+printf 'old\n' >"$SAVED"
+(cd "$P" && bash "$RR" start --step review --client pi --slug s1 >/dev/null)
+save_ok "$P" --cwd "$P"
+"$S" --cwd "$P" >"$tmp/plain2"
+cmp -s "$tmp/plain" "$tmp/plain2" && fail "the second report should differ from the first"
+cmp -s "$tmp/plain2" "$SAVED" || fail "a rerun on the same day should overwrite the file"
+[[ "$(ls -A "$P/.pistack/tmp/stats")" == "$(basename "$SAVED")" ]] || fail "--save must leave no other file"
+
+# linked worktree からは主作業ツリーに保存する
+(cd "$P" && git worktree add -q "$tmp/wt" -b wt)
+save_ok "$P" --cwd "$tmp/wt"
+[[ ! -e "$tmp/wt/.pistack" ]] || fail "--save must not write into the linked worktree"
+
+# 記録が無いとき（DB なし、空の表）は何も作らず、標準エラーに出して exit 0
+no_records() { # <dir>
+  local got
+  got="$("$S" --save --cwd "$1" 2>"$tmp/err")" || fail "--save without records should exit 0"
+  [[ -z "$got" ]] || fail "--save without records should print nothing to stdout: $got"
+  [[ "$(cat "$tmp/err")" == "記録がありません" ]] || fail "--save without records stderr: $(cat "$tmp/err")"
+}
+no_records "$PE"
+[[ ! -e "$PE/.pistack/tmp" ]] || fail "--save without records must not create .pistack/tmp"
+PZ="$tmp/zero"
+new_project "$PZ"
+(cd "$PZ" && bash "$RR" start --step spec --client pi >/dev/null)
+sqlite3 -init /dev/null -batch "$PZ/.pistack/tmp/db/stats.db" "DELETE FROM runs;"
+no_records "$PZ"
+[[ ! -e "$PZ/.pistack/tmp/stats" ]] || fail "--save with an empty table must not create tmp/stats"
+
+# --save は stats だけが1回受け付ける
+usage_error() { # <args...>
+  local rc=0
+  (cd "$P" && bash "$RR" "$@" >/dev/null 2>&1) || rc=$?
+  [[ "$rc" -eq 2 ]] || fail "should exit 2 (got $rc): $*"
+}
+usage_error stats --save --save
+usage_error start --step spec --client pi --save
+usage_error finish --id "$ID" --outcome ok --save
+
+# 保存できないときは exit 1、標準出力は空で、書きかけを残さない
+save_fails() { # <label>
+  local rc=0 got
+  got="$("$S" --save --cwd "$P" 2>"$tmp/err")" || rc=$?
+  [[ "$rc" -eq 1 ]] || fail "$1: should exit 1 (got $rc)"
+  [[ -z "$got" ]] || fail "$1: stdout should be empty: $got"
+  [[ -s "$tmp/err" ]] || fail "$1: stderr should explain the failure"
+}
+# 今日と明日の両方に置き、日付が変わっても同じ条件にする
+SD="$P/.pistack/tmp/stats"
+days="$(date +%Y-%m-%d) $(date -d tomorrow +%Y-%m-%d)"
+rm -rf "$SD"
+mkdir "$SD"
+printf 'keep\n' >"$tmp/victim"
+for d in $days; do ln -s "$tmp/victim" "$SD/$d.md"; done
+save_fails "symlink file"
+[[ "$(cat "$tmp/victim")" == "keep" ]] || fail "the symlink target was written"
+[[ -z "$(find "$SD" -name '.stats.*')" ]] || fail "symlink file: temp file left"
+rm -rf "$SD"
+for d in $days; do mkdir -p "$SD/$d.md"; done
+save_fails "directory target"
+[[ -z "$(find "$SD" -type f)" ]] || fail "directory target: a file was written"
+rm -rf "$SD"
+mkdir "$tmp/elsewhere"
+ln -s "$tmp/elsewhere" "$SD"
+save_fails "symlink directory"
+[[ -z "$(ls -A "$tmp/elsewhere")" ]] || fail "the symlinked directory was written"
+rm -f "$SD"
+
+# 集計の途中のクエリが失敗したときも、前のファイルを変えない
+mkdir "$SD"
+for d in $days; do printf 'keep\n' >"$SD/$d.md"; done
+mkdir "$tmp/badsql"
+printf '#!/usr/bin/env bash\nREAL=%q\n' "$(command -v sqlite3)" >"$tmp/badsql/sqlite3"
+cat >>"$tmp/badsql/sqlite3" <<'FAKE'
+if [[ "${1:-}" == "--version" ]]; then exec "$REAL" "$@"; fi
+input="$(cat)"
+if [[ "$input" == *"ORDER BY step, mdl"* ]]; then printf 'database is locked\n' >&2; exit 1; fi
+printf '%s\n' "$input" | "$REAL" "$@"
+FAKE
+chmod +x "$tmp/badsql/sqlite3"
+(PATH="$tmp/badsql:$PATH"; save_fails "failing query")
+for d in $days; do
+  [[ "$(cat "$SD/$d.md")" == "keep" ]] || fail "a failing query must not change the saved file"
+done
+[[ -z "$(find "$SD" -name '.stats.*')" ]] || fail "failing query: temp file left"
+
+# 文書に --save と保存先がある
+for f in README.md README.en.md docs/layout.md docs/layout.en.md; do
+  grep -qF -- '--save' "$ROOT/$f" || fail "$f should mention --save"
+  grep -qF 'tmp/stats/' "$ROOT/$f" || fail "$f should mention tmp/stats/"
+done
+
 echo "test-ichy-stats: OK"

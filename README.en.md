@@ -70,7 +70,7 @@ Breaks down a request, hands the work to subagents, and returns only the results
 - GitHub issues: when a request names an issue number, the commit subject ends with it, as in `(refs #65)`. If there is no such issue, it says so and stops before any work starts. If `gh` cannot check the number, the work goes on and the report says so. The number is kept in the ASK of the session, so it need not be repeated when the session is resumed.
 - Cleanup: when a finished session is cleaned up, its SPEC, REVIEW, and ASK files are deleted together. When you request `解決済みを掃除して`, ASKs that were abandoned without being implemented are also deleted after you confirm (those that git cannot restore and those that belong to phases are kept).
 
-- Run records: each subagent launch leaves one row in the `runs` table of `stats.db` (a separate SQLite file from the test resource locks in `locks.db`), with its model, duration, outcome, and review findings. A legacy `runs` table in `locks.db` is migrated to `stats.db`. The `ichy-stats` command prints the tables (`bash skills/ichy-mode/scripts/run-record.sh stats` does the same).
+- Run records: each subagent launch leaves one row in the `runs` table of `stats.db` (a separate SQLite file from the test resource locks in `locks.db`), with its model, duration, outcome, and review findings. A legacy `runs` table in `locks.db` is migrated to `stats.db`. The host name is also recorded at launch (empty in older rows). The `ichy-stats` command prints the tables (`bash skills/ichy-mode/scripts/run-record.sh stats` does the same).
 
 The full procedure is in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md).
 
@@ -143,7 +143,7 @@ Even with `park`, the whole run stops when the changes cannot be stashed safely 
 ichy-stats
 ```
 
-By default it reads the project in the current directory. `--cwd <dir>` selects the project in another directory. When there are no records, it prints `記録がありません`. "サブエージェント起動数" counts subagent launches: one per launch, across all steps.
+By default it reads the project in the current directory. `--cwd <dir>` selects the project in another directory. When there are no records, it prints `記録がありません`. With `--save`, instead of printing the tables, it saves them to `.pistack/tmp/stats/<YYYY-MM-DD>.md` in that project and prints only the absolute path of the file. Running it again on the same day overwrites the file. When there are no records, it creates no file and prints `記録がありません` to stderr. "サブエージェント起動数" counts subagent launches: one per launch, across all steps.
 
 ## License
 

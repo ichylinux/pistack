@@ -520,6 +520,77 @@ for i in 1 2 3 4; do
   (cd "$PM5" && bash "$RL" release --token "$tok") || fail "release after concurrent acquire should succeed"
 done
 
+# host: start は claim と同じ取り方のホスト名を記録する
+SELF_HOST="$(source "$ROOT/skills/ichy-cleanup/scripts/claim.sh" && claim_self_host)"
+[[ -n "$SELF_HOST" ]] || fail "claim_self_host should print a host name"
+[[ "$(dbq "$(db_of "$P1")" "SELECT host FROM runs WHERE id='$ID';")" == "$SELF_HOST" ]] || fail "start should record the host"
+
+# host: 列の無い stats.db（この RUNS_TABLE_BODY は列が足される前の定義）
+host_cols() { dbq "$(db_of "$1")" "SELECT count(*) FROM pragma_table_info('runs') WHERE name='host';"; }
+OLD_COLS="id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome, exit_code, review_state, critical, high, medium, must_fix, question, regression"
+OLD_ROW="INSERT INTO runs VALUES ('$SDB100','pi','review','reviewer','s','p','m','high',100,110,'ok',0,'must-fix',1,2,3,4,5,6);"
+PH="$tmpd/ph"
+new_project "$PH"
+mkdir -p "$PH/.pistack/tmp/db"
+dbq "$(db_of "$PH")" "CREATE TABLE runs $RUNS_TABLE_BODY $OLD_ROW
+INSERT INTO runs (id, client, step, role, slug, started_at) VALUES ('$SDB300','pi','execute','implementer','s',120);"
+old_row="$(dbq "$(db_of "$PH")" "SELECT $OLD_COLS FROM runs WHERE id='$SDB100';")"
+out="$(cd "$PH" && bash "$RR" stats)" || fail "stats without the host column should succeed"
+grep -qF '| サブエージェント起動数 | 2 |' <<<"$out" || fail "stats without the host column: $out"
+(cd "$PH" && bash "$RR" finish --id "$SDB300" --outcome ok) || fail "finish without the host column should succeed"
+[[ "$(host_cols "$PH")" == "0" ]] || fail "stats and finish should not change the table definition"
+HID="$(cd "$PH" && bash "$RR" start --step spec --client pi --slug s)" || fail "start without the host column should succeed"
+[[ "$(host_cols "$PH")" == "1" ]] || fail "start should add the host column"
+[[ "$(dbq "$(db_of "$PH")" "SELECT $OLD_COLS FROM runs WHERE id='$SDB100';")" == "$old_row" ]] || fail "adding the column must keep the existing row"
+[[ "$(dbq "$(db_of "$PH")" "SELECT count(*) FROM runs WHERE host IS NULL;")" == "2" ]] || fail "existing rows should have no host"
+[[ "$(dbq "$(db_of "$PH")" "SELECT host FROM runs WHERE id='$HID';")" == "$SELF_HOST" ]] || fail "the new row should have the host"
+(cd "$PH" && bash "$RR" start --step spec --client pi >/dev/null) || fail "a second start should succeed"
+[[ "$(count_runs "$PH")" == "4" ]] || fail "rows after adding the column: $(count_runs "$PH")"
+
+# host: 旧 locks.db からの移行は、stats.db が無い、列なし、列ありのどれでも行を失わない
+for kind in none old new; do
+  PH2="$tmpd/ph-$kind"
+  new_project "$PH2"
+  mkdir -p "$PH2/.pistack/tmp/db"
+  want=1
+  if [[ "$kind" == old ]]; then
+    dbq "$(db_of "$PH2")" "CREATE TABLE runs $RUNS_TABLE_BODY INSERT INTO runs (id, client, step, role, started_at) VALUES ('$SDB300','pi','spec','techlead',1);"
+    want=2
+  elif [[ "$kind" == new ]]; then
+    (cd "$PH2" && bash "$RR" start --step spec --client pi >/dev/null)
+    want=2
+  fi
+  dbq "$(locks_db_of "$PH2")" "CREATE TABLE runs $RUNS_TABLE_BODY $OLD_ROW"
+  (cd "$PH2" && bash "$RR" stats >/dev/null) || fail "migration ($kind) should succeed"
+  [[ "$(count_runs "$PH2")" == "$want" ]] || fail "migration ($kind) rows: $(count_runs "$PH2")"
+  (cd "$PH2" && bash "$RR" start --step spec --client pi >/dev/null) || fail "start after migration ($kind) should succeed"
+  [[ "$(count_runs "$PH2")" == "$((want + 1))" ]] || fail "start after migration ($kind) rows: $(count_runs "$PH2")"
+  [[ "$(dbq "$(db_of "$PH2")" "SELECT $OLD_COLS FROM runs WHERE id='$SDB100';")" == "$old_row" ]] || fail "migration ($kind) must keep the row"
+  [[ "$(dbq "$(db_of "$PH2")" "SELECT host IS NULL FROM runs WHERE id='$SDB100';")" == "1" ]] || fail "migration ($kind) should leave host empty"
+done
+
+# host: 列の追加と旧 locks.db の移行が、並行する start / stats で同時に起きる
+PH3="$tmpd/ph3"
+new_project "$PH3"
+mkdir -p "$PH3/.pistack/tmp/db"
+dbq "$(db_of "$PH3")" "CREATE TABLE runs $RUNS_TABLE_BODY $OLD_ROW"
+dbq "$(locks_db_of "$PH3")" "CREATE TABLE runs $RUNS_TABLE_BODY INSERT INTO runs (id, client, step, role, started_at) VALUES ('$SDB300','pi','spec','techlead',1);"
+conc_pids=()
+for i in $(seq 1 12); do
+  (cd "$PH3" && bash "$RR" start --step execute --client pi --slug "h$i" >/dev/null 2>"$tmpd/host-start-$i.err") &
+  conc_pids+=("$!")
+done
+for i in 1 2 3 4; do
+  (cd "$PH3" && bash "$RR" stats >/dev/null 2>"$tmpd/host-stats-$i.err") &
+  conc_pids+=("$!")
+done
+for pid in "${conc_pids[@]}"; do
+  wait "$pid" || fail "concurrent column migration should exit 0: $(cat "$tmpd"/host-*.err)"
+done
+[[ "$(host_cols "$PH3")" == "1" ]] || fail "concurrent starts should add one host column"
+[[ "$(count_runs "$PH3")" == "14" ]] || fail "concurrent column migration should keep every row: $(count_runs "$PH3")"
+[[ "$(dbq "$(db_of "$PH3")" "SELECT count(*) FROM runs WHERE host='$SELF_HOST';")" == "12" ]] || fail "concurrent starts should record the host"
+
 # runs 表の無い locks.db では stats.db を作らない
 PM4="$tmpd/pm4"
 new_project "$PM4"
