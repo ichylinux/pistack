@@ -350,6 +350,8 @@
 | ichy-setup のホスト別設定 | [ADR-035](setup.md#adr-035-不正な-pistackzdr-では、zdr-の除外を有効のままにする) | 不正な `pistack.zdr` では、ZDR の除外を有効のままにする | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-036](setup.md#adr-036-candidates-も、読み込む前にクラウドの-modelsconf-を-pull-する) | `candidates` も、読み込む前にクラウドの models.conf を pull する | accepted | setup.md |
 | ichy-setup のホスト別設定 | [ADR-037](setup.md#adr-037-設定項目と値の番号メニューは-ichy-modelssh-menu-に置き、保存した一覧で番号を解決する) | 設定項目と値の番号メニューは `ichy-models.sh menu` に置き、保存した一覧で番号を解決する | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-038](setup.md#adr-038-モデル一覧の2段選択も-ichy-modelssh-menu-が採番し、保存した一覧に対して解決する) | モデル一覧の2段選択も `ichy-models.sh menu` が採番し、保存した一覧に対して解決する | accepted | setup.md |
+| ichy-setup のホスト別設定 | [ADR-039](setup.md#adr-039-menu-models--menu-entries-の保存の失敗は-exit-2-とし、exit-3-は候補を出せないときだけに使う) | `menu models` / `menu entries` の保存の失敗は exit 2 とし、exit 3 は候補を出せないときだけに使う | accepted | setup.md |
 | スキルの追加 | [ADR-001](skill-add.md#adr-001-スキルを追加する手順は-readme-に置かず、この決定に残す) | スキルを追加する手順は README に置かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-002](skill-add.md#adr-002-readme-の英語版を同期する規則は-readme-に書かず、この決定に残す) | README の英語版を同期する規則は README に書かず、この決定に残す | accepted | skill-add.md |
 | スキルの追加 | [ADR-003](skill-add.md#adr-003-ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない) | ユーザースキルディレクトリへリンクするスキルは入口の2つに限り、内部スキルは配布しない | superseded | skill-add.md |
