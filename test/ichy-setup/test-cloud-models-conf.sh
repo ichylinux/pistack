@@ -97,4 +97,13 @@ assert_eq $'claude-fable-5\nclaude-sonnet-5' "$(cat "$tmpd/cand.out")" "candidat
 [[ "$(cat "$tmpd/cand.out")" != *cloud-models-conf:* ]] || fail "candidates stdout has no pull notice"
 [[ -f "$cloud_runtime" ]] || fail "candidates pulled the store into the runtime file"
 
+# menu models and menu entries mark the stored list, so they pull first too
+printf '%s\n' '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = commandcode/claude-sonnet-5' >"$cloud_store"
+rm -f "$cloud_runtime"
+ICHY_PI="$fake_pi" bash "$models" menu models --host pi >"$tmpd/models.out" 2>"$tmpd/models.err"
+assert_eq $'kind=models\n*1\tsonnet\tcommandcode\n 2\t-\t一覧なし' "$(cat "$tmpd/models.out")" "menu models pulls the store first"
+rm -f "$cloud_runtime"
+ICHY_PI="$fake_pi" bash "$models" menu entries --name sonnet --host pi >"$tmpd/entries.out" 2>"$tmpd/entries.err"
+assert_eq $'kind=entries\n*1\tcommandcode/claude-sonnet-5\t[sonnet-5]' "$(cat "$tmpd/entries.out")" "menu entries pulls the store first"
+
 printf 'cloud-models-conf tests: OK\n'

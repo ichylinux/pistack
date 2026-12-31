@@ -15,6 +15,9 @@
 #   ichy-models.sh menu resolve --answer "<answer>" --from <file>
 #   ichy-models.sh menu values <language|max_effort> [--save <file>]
 #   ichy-models.sh menu resolve-value --answer "<answer>" --from <file>
+#   ichy-models.sh menu models [--save <file>] [--host H]
+#   ichy-models.sh menu entries --name N [--save <file>] [--host H]
+#   ichy-models.sh menu resolve-list --answer "<answer>" --from <file>
 #   ichy-models.sh pdm-baseline <capture [--slug S] [--effort LEVEL]|show>
 #
 # menu build prints the ichy-setup setting-item list for the detected host.
@@ -30,6 +33,24 @@
 # reset (default high). Lines marked with a leading * on the number column
 # match the effective current value. menu resolve-value prints value=<word>
 # or reset=yes.
+#
+# menu models and menu entries print the two steps of the model list choice,
+# numbered, with * on the rows of the current (stored) list. menu models: the
+# first line is kind=models, then every model name of candidates (pi adds the
+# providers as a third column), then the row "-", no list. * marks the model
+# name of every stored entry, or the "-" row when the list is unset. menu
+# entries: the first line is kind=entries, then every real candidate of one
+# model name as a list entry (provider/model or slug) and its [family, tags]
+# note. * marks the stored entries themselves. Both check the config like get,
+# and exit 3, printing and saving nothing, when there is no candidate to show.
+# A --save that cannot be written is exit 2 here, so that exit 3 always means
+# no candidates.
+# menu resolve-list reads either saved list and takes one or more numbers
+# separated by a comma, 、, ・, と or a space. It prints one line per number in
+# the order of the answer: name=<model name> (repeats kept) or entry=<entry>
+# (repeats dropped). The "-" row alone prints none=yes. Any other answer, a
+# number out of range, and the "-" row together with other numbers print
+# reprompt and exit 1.
 #
 # One list per host. The commands name the lists pool (pi: provider/model
 # entries), cursor_pool and claude_pool (model slugs), and take and print them
@@ -142,11 +163,11 @@
 # numeric suffix (digits and dots) is removed only while the remainder still
 # has at least three letters.
 #
-# Exit: 0 ok / 1 unset (get, list) / 2 usage or validation error, unsupported
+# Exit: 0 ok / 1 unset (get, list) or an unresolved menu answer / 2 usage or validation error, unsupported
 #       format or unreadable config (validate), or a write that failed
 #       (nothing is written) /
-#       3 prerequisite missing (pi for --check; the list CLI for candidates;
-#       git to read a v2 file or to write one)
+#       3 prerequisite missing (pi for --check; the list CLI for candidates
+#       and the menu lists built from it; git to read a v2 file or to write one)
 set -euo pipefail
 
 ROLES="implementer reviewer techlead staff"
@@ -2193,6 +2214,9 @@ usage: ichy-models.sh menu build   [--save <file>]
        ichy-models.sh menu resolve --answer "<answer>" --from <file>
        ichy-models.sh menu values <language|max_effort> [--save <file>]
        ichy-models.sh menu resolve-value --answer "<answer>" --from <file>
+       ichy-models.sh menu models [--save <file>]
+       ichy-models.sh menu entries --name <model name> [--save <file>]
+       ichy-models.sh menu resolve-list --answer "<answer>" --from <file>
 MENU
 }
 
@@ -2448,6 +2472,180 @@ cmd_menu_resolve_value() {
   fi
 }
 
+# The stored list of the host, one entry per line, checked like get. Prints
+# nothing when the list is unset.
+menu_stored_entries() {
+  local field value
+  field="$(field_of_host "$HOST")"
+  v2_list_valid_or_die "$field"
+  value="$(read_value "$field")" || return 0
+  value="$(normalize_list "$field" "$value")" || die "invalid $field: $value"
+  printf '%s\n' "$value" | tr ',' '\n'
+}
+
+# Save first, then print: a failed save shows no list to answer.
+menu_emit_list() { # <text> <save file or empty>
+  if [[ -n "$2" ]]; then
+    { printf '%s\n' "$1" >"$2"; } 2>/dev/null || die "cannot write $2"
+  fi
+  printf '%s\n' "$1"
+}
+
+cmd_menu_models() {
+  local save="" stored rows out
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --save)
+        [[ $# -ge 2 && -n "$2" ]] || die "--save needs a value"
+        save="$2"
+        shift 2
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  config_readable_or_die
+  stored="$(menu_stored_entries)" || exit $?
+  rows="$(cmd_candidates)" || exit $?
+  if [[ -z "$rows" ]]; then
+    printf 'ichy-models: no model candidates\n' >&2
+    exit 3
+  fi
+  # The first input is the stored list, the second the candidates.
+  out="$(LC_ALL=C awk -v host="$HOST" "$AWK_MODEL_NAME"'
+    FNR == NR {
+      if ($0 == "") next
+      entries++
+      if (host == "pi") sub(/^[^\/]*\//, "")
+      else sub(/^cursor-/, "")
+      current[model_name($0)] = 1
+      next
+    }
+    FNR == 1 { print "kind=models" }
+    {
+      split($0, cols, "\t")
+      mark = (cols[1] in current) ? "*" : " "
+      print mark FNR "\t" $0
+      last = FNR
+    }
+    END {
+      mark = entries ? " " : "*"
+      last++
+      print mark last "\t-\t一覧なし"
+    }
+  ' <(printf '%s\n' "$stored") <(printf '%s\n' "$rows"))"
+  menu_emit_list "$out" "$save"
+}
+
+cmd_menu_entries() {
+  local save="" name="" stored rows out
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --save)
+        [[ $# -ge 2 && -n "$2" ]] || die "--save needs a value"
+        save="$2"
+        shift 2
+        ;;
+      --name)
+        [[ $# -ge 2 ]] || die "--name needs a value"
+        name="$2"
+        shift 2
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  [[ -n "$name" ]] || {
+    menu_usage
+    exit 2
+  }
+  config_readable_or_die
+  stored="$(menu_stored_entries)" || exit $?
+  rows="$(cmd_candidates --name "$name" --annotate)" || exit $?
+  if [[ -z "$rows" ]]; then
+    printf 'ichy-models: no candidates for the model name: %s\n' "$name" >&2
+    exit 3
+  fi
+  out="$(LC_ALL=C awk -F '\t' -v host="$HOST" '
+    FNR == NR { current[$0] = 1; next }
+    FNR == 1 { print "kind=entries" }
+    {
+      entry = (host == "pi") ? $1 "/" $2 : $1
+      mark = (entry in current) ? "*" : " "
+      print mark FNR "\t" entry "\t[" $NF "]"
+    }
+  ' <(printf '%s\n' "$stored") <(printf '%s\n' "$rows"))"
+  menu_emit_list "$out" "$save"
+}
+
+cmd_menu_resolve_list() {
+  local answer="" from="" kind="" line rest sep piece n code _num _label out="" none=0 picked=0
+  local -a rows=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --answer)
+        [[ $# -ge 2 ]] || die "--answer needs a value"
+        answer="$2"
+        shift 2
+        ;;
+      --from)
+        [[ $# -ge 2 ]] || die "--from needs a value"
+        from="$2"
+        shift 2
+        ;;
+      *)
+        die "unknown argument: $1"
+        ;;
+    esac
+  done
+  [[ -n "$answer" && -n "$from" ]] || {
+    menu_usage
+    exit 2
+  }
+  [[ -f "$from" && -r "$from" ]] || die "no saved menu: $from"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    if [[ -z "$kind" ]]; then
+      kind="$line"
+      continue
+    fi
+    [[ -z "$line" ]] || rows+=("$line")
+  done <"$from"
+  [[ "$kind" == kind=models || "$kind" == kind=entries ]] && [[ ${#rows[@]} -gt 0 ]] ||
+    die "not a saved model list menu: $from"
+  kind="${kind#kind=}"
+
+  rest="$(menu_trim_answer "$answer")"
+  sep='([[:space:]]*(,|，|、|・|と)[[:space:]]*|[[:space:]]+)'
+  [[ "$rest" =~ ^[0-9]+\.?(${sep}[0-9]+\.?)*$ ]] || menu_reprompt
+  # Only digits, dots and separators are left, so every digit run is a number.
+  while [[ "$rest" =~ ([0-9]+) ]]; do
+    piece="${BASH_REMATCH[1]}"
+    rest="${rest#*"$piece"}"
+    while [[ "$piece" == 0?* ]]; do piece="${piece#0}"; done
+    # A longer number is out of range, and could overflow the comparison.
+    [[ ${#piece} -le 9 ]] || menu_reprompt
+    n="$piece"
+    ((n >= 1 && n <= ${#rows[@]})) || menu_reprompt
+    IFS=$'\t' read -r _num code _label <<<"${rows[n - 1]# }"
+    picked=$((picked + 1))
+    if [[ "$kind" == models && "$code" == - ]]; then
+      none=1
+    elif [[ "$kind" == models ]]; then
+      out="${out}name=$code$NL"
+    elif [[ "$NL$out" != *"${NL}entry=$code$NL"* ]]; then
+      out="${out}entry=$code$NL"
+    fi
+  done
+  if [[ "$none" -eq 1 ]]; then
+    # No list and a model contradict each other: never clear the list on that.
+    [[ "$picked" -eq 1 ]] || menu_reprompt
+    out="none=yes$NL"
+  fi
+  printf '%s' "$out"
+}
+
 cmd_menu() {
   local sub="${1:-}"
   shift || true
@@ -2456,6 +2654,9 @@ cmd_menu() {
     resolve) cmd_menu_resolve "$@" ;;
     values) cmd_menu_values "$@" ;;
     resolve-value) cmd_menu_resolve_value "$@" ;;
+    models) cmd_menu_models "$@" ;;
+    entries) cmd_menu_entries "$@" ;;
+    resolve-list) cmd_menu_resolve_list "$@" ;;
     "")
       menu_usage
       exit 2
@@ -2524,10 +2725,12 @@ case "$cmd" in
   candidates) cmd_candidates "$@" ;;
   menu)
     sub="${1:-}"
-    if [[ "$sub" == values ]]; then
-      cloud_models_conf_pull
-      load_config
-    fi
+    case "$sub" in
+      values | models | entries)
+        cloud_models_conf_pull
+        load_config
+        ;;
+    esac
     cmd_menu "$@"
     ;;
   launch) die "launch is retired: roles have no settings (use list)" ;;
