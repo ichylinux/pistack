@@ -20,21 +20,21 @@ slug: "verify"
 
 - id: ADR-002
 - status: accepted
-- source: ichy-mode-origin-fetch D-009 fetch-originゲートの緩和 D-004
+- source: ichy-mode-origin-fetch D-009 fetch-originゲートの緩和 D-004 スクリプトの責務分離の見直し D-004
 - 背景: 実装に停止条件と `.pistack/` 例外が入ったあと、SKILL.md と SPEC はその停止を書いておらず、逆のことを書いていた。
 - 決定: 手順と README の停止条件の列挙、SPEC の要件・テスト計画、`.pistack/adr` の該当 ADR を実装に合わせる。判断（ASK）が ADR の更新を決めていなくても、実装と ADR は一致させる。索引は生成物として再生成する。SPEC は版を重ね、前の版を supersede する。
 - 理由: 正本が実装と違うと、次の担当が古い契約で判断する。
-- 影響: 判定表と停止条件が文書の正本になる。
+- 影響: 判定表と停止条件が文書の正本になる。 スクリプトが自分で保証する停止条件の正本は、そのスクリプトの先頭のコメントである（ichy-mode のジャンルの「スクリプトが自分で保証する動作」の ADR）。
 
 ## ADR-003 判定語を SKILL / usage / 実装 / テストで揃え、doc テストで固定する
 
 - id: ADR-003
 - status: accepted
-- source: ichy-retrospective D-011 fetch-originゲートの緩和 D-005
+- source: ichy-retrospective D-011 fetch-originゲートの緩和 D-005 スクリプトの責務分離の見直し D-004
 - 背景: 実装だけが先に進み、SKILL が旧挙動を説明し続ける期間が複数回あった。サブエージェントは SKILL を読んで動くので、誤った報告や誤った上書き説明につながる。
 - 決定: 判定語（同一セッションの条件、`--force` の範囲、`skip` の2種、復旧手順の `session_id` の値など）を SKILL と usage に書き、`grep -qF` の doc テストで固定する。新しい文の存在と旧文の不在を両方固定する。SKILL が引用する stderr 文言がスクリプトに実在することも突き合わせる。SKILL.md の契約文は実装と1対1にする。
 - 理由: 文字列契約なら、doc だけが先に変わる drift を `./scripts/verify.sh` で検出できる。
-- 影響: 文言を変えるたびに doc テストも直す必要がある。契約はセッションファイルではなく SKILL / usage にだけ置く。
+- 影響: 文言を変えるたびに doc テストも直す必要がある。契約はセッションファイルではなく SKILL / usage にだけ置く。 スクリプトが自分で保証する動作の判定語は、スクリプトの先頭か関数の直前のコメントに置き、doc テストの固定先もそこにする。
 
 ## ADR-004 恒久契約はセッション配下に置かず、verify はセッション非依存で green にする
 

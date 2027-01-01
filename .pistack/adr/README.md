@@ -238,6 +238,7 @@
 | セッション進行と retro / cleanup | [ADR-082](ichy-mode.md#adr-082-依頼種別と分岐の判定に新しいスクリプトを作らない) | 依頼種別と分岐の判定に新しいスクリプトを作らない | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-083](ichy-mode.md#adr-083-skillmd-の呼び出しは-bash-dirscripts-の形で書き、節とサブコマンドごとの出現数をテストで固定する) | SKILL.md の呼び出しは `bash <dir>/scripts/...` の形で書き、節とサブコマンドごとの出現数をテストで固定する | accepted | ichy-mode.md |
 | セッション進行と retro / cleanup | [ADR-084](ichy-mode.md#adr-084-チャットのフェーズ分割は質問せず、全フェーズの-ask-を作って止まる) | チャットのフェーズ分割は質問せず、全フェーズの ASK を作って止まる | accepted | ichy-mode.md |
+| セッション進行と retro / cleanup | [ADR-085](ichy-mode.md#adr-085-スクリプトが自分で保証する動作は、skillmd-ではなくスクリプトのコメントを正本にする) | スクリプトが自分で保証する動作は、SKILL.md ではなくスクリプトのコメントを正本にする | accepted | ichy-mode.md |
 | 言語設定 | [ADR-001](language.md#adr-001-プロンプトと応答の言語は-modelsconf-の-pistack-language（jaen、既定-ja）で切り替える) | プロンプトと応答の言語は models.conf の [pistack] language（ja/en、既定 ja）で切り替える | accepted | language.md |
 | 言語設定 | [ADR-002](language.md#adr-002-言語切替はスキル本文を言語別ファイル-skilllangmd--hostslangmd-で選び、無ければ日本語版にフォールバックする) | 言語切替はスキル本文を言語別ファイル SKILL.<lang>.md / HOSTS.<lang>.md で選び、無ければ日本語版にフォールバックする | accepted | language.md |
 | 言語設定 | [ADR-003](language.md#adr-003-言語は-ichy-modelssh-get-language-が-en-のときだけ-en、それ以外は-ja-に解決する) | 言語は ichy-models.sh get language が en のときだけ en、それ以外は ja に解決する | accepted | language.md |
@@ -304,6 +305,9 @@
 | レビューレポートの探索と旧形式 | [ADR-008](review-reports.md#adr-008-指摘には具体的な失敗シナリオを必須にする) | 指摘には具体的な失敗シナリオを必須にする | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-009](review-reports.md#adr-009-テスト観点の「必ず1件以上出す」をやめ、シナリオ基準に揃える) | テスト観点の「必ず1件以上出す」をやめ、シナリオ基準に揃える | accepted | review-reports.md |
 | レビューレポートの探索と旧形式 | [ADR-010](review-reports.md#adr-010-読み取り側スクリプトの判定は変えず、旧レポートの-low--info-を後方互換で読む) | 読み取り側スクリプトの判定は変えず、旧レポートの low / info を後方互換で読む | accepted | review-reports.md |
+| スキルのスクリプトの構成 | [ADR-001](scripts.md#adr-001-大きいスクリプトは-bash-のまま-source-する--libsh-に逐語で分け、入口は変えない) | 大きいスクリプトは bash のまま `source` する `*-lib.sh` に逐語で分け、入口は変えない | accepted | scripts.md |
+| スキルのスクリプトの構成 | [ADR-002](scripts.md#adr-002-front-matter-の読み書きは-frontmatter-libsh-に集め、yaml_escape-は改行とタブを空白にする版へ統一する) | front matter の読み書きは `frontmatter-lib.sh` に集め、`yaml_escape` は改行とタブを空白にする版へ統一する | accepted | scripts.md |
+| スキルのスクリプトの構成 | [ADR-003](scripts.md#adr-003-rust-などの-cli-化は見送り、bash-のまま進める) | Rust などの CLI 化は見送り、bash のまま進める | accepted | scripts.md |
 | セッションの排他（claim） | [ADR-001](session-claim.md#adr-001-並列対策の範囲は「再開先の選択・採番の衝突防止・排他」のすべてとする) | 並列対策の範囲は「再開先の選択・採番の衝突防止・排他」のすべてとする | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-002](session-claim.md#adr-002-生存判定は-pid-を近道に、heartbeat-ttl-30分を基本にし、サブエージェントの実行中は失効しても自動で奪わない) | 生存判定は pid を近道に、heartbeat TTL 30分を基本にし、サブエージェントの実行中は失効しても自動で奪わない | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-003](session-claim.md#adr-003-未完了がすべて他端末に握られているときは-busy-で止まり、サブエージェントを起動しない) | 未完了がすべて他端末に握られているときは busy で止まり、サブエージェントを起動しない | accepted | session-claim.md |
@@ -319,7 +323,8 @@
 | セッションの排他（claim） | [ADR-014](session-claim.md#adr-014-claim-は-git-追跡にし、実行データは-pistacktmp-に置く) | claim は Git 追跡にし、実行データは .pistack/tmp/ に置く | accepted | session-claim.md |
 | セッションの排他（claim） | [ADR-015](session-claim.md#adr-015-依頼なし一覧では、保持中の-ask-行にも保持元を表示し、選んでも奪わない) | 依頼なし一覧では、保持中の ASK 行にも保持元を表示し、選んでも奪わない | accepted | session-claim.md |
 | セッション slug の上限 | [ADR-001](session-slug.md#adr-001-slug-の切り捨て上限は40文字) | slug の切り捨て上限は40文字 | accepted | session-slug.md |
-| セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | accepted | session-slug.md |
+| セッション slug の上限 | [ADR-002](session-slug.md#adr-002-切り捨てはロケールに依らず-utf-8-の符号点40文字で行う) | 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う | superseded | session-slug.md |
+| セッション slug の上限 | [ADR-003](session-slug.md#adr-003-slug-を作る処理は-slug-libsh-の1か所に置き、utf-8-の符号点40文字で切る) | slug を作る処理は `slug-lib.sh` の1か所に置き、UTF-8 の符号点40文字で切る | accepted | session-slug.md |
 | ichy-setup のホスト別設定 | [ADR-001](setup.md#adr-001-他ホストの-slug-フラグは-exit-2-で拒否する) | 他ホストの slug フラグは exit 2 で拒否する | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-002](setup.md#adr-002-既存の他ホストの-slug-設定は残す) | 既存の他ホストの slug 設定は残す | superseded | setup.md |
 | ichy-setup のホスト別設定 | [ADR-004](setup.md#adr-004-受理条件は-slug-フラグのセクションと選択したホストの一致) | 受理条件は slug フラグのセクションと選択したホストの一致 | superseded | setup.md |

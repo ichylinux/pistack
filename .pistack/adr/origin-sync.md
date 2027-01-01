@@ -30,11 +30,11 @@ slug: "origin-sync"
 
 - id: ADR-003
 - status: accepted
-- source: ichy-mode-origin-fetch D-003
+- source: ichy-mode-origin-fetch D-003 スクリプトの責務分離の見直し D-004
 - 背景: 既定ブランチへの checkout は、未コミットの変更やローカルコミットを捨てうる。
 - 決定: 未コミット（ステージ済み・追跡ファイルの変更・`.pistack/` 外の未追跡）があるとき、またはローカルコミットがあって合わせられないときは、何も動かさず exit 1。
 - 理由: 捨てる操作を既定にしない。
-- 影響: 停止条件が増えるたびに、SKILL.md と README の停止条件の列挙も更新する。
+- 影響: 停止条件が増えるたびに、`fetch-origin.sh` の先頭のコメントの列挙も更新する。
 
 ## ADR-004 未追跡の .pistack/ だけは dirty 判定から外す
 

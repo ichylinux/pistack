@@ -18,9 +18,20 @@ slug: "session-slug"
 ## ADR-002 切り捨てはロケールに依らず UTF-8 の符号点40文字で行う
 
 - id: ADR-002
-- status: accepted
+- status: superseded
+- superseded-by: ADR-003
 - source: セッションslug上限を40文字に D-002
 - 背景: bash の部分文字列展開  は C/POSIX ロケールでバイト単位になり、日本語タイトルの40バイト目で UTF-8 を分断する。旧上限60は3の倍数だったため、日本語だけのタイトルでは境界が割れず潜在化していた。
 - 決定: bash の部分文字列展開をやめ、1符号点ずつ読んで40文字を数える truncate_slug_chars を各作成スクリプトに置く。関数内では LC_ALL=C で走査する。
 - 理由: 実行環境のロケール（CI 含む）が UTF-8 である保証が無く、主要ケースが日本語タイトルであること。
 - 影響: 3スクリプトに同一の34行関数が重複する。同期を機械的に検査する仕組みは無い。bash 3.2 実機での確認は未了（手元は 4.4.20）。
+## ADR-003 slug を作る処理は `slug-lib.sh` の1か所に置き、UTF-8 の符号点40文字で切る
+
+- id: ADR-003
+- status: accepted
+- source: スクリプトの責務分離の見直し D-001
+- 背景: ADR-002 は切り捨ての関数を各作成スクリプトに置くと決めていた。その結果、同じ本体が3つの作成スクリプトに重複し、`claim.sh` にも別名の同じ処理があった。slug を作る前段（文字の置き換え、空なら `untitled`）も4か所で同じで、同期を検査する仕組みは無かった。
+- 決定: slug の検査、切り捨て、題名からの生成（`claim_slug_ok`、`claim_truncate_slug`、`claim_slug_from_title`）を `skills/ichy-cleanup/scripts/slug-lib.sh` だけに定義する。3つの作成スクリプト、`session-slug.sh`、`find-ask.sh`、`claim.sh` はこれを読む。`truncate_slug_chars` は廃止する。bash の部分文字列展開を使わず、`LC_ALL=C` で1符号点ずつ読んで40文字で切ることは ADR-002 から変えない。
+- 理由: 重複があると1か所の修正が他へ伝わらず、作成側と claim 側で slug が食い違いうる。符号点で数えるのは、実行環境のロケールが UTF-8 である保証が無く、主要ケースが日本語タイトルだからである。関数を `slug_*` へ改名する案は、呼び出し元の変更が増えるだけで効果が無いので捨てた。
+- 影響: 定義が1件であることは `test/ichy-cleanup/test-script-libs.sh` が検査する。`session-slug.sh` と `find-ask.sh` は `claim.sh` を読まなくなる。ファイル名の slug は変わらない。bash 3.2.57 のコンテナでも旧版と出力が一致した。
+
