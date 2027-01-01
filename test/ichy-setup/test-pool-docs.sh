@@ -290,6 +290,13 @@ has "$README" '旧形式 v1（`version=1` の行がある）とそれより古�
 has "$README_EN" 'A `models.conf` in the old format v1 (with a `version=1` line) or older formats is not read; move it aside and rebuild it with `ichy-setup`.' "README.en says v1 is unsupported and rebuilt"
 has "$ROOT/AGENTS.md" '`ichy-models.sh` の `set` / `unset` が `push` し' "AGENTS.md syncs set and unset"
 lacks "$ROOT/AGENTS.md" '`convert`' "AGENTS.md has no convert sync"
+# 先に pull するコマンドの列挙は、スクリプトの分岐と一致させる
+pull_branches="$(grep -B1 -E '^ *cloud_models_conf_pull$' "$ROOT/skills/ichy-setup/scripts/ichy-models.sh" | sed -nE 's/^ *(.*)\)$/\1/p')"
+[[ "$pull_branches" == $'show | list | get | set | unset | candidates\nvalues | models | entries' ]] ||
+  fail "the commands that pull changed; update the lists in AGENTS.md, hosts.md and hosts.en.md (got: $pull_branches)"
+has "$ROOT/AGENTS.md" '`show` / `list` / `get` / `set` / `unset` / `candidates` と、`menu` の `values` / `models` / `entries` が、先に `pull` する' "AGENTS.md lists every command that pulls"
+has "$HOSTS" '`show` / `list` / `get` / `set` / `unset` / `candidates` と、`menu` の `values` / `models` / `entries` の前にユーザストアから取り込み' "hosts.md lists every command that pulls"
+has "$ROOT/shared/hosts.en.md" 'Before `show` / `list` / `get` / `set` / `unset` / `candidates` and `menu` `values` / `models` / `entries` it pulls from the user store' "hosts.en.md lists every command that pulls"
 
 # --- ホスト名（machine_name）: 正本は shared/hosts.md と shared/hosts.en.md ---
 host_section() { # <file> <heading>

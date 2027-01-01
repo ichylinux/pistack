@@ -27,7 +27,7 @@
 Cursor Cloud Agent での同期は次のとおり。ユーザストアが無い他の環境では、`pull` も `push` も何もせずに終わる。
 
 - **起動時**: Cursor の環境設定にある `start` スクリプト（Claude Code on the web のものではない）が `bash <repo>/scripts/cloud-models-conf.sh pull` を実行し、ユーザストアから `~/.config` へコピーする。
-- **読み書きの前**: `ichy-models.sh` の `show` / `list` / `get` / `set` / `unset` が、先に `pull` する。`start` はバックグラウンドで動き、完了前にエージェントが読むことがあるためである。
+- **読み書きの前**: `ichy-models.sh` の `show` / `list` / `get` / `set` / `unset` / `candidates` と、`menu` の `values` / `models` / `entries` が、先に `pull` する。`start` はバックグラウンドで動き、完了前にエージェントが読むことがあるためである。
 - **書き込みの後**: `ichy-models.sh` の `set` / `unset` が `push` し、ユーザストアへ反映する。
 - `~/.config` のファイルを直接編集しても、次の `pull` で上書きされて消える。変更には `set` / `unset` を使う。
 - ホスト名（`machine_name`）は設定しない。同期で複数のコンテナが同じ名前になり、claim とロックの判定を誤るおそれがある（`shared/hosts.md` の「ホスト名」）。

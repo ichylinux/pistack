@@ -235,7 +235,7 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh set --machine-name ""
 
 Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザストアの `/cursor/stores/user/pistack/models.conf` を正本とする。同期は pistack リポジトリの `scripts/cloud-models-conf.sh` が行う。
 
-- `ichy-models.sh` が自動で同期する。`show` / `list` / `get` / `set` / `unset` の前にユーザストアから取り込み、`set` / `unset` の後に書き戻す。手作業の同期は要らない。
+- `ichy-models.sh` が自動で同期する。`show` / `list` / `get` / `set` / `unset` / `candidates` と、`menu` の `values` / `models` / `entries` の前にユーザストアから取り込み、`set` / `unset` の後に書き戻す。手作業の同期は要らない。
 - `set` で v2 にする前に、同じユーザストアを使う全環境の pistack を更新する。古い pistack は v2 を v0 とみなし、一覧を未設定として扱い、`set` すると中身を捨てる。
 - 設定ファイルを直接編集すると、次の取り込みで上書きされて消える。変更には `set` / `unset` を使う。
 - `ICHY_SETUP_CONFIG` を指定したとき、または `scripts/cloud-models-conf.sh` が無いときは同期しない。ユーザストアが無い環境（手元、Claude Code on the web など）では何も起きない。

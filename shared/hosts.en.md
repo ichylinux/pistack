@@ -235,7 +235,7 @@ Limits:
 
 Cursor Cloud Agent VMs are reclaimed, so `models.conf` treats the user store `/cursor/stores/user/pistack/models.conf` as the source of truth. Sync is done by the pistack repository's `scripts/cloud-models-conf.sh`.
 
-- `ichy-models.sh` syncs automatically. Before `show` / `list` / `get` / `set` / `unset` it pulls from the user store, and after `set` / `unset` it writes back. Manual sync is not needed.
+- `ichy-models.sh` syncs automatically. Before `show` / `list` / `get` / `set` / `unset` / `candidates` and `menu` `values` / `models` / `entries` it pulls from the user store, and after `set` / `unset` it writes back. Manual sync is not needed.
 - Before making v2 with `set`, update pistack in every environment that uses the same user store. Old pistack treats v2 as v0, treats lists as unset, and discards the contents on `set`.
 - Editing the config file directly is overwritten and lost on the next pull. Use `set` / `unset` to change it.
 - When `ICHY_SETUP_CONFIG` is set, or `scripts/cloud-models-conf.sh` is missing, do not sync. Environments without a user store (local, Claude Code on the web, and so on) do nothing.
