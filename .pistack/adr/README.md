@@ -47,9 +47,9 @@
 | 夜間の無人実行（ichy-durable） | [ADR-001](autonomous.md#adr-001-夜間ランナーは試行ごとに新しい-pdm-のプロセスを起動し、再開の対象をパスで名指しする) | 夜間ランナーは試行ごとに新しい PdM のプロセスを起動し、再開の対象をパスで名指しする | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-002](autonomous.md#adr-002-対話のスキル-ichy-autonomous-は差分だけを書く薄いものにし、ループの入口は-ichy-durable-にまとめる) | 対話のスキル ichy-autonomous は差分だけを書く薄いものにし、ループの入口は ichy-durable にまとめる | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-003](autonomous.md#adr-003-タスクの完了は「セッションのファイルが無く、pdm-が-0-で終わった」ときだけとし、確認できなければ止める) | タスクの完了は「セッションのファイルが無く、PdM が 0 で終わった」ときだけとし、確認できなければ止める | accepted | autonomous.md |
-| 夜間の無人実行（ichy-durable） | [ADR-004](autonomous.md#adr-004-利用上限は「当たった証拠」と「待つ時刻」を別の情報源から取る) | 利用上限は「当たった証拠」と「待つ時刻」を別の情報源から取る | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-004](autonomous.md#adr-004-利用上限は「当たった証拠」と「待つ時刻」を別の情報源から取る) | 利用上限は「当たった証拠」と「待つ時刻」を別の情報源から取る | superseded | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-005](autonomous.md#adr-005-従量課金には黙って移らず、移るのは利用者が指定した時刻より後の試行だけにする) | 従量課金には黙って移らず、移るのは利用者が指定した時刻より後の試行だけにする | accepted | autonomous.md |
-| 夜間の無人実行（ichy-durable） | [ADR-006](autonomous.md#adr-006-質問で止まったタスクの変更は-stash-に退避し、作業ツリーが綺麗だと確かめられたときだけ次へ進む) | 質問で止まったタスクの変更は stash に退避し、作業ツリーが綺麗だと確かめられたときだけ次へ進む | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-006](autonomous.md#adr-006-質問で止まったタスクの変更は-stash-に退避し、作業ツリーが綺麗だと確かめられたときだけ次へ進む) | 質問で止まったタスクの変更は stash に退避し、作業ツリーが綺麗だと確かめられたときだけ次へ進む | superseded | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-007](autonomous.md#adr-007-退避した変更は、一時ディレクトリの試しが通ったときだけ戻し、失敗しても戻す処理をしない) | 退避した変更は、一時ディレクトリの試しが通ったときだけ戻し、失敗しても戻す処理をしない | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-008](autonomous.md#adr-008-起動し直したときは、最後に作業ツリーを使ったタスクを-runnerlog-から決め、別のタスクなら始めない) | 起動し直したときは、最後に作業ツリーを使ったタスクを runner.log から決め、別のタスクなら始めない | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-009](autonomous.md#adr-009-前のフェーズが-park-されたら後のフェーズを保留にし、park-か保留が残ったランは-exit-8-で終える) | 前のフェーズが park されたら後のフェーズを保留にし、park か保留が残ったランは exit 8 で終える | accepted | autonomous.md |
@@ -74,6 +74,8 @@
 | 夜間の無人実行（ichy-durable） | [ADR-028](autonomous.md#adr-028-ichy-autonomous-の差分は、ichy-mode-のどの項を置き換えるかを明示する) | `ichy-autonomous` の差分は、`ichy-mode` のどの項を置き換えるかを明示する | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-029](autonomous.md#adr-029-回帰で止まり再-fix-が使用済みのときは、再レビューから-queue-へ進む手順を案内する) | 回帰で止まり再 fix が使用済みのときは、再レビューから queue へ進む手順を案内する | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-030](autonomous.md#adr-030-残りのタスクを先に進める案内は、止まったタスクの変更を-park-worktreesh-save-で退避してから再開する形にする) | 残りのタスクを先に進める案内は、止まったタスクの変更を park-worktree.sh save で退避してから再開する形にする | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-031](autonomous.md#adr-031-止まったタスクは既定で退避して次へ進み、次のタスクも止まる原因のときだけ全体を止める) | 止まったタスクは既定で退避して次へ進み、次のタスクも止まる原因のときだけ全体を止める | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-032](autonomous.md#adr-032-利用上限は証拠と時刻を別の情報源から取り、時刻が分からなければ-900-秒から倍々、最大-7200-秒で待つ) | 利用上限は証拠と時刻を別の情報源から取り、時刻が分からなければ 900 秒から倍々、最大 7200 秒で待つ | accepted | autonomous.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |
