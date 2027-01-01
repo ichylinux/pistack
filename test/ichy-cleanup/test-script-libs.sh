@@ -145,7 +145,7 @@ reads 'x' retro_frontmatter_field sessions
 printf -- '---\ntitle: "a\\\\b"\n---\n' >"$doc"
 reads 'a\b' retro_fm_field title
 reads 'a\b' retro_frontmatter_field title
-reads 'a\\b' frontmatter_title
+reads 'a\b' frontmatter_title
 
 printf -- '---\r\nslug: "s"\r\ntitle: "s"\r\nsessions:\r\n  - "x"\r\n  - "y"\r\n---\r\n' >"$doc"
 reads 's' retro_fm_field slug

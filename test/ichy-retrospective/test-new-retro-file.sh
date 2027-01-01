@@ -1208,4 +1208,21 @@ set -e
 assert_status 1 "$ec" "--force on a two-session RETRO is refused"
 grep -qF 'refusing to overwrite a merged RETRO' "$tmpd/lw3.err" || fail "merged refusal after later work"
 
+# --- title のバックスラッシュと引用符は、元の題名のまま RETRO に写る ---
+NS="$ROOT/skills/ichy-execute/scripts/new-spec-file.sh"
+check_title_roundtrip() { # <name> <title>
+  local dir="$tmpd/proj-bs-$1/.pistack/sessions" spec retro
+  mkdir -p "$dir"
+  spec="$(bash "$NS" "$2" --dir "$dir" 2>/dev/null)"
+  retro="$("$NR" "$spec" 2>/dev/null)"
+  [[ -f "$retro" ]] || fail "RETRO for title $2 not created"
+  [[ "$(grep -m1 '^title: ' "$retro")" == "$(grep -m1 '^title: ' "$spec")" ]] ||
+    fail "the RETRO front matter title must match the SPEC for $2"
+  grep -qxF -- "# RETRO: $2" "$retro" || fail "the RETRO heading must be the original title for $2"
+}
+check_title_roundtrip single 'path a\b'
+check_title_roundtrip double 'share \\host\new'
+check_title_roundtrip quote 'say \"hi\" and "bye"'
+check_title_roundtrip tail 'ends with \'
+
 echo "test-new-retro-file: OK"

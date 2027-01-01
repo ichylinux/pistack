@@ -869,7 +869,7 @@ if [[ ! -d "$retro_dir" ]]; then
 fi
 
 frontmatter_title() { # <file>
-  fm_read "$1" title field | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g'
+  fm_read "$1" title field | fm_unquote
 }
 
 # title は session_id が指す開始ファイルから取る。無ければその開始日で title のある
