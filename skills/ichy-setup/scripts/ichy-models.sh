@@ -2325,7 +2325,11 @@ cmd_menu_resolve() {
   done <"$from"
   [[ ${#rows[@]} -gt 0 ]] || menu_reprompt
   trimmed="$(menu_trim_answer "$answer")"
-  n="$(menu_parse_single_number "$trimmed" "${#rows[@]}")"
+  # On failure $n holds the multiple or reprompt word.
+  n="$(menu_parse_single_number "$trimmed" "${#rows[@]}")" || {
+    printf '%s\n' "$n"
+    exit 1
+  }
   IFS=$'\t' read -r _num item label <<<"${rows[n - 1]}"
   printf 'item=%s\tlabel=%s\n' "$item" "$label"
 }
@@ -2462,7 +2466,11 @@ cmd_menu_resolve_value() {
   done <"$from"
   [[ -n "$kind" && ${#rows[@]} -gt 0 ]] || menu_reprompt
   trimmed="$(menu_trim_answer "$answer")"
-  n="$(menu_parse_single_number "$trimmed" "${#rows[@]}")"
+  # On failure $n holds the multiple or reprompt word.
+  n="$(menu_parse_single_number "$trimmed" "${#rows[@]}")" || {
+    printf '%s\n' "$n"
+    exit 1
+  }
   line="${rows[n - 1]}"
   line="$(printf '%s' "$line" | sed 's/^[* ]//')"
   IFS=$'\t' read -r _num code label <<<"$line"

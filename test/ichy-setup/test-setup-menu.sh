@@ -144,6 +144,19 @@ ec3=$?
 set -e
 [[ "$ec" -eq 1 && "$ec2" -eq 1 && "$ec3" -eq 1 ]] || fail "menu resolve-value bad answers exit 1 ($ec $ec2 $ec3)"
 
+# 解決できない答えは stdout と終了コードの両方を返す
+for sub in resolve resolve-value; do
+  from="$menu_file"
+  [[ "$sub" == resolve ]] || from="$val_file"
+  for pair in '1,2=multiple' 'abc=reprompt' '0=reprompt' '99=reprompt'; do
+    a="${pair%=*}"
+    ec=0
+    out="$(bash "$S" menu "$sub" --answer "$a" --from "$from")" || ec=$?
+    [[ "$ec" -eq 1 ]] || fail "menu $sub '$a': exit 1 (got $ec)"
+    assert_eq "${pair#*=}" "$out" "menu $sub '$a' stdout"
+  done
+done
+
 readonly_dir="$tmpd/readonly-dir"
 mkdir "$readonly_dir"
 chmod 444 "$readonly_dir"

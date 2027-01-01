@@ -4,7 +4,7 @@ slug: "menu-resolve-が解決できない答えに何も出さず終わる不具
 number: 001
 date: 2026-12-31
 interviewer: "agent"
-status: in-progress
+status: done
 ---
 
 # ASK: menu resolve が解決できない答えに何も出さず終わる不具合を直す
@@ -41,8 +41,8 @@ status: in-progress
 
 - なぜ聞くか: 振り返りの申し送りから自動で起こしたメモで、範囲をユーザが確かめていないため
 - 選択肢: この範囲で進める / 範囲を変える / 行わない / 別のタスクを選び直す
-- 回答:
-- 確度: 未回答
+- 回答: この範囲で進める
+- 確度: 確定
 - 反映先: SPEC
 - 備考: なし
 
