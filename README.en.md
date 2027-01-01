@@ -130,11 +130,11 @@ To stop it, press `Ctrl-C` in the terminal where it runs (exit 130), or send `ki
 
 Main options (see `ichy-durable --help` for all of them):
 
-- `--on-question stop|park`: what to do when a task stops for a question or a similar reason. The default, `stop`, ends the whole run. `park` moves the changes of that task into `git stash` and goes on with the next task; if any task is left over, the run ends with exit 8. The next launch of the same queue puts the changes back
+- `--on-question stop|park`: what to do when a task stops, for example for a question or because it keeps crashing. The default, `park`, moves the changes of that task into `git stash` and goes on with the next task; if any task is left over, the run ends with exit 8. The next launch of the same queue puts the changes back. `stop` ends the whole run
 - `--payg-after HH:MM`: wait on the subscription limits only until that time, then use pay-as-you-go models as well. The time must be before `--deadline`. It cannot be combined with `--mode payg`
 - `--no-progress`: do not show progress in the terminal
 
-Even with `park`, the whole run stops when the changes cannot be stashed safely (for example, there were changes before the task started, the task made a commit, or the branch changed). On macOS, `park` is not possible once `pi` has run for the task. If the next launch stops because an interrupted task left changes, finish that task with `ichy-mode` in an interactive session first.
+Even with `park`, the whole run stops when the changes cannot be stashed safely (for example, it is not a git work tree, there were changes before the task started, the task made a commit, or the branch changed). On macOS, `park` is not possible once `pi` has run for the task. If the next launch stops because an interrupted task left changes, finish that task with `ichy-mode` in an interactive session first.
 
 ### ichy-stats
 

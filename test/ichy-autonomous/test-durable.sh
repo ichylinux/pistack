@@ -468,7 +468,7 @@ set -e
 grep -qF "ichy-durable --queue 20261224-040000-400" "$tmpd/stop.err" || fail "AC-008: stderr missing resume command"
 grep -qF "runner.log" "$tmpd/stop.err" || fail "AC-008: stderr missing log path"
 
-# --on-question を付けなければ、git のリポジトリでも変更を退避せず、作業ツリーに残して止まる
+# --on-question stop では、git のリポジトリでも変更を退避せず、作業ツリーに残して止まる
 proj_keep="$tmpd/proj-keep"
 mkdir -p "$proj_keep"
 IFS=$'\t' read -r k_slug1 _ <<<"$(create_task_ask "$proj_keep" "変更を残すタスク1")"
@@ -483,16 +483,16 @@ keep_pi="$tmpd/keep-pi.sh"
 printf '#!/usr/bin/env bash\nprintf "changed\\n" >changed-file\n' >"$keep_pi"
 chmod +x "$keep_pi"
 set +e
-(cd "$proj_keep" && ICHY_PI="$keep_pi" "$DURABLE" --mode payg --queue "20261224-041000-410" >/dev/null 2>"$tmpd/keep.err")
+(cd "$proj_keep" && ICHY_PI="$keep_pi" "$DURABLE" --mode payg --on-question stop --queue "20261224-041000-410" >/dev/null 2>"$tmpd/keep.err")
 ec_keep=$?
 set -e
-[[ "$ec_keep" -eq 1 ]] || fail "default --on-question: expected exit 1, got $ec_keep"
+[[ "$ec_keep" -eq 1 ]] || fail "--on-question stop: expected exit 1, got $ec_keep"
 [[ "$(sed 1d "$proj_keep/.pistack/tmp/runs/20261224-041000-410/queue" | cut -f1 | tr '\n' ' ')" == "stopped pending " ]] ||
-  fail "default --on-question: $(cat "$proj_keep/.pistack/tmp/runs/20261224-041000-410/queue")"
+  fail "--on-question stop: $(cat "$proj_keep/.pistack/tmp/runs/20261224-041000-410/queue")"
 [[ -z "$(git -C "$proj_keep" stash list)" && -e "$proj_keep/changed-file" ]] ||
-  fail "default --on-question: the change must stay in the work tree"
+  fail "--on-question stop: the change must stay in the work tree"
 if grep -q 'park=' "$proj_keep/.pistack/tmp/runs/20261224-041000-410/runner.log"; then
-  fail "default --on-question: the stopped line must not mention park"
+  fail "--on-question stop: the stopped line must not mention park"
 fi
 
 # 行の状態は5つ。parked だけが残る queue も未完了として見つかり、pending・0 に戻ってから処理される

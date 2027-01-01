@@ -177,7 +177,7 @@ while IFS= read -r s_arg; do
   (( s_arg <= 5 )) || fail "sleep chunk exceeded 5s: $s_arg"
 done <"$FAKE_SLEEP_LOG"
 
-# --- 1b. resets_at が過去のときは sleep を呼ばず即再開、サスペンド復帰でも余分に待たない ---
+# --- 1b. resets_at が過去のときは、分からないときと同じく 900 秒待つ。サスペンド復帰でも余分に待たない ---
 reset_clock "$BASE_EPOCH"
 proj1b="$tmpd/p1b"
 IFS=$'\t' read -r qid1b ask1b _ <<<"$(make_project_queue "$proj1b" "過去リセット時刻テスト")"
@@ -199,6 +199,7 @@ if [[ "\$n" == "1" ]]; then
   echo "Claude Code error: You've hit your 5-hour limit" >&2
   exit 1
 fi
+cat "$FAKE_CLOCK_FILE" >"$tmpd/attempt2_ts1b"
 rm -f "$ask1b"
 exit 0
 EOF
@@ -209,7 +210,8 @@ chmod +x "$fake_pi1b"
     ICHY_SETUP_CONFIG="$SUB_MODELS_CONF" ICHY_CLAUDE_USAGE="$usage_past" \
     "$DURABLE" --mode wait --queue "$qid1b" >/dev/null 2>&1
 ) || fail "past resets_at run failed"
-[[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "past resets_at should not sleep, got: $(cat "$FAKE_SLEEP_LOG")"
+[[ "$(cat "$tmpd/attempt2_ts1b")" == "$((BASE_EPOCH + 900))" ]] ||
+  fail "past resets_at: expected a wait of 900s, got $(cat "$tmpd/attempt2_ts1b")"
 
 # サスペンド復帰: 7260秒待つ予定でも、1回目の sleep で壁時計が +10000 秒進めば sleep は1回だけ
 reset_clock "$BASE_EPOCH"
@@ -370,7 +372,7 @@ set -e
 [[ "$(sed -n '2p' "$proj3/.pistack/tmp/runs/$qid3/queue" | cut -f1)" == "pending" ]] || fail "expected pending row on exit 5"
 grep -qF "$seven_reset" "$tmpd/e3" || fail "stderr missing 7-day reset time: $(cat "$tmpd/e3")"
 
-# --- 4. usage API が失敗し、証拠があるときは 1800秒待って再開。証拠が無ければ待たない ---
+# --- 4. usage API が失敗し、証拠があるときは 900秒待って再開。証拠が無ければ待たない ---
 reset_clock "$BASE_EPOCH"
 proj4="$tmpd/p4"
 IFS=$'\t' read -r qid4 ask4 _ <<<"$(make_project_queue "$proj4" "API失敗フォールバック")"
@@ -405,10 +407,10 @@ chmod +x "$fake_pi4"
     ICHY_SETUP_CONFIG="$SUB_MODELS_CONF" ICHY_CLAUDE_USAGE="$usage_fail" \
     "$DURABLE" --mode wait --queue "$qid4" >"$tmpd/o4" 2>"$tmpd/e4"
 ) || fail "case 4 failed: $(cat "$tmpd/e4")"
-[[ "$(cat "$attempt2_ts4")" == "$((BASE_EPOCH + 1800))" ]] ||
-  fail "expected 1800s fallback wait (wake $((BASE_EPOCH + 1800))), got $(cat "$attempt2_ts4")"
+[[ "$(cat "$attempt2_ts4")" == "$((BASE_EPOCH + 900))" ]] ||
+  fail "expected 900s fallback wait (wake $((BASE_EPOCH + 900))), got $(cat "$attempt2_ts4")"
 
-# 証拠が無ければ API が失敗しても 1800秒待たない（exit 0 未完了 → sleep せず exit 1）
+# 証拠が無ければ API が失敗しても 900秒待たない（exit 0 未完了 → sleep せず exit 1）
 reset_clock "$BASE_EPOCH"
 proj4b="$tmpd/p4b"
 IFS=$'\t' read -r qid4b _ask4b _ <<<"$(make_project_queue "$proj4b" "API失敗かつ証拠なし")"
@@ -428,7 +430,7 @@ set +e
 ec4b=$?
 set -e
 [[ "$ec4b" -eq 1 ]] || fail "expected exit 1 without limit evidence, got $ec4b"
-[[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "must not wait 1800s when there is no limit evidence"
+[[ ! -s "$FAKE_SLEEP_LOG" ]] || fail "must not wait 900s when there is no limit evidence"
 
 # --- 5. deadline: 待機の終わりが deadline 以降なら sleep を呼ばず exit 6、過ぎたら次タスクを始めない、現在より前の HH:MM は翌日 ---
 # 現在時刻は 23:00 (Asia/Tokyo)。--deadline 00:30 は翌日 00:30 (+5400秒)。
@@ -519,7 +521,7 @@ T0300="$(at 25 3 0)"
 T0100="$(at 25 1 0)"
 T0430="$(at 25 4 30)"
 # 起きうる時刻を小さい順に並べる
-export FAKE_STOPS="$((BASE_EPOCH + 30)) $((BASE_EPOCH + 1800)) $T0100 $((T0100 + 60)) $T0300 $T0430 $((T0430 + 60))"
+export FAKE_STOPS="$((BASE_EPOCH + 30)) $((BASE_EPOCH + 900)) $T0100 $((T0100 + 60)) $T0300 $T0430 $((T0430 + 60))"
 
 usage6() { # <5h 使用率> <5h reset> <7d 使用率> <7d reset> ; usage API のスタブを作る
   cat >"$tmpd/usage6.sh" <<EOF
@@ -605,7 +607,7 @@ USAGE6="$usage_fail" run6 "max resumes before the switch" 0 A - --max-resumes 1 
 sed -n 2p .pistack/tmp/runs/*/queue | cut -f1,2 >"$PI6_LOG.row"
 finish a
 EOF
-expect6 "$BASE_EPOCH models.conf"$'\n'"$((BASE_EPOCH + 1800)) models.conf"$'\n'"$T0300 $conf6"
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((BASE_EPOCH + 900)) models.conf"$'\n'"$T0300 $conf6"
 [[ "$(cat "$PI6_LOG.row")" == $'running\t0' ]] || fail "$label6: resumes after the switch: $(cat "$PI6_LOG.row")"
 
 USAGE6="$usage_fail" run6 "crashes do not wait for the switch" 1 A - --max-resumes 1 --payg-after 03:00 <<'EOF'
@@ -650,6 +652,79 @@ run6 "weekly text with a 7-day value below 100" 0 A - <<'EOF'
 finish a
 EOF
 expect6 "$BASE_EPOCH models.conf"$'\n'"$((T0100 + 60)) models.conf"
+
+# --- 利用上限のバックオフ。リセット時刻が分からなければ 900 秒から倍々で、最大 7200 秒 ---
+backoff6() { # <秒...> ; pi が BASE_EPOCH から各秒後に起動されたか
+  local sec want=""
+  for sec in "$@"; do
+    want+="${want:+$'\n'}$((BASE_EPOCH + sec)) models.conf"
+  done
+  expect6 "$want"
+}
+stops6() { # <秒...> ; 飛び越えない時刻
+  local sec
+  FAKE_STOPS=""
+  for sec in "$@"; do
+    FAKE_STOPS+="$((BASE_EPOCH + sec)) "
+  done
+}
+old_stops6="$FAKE_STOPS"
+
+stops6 900 2700 6300 13500 20700
+USAGE6="$usage_fail" run6 "backoff up to the maximum" 1 A B <<'EOF'
+limit 5-hour
+EOF
+backoff6 0 900 2700 6300 13500 20700
+[[ "$row6" == "stopped 5" && "$(sed -n 3p "$proj6/.pistack/tmp/runs/$qid6/queue" | cut -f1)" == pending ]] ||
+  fail "$label6: $(cat "$proj6/.pistack/tmp/runs/$qid6/queue")"
+grep -F 'reason=max-resumes count=5 cause=limit' "$rlog6" >/dev/null || fail "$label6: $(cat "$rlog6")"
+
+usage6 100 "$((BASE_EPOCH - 120))" 40 "$((BASE_EPOCH + 300000))"
+run6 "backoff after a past reset" 0 A - <<'EOF'
+(( n > 2 )) || limit 5-hour
+finish a
+EOF
+backoff6 0 900 2700
+
+# クラッシュをはさむと 900 秒に戻る
+stops6 900 2700 2730 3630
+USAGE6="$usage_fail" run6 "a crash resets the backoff" 0 A - <<'EOF'
+case "$n" in
+  1 | 2 | 4) limit 5-hour ;;
+  3) exit 1 ;;
+esac
+finish a
+EOF
+backoff6 0 900 2700 2730 3630
+
+# 次のタスクは 900 秒から始める
+stops6 900 2700 3600
+USAGE6="$usage_fail" run6 "the next task starts over" 0 A B <<'EOF'
+case "$n" in
+  1 | 2 | 4) limit 5-hour ;;
+  3) finish a ;;
+esac
+finish b
+EOF
+backoff6 0 900 2700 2700 3600
+
+# リセット時刻まで待った回は段を進めず、時刻が過ぎてから 900 秒で始まる
+stops6 3660 4560 6360
+usage6 100 "$((BASE_EPOCH + 3600))" 40 "$((BASE_EPOCH + 300000))"
+run6 "backoff after a known reset" 0 A - <<'EOF'
+(( n > 3 )) || limit 5-hour
+finish a
+EOF
+backoff6 0 3660 4560 6360
+
+# 従量課金に切り替わると 900 秒に戻る。23:30 に切り替える
+stops6 900 1800 2700
+USAGE6="$usage_fail" run6 "the switch to payg resets the backoff" 0 A - --payg-after 23:30 <<'EOF'
+(( n > 3 )) || limit 5-hour
+finish a
+EOF
+expect6 "$BASE_EPOCH models.conf"$'\n'"$((BASE_EPOCH + 900)) models.conf"$'\n'"$((BASE_EPOCH + 1800)) $conf6"$'\n'"$((BASE_EPOCH + 2700)) $conf6"
+FAKE_STOPS="$old_stops6"
 
 # 引数の検査。23:00 の時点で、切り替えが deadline より前でなければ始めない
 iso0400="$(python3 -c 'import sys, time; print(time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(int(sys.argv[1]))))' "$(at 25 4 0)")"

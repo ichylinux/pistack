@@ -158,7 +158,7 @@ has "queue: $RUN_ID"
 has 'started: 2026-12-24T23:00:00+0900'
 has 'ended: 2026-12-24T23:00:30+0900'
 has 'elapsed: 30s'
-has 'options: on_question=stop payg_after=- deadline=- max_resumes=5'
+has 'options: on_question=park payg_after=- deadline=- max_resumes=5'
 has 'waited: 30s'
 has "log: $run_dir/runner.log"
 [[ "$(grep -A1 -xF '[01] done  Alpha (alpha)' "$sum")" == *$'\n  attempts: 2  resumes: 1  waited: 30s' ]] || fail "$(cat "$sum")"
@@ -268,7 +268,7 @@ for option in park stop; do
     has "  - 続ける: ichy-durable --queue $RUN_ID"
     has_not 'の手順のあと'
   else
-    run 1
+    run 1 --on-question stop
     check_summary 1
     has 'の手順のあと'
   fi
@@ -289,7 +289,7 @@ has_not "$runner_restores"
 has "  - [01] 同じタスクの退避が複数ある。git stash show -p 'stash@{1}' で中身を確かめ"
 
 new_project "changes of another task" Alpha Beta
-printf '[[ "$title" == Beta ]] || { printf "a\\n" >alpha-wip; exit 0; }\nprintf "b\\n" >beta-wip\nexit 1\n' >"$PI_HOOK"
+printf '[[ "$title" == Beta ]] || { printf "a\\n" >alpha-wip; exit 0; }\nprintf "b\\n" >beta-wip\necho "Claude Code error: hit your 5-hour limit" >&2\nexit 1\n' >"$PI_HOOK"
 run 1 --on-question park --max-resumes 0
 run 1 --on-question park
 check_summary 1
@@ -316,6 +316,18 @@ has "  stash: $sha stash@{0}"
 has "  - [01] 完了したタスクの退避が残っている。要らなければ git stash drop 'stash@{0}'"
 [[ "$(cat file)" == base && "$(git rev-parse 'stash@{0}')" == "$sha" ]] || fail "the entry of a finished task was touched"
 
+# --- 異常終了の繰り返しで park したタスクには、質問ではなくログを確かめるよう案内する ---
+for change in "" 'printf "changed\n" >file'; do
+  new_project "parked after crashes (${change:-no change})" Alpha Beta
+  printf '[[ "$title" == Alpha ]] || finish\n%s\nexit 1\n' "$change" >"$PI_HOOK"
+  run 8 --max-resumes 0
+  check_summary 8
+  has '  reason: max-resumes count=0 cause=crash exit=1'
+  has_not '質問に答えて'
+  has 'err のログで原因を確かめてから'
+  if [[ -n "$change" ]]; then has "git stash pop 'stash@{0}' を実行し"; else has_not 'git stash'; fi
+done
+
 # --- 変更の無い park と、1行が長い出力 ---
 new_project "long line" Alpha
 printf 'python3 -c "print(\\"x\\" * 1000 + \\"あ\\" * 4000)"\n' >"$PI_HOOK"
@@ -331,7 +343,7 @@ has_not '  stash:'
 # --- exit 1 ---
 new_project "stopped" Alpha Beta
 printf 'echo "a question"\n' >"$PI_HOOK"
-run 1
+run 1 --on-question stop
 check_summary 1
 has '[01] stopped  Alpha (alpha)'
 has '    | a question'
@@ -360,7 +372,7 @@ printf 'echo "a regression"\n' >"$PI_HOOK"
 new_project "regression with the re-fix used" Alpha Beta
 regression_review 'regression_refix: "a/b"
 '
-run 1
+run 1 --on-question stop
 check_summary 1
 has '  reason: pdm-stopped state=resume'
 has "  - 続ける: ichy-durable --queue $RUN_ID（下の [01] の手順のあと）"
@@ -386,7 +398,7 @@ regression_review 'regression_refix: "a/b"
 '
 spec_file="${review_file%-002-REVIEW.md}-001-SPEC.md"
 printf -- '---\ntitle: "Alpha"\nslug: "alpha"\nnumber: 001\nstatus: implemented\n---\n' >"$spec_file"
-run 1
+run 1 --on-question stop
 check_summary 1
 has "レビューして。対象は $spec_file とその実装、タイトルは「Alpha」。前回の $review_file の各指摘"
 in_err "レビューして。対象は $spec_file とその実装、タイトルは「Alpha」。前回の $review_file の各指摘"
@@ -408,7 +420,7 @@ printf 'echo "a regression"\n' >"$PI_HOOK"
 new_project "regression, no other task" Alpha
 regression_review 'regression_refix: "a/b"
 '
-run 1
+run 1 --on-question stop
 check_summary 1
 has "$same_place"
 in_err "$same_place"
@@ -439,7 +451,7 @@ printf 'echo "a regression"\n' >"$PI_HOOK"
 # 再 fix が未使用なら、再開すれば進む。判定に失敗したときも、従来の案内のまま
 new_project "regression with the re-fix unused" Alpha Beta
 regression_review ''
-run 1
+run 1 --on-question stop
 check_summary 1
 has "  - 続ける: ichy-durable --queue $RUN_ID"
 has_not "$same_place"
@@ -456,7 +468,7 @@ cat >"$tmpd/fail-bash/bash" <<EOF
 exec "$(command -v bash)" "\$@"
 EOF
 chmod +x "$tmpd/fail-bash/bash"
-PATH="$tmpd/fail-bash:$PATH" run 1
+PATH="$tmpd/fail-bash:$PATH" run 1 --on-question stop
 check_summary 1
 has_not "$same_place"
 has_not 'の手順のあと'
@@ -488,7 +500,7 @@ printf 'exit 1\n' >"$PI_HOOK"
 printf '%s\n' "$((BASE + 59 * 60 + 40))" >"$FAKE_CLOCK_FILE"
 run 6 --deadline 00:00
 check_summary 6
-has 'options: on_question=stop payg_after=- deadline=00:00 max_resumes=5'
+has 'options: on_question=park payg_after=- deadline=00:00 max_resumes=5'
 
 new_project "summary.txt is a symlink" Alpha Beta
 printf 'keep\n' >"$tmpd/target"

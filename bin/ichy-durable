@@ -8,9 +8,9 @@
 #
 # Exit codes:
 #   0    all queued tasks finished (or interactive session ended without creating a queue)
-#   1    a task stopped (PdM paused/stopped, stuck/ask-open state, max-resumes exceeded,
-#        --on-question park could not move its changes away or put them back, or the work tree
-#        still has the changes of another task that was interrupted)
+#   1    the run stopped at a task (its changes could not be moved away or put back, its completion
+#        could not be verified, usage limits used up --max-resumes, the work tree still has the
+#        changes of another task that was interrupted, or any stop with --on-question stop)
 #   2    invalid arguments, invalid/ambiguous queue, non-TTY interactive start, or empty wait pool
 #   3    missing prerequisite (pi or python3)
 #   4    nested invocation (ICHY_MODE_SUBAGENT=1)
@@ -41,10 +41,13 @@ Options:
   --mode wait|payg    Subscription-only wait mode (default: wait) or standard payg fallback mode
   --payg-after HH:MM  Switch from wait to payg at the next occurrence of local HH:MM
   --deadline HH:MM    Stop before starting or waiting past the next occurrence of local HH:MM
-  --max-resumes <n>   Maximum resumes per task within one runner invocation (default: 5)
+  --max-resumes <n>   Maximum resumes per task within one runner invocation (default: 5).
+                      After that, crashes count as a stop of the task (see --on-question);
+                      usage limits stop the run
   --on-question stop|park
-                      When a task stops for a person: stop the run (default), or stash its
-                      changes and go on with the next task (exit 8 at the end)
+                      When a task stops for a person or keeps crashing: stash its changes and
+                      go on with the next task (park, the default; exit 8 at the end), or stop
+                      the run (stop). park also stops the run when it cannot stash safely
   --no-progress       Do not print progress to stdout (the default prints one line per event,
                       and on a terminal a status line and the terminal title with the current
                       task and its elapsed time)
@@ -1490,6 +1493,8 @@ stash_next_step() { # <reason> <n of stash@{n}> <key> [<then>]
       printf '%s' "変更は作業ツリーに戻ったが、退避を消せなかった。変更がそろっていることを確かめ、git stash drop $entry を実行してから起動し直す" ;;
     restore-*)
       printf '%s' "退避を戻せなかった。作業ツリーと git stash list を確かめてから起動し直す。退避は $entry に残っている" ;;
+    max-resumes*)
+      printf '%s' "異常終了が続いたので退避した。err のログで原因を確かめてから ichy-durable で続けると、ランナーが変更を戻してから再開する。自分で続けるなら、作業ツリーが綺麗な状態で git stash pop $entry を実行し、$then" ;;
     *)
       if [[ -n "${4:-}" ]]; then
         printf '%s' "作業ツリーが綺麗な状態で git stash pop $entry を実行し、$then"
@@ -1592,6 +1597,8 @@ render_summary() { # <running か終了コード>
           next_lines+="  - [$nn] $(stash_next_step "${TASK_REASONS[$i]}" "$num" "$ACTIVE_RUN_ID/$nn" "$then")"$'\n'
         fi
       done <<<"$entries"
+    elif [[ "$st" == "parked" && "${TASK_REASONS[$i]}" == max-resumes* ]]; then
+      next_lines+="  - [$nn] 異常終了が続いた。err のログで原因を確かめてから続ける"$'\n'
     elif [[ "$st" == "parked" && -z "$then" ]]; then
       next_lines+="  - [$nn] 質問に答えて自分で続ける: 対話の ichy-mode で「続き」を選ぶ"$'\n'
     fi
@@ -1679,10 +1686,10 @@ park_row() { # <log detail>
   CURRENT_TASK_IDX=""
 }
 
-# A task cannot go on without a person. With --on-question park, move its changes away and return, so
-# that the caller goes on with the next task. In every other case end the run: the next task must
-# not start in a work tree that is not known to be clean. slug / idx / nn / resumes / task_base_* are
-# the variables of main.
+# A task cannot go on without a person, or keeps crashing. With --on-question park, move its changes
+# away and return, so that the caller goes on with the next task. In every other case end the run: the
+# next task must not start in a work tree that is not known to be clean. slug / idx / nn / resumes /
+# task_base_* are the variables of main.
 park_or_stop() { # <log detail> <message>
   local detail="$1" message="$2" out="" ec=0 why="" sha=""
   if [[ "$on_question" != "park" ]]; then
@@ -1817,7 +1824,7 @@ main() {
 
   local queue_arg="" mode="wait" deadline_spec="" max_resumes="5"
   local queue_given=0
-  local on_question="stop" payg_after_spec="" payg_after_given=0
+  local on_question="park" payg_after_spec="" payg_after_given=0
   local progress_on=1
 
   while [[ $# -gt 0 ]]; do
@@ -2186,7 +2193,10 @@ main() {
 
   local prompt suffix out_file err_file usage_limit_log pi_ec
   local evidence now_ts wake_at wait_reason reset_iso
-  local attempt_mode payg_pending seven_day seven_day_resets count_resume
+  local attempt_mode payg_pending seven_day seven_day_resets count_resume limit_backoff
+  # Seconds to wait for a usage limit whose reset time is unknown or already past: doubled each time,
+  # up to the maximum.
+  local limit_backoff_first=900 limit_backoff_max=7200
   local parked_count=0 held_count=0 parked_again=0 phase base_out task_base_head task_base_ref task_base_clean
 
   suffix="無人実行なので質問しない。ほかのセッションには進まない。利用上限で候補が尽きたら、待たずに終える。"
@@ -2219,6 +2229,7 @@ main() {
     resumes="${QUEUE_RESUMES[$idx]}"
     attempt_num=0
     state_path=""
+    limit_backoff="$limit_backoff_first"
 
     if (( parked_count + held_count > 0 )); then
       phase="$(blocking_phase)"
@@ -2292,6 +2303,7 @@ main() {
         CUR_MODE="payg"
         MODE_SWITCHED_AT="$now_ts"
         resumes=0
+        limit_backoff="$limit_backoff_first"
         log_runner_event "mode" "from=wait to=payg reason=payg-after at=$now_ts"
         echo "ichy-durable: --payg-after ($payg_after_spec) を過ぎたので従量課金のモデルも使う" >&2
       fi
@@ -2412,8 +2424,8 @@ main() {
         log_runner_event "limit" "slug=$slug source=$evidence"
         fetch_claude_usage_once
 
-        # The API value decides. The text decides only when the API cannot be used: waiting 1800
-        # seconds again and again would not get past a 7-day limit.
+        # The API value decides. The text decides only when the API cannot be used: the backoff
+        # below would not get past a 7-day limit.
         seven_day=0
         seven_day_resets=""
         if (( USAGE_OK == 1 )); then
@@ -2443,14 +2455,12 @@ main() {
           if [[ "$seven_day_resets" =~ ^[0-9]+$ ]] && (( seven_day_resets + 60 > now_ts )); then
             wake_at=$(( seven_day_resets + 60 ))
           fi
-        elif (( USAGE_OK == 1 )) && [[ "$FIVE_HOUR_RESETS" =~ ^[0-9]+$ ]]; then
-          if (( FIVE_HOUR_RESETS > now_ts )); then
-            wake_at=$(( FIVE_HOUR_RESETS + 60 ))
-          else
-            wake_at="$now_ts"
-          fi
+        elif (( USAGE_OK == 1 )) && [[ "$FIVE_HOUR_RESETS" =~ ^[0-9]+$ ]] && (( FIVE_HOUR_RESETS > now_ts )); then
+          wake_at=$(( FIVE_HOUR_RESETS + 60 ))
         else
-          wake_at=$(( now_ts + 1800 ))
+          wake_at=$(( now_ts + limit_backoff ))
+          limit_backoff=$(( limit_backoff * 2 ))
+          (( limit_backoff <= limit_backoff_max )) || limit_backoff="$limit_backoff_max"
         fi
 
         # Never sleep past the switch to payg, and do not give up while the switch is still ahead.
@@ -2469,6 +2479,7 @@ main() {
         wait_reason="crash exit=$pi_ec"
         now_ts="$(date +%s)"
         wake_at=$(( now_ts + 30 ))
+        limit_backoff="$limit_backoff_first"
       else
         # 4. pi exited 0 without completing the session -> PdM stopped intentionally.
         park_or_stop "reason=pdm-stopped state=$state_kind" \
@@ -2477,8 +2488,15 @@ main() {
         break
       fi
 
-      # 2 and 3 share the resume budget, the deadline checks and the wait.
+      # 2 and 3 share the resume budget, the deadline checks and the wait. When the budget is used up, a
+      # crash is a problem of this task, but a usage limit would stop the next task as well.
       if (( count_resume == 1 && resumes >= max_resumes )); then
+        if [[ -z "$evidence" ]]; then
+          park_or_stop "reason=max-resumes count=$resumes cause=$wait_reason" \
+            "max resumes ($max_resumes) exceeded for '$title' ($wait_reason) (err: $err_file)"
+          parked_count=$((parked_count + 1))
+          break
+        fi
         stop_run 1 stopped "reason=max-resumes count=$resumes cause=$wait_reason" \
           "max resumes ($max_resumes) exceeded for '$title' ($wait_reason) (err: $err_file)"
       fi

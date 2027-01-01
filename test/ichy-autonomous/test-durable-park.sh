@@ -260,9 +260,7 @@ git reset -q -- .pistack/sessions .pistack/claims .pistack/tmp
 git commit -qm alpha
 finish
 EOF
-    args=()
-    [[ "$option" == stop ]] || args=(--on-question park)
-    run 0 ${args[@]+"${args[@]}"}
+    run 0 --on-question "$option"
     expect_calls "Alpha"
     expect_rows "done done"
     [[ "$(cat "$tmpd/restored")" == $'one\nTWO\nthree\nstaged\nuntracked\nold\nadr changed\n'"$user_sha"$'\n.pistack/sessions/memo.md\nclaim' ]] ||
@@ -318,7 +316,7 @@ fi
 scope_status >"$PI_CALLS.beta"
 finish
 EOF
-run 1
+run 1 --on-question stop
 expect_rows "stopped pending"
 # 退避せずに park だけを付けても進まない
 run 1 --on-question park
@@ -448,8 +446,8 @@ printf 'one\nTWO\nthree\n' >file
 printf 'untracked\n' >extra
 ask_question
 EOF
-    run 1 --on-question park --max-resumes 0
-    expect_rows "parked stopped pending"
+    run 8 --on-question park --max-resumes 0
+    expect_rows "parked parked parked"
     eval "$2"
     : >"$PI_CALLS"
     printf 'note\n' >>"$(ls .pistack/sessions/*alpha*-SPEC.md)"
@@ -465,7 +463,7 @@ EOF
       expect_calls "Beta Gamma"
       git reset -q --hard HEAD~2
     else
-      run 1
+      run 1 --on-question stop
       expect_rows "stopped pending pending"
       expect_calls ""
     fi
@@ -536,11 +534,78 @@ run 1 --on-question park
 expect_rows "stopped pending"
 expect_calls ""
 
-new_project "max resumes" Alpha Beta
-printf 'exit 1\n' >"$PI_HOOK"
-run 1 --on-question park --max-resumes 0
+# 利用上限で再開回数を使い切ったら、次のタスクも同じ上限に当たるので park しない
+printf '#!/usr/bin/env bash\nexit 3\n' >"$tmpd/usage-fail.sh"
+export ICHY_CLAUDE_USAGE="$tmpd/usage-fail.sh"
+# Beta がこの行で終わると、変更を作業ツリーに残したまま全体が止まる
+limit_exit='echo "Claude Code error: hit your 5-hour limit" >&2; exit 1'
+new_project "max resumes by a usage limit" Alpha Beta
+printf 'printf "x\\n" >file\n%s\n' "$limit_exit" >"$PI_HOOK"
+run 1 --max-resumes 0
 expect_rows "stopped pending"
 expect_calls "Alpha"
+grep -F $'\tstopped\tslug=alpha reason=max-resumes count=0 cause=limit' "$rlog" >/dev/null || fail "wrong reason: $(cat "$rlog")"
+[[ "$(stash_count)" == 0 && "$(cat file)" == x ]] || fail "the work tree changed"
+
+# --- クラッシュで再開回数を使い切ったタスクは park する。stop と、退避できないときは全体を止める ---
+crash_alpha='[[ "$title" == Alpha ]] || { scope_status >"$PI_CALLS.beta"; finish; }
+printf "x\n" >file
+exit 9
+'
+new_project "max resumes by crashes" Alpha Beta
+printf '%s' "$crash_alpha" >"$PI_HOOK"
+run 8 --max-resumes 0
+expect_rows "parked done"
+expect_calls "Alpha Beta"
+[[ ! -s "$PI_CALLS.beta" ]] || fail "Beta started with changes: $(cat "$PI_CALLS.beta")"
+[[ "$(stash_count)" == 1 && "$(git show 'stash@{0}:file')" == x ]] || fail "the changes of Alpha are not in the stash"
+grep -F $'\tpark\tslug=alpha reason=max-resumes count=0 cause=crash exit=9 stash=' "$rlog" >/dev/null || fail "no park line: $(cat "$rlog")"
+grep -F $'\tend\tstatus=8 parked=1 held=0' "$rlog" >/dev/null || fail "no end line"
+
+new_project "max resumes by crashes with stop" Alpha Beta
+printf '%s' "$crash_alpha" >"$PI_HOOK"
+run 1 --on-question stop --max-resumes 0
+expect_rows "stopped pending"
+expect_calls "Alpha"
+[[ "$(stash_count)" == 0 && "$(cat file)" == x ]] || fail "the work tree changed"
+if grep -F 'park=' "$rlog" >/dev/null; then fail "the stopped line must not mention park"; fi
+
+new_project "max resumes by crashes that cannot be parked" Alpha Beta
+printf 'mine\n' >mine
+printf '%s' "$crash_alpha" >"$PI_HOOK"
+run 1 --max-resumes 0
+expect_rows "stopped pending"
+expect_calls "Alpha"
+expect_reason "park=blocked:dirty-before-task"
+
+# --- 既定は park。git が無い場所や /proc が無い環境でも、これまでどおり動く ---
+new_project "park is the default" Alpha Beta
+printf '[[ "$title" == Alpha ]] || finish\nprintf "x\\n" >file\nask_question\n' >"$PI_HOOK"
+run 8
+expect_rows "parked done"
+expect_calls "Alpha Beta"
+[[ "$(stash_count)" == 1 ]] || fail "the changes of Alpha are not in the stash"
+
+mkdir -p "$tmpd/no-git"
+printf '#!/usr/bin/env bash\nexit 127\n' >"$tmpd/no-git/git"
+chmod +x "$tmpd/no-git/git"
+for where in not-git no-git-command no-proc; do
+  for how in finish ask_question; do
+    new_project "the default with $where ($how)" Alpha Beta
+    printf '%s\n' "$how" >"$PI_HOOK"
+    want=0
+    [[ "$how" == finish ]] || want=1
+    case "$where" in
+      not-git)
+        rm -rf .git
+        GIT_CEILING_DIRECTORIES="$tmpd" run "$want"
+        ;;
+      no-git-command) PATH="$tmpd/no-git:$PATH" run "$want" ;;
+      no-proc) ICHY_DURABLE_PROC="$tmpd/no-such-proc" run "$want" ;;
+    esac
+    if [[ "$how" == finish ]]; then expect_rows "done done"; else expect_rows "stopped pending"; fi
+  done
+done
 
 # --- 前のフェーズが park されたら、後のフェーズは保留にする ---
 set_phase() { # <ASK> <n/総数> <題名...>
@@ -600,7 +665,6 @@ expect_rows "done pending"
 
 # --- park したタスクの後のタスクが変更を残して中断したら、次の起動は前のタスクを始めない ---
 # Alpha を変更なしで park し、Beta が変更を残して終わったところまで進める
-printf '#!/usr/bin/env bash\nexit 3\n' >"$tmpd/usage-fail.sh"
 interrupt_beta() { # <終了コード> <Beta の pi の終わり方> <args...>
   local want="$1"
   {
@@ -610,7 +674,7 @@ interrupt_beta() { # <終了コード> <Beta の pi の終わり方> <args...>
   } >"$PI_HOOK"
   shift 2
   printf '%s\n' "$((base + 59 * 60 + 40))" >"$FAKE_CLOCK_FILE"
-  PATH="$clock_bin:$PATH" ICHY_CLAUDE_USAGE="$tmpd/usage-fail.sh" run "$want" --on-question park "$@"
+  PATH="$clock_bin:$PATH" run "$want" --on-question park "$@"
   expect_calls "Alpha Beta"
   [[ "$(stash_count)" == 0 ]] || fail "Alpha must have nothing to stash"
   : >"$PI_CALLS"
@@ -618,7 +682,7 @@ interrupt_beta() { # <終了コード> <Beta の pi の終わり方> <args...>
 for how in max-resumes seven-day deadline TERM INT KILL; do
   new_project "interrupted by $how after a park" Alpha Beta
   case "$how" in
-    max-resumes) interrupt_beta 1 'exit 1' --max-resumes 0 ;;
+    max-resumes) interrupt_beta 1 "$limit_exit" --max-resumes 0 ;;
     seven-day) interrupt_beta 5 'echo "Claude Code error: hit your weekly limit" >&2; exit 1' ;;
     deadline) interrupt_beta 6 'exit 1' --deadline 00:00 ;;
     TERM) interrupt_beta 143 'kill -TERM "$PPID"; exec sleep 60' ;;
@@ -649,7 +713,7 @@ done
 
 # --- 前のタスクに退避があっても、止めた理由は中断したタスクを指し、退避は残る ---
 new_project "interrupted after a park with an entry" Alpha Beta
-printf '[[ "$title" == Beta ]] || { printf "a\\n" >alpha-wip; ask_question; }\nprintf "b\\n" >beta-wip\nexit 1\n' >"$PI_HOOK"
+printf '[[ "$title" == Beta ]] || { printf "a\\n" >alpha-wip; ask_question; }\nprintf "b\\n" >beta-wip\n%s\n' "$limit_exit" >"$PI_HOOK"
 run 1 --on-question park --max-resumes 0
 : >"$PI_CALLS"
 run 1 --on-question park
@@ -659,9 +723,9 @@ grep -F "reason=other-task-changes owner=beta" "$rlog" >/dev/null || fail "no re
 
 # --- 中断したタスク自身の続きは止めない。後のタスクが前に試行済みでも同じである ---
 new_project "a task goes on with its own changes" Alpha Beta
-printf '[[ "$title" == Beta ]] || ask_question\nexit 1\n' >"$PI_HOOK"
+printf '[[ "$title" == Beta ]] || ask_question\n%s\n' "$limit_exit" >"$PI_HOOK"
 run 1 --on-question park --max-resumes 0
-printf 'printf "%%s\\n" "$n" >>alpha-wip\nexit 1\n' >"$PI_HOOK"
+printf 'printf "%%s\\n" "$n" >>alpha-wip\n%s\n' "$limit_exit" >"$PI_HOOK"
 run 1 --on-question park --max-resumes 0
 run 1 --max-resumes 0
 expect_calls "Alpha Beta Alpha Alpha"
@@ -679,7 +743,7 @@ expect_calls "Alpha Beta"
 
 # --- 変更を戻したあと、試行の前に止まったときも、変更はそのタスクのものとみなす ---
 new_project "stopped between restore and attempt" Alpha Beta
-printf '[[ "$title" == Beta ]] || { printf "a\\n" >alpha-wip; ask_question; }\nexit 1\n' >"$PI_HOOK"
+printf '[[ "$title" == Beta ]] || { printf "a\\n" >alpha-wip; ask_question; }\n%s\n' "$limit_exit" >"$PI_HOOK"
 run 1 --on-question park --max-resumes 0
 park_sha="$(git rev-parse 'stash@{0}')"
 git stash pop -q
