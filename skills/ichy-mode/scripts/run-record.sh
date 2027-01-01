@@ -211,6 +211,8 @@ do_start() {
     return 1
   fi
   ensure_runs_host || return 1
+  # An unusable models.conf does not stop a record: the OS name is used.
+  claim_resolve_host || true
   host="$(field "$(claim_self_host)")"
   now="$(date +%s)"
   sql="BEGIN IMMEDIATE; CREATE TABLE IF NOT EXISTS runs $RUNS_TABLE_BODY"

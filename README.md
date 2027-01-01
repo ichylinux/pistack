@@ -82,8 +82,9 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 - プロジェクトの ADR の言語と、翻訳版の言語・保存先（`.pistack/config`）。
 - プロンプトの言語（`models.conf` の `pistack.language`。`ja` / `en`、未設定は `ja`）。
 - エフォート上限（`models.conf` の `pistack.max_effort`。8段のいずれか、未設定は `high`）。
+- ホスト名（`models.conf` の `pistack.machine-name`。未設定は `hostname`）。claim とロックの判定、保持者の表示（`dev-pc/claude`）、実績に使う。使える文字、名前を変えるときの注意、Cursor Cloud Agent での制約は [shared/hosts.md](shared/hosts.md) の「ホスト名」にある。
 
-項目を指定せずに起動したときは、設定項目（モデル一覧・言語・エフォート上限・ADR 翻訳）を番号で選べる。
+項目を指定せずに起動したときは、設定項目（モデル一覧・言語・エフォート上限・ADR 翻訳・ホスト名）を番号で選べる。
 
 詳しい手順は [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md) にある。
 

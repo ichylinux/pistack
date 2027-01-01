@@ -24,10 +24,11 @@ menu_file="$tmpd/menu.txt"
 val_file="$tmpd/values.txt"
 
 out="$(bash "$S" menu build --save "$menu_file")"
-assert_eq "$(wc -l <"$menu_file" | tr -d ' ')" "5" "menu build line count"
+assert_eq "$(wc -l <"$menu_file" | tr -d ' ')" "6" "menu build line count"
 grep -q '^host=pi$' <<<"$out" || fail "menu build host line"
 grep -q $'^1\tpool\t' <<<"$out" || fail "menu build pool row"
 grep -q $'^4\tadr\t' <<<"$out" || fail "menu build adr row"
+grep -q $'^5\tmachine_name\t' <<<"$out" || fail "menu build machine_name row"
 
 out="$(bash "$S" menu resolve --answer 2 --from "$menu_file")"
 assert_eq "item=language	label=プロンプトの言語" "$out" "menu resolve language"

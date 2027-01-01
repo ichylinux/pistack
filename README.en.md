@@ -82,8 +82,9 @@ Sets the two things below. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup
 - The language of the project's ADRs, and the language and directory of their translation (`.pistack/config`).
 - The prompt language (`pistack.language` in `models.conf`: `ja` / `en`, default `ja`).
 - The effort cap (`pistack.max_effort` in `models.conf`: one of the eight levels, default `high`).
+- The host name (`pistack.machine-name` in `models.conf`, default `hostname`). Claims and locks compare it, and it appears in holders (`dev-pc/claude`) and run records. Usable characters, cautions on renaming, and the Cursor Cloud Agent limit are in "Host name" of [shared/hosts.en.md](shared/hosts.en.md).
 
-When you start without naming a setting item, you can pick among model list, language, effort cap, and ADR translation by number.
+When you start without naming a setting item, you can pick among model list, language, effort cap, ADR translation, and host name by number.
 
 The full procedure is in [skills/ichy-setup/SKILL.md](skills/ichy-setup/SKILL.md).
 

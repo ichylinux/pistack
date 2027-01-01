@@ -434,7 +434,7 @@ SDB100="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 SDB300="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 dbq "$(locks_db_of "$PM")" "CREATE TABLE locks (host TEXT NOT NULL, resource TEXT NOT NULL, token TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, pid TEXT NOT NULL, started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, PRIMARY KEY (host, resource));
 CREATE TABLE runs (id TEXT PRIMARY KEY, client TEXT NOT NULL, step TEXT NOT NULL, role TEXT NOT NULL, slug TEXT, provider TEXT, model TEXT, effort TEXT, started_at INTEGER NOT NULL, ended_at INTEGER, outcome TEXT, exit_code INTEGER, review_state TEXT, critical INTEGER, high INTEGER, medium INTEGER, must_fix INTEGER, question INTEGER, regression INTEGER);
-INSERT INTO locks VALUES ('h','keep','$LDB100','o','1',1,1);
+INSERT INTO locks (host, resource, token, owner, pid, started_at, heartbeat_at) VALUES ('h','keep','$LDB100','o','1',1,1);
 INSERT INTO runs (id, client, step, role, slug, provider, model, effort, started_at, ended_at, outcome) VALUES
 ('$LDB100','pi','spec','techlead','s-old','','','',100,110,'fail'),
 ('$LDB200','pi','execute','implementer','s-old','','','',120,130,'ok');"
@@ -631,5 +631,16 @@ for v in ok fail usage-limit interrupted timeout canceled; do
 done
 grep -qF '`--exit` を省く' "$HOSTS_MD" || fail "HOSTS.md should say --exit may be omitted"
 grep -qF 'stats.db' "$HOSTS_MD" || fail "HOSTS.md should mention stats.db"
+
+# host: 設定したホスト名を記録する。名前を変えても、前の行と表の列は変わらない
+PN="$tmpd/pn"
+new_project "$PN"
+MCONF="$tmpd/machine.conf"
+for n in X Y; do
+  ICHY_SETUP_CONFIG="$MCONF" bash "$ROOT/skills/ichy-setup/scripts/ichy-models.sh" set --machine-name "$n" >/dev/null 2>&1
+  (cd "$PN" && ICHY_SETUP_CONFIG="$MCONF" bash "$RR" start --step spec --client claude >/dev/null) || fail "start with machine_name $n"
+done
+[[ "$(dbq "$(db_of "$PN")" "SELECT host || '/' || client FROM runs ORDER BY rowid;")" == $'X/claude\nY/claude' ]] || fail "runs should keep the name of each start"
+[[ "$(dbq "$(db_of "$PN")" "SELECT group_concat(name, ', ') FROM pragma_table_info('runs');")" == "$OLD_COLS, host" ]] || fail "the runs columns should not change"
 
 echo "test-run-record: OK"

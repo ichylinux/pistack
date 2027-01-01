@@ -19,7 +19,7 @@
 
 - `.cursor-plugin` としては配布しない。`link.sh` のユーザーディレクトリリンクだけを配る
 - リポジトリ内に `.cursor/skills` と `.cursor/agents` を置かない（clone 先に効かない複製を増やさない）。`link.sh` 後、スキルは `~/.cursor/skills` と `~/.agents/skills` のリンクから読まれる
-- Cloud Agents では、Cursor の環境設定で対応する。`models.conf` の同期は `shared/hosts.md` の「Cursor Cloud Agent と models.conf」に従う
+- Cloud Agents では、Cursor の環境設定で対応する。`models.conf` の同期は `shared/hosts.md` の「Cursor Cloud Agent と models.conf」に従う。同期で複数のコンテナが同じ名前になるので、ホスト名（`machine_name`）は設定しない（`shared/hosts.md` の「ホスト名」）
 - Cursor は `~/.agents/skills` も読む。両方へリンクするとローカルのスキルメニューに同じ名前が 2 回出ることがある。呼び出しは各スキル見出しの通り（Pi は `/skill:<name>`、Cursor は `/ichy-*`）
 
 ## Claude Code 向けの補足

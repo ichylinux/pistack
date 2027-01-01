@@ -416,6 +416,8 @@ claims_prepare_for_align() {
 
   if (( ${#CLAIMS_PATHS[@]} > 0 )); then
     timeout="$(claim_lock_timeout "${ICHY_CLAIM_LOCK_TIMEOUT:-}" 10 2>/dev/null)" || die "claim is busy"
+    # The lock below hides its stderr, so the reason is printed here.
+    claim_resolve_host || die "cannot resolve the machine name"
     ns="$PWD/.pistack"
     [[ -e "$ns" || -L "$ns" ]] || CLAIMS_CREATED_NS=1
     [[ -e "$ns/tmp" || -L "$ns/tmp" ]] || CLAIMS_CREATED_TMP=1

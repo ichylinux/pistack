@@ -8,6 +8,9 @@ SETUP="$ROOT/skills/ichy-setup/SKILL.md"
 MODE="$ROOT/skills/ichy-mode/SKILL.md"
 HOSTS="$ROOT/shared/hosts.md"
 
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+
 fail() {
   echo "test-pool-docs: FAIL: $*" >&2
   exit 1
@@ -274,7 +277,7 @@ for f in "$SETUP" "$HOSTS"; do
   has "$f" '`get zdr`' "ZDR docs name get zdr"
 done
 has "$SETUP" '`set --zdr ""` で既定に戻す' "SKILL.md says an empty --zdr returns to the default"
-has "$SETUP" 'get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr>' "the get row of SKILL.md names zdr"
+has "$SETUP" 'get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr\|machine_name>' "the get row of SKILL.md names zdr"
 has "$SETUP" '[--zdr on\|off]' "the set row of SKILL.md names --zdr"
 for f in "$SETUP" "$HOSTS"; do
   lacks "$f" 'が優先で' "ZDR docs do not describe the env-first detection"
@@ -287,5 +290,34 @@ has "$README" '旧形式 v1（`version=1` の行がある）とそれより古�
 has "$README_EN" 'A `models.conf` in the old format v1 (with a `version=1` line) or older formats is not read; move it aside and rebuild it with `ichy-setup`.' "README.en says v1 is unsupported and rebuilt"
 has "$ROOT/AGENTS.md" '`ichy-models.sh` の `set` / `unset` が `push` し' "AGENTS.md syncs set and unset"
 lacks "$ROOT/AGENTS.md" '`convert`' "AGENTS.md has no convert sync"
+
+# --- ホスト名（machine_name）: 正本は shared/hosts.md と shared/hosts.en.md ---
+host_section() { # <file> <heading>
+  awk -v h="$2" '$0 == h { f = 1; next } f && /^##+ / { exit } f' "$1" >"$tmpd/section"
+}
+host_section "$ROOT/shared/hosts.md" '### ホスト名'
+for want in 'get machine_name' 'set --machine-name' '1〜63文字' '`old-machine-name`' '`<ホスト名>/<ハーネス>:<セッション ID>`' \
+  '別ホストの OS 名、いまの名前、旧名を使わない' 'pistack の実行が無いときに変える' '`models.conf` の直接編集と、同期による置き換えでは、旧名が残らない' \
+  'Cursor Cloud Agent ではホスト名を設定しないことを勧める'; do
+  has "$tmpd/section" "$want" "hosts.md ホスト名: $want"
+done
+host_section "$ROOT/shared/hosts.en.md" '### Host name'
+for want in 'get machine_name' 'set --machine-name' '1 to 63 characters' '`old-machine-name`' '`<host name>/<harness>:<session ID>`' \
+  'Do not use the OS name, the current name, or an old name of another host' 'while no pistack session runs' 'does not keep the old name' \
+  'On Cursor Cloud Agent, leaving the host name unset is recommended'; do
+  has "$tmpd/section" "$want" "hosts.en.md Host name: $want"
+done
+SETUP_EN="$ROOT/skills/ichy-setup/SKILL.en.md"
+for f in "$SETUP" "$SETUP_EN"; do
+  has "$f" '`set --machine-name ""`' "$f says how to clear machine_name"
+  has "$f" '[--machine-name NAME]' "$f lists --machine-name"
+  has "$f" '`old-machine-name`' "$f names the old names"
+done
+for f in "$README" "$README_EN"; do
+  has "$f" '`pistack.machine-name`' "$f names the host name key"
+done
+for f in "$ROOT/AGENTS.md" "$ROOT/docs/setup.md" "$ROOT/docs/setup.en.md"; do
+  has "$f" '`machine_name`' "$f has the Cursor Cloud Agent note"
+done
 
 echo "test-pool-docs: OK"

@@ -5,8 +5,8 @@
 #   ichy-models.sh path [--host pi|cursor|claude]
 #   ichy-models.sh host
 #   ichy-models.sh list [--host pi|cursor|claude]
-#   ichy-models.sh get <pool|cursor_pool|claude_pool|language|max_effort|zdr> [--host H]
-#   ichy-models.sh set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja|en] [--max-effort LEVEL] [--zdr on|off] [--check] [--host H]
+#   ichy-models.sh get <pool|cursor_pool|claude_pool|language|max_effort|zdr|machine_name> [--host H]
+#   ichy-models.sh set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja|en] [--max-effort LEVEL] [--zdr on|off] [--machine-name NAME] [--check] [--host H]
 #   ichy-models.sh unset [--host H]
 #   ichy-models.sh range <implementer|reviewer|techlead|staff> [--host H]
 #   ichy-models.sh validate [--host H]
@@ -23,8 +23,8 @@
 # menu build prints the ichy-setup setting-item list for the detected harness.
 # The first line is host=<pi|cursor|claude> (display only, not selectable).
 # Each next line is <n> TAB <item> TAB <label>. item is pool, cursor_pool,
-# claude_pool, language, max_effort, or adr. menu resolve reads a list saved
-# with build --save and prints item=<item> TAB label=<label>. A single number
+# claude_pool, language, max_effort, adr, or machine_name (asked in free form).
+# menu resolve reads a list saved with build --save and prints item=<item> TAB label=<label>. A single number
 # selects that row. Two or more numbers print multiple and exit 1. Anything
 # else prints reprompt and exits 1.
 #
@@ -86,6 +86,15 @@
 # The value only tells this script whether to drop the ZDR-unsupported
 # commandcode models; the environment variables and the pi settings.json are
 # not read.
+# machine_name is the host name (the machine, not the harness) that claims,
+# locks, and run records use, one key for every harness: pistack.machine-name.
+# It is 1 to 63 ASCII letters, digits, ., _ and -, starting with a letter or a
+# digit. Unset means the OS name (hostname). get machine_name prints the name in
+# use; an invalid stored value is exit 2. set --machine-name writes it; an empty
+# value deletes the key. The name it replaces is kept in the multi-valued key
+# pistack.old-machine-name, so locks taken under that name are still seen. unset
+# touches neither key. The value is read by ichy-cleanup/scripts/claim.sh, the
+# reader the locks use, whatever the format version is.
 #
 # Config: ${ICHY_SETUP_CONFIG} if set, else
 #         ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/models.conf
@@ -184,6 +193,8 @@ WRITE_MAX_EFFORT_SET=0
 WRITE_MAX_EFFORT_VAL=""
 WRITE_ZDR_SET=0
 WRITE_ZDR_VAL=""
+WRITE_MACHINE_NAME_SET=0
+WRITE_MACHINE_NAME_VAL=""
 ZDR_VALUES="on off"
 # Stands for a newline in the records of parse_git_config. No entry may hold it.
 US=$'\037'
@@ -701,6 +712,39 @@ effective_zdr() {
   printf 'off\n'
 }
 
+# claim.sh decides the host name. It is loaded only for machine_name, so the
+# other commands work from a copy of this script alone.
+CLAIM_LIB_LOADED=0
+load_claim_lib() {
+  local lib
+  [[ "$CLAIM_LIB_LOADED" -eq 0 ]] || return 0
+  lib="$(dirname "${BASH_SOURCE[0]}")/../../ichy-cleanup/scripts/claim.sh"
+  [[ -f "$lib" && -r "$lib" ]] || die "cannot read $lib"
+  # shellcheck source=../../ichy-cleanup/scripts/claim.sh
+  source "$lib"
+  CLAIM_LIB_LOADED=1
+}
+
+# Sets the CLAIM_PARSED_* variables of claim.sh from the loaded config. Fails
+# when a stored value is invalid.
+parse_machine_name() {
+  local content=""
+  load_claim_lib
+  [[ "$CONFIG_STATE" != ok ]] || content="$CONFIG_CONTENT"
+  claim_parse_machine_name "$content"
+}
+
+# The values git reads for a key, one per line, repeats dropped.
+git_machine_names() { # <key>
+  local rec value out=""
+  while IFS= read -r rec; do
+    [[ "${rec%%"$US"*}" == "$1" ]] || continue
+    value="$(record_value "$rec")"
+    claim_list_has "$out" "$value" || out="${out:+$out$NL}$value"
+  done <<<"$CONFIG_RECORDS"
+  printf '%s\n' "$out"
+}
+
 is_thinking() { # <level>; one word of THINKING_LEVELS, exactly
   local level
   for level in $THINKING_LEVELS; do
@@ -1123,6 +1167,10 @@ write_lists() { # <field> <list> [<field> <list>...]; an empty list is removed
     write_zdr "$TMP_CONFIG" "$WRITE_ZDR_VAL" ||
       die "cannot write a temporary file next to $file; nothing was written"
   fi
+  if [[ "${WRITE_MACHINE_NAME_SET:-0}" -eq 1 ]]; then
+    write_machine_name "$TMP_CONFIG" "$WRITE_MACHINE_NAME_VAL" ||
+      die "cannot write a temporary file next to $file; nothing was written"
+  fi
   if [[ "${WRITE_MAX_EFFORT_SET:-0}" -eq 1 ]]; then
     write_max_effort "$TMP_CONFIG" "$WRITE_MAX_EFFORT_VAL" ||
       die "cannot write a temporary file next to $file; nothing was written"
@@ -1155,6 +1203,39 @@ write_zdr() { # <file> <on|off|empty>
     return
   fi
   git_config -f "$1" --replace-all pistack.zdr "$2"
+}
+
+# Set or delete pistack.machine-name, and keep the replaced name in
+# pistack.old-machine-name. The result is read back with the reader of claim.sh,
+# because git may see a line differently (a line continued with a backslash).
+write_machine_name() { # <file> <name|empty>
+  local ec=0 name before old=""
+  parse_machine_name || true
+  before="$CLAIM_PARSED_OLD"
+  while IFS= read -r name; do
+    [[ -n "$name" && "$name" != "$2" ]] || continue
+    claim_list_has "$old" "$name" || old="${old:+$old$NL}$name"
+  done <<<"$before$NL$CLAIM_PARSED_VALID"
+  if [[ "$old" != "$before" || -n "$CLAIM_PARSED_ERROR" ]]; then
+    git_config -f "$1" --unset-all pistack.old-machine-name || ec=$?
+    [[ $ec -eq 0 || $ec -eq 5 ]] || return 1
+    while IFS= read -r name; do
+      [[ -n "$name" ]] || continue
+      git_config -f "$1" --add pistack.old-machine-name "$name" || return 1
+    done <<<"$old"
+  fi
+  ec=0
+  if [[ -z "$2" ]]; then
+    git_config -f "$1" --unset-all pistack.machine-name || ec=$?
+    [[ $ec -eq 0 || $ec -eq 5 ]] || return 1
+  else
+    git_config -f "$1" --replace-all pistack.machine-name "$2" || return 1
+  fi
+  save_file "$1" || return 1
+  if ! claim_parse_machine_name "$SAVED_TEXT" ||
+    [[ "$CLAIM_PARSED_NAME" != "$2" || "$CLAIM_PARSED_OLD" != "$old" ]]; then
+    die "cannot set machine_name in $CONFIG_FILE: check the lines around machine-name; nothing was written"
+  fi
 }
 
 # Set or delete pistack.max_effort. git config cannot name a key with '_', so
@@ -1233,6 +1314,7 @@ cmd_show() {
   show_language
   show_max_effort
   show_zdr
+  show_machine_name
   case "$CONFIG_STATE" in
     missing) printf 'status: missing (every child inherits the PdM model)\n' ;;
     ok)
@@ -1312,9 +1394,37 @@ show_zdr() {
   fi
 }
 
+show_machine_name() {
+  local old
+  parse_machine_name || true
+  if [[ "$CLAIM_PARSED_BAD_NAME_SET" -eq 1 ]]; then
+    printf 'machine_name: %s (invalid)\n' "$CLAIM_PARSED_BAD_NAME"
+  elif [[ -n "$CLAIM_PARSED_NAME" ]]; then
+    printf 'machine_name: %s (shown as %s/%s)\n' "$CLAIM_PARSED_NAME" "$CLAIM_PARSED_NAME" "$HOST"
+  else
+    claim_os_host
+    printf 'machine_name: %s (default; unset)\n' "$CLAIM_OS_HOST"
+  fi
+  old="${CLAIM_PARSED_OLD//"$NL"/, }"
+  if [[ "$CLAIM_PARSED_BAD_OLD_SET" -eq 1 ]]; then
+    old="${old:+$old, }$CLAIM_PARSED_BAD_OLD (invalid)"
+  fi
+  [[ -z "$old" ]] || printf 'old machine names: %s\n' "$old"
+}
+
+cmd_get_machine_name() {
+  config_readable_or_die
+  if ! parse_machine_name; then
+    die "invalid machine_name in $CONFIG_FILE: $CLAIM_PARSED_ERROR"
+  fi
+  claim_os_host
+  [[ -n "$CLAIM_PARSED_NAME$CLAIM_OS_HOST" ]] || exit 1
+  printf '%s\n' "${CLAIM_PARSED_NAME:-$CLAIM_OS_HOST}"
+}
+
 cmd_get() {
   local field value
-  [[ $# -ge 1 ]] || die "get needs a field ($LIST_FIELDS language max_effort zdr)"
+  [[ $# -ge 1 ]] || die "get needs a field ($LIST_FIELDS language max_effort zdr machine_name)"
   field="$1"
   shift
   [[ $# -eq 0 ]] || die "unknown option: $1"
@@ -1333,7 +1443,11 @@ cmd_get() {
     cmd_get_zdr
     return
   fi
-  is_list_field "$field" || die "unknown field: $field (expected: $LIST_FIELDS language max_effort zdr)"
+  if [[ "$field" == machine_name ]]; then
+    cmd_get_machine_name
+    return
+  fi
+  is_list_field "$field" || die "unknown field: $field (expected: $LIST_FIELDS language max_effort zdr machine_name)"
   config_readable_or_die
   v2_list_valid_or_die "$field"
   if [[ "$field" == "pool" ]] && read_value pool >/dev/null; then read_model_list || true; fi
@@ -1449,6 +1563,7 @@ cmd_set() {
   local lang_set=0 lang_val=""
   local max_effort_set=0 max_effort_val=""
   local zdr_set=0 zdr_val=""
+  local machine_set=0 machine_val="" machine_before="" machine_changed=0
   local pl="" cp="" clp=""
   if [[ $# -ge 1 && "$1" != -* ]]; then
     if is_role "$1"; then
@@ -1488,6 +1603,11 @@ cmd_set() {
         zdr_val="$2"; zdr_set=1; shift 2 ;;
       --zdr=*)
         zdr_val="${1#*=}"; zdr_set=1; shift ;;
+      --machine-name)
+        [[ $# -ge 2 ]] || die "--machine-name needs a value"
+        machine_val="$2"; machine_set=1; shift 2 ;;
+      --machine-name=*)
+        machine_val="${1#*=}"; machine_set=1; shift ;;
       --check)
         check=1; shift ;;
       --provider | --provider=* | --model | --model=* | --thinking | --thinking=* | \
@@ -1503,8 +1623,8 @@ cmd_set() {
     esac
   done
   [[ $pl_set -eq 1 || $cp_set -eq 1 || $clp_set -eq 1 || $lang_set -eq 1 || $max_effort_set -eq 1 ||
-    $zdr_set -eq 1 ]] ||
-    die "nothing to set (use --pool / --cursor-pool / --claude-pool / --language / --max-effort / --zdr)"
+    $zdr_set -eq 1 || $machine_set -eq 1 ]] ||
+    die "nothing to set (use --pool / --cursor-pool / --claude-pool / --language / --max-effort / --zdr / --machine-name)"
   if [[ $lang_set -eq 1 && -n "$lang_val" ]] && ! is_language "$lang_val"; then
     die "invalid language: $lang_val; nothing was written"
   fi
@@ -1513,6 +1633,12 @@ cmd_set() {
   fi
   if [[ $zdr_set -eq 1 && -n "$zdr_val" ]] && ! is_zdr "$zdr_val"; then
     die "invalid zdr: $zdr_val; nothing was written"
+  fi
+  if [[ $machine_set -eq 1 ]]; then
+    load_claim_lib
+    if [[ -n "$machine_val" ]] && ! claim_machine_name_ok "$machine_val"; then
+      die "invalid machine_name: $machine_val (1 to 63 of A-Z a-z 0-9 . _ -, starting with a letter or a digit); nothing was written"
+    fi
   fi
   if [[ $pl_set -eq 1 && -n "$pl_val" ]]; then
     pl="$(normalize_pool "$pl_val")" || die "invalid pool: $pl_val"
@@ -1544,6 +1670,19 @@ cmd_set() {
   WRITE_MAX_EFFORT_VAL="$max_effort_val"
   WRITE_ZDR_SET=$zdr_set
   WRITE_ZDR_VAL="$zdr_val"
+  WRITE_MACHINE_NAME_SET=$machine_set
+  WRITE_MACHINE_NAME_VAL="$machine_val"
+  if [[ $machine_set -eq 1 ]]; then
+    claim_os_host
+    parse_machine_name || true
+    if [[ "$CLAIM_PARSED_BAD_NAME_SET" -eq 0 ]]; then
+      machine_before="${CLAIM_PARSED_NAME:-$CLAIM_OS_HOST}"
+      [[ "$CLAIM_PARSED_NAME" == "$machine_val" ]] || machine_changed=1
+    else
+      machine_before="(invalid)"
+      machine_changed=1
+    fi
+  fi
   if [[ ${#writes[@]} -gt 0 ]]; then
     write_lists "${writes[@]}"
   else
@@ -1555,6 +1694,12 @@ cmd_set() {
   WRITE_MAX_EFFORT_VAL=""
   WRITE_ZDR_SET=0
   WRITE_ZDR_VAL=""
+  WRITE_MACHINE_NAME_SET=0
+  WRITE_MACHINE_NAME_VAL=""
+  if [[ $machine_changed -eq 1 ]]; then
+    printf 'ichy-models: machine name changed: %s -> %s; change it only while no pistack session is running on this host\n' \
+      "$machine_before" "${machine_val:-$CLAIM_OS_HOST}" >&2
+  fi
   load_config
   printf 'updated: pool=%s cursor_pool=%s claude_pool=%s\n' \
     "$(read_value pool || printf -- -)" "$(read_value cursor_pool || printf -- -)" \
@@ -1578,6 +1723,26 @@ cmd_unset() {
   field="$(field_of_host "$HOST")"
   write_lists "$field" ""
   printf 'cleared %s: %s\n' "$field" "$file"
+}
+
+# The locks read the file without git, so a name git reads differently (a line
+# continued with a backslash) is an error too.
+validate_machine_name() {
+  if parse_machine_name; then
+    if [[ "$(git_machine_names pistack.machine-name)" != "$CLAIM_PARSED_NAME" ||
+      "$(git_machine_names pistack.old-machine-name)" != "$CLAIM_PARSED_OLD" ]]; then
+      printf 'invalid machine_name: git reads other values than the locks do; check the lines around machine-name\n' >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [[ "$CLAIM_PARSED_BAD_NAME_SET" -eq 1 ]]; then
+    printf 'invalid machine_name: %s\n' "$CLAIM_PARSED_BAD_NAME" >&2
+  fi
+  if [[ "$CLAIM_PARSED_BAD_OLD_SET" -eq 1 ]]; then
+    printf 'invalid old machine_name: %s\n' "$CLAIM_PARSED_BAD_OLD" >&2
+  fi
+  return 1
 }
 
 validate_file() { # <file>
@@ -1653,6 +1818,7 @@ validate_file() { # <file>
         fi
       done < <(stored_zdr_values)
     fi
+    validate_machine_name || errors=$((errors + 1))
   fi
   [[ $errors -eq 0 ]] || return 2
   printf 'ok: %s\n' "$file"
@@ -2278,6 +2444,7 @@ cmd_menu_build() {
     printf '2\tlanguage\tプロンプトの言語\n'
     printf '3\tmax_effort\tエフォート上限\n'
     printf '4\tadr\tADR の翻訳設定\n'
+    printf '5\tmachine_name\tホスト名（claim とロックの判定に使う）\n'
   } | {
     if [[ -n "$save" ]]; then
       tee "$save" || {

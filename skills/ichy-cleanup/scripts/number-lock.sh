@@ -9,6 +9,7 @@ source "${BASH_SOURCE[0]%/*}/claim.sh"
 number_lock_acquire() {
   local sessions="$1" slug="$2" tool="$3"
   local parent lock_dir lock timeout raw
+  claim_resolve_host || return 1
   parent="$(dirname "$sessions")"
   parent="${parent%/}"
   if [[ -L "$parent" ]]; then
@@ -53,10 +54,10 @@ number_lock_hold() {
 }
 
 number_lock_confirm() {
-  local lockdir="${NUMBER_LOCK_PATH:-}" host
+  local lockdir="${NUMBER_LOCK_PATH:-}"
   [[ -n "$lockdir" && -d "$lockdir" && ! -L "$lockdir" ]] || return 1
   claim_mutex_read "$lockdir" || return 1
-  host="$(claim_self_host)"
-  [[ "$MUTEX_PID" == "$$" && "$MUTEX_HOST" == "$host" ]] || return 1
+  claim_resolve_host || return 1
+  [[ "$MUTEX_PID" == "$$" && "$MUTEX_HOST" == "$CLAIM_HOST_NAME" ]] || return 1
   return 0
 }

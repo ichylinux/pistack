@@ -35,6 +35,21 @@ store_available() {
   [[ -d "$d" && -w "$d" ]]
 }
 
+# Copies next to the destination and renames, so a reader never sees a partial
+# file. A failure leaves the destination as it was.
+TMP_COPY=""
+trap '[[ -z "$TMP_COPY" ]] || rm -f -- "$TMP_COPY"' EXIT
+copy_file() { # <source> <destination>
+  # mv would put the file into a directory.
+  if [[ -e "$2" && ! -f "$2" ]]; then
+    die "not a regular file: $2"
+  fi
+  TMP_COPY="$(mktemp "$(dirname "$2")/.models.conf.XXXXXX")" || die "cannot write next to $2"
+  cp -- "$1" "$TMP_COPY" || die "cannot copy $1"
+  mv -f -- "$TMP_COPY" "$2" || die "cannot replace $2"
+  TMP_COPY=""
+}
+
 cmd_paths() {
   printf 'store=%s\n' "$STORE"
   printf 'runtime=%s\n' "$RUNTIME"
@@ -55,7 +70,7 @@ cmd_pull() {
   fi
   rdir="$(dirname "$RUNTIME")"
   mkdir -p -- "$rdir"
-  cp -- "$STORE" "$RUNTIME"
+  copy_file "$STORE" "$RUNTIME"
   printf 'cloud-models-conf: pull %s -> %s\n' "$STORE" "$RUNTIME" >&2
 }
 
@@ -69,7 +84,7 @@ cmd_push() {
     exit 0
   fi
   mkdir -p -- "$(store_dir)"
-  cp -- "$RUNTIME" "$STORE"
+  copy_file "$RUNTIME" "$STORE"
   printf 'cloud-models-conf: push %s -> %s\n' "$RUNTIME" "$STORE"
 }
 

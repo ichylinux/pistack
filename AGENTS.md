@@ -30,6 +30,7 @@ Cursor Cloud Agent での同期は次のとおり。ユーザストアが無い�
 - **読み書きの前**: `ichy-models.sh` の `show` / `list` / `get` / `set` / `unset` が、先に `pull` する。`start` はバックグラウンドで動き、完了前にエージェントが読むことがあるためである。
 - **書き込みの後**: `ichy-models.sh` の `set` / `unset` が `push` し、ユーザストアへ反映する。
 - `~/.config` のファイルを直接編集しても、次の `pull` で上書きされて消える。変更には `set` / `unset` を使う。
+- ホスト名（`machine_name`）は設定しない。同期で複数のコンテナが同じ名前になり、claim とロックの判定を誤るおそれがある（`shared/hosts.md` の「ホスト名」）。
 - `ICHY_SETUP_CONFIG` で別のファイルを指定したときは、`ichy-models.sh` は同期しない。
 
 ## テスト

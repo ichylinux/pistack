@@ -1074,7 +1074,7 @@ wait_until_epoch() { # <target_epoch> ; 0: 時刻に達した / 1: 先に deadli
 }
 
 build_wait_models_conf() { # <dest_models_conf>
-  local dest="$1" raw_pool entry prov billing joined=""
+  local dest="$1" raw_pool entry prov billing joined="" old
   WAIT_POOL_HAS_CLAUDE_CODE=0
   require_plain_file "$dest" || return 1
 
@@ -1109,7 +1109,26 @@ build_wait_models_conf() { # <dest_models_conf>
     ICHY_SETUP_CONFIG="$dest" bash "$MODELS_SH" set --pool "$joined" >/dev/null
   )
   chmod 600 "$dest"
+
+  # The children read this file instead of the user's, so the host name goes
+  # with it. Setting the old names first makes them old names again. get pool
+  # above may have synced the user's file, so it is read again here.
+  claim_refresh_host || return 1
+  if [[ -n "$CLAIM_CONF_NAME$CLAIM_OLD_HOSTS" ]]; then
+    while IFS= read -r old; do
+      [[ -n "$old" ]] || continue
+      set_wait_machine_name "$dest" "$old" || return 1
+    done <<<"$CLAIM_OLD_HOSTS"
+    set_wait_machine_name "$dest" "$CLAIM_CONF_NAME" || return 1
+  fi
   return 0
+}
+
+set_wait_machine_name() { # <models_conf> <name or empty>
+  if ! ICHY_SETUP_CONFIG="$1" bash "$MODELS_SH" set --machine-name "$2" >/dev/null 2>&1; then
+    echo "ichy-durable: cannot copy the machine name into $1" >&2
+    return 1
+  fi
 }
 
 release_runner_lock() {
@@ -1952,6 +1971,7 @@ main() {
 
   # shellcheck source=/dev/null
   source "$CLAIM_SH"
+  claim_resolve_host || exit 2
   claim_ensure_tmp_dir "$pistack_dir" "runs" "ichy-durable" || exit 2
 
   ACTIVE_RUN_ID="$run_id"

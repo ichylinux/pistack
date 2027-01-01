@@ -2009,6 +2009,15 @@ assert_not_contains "$out" 'theirs' "--slug does not print an unselected held sl
 assert_contains "$out" "deleted 1 file(s); 0 left in $d/.pistack/sessions" "--slug deletes the selected free session"
 [[ -f "$d/.pistack/sessions/2025-01-01-theirs-001-REVIEW.md" ]] || fail "the unselected held slug must survive"
 
+# 保持者: 通常の出力はハーネスを付け、porcelain は host:owner のまま
+theirs="$d/.pistack/sessions/2025-01-01-theirs-001-REVIEW.md"
+grep -qxF "SKIP [busy] $theirs  <- remote:bob" <<<"$(cd "$d" && "$CR")" || fail "holder without a harness"
+row="$(cd "$d" && "$CR" --porcelain 2>/dev/null | grep '^SKIP')"
+printf 'harness=claude\n' >>"$d/.pistack/claims/theirs.claim"
+grep -qxF "SKIP [busy] $theirs  <- remote/claude:bob" <<<"$(cd "$d" && "$CR")" || fail "holder with a harness"
+[[ "$(cd "$d" && "$CR" --porcelain 2>/dev/null | grep '^SKIP')" == "$row" && "$row" == *$'\tremote:bob' ]] ||
+  fail "the porcelain holder must stay host:owner ($row)"
+
 # 一致しない --slug は exit 0 で何も消さず、他 slug のパスを出さず、絞り込みの結果だと分かる文言にする
 set +e
 out="$(cd "$d" && "$CR" --slug nosuch --slug other --apply)"

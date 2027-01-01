@@ -1,6 +1,6 @@
 ---
 name: ichy-setup
-description: Configure the list of models pistack may use, one list per harness. Roles have no model settings; ichy-mode picks one entry from the list for each child launch, narrowed by the role's fixed strength range relative to the PdM model. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file. Use when asked to set or inspect the models (モデルを設定, モデルの設定, 使えるモデル, モデル一覧, 使用モデルを確認, ハーネスのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版).
+description: Configure the list of models pistack may use, one list per harness. Roles have no model settings; ichy-mode picks one entry from the list for each child launch, narrowed by the role's fixed strength range relative to the PdM model. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file, and optionally set the host name that claims and locks use. Use when asked to set or inspect the models (モデルを設定, モデルの設定, 使えるモデル, モデル一覧, 使用モデルを確認, ハーネスのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版) or the host name (ホスト名, マシンの名前).
 ---
 
 # ichy-setup
@@ -61,6 +61,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - An empty string deletes that list. `unset` deletes the selected harness's list.
 - The prompt language is `language` in `[pistack]` (`ja` / `en`, default `ja` when unset). It is shared by every harness. `get language` prints the effective value, `set --language ja|en` writes it, and `set --language ""` returns to the default. `unset` does not delete the language.
 - The effort cap is `max_effort` in `[pistack]` (one of the eight levels, default `high` when unset). It is optional and shared by every harness. `get max_effort` prints the effective value, `set --max-effort <level>` writes it, and `set --max-effort ""` returns to the default. `unset` does not delete the cap.
+- The host name is `machine-name` in `[pistack]` (the CLI calls it `machine_name`). Claims and locks use it to decide whether a record is from the same host, and it appears in holders and run records. It is optional and shared by every harness. Usable characters are ASCII letters, digits, `.`, `_`, and `-` (1 to 63, starting with a letter or a digit); unset means the OS name (`hostname`). `get machine_name` prints the effective value, `set --machine-name <name>` writes it, and `set --machine-name ""` returns to the OS name. The previous name is kept as an old name (`old-machine-name`). `unset` deletes neither. Follow `HOSTS.en.md` "Host name" for how it is compared and for the limits.
 - Follow `HOSTS.en.md` "Cursor Cloud Agent and models.conf" for syncing `models.conf` with the user store on Cursor Cloud Agent.
 
 ## Choosing a setting item
@@ -72,21 +73,27 @@ Show the numbered list in this section only when the request does not already na
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh menu build --save <save path>
    ```
-   - Create the save path once (for example with `mktemp`). Offer exactly these four rows (not the harness).
+   - Create the save path once (for example with `mktemp`). Offer exactly these five rows (not the harness).
      1. Model list (this harness)
      2. Prompt language
      3. Effort cap
      4. ADR translation settings
+     5. Host name
    - Resolve the answer with (do not omit `--from`):
      ```bash
      bash <skill-dir>/scripts/ichy-models.sh menu resolve --answer "<answer>" --from <save path>
      ```
-   - Follow `item=` from the output. `pool` / `cursor_pool` / `claude_pool` → procedure steps 3–6 (the list). `language` / `max_effort` → "Numbered value choices" below. `adr` → "ADR translation settings" (the three keys stay free-form).
+   - Follow `item=` from the output. `pool` / `cursor_pool` / `claude_pool` → procedure steps 3–6 (the list). `language` / `max_effort` → "Numbered value choices" below. `adr` → "ADR translation settings" (the three keys stay free-form). `machine_name` → "Host name" below.
 3. **Numbered value choices** (`language` and `max_effort`)
    - Run `menu values <language|max_effort> --save <save path>` and show the numbered rows. The script puts `*` on the row that matches the effective current value.
    - `language`: `ja` / `en` / return to default (`set --language ""`). `max_effort`: the eight levels (`off` … `max`) / return to default (`set --max-effort ""`).
    - Resolve with `menu resolve-value --answer "<answer>" --from <save path>`. On `reset=yes`, `set` with an empty string; on `value=`, `set` that value.
    - The three ADR keys (`adr_canonical_lang` / `adr_translation_lang` / `adr_translation_dir`) are not numbered; ask for them in free form as before.
+4. **Host name** (`machine_name`)
+   - Show the `machine_name:` row of `show` and ask for the name in free form. Say in the question which characters are usable, and that an empty string clears it and returns to the OS name. Do not ask when the request already gives the name.
+   - Do not make up a name. In an environment that syncs with the user store, recommend leaving it unset (the reason is in `HOSTS.en.md` "Host name").
+   - Before writing, have the user confirm that no pistack run (a session in another terminal, `ichy-durable`) is active on this machine. If one is, change the name after it ends.
+   - Write with `bash <skill-dir>/scripts/ichy-models.sh set --machine-name "<name>"`. Exit 2 means nothing was written: tell the reason on stderr and ask again. The `machine name changed:` line is a notice, not a failure. Then show the result with `show`.
 
 ## Procedure
 
@@ -94,7 +101,7 @@ Show the numbered list in this section only when the request does not already na
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh show
    ```
-   - The first lines are `harness:` (detected harness) and `config:` (config file). Then `language:` (the stored value, or the default `ja` when unset) `max_effort:` (the stored value, or the default `high` when unset), and `zdr:` (the stored value, or the default `on` when unset), this harness's list (numbered), the other harnesses' lists, and the fixed strength range per role.
+   - The first lines are `harness:` (detected harness) and `config:` (config file). Then `language:` (the stored value, or the default `ja` when unset) `max_effort:` (the stored value, or the default `high` when unset), and `zdr:` (the stored value, or the default `on` when unset), `machine_name:` (the host name, or the OS name when unset), `old machine names:` only when there are any, this harness's list (numbered), the other harnesses' lists, and the fixed strength range per role.
    - If stderr shows a v0 (old format) warning, tell the user that the config is not being read and that the list will be rebuilt as v2 in step 3. A v0 file is replaced by `set` with a v2 holding only the given lists (old content does not remain). Do not touch old split files.
    - If stderr shows an unsupported-version warning, tell the user that the config is not being read and that `set` also cannot write (exit 2), and before going to `set`, ask the user which of the following to use to fix it. v1 (the old format with `version=1`) is treated as the same unsupported version.
      - Fix `version = 2` in `[pistack]` (add the line if missing). After fixing, run `show` again and confirm it can be read.
@@ -161,17 +168,17 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 | Command | Purpose |
 | --- | --- |
-| `show [--host H]` | Show the detected harness, config path, language, effort cap, this harness's list (numbered), the other harnesses' lists, and the strength range and baseline per role |
+| `show [--host H]` | Show the detected harness, config path, language, effort cap, host name, this harness's list (numbered), the other harnesses' lists, and the strength range and baseline per role |
 | `host` | Show only the detected harness id |
 | `path [--host H]` | Show only the config file path |
 | `list` | Print the selected harness's list on one comma-separated line (exit 1 when unset; the source the PdM picks from each time it starts a subagent). When `zdr` is `on`, drop commandcode models that do not support ZDR |
-| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr> [--host H]` | Print the named list on one line (exit 1 when unset). `get language` prints the effective value `ja` or `en` (`ja` when unset, exit 0). `get max_effort` prints the effective value (one of the eight levels, `high` when unset, exit 0). `get zdr` prints the effective value `on` or `off` (`on` when unset, exit 0). A role or a role field is exit 2. `get pool` drops commandcode models that do not support ZDR when `zdr` is `on` |
-| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--zdr on\|off] [--check] [--host H]` | Write lists (an empty string deletes). `--language` writes `ja` / `en`, and an empty string deletes the key. `--max-effort` writes one of the eight levels, and an empty string deletes the key. `--zdr` writes `on` / `off`, and an empty string deletes the key. Role arguments and retired flags (`--provider` / `--model` / `--thinking` / `--effort` / harness-specific slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`) are exit 2. `--check` looks up every entry of a `provider/model` list in the list CLI, and refuses commandcode models that do not support ZDR when ZDR is `on` (the `--zdr` of the same `set` wins) |
+| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr\|machine_name> [--host H]` | Print the named list on one line (exit 1 when unset). `get language` prints the effective value `ja` or `en` (`ja` when unset, exit 0). `get max_effort` prints the effective value (one of the eight levels, `high` when unset, exit 0). `get zdr` prints the effective value `on` or `off` (`on` when unset, exit 0). `get machine_name` prints the host name in use (the OS name when unset, exit 0; an invalid value is exit 2). A role or a role field is exit 2. `get pool` drops commandcode models that do not support ZDR when `zdr` is `on` |
+| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--zdr on\|off] [--machine-name NAME] [--check] [--host H]` | Write lists (an empty string deletes). `--language` writes `ja` / `en`, and an empty string deletes the key. `--max-effort` writes one of the eight levels, and an empty string deletes the key. `--zdr` writes `on` / `off`, and an empty string deletes the key. `--machine-name` writes the host name, and an empty string deletes the key (the previous name is kept as an old name). Role arguments and retired flags (`--provider` / `--model` / `--thinking` / `--effort` / harness-specific slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`) are exit 2. `--check` looks up every entry of a `provider/model` list in the list CLI, and refuses commandcode models that do not support ZDR when ZDR is `on` (the `--zdr` of the same `set` wins) |
 | `unset [--host H]` | Delete the selected harness's list |
 | `range <role>` | Show the role's strength range (fixed) and baseline (`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`. The baseline is only the ichy-mode start snapshot. See `HOSTS.en.md`) |
-| `validate [--host H]` | Validate the config file format version and every section (v0, unknown version, git config syntax error, unreadable config, or invalid list is exit 2. A missing config is `no config` and exit 0) |
+| `validate [--host H]` | Validate the config file format version and every section (v0, unknown version, git config syntax error, unreadable config, invalid list, or invalid host name is exit 2. A missing config is `no config` and exit 0) |
 | `candidates [--name N] [--provider P] [--annotate]` | Print model names (no args. The same model name is one line, with providers on the same line if present). `--provider` prints that provider's real model ids (exit 2 on a harness whose candidates are slugs). `--name` prints the real candidates of that model name (provider and model id, or slug). `--annotate` is used with `--name` and adds family and kind in the last column (`composer-2.5:slow` → `composer-2-5, slow`). When `zdr` is `on`, drop commandcode models that do not support ZDR. A missing or failing list command, or 0 slugs, is exit 3. The source follows the model section of `HOSTS.en.md` |
-| `menu build [--save <file>]` | Print the setting-item menu (first line `host=` is display-only; the next four lines are choices) |
+| `menu build [--save <file>]` | Print the setting-item menu (first line `host=` is display-only; the next five lines are choices) |
 | `menu resolve --answer "<answer>" --from <file>` | Resolve a number against a saved setting-item menu; prints `item=` / `label=` on one line |
 | `menu values <language\|max_effort> [--save <file>]` | Numbered value choices for language or effort cap (`*` on the effective value) |
 | `menu resolve-value --answer "<answer>" --from <file>` | Resolve a number against a saved value list; prints `value=` or `reset=yes` |

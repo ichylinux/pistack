@@ -614,4 +614,27 @@ grep -qF 'claim_classify' "$MODE" && grep -qF '`held`' "$MODE" || fail "ichy-mod
 grep -qF '`own` と `stale` と claim が無いときは付けない' "$MODE" || fail "ichy-mode SKILL.md must say own/stale/absent are not held"
 grep -qF '保持中の ASK 行を選んだときも `acquire --steal` せず止まる' "$MODE" || fail "ichy-mode SKILL.md must say selecting a held ASK row stops without --steal"
 
+# 保持者のハーネス: claim にあれば host/harness:owner を出す。--pick-out の保持者と claim が合わなければそのまま
+write_claim "$tmpd/claims/memo.claim" dev-pc other-owner 999999 "$(date +%s)" 0
+printf 'harness=claude\n' >>"$tmpd/claims/memo.claim"
+out="$(claim_build)"
+[[ "$out" == *'（保持 dev-pc/claude:other-owner）'* ]] || fail "ASK holder with a harness ($out)"
+printf 'busy\nbusy\tready\tmemo\t%s/asksess/2026-12-09-memo-002-SPEC.md\tdev-pc:other-owner\nbusy\tready\tnone\t%s/asksess/2026-12-09-none-001-SPEC.md\th:o\n' \
+  "$tmpd" "$tmpd" >"$tmpd/pick-held"
+: >"$tmpd/asks-none"
+handoff() {
+  bash "$RM" build --pick-out "$tmpd/pick-held" --asks-out "$tmpd/asks-none" --retro-out "$tmpd/retro-0" \
+    --retros-out "$tmpd/retros-0" --cleanup-out "$tmpd/cleanup-0" | awk -F'\t' '$2 == "handoff" { print $3 }'
+}
+out="$(handoff)"
+[[ "$out" == $'引き継ぐ ready memo（保持 dev-pc/claude:other-owner）\n引き継ぐ ready none（保持 h:o）' ]] || fail "handoff holder with a harness ($out)"
+write_claim "$tmpd/claims/memo.claim" dev-pc other-owner 999999 "$(date +%s)" 0
+out="$(handoff)"
+[[ "$out" == '引き継ぐ ready memo（保持 dev-pc:other-owner）'* ]] || fail "handoff holder without a harness ($out)"
+write_claim "$tmpd/claims/memo.claim" dev-pc next-owner 999999 "$(date +%s)" 0
+printf 'harness=claude\n' >>"$tmpd/claims/memo.claim"
+out="$(handoff)"
+[[ "$out" == '引き継ぐ ready memo（保持 dev-pc:other-owner）'* ]] || fail "handoff holder that changed ($out)"
+rm -f "$tmpd/claims/memo.claim"
+
 echo "test-request-menu: OK"

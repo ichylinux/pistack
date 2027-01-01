@@ -24,7 +24,7 @@ stray_lines() { # <file>
     }
     FILENAME ~ /\.en\.md$/ {
       gsub(/`[^`]*`/, "", line)
-      gsub(/[Ss]ame host|[Aa]nother host|host name/, "", line)
+      gsub(/[Ss]ame host|[Aa]nother host|[Hh]ost name/, "", line)
       gsub(/hosts(\.en)?\.md|ichy-models\.sh host/, "", line)
       if (line ~ /(^|[^A-Za-z_-])[Hh]osts?([^A-Za-z_]|$)|[Pp]er-host/) print FILENAME ":" FNR ": " $0
     }

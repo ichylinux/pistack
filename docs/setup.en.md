@@ -19,7 +19,7 @@ Link targets of `scripts/link.sh` and how each harness works. This is internal d
 
 - Not distributed as a `.cursor-plugin`. Only the user-directory links made by `link.sh` are distributed
 - The repository does not contain `.cursor/skills` or `.cursor/agents` (so no duplicate copy that has no effect after cloning). After `link.sh`, skills are read from the links at `~/.cursor/skills` and `~/.agents/skills`
-- For Cloud Agents, set this up in the Cursor environment settings. `models.conf` is synced as described in 「Cursor Cloud Agent と models.conf」 in `shared/hosts.md`
+- For Cloud Agents, set this up in the Cursor environment settings. `models.conf` is synced as described in 「Cursor Cloud Agent と models.conf」 in `shared/hosts.md`. The sync gives several containers the same name, so leave the host name (`machine_name`) unset ("Host name" in `shared/hosts.en.md`)
 - Cursor also reads `~/.agents/skills`. Linking to both may show the same name twice in the local skill menu. Invoke skills as given in each skill heading (Pi uses `/skill:<name>`, Cursor uses `/ichy-*`)
 
 ## Notes for Claude Code

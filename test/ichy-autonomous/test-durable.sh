@@ -745,7 +745,33 @@ for fmt in v2; do
   [[ "$(git config -f "$run_conf" pistack.version)" == 2 ]] || fail "AC-014: the run models.conf is not v2 ($fmt)"
   cmp -s "$orig_conf" "$tmpd/user-models.conf.before" ||
     fail "AC-014: user models.conf was modified ($fmt)"
+  if grep -qi 'machine-name' "$run_conf"; then
+    fail "the run models.conf must not invent a machine name ($fmt)"
+  fi
 done
+
+# ホスト名と旧名を、実行用の models.conf に引き継ぐ
+named_case() { # <label> <run id> <want name> <want old names> ; the config is $tmpd/named-<label>.conf
+  local nc_slug nc_ask nc_conf="$tmpd/named-$1.conf" nc_run="$proj_wait/.pistack/tmp/runs/$2/models.conf"
+  IFS=$'\t' read -r nc_slug nc_ask <<<"$(create_task_ask "$proj_wait" "ホスト名 $1")"
+  printf '%s\n' "$nc_ask" >"$tmpd/wait-ask"
+  (cd "$proj_wait" && ICHY_DURABLE_RUN_ID="$2" bash "$RQ" create --slug "$nc_slug" >/dev/null)
+  (
+    cd "$proj_wait"
+    PATH="$FAKE_BIN:$PATH" ICHY_PI="$wait_pi" ICHY_SETUP_CONFIG="$nc_conf" \
+      "$DURABLE" --mode wait --queue "$2" >/dev/null 2>"$tmpd/wait.err"
+  ) || fail "machine name run failed ($1): $(cat "$tmpd/wait.err")"
+  [[ "$(git config -f "$nc_run" --get-all pistack.machine-name | paste -sd, -)" == "$3" ]] || fail "machine-name ($1): $(cat "$nc_run")"
+  [[ "$(git config -f "$nc_run" --get-all pistack.old-machine-name | paste -sd, -)" == "$4" ]] || fail "old-machine-name ($1): $(cat "$nc_run")"
+  if grep -qF 'machine name changed' "$tmpd/wait.err"; then
+    fail "the copy must not print the rename notice ($1)"
+  fi
+}
+for n in set old; do cp "$orig_v2" "$tmpd/named-$n.conf"; done
+for n in X Y dev-pc; do ICHY_SETUP_CONFIG="$tmpd/named-set.conf" bash "$MODELS_SH" set --machine-name "$n" >/dev/null 2>&1; done
+for n in X ""; do ICHY_SETUP_CONFIG="$tmpd/named-old.conf" bash "$MODELS_SH" set --machine-name "$n" >/dev/null 2>&1; done
+named_case set 20261224-060002-602 dev-pc X,Y
+named_case old 20261224-060003-603 "" X
 
 # サブスクが0件なら exit 2
 payg_only_conf="$tmpd/payg-only.conf"

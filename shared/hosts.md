@@ -5,7 +5,7 @@ pistack のスキルは3つのハーネスで動く。呼び出し記法・サ�
 ## 用語
 
 - **ハーネス**（harness）: エージェントの実行環境。`pi` / `cursor` / `claude` の3つ。
-- **ホスト**（host）: マシン。claim、ロック、実績の `host` は、`hostname` で取ったマシンの名前である。
+- **ホスト**（host）: マシン。claim、ロック、実績の `host` は、`models.conf` で設定したホスト名、無ければ `hostname` で取った名前（OS 名）である（「ホスト名」）。
 
 名前には、ハーネスの意味の host が残る。このファイルの名前（`HOSTS.md`、`shared/hosts.md`）、`ichy-models.sh` の `--host` とサブコマンド `host`、`ICHY_SETUP_HOST`、`menu build` の `host=` などである。変えると既存の呼び出しと設定が壊れるので、そのまま使う。文章と人に見せる表示では、上の2語を使い分ける。
 
@@ -207,6 +207,29 @@ Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、�
 - git config の構文エラーは、未設定と区別する。設定を読むコマンドと `validate` は exit 2、`set` / `unset` も exit 2 で、何も書かない。
 
 `set` は一時ファイルからの1回の `mv` で全部の一覧を置き換え、コメントと一覧以外の行は残す。読み込みは全体を読み切って I/O の成否を判定し、途中の読取エラーを EOF や未設定と区別する。読取エラーは読み取りコマンドと `validate` で exit 2（`validate` は `ok:` を出さない）、`set` / `unset` は exit 2 で何も書かず、`mv` を呼ばず一時ファイルも残さない。解析と編集は `git config` で行い、`include` は追わず、リポジトリやユーザの git 設定の影響を受けない。`git` が無いと、v2 の読み取りと書き込みは exit 3 である。ロックは取らない。
+
+### ホスト名
+
+ホスト名は `[pistack]` の `machine-name` に保存する。全ハーネス共通の1キーで、値はマシンごとに1つである。未設定は OS 名（`hostname`、無ければ `uname -n`）を使う。
+
+```bash
+bash <ichy-setup-dir>/scripts/ichy-models.sh get machine_name
+bash <ichy-setup-dir>/scripts/ichy-models.sh set --machine-name dev-pc
+bash <ichy-setup-dir>/scripts/ichy-models.sh set --machine-name ""
+```
+
+- 使える文字は、ASCII の英数字と `.` `_` `-` で、1〜63文字、先頭は英数字である。大文字と小文字は区別する。空文字で OS 名に戻る。`unset` はホスト名を消さない。
+- **判定はホスト名だけで行う。** claim、採番ロック、テストリソースのロックは、同じホスト名なら、ハーネスが違っても同じホストとして扱う。設定したあとも、OS 名の記録は同じホストのものとして扱う。
+- **表示は `<ホスト名>/<ハーネス>:<セッション ID>`** である（例: `dev-pc/claude:<id>`）。claim の `harness` と `locks` 表の `harness` から出し、分からないときは `<ホスト名>:<セッション ID>` にする。`busy` 行と `--porcelain` など、スクリプトが読む出力はいつも `host:owner` である。実績は `runs` 表の `host` と `client` の2列で見分ける。
+- **旧名**: `set` で名前を変えるか消すと、前の名前を `old-machine-name`（複数値）に残す。旧名の記録は、pid が生きていれば保持中とする。pid が死んでいても、別ホストがその名前を使っているかもしれないので、すぐには失効とせず TTL（既定 1800 秒）で決める。ただし claim は、`child_running` が `1` のあいだは TTL を過ぎても自動では失効しない。その実行がもう無いと確かめたうえで、引き継ぎ（一覧の「引き継ぐ」、または `session-claim.sh acquire --slug <slug> --steal`）で外す。旧名は自動では消えない。その名前の記録がどのプロジェクトにも残っていなければ、手で消してよい。
+- 設定が読めない、または値が不正のとき、claim とロックの取得と更新は何も書かずに失敗する。OS 名で続けると、設定した名前のロックが見えず、二重に取るためである。一覧や掃除など判定だけの操作は、判断できない記録を保持中の側に倒して続ける。実績は OS 名で残す。
+
+制約:
+
+- ホスト名はマシンごとに変える。別ホストの OS 名、いまの名前、旧名を使わない。
+- ホスト名は、そのマシンで pistack の実行が無いときに変える。動いている実行が古い設定を読み終えていると、新しい名前のロックが見えないことがある。
+- `models.conf` の直接編集と、同期による置き換えでは、旧名が残らない。変更には `set` を使う。
+- Cursor Cloud Agent ではホスト名を設定しないことを勧める。`models.conf` が同期されるので、複数のコンテナが同じ名前になる。`.pistack` を共有していると、別のコンテナを同じホストと判定し、生きている実行の claim やロックを失効とみなすおそれがある。
 
 ### Cursor Cloud Agent と models.conf
 

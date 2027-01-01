@@ -310,7 +310,7 @@ stdout は `kind=<kind>` TAB `slug=<slug>` TAB `path=<絶対パス>` の1行。e
 - 対象は `<cwd>/.pistack/sessions/` の `*-ASK.md` のうち、`in-progress` のものと、`ready`（ヒアリングを終え、実装を待つ ASK）で同じ slug の SPEC が無いもの。`done` と `abandoned` は出さない。
 - `in-progress` は SPEC と REVIEW を持つセッションの ASK も含める。`ready` の行も同じ形で混ぜて出す。
 - 一覧は `bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh` の出力。引数なし。新しい順、1件1行、`日付` TAB `タイトル` TAB `絶対パス`。
-- 各行は `タスクメモ「<タイトル>」（<日付>）`。claim が保持中（`claim_classify` の `held`）なら末尾に `（保持 <host>:<owner>）` を付ける。`own` と `stale` と claim が無いときは付けない。
+- 各行は `タスクメモ「<タイトル>」（<日付>）`。claim が保持中（`claim_classify` の `held`）なら末尾に `（保持 <host>:<owner>）`（ハーネスが分かれば `<host>/<harness>:<owner>`）を付ける。`own` と `stale` と claim が無いときは付けない。
 - ASK の行は `no open session`、`resume`、`choose`、`busy` のすべてで出す。件数に上限は無く、全件出す。
 - 表の番号は ASK の行が0件のときの番号。k 件あるとき、表の番号（`振り返り` を含む）はすべて k だけ後ろにずれる。`ADRにまとめる` も同じ。ずれは `request-menu.sh build` に入っている。番号は `bash <skill-dir>/scripts/request-menu.sh resolve` で読む。
 - ASK の行を選んだとき、依頼は `実装して`、題名はその ASK の `title`。
@@ -740,7 +740,7 @@ ASK が無い resume と、題名の無い `続き` でも、最初に自律走�
 それ以外の `busy` 停止時は起動しない。セッショントークを始めない。未コミットには進まない。`振り返り`、`ADRにまとめる`、`解決済みを掃除して` の例外は手順の1に従う。
 ASK の行は、保持の有無にかかわらず一覧に出す。保持中（`held`）は `（保持 <host>:<owner>）` を付け、`own` と `stale` には付けない。保持中の ASK 行を選んだときも `acquire --steal` せず止まる。
 
-claim は `<cwd>/.pistack/claims/<slug>.claim`（1 slug 1ファイル）。中身は `host`、`owner`（セッション ID。無ければ空）、`pid`（無ければ空）、`started_at`、`heartbeat_at`（epoch 秒）、`child_running`（`0` または `1`）。セッション ID が空でなく `owner` と一致、または同じホストで `pid` が自分と一致するとき自分の claim。自分の claim は外さない。
+claim は `<cwd>/.pistack/claims/<slug>.claim`（1 slug 1ファイル）。中身は `host`、`owner`（セッション ID。無ければ空）、`pid`（無ければ空）、`started_at`、`heartbeat_at`（epoch 秒）、`child_running`（`0` または `1`）、`harness`（表示だけに使う）。`host` はホスト名で、決め方と、名前を変えたあとの旧名の扱いは `HOSTS.md` の「ホスト名」に従う。セッション ID が空でなく `owner` と一致、または同じホストで `pid` が自分と一致するとき自分の claim。自分の claim は外さない。
 別ホスト、または pid を比べられないとき、`heartbeat_at` から TTL 以内なら保持中。TTL は既定 1800 秒、`ICHY_CLAIM_TTL_SECONDS` で上書きできる。TTL を過ぎて `child_running` が `0` なら失効で奪ってよい。`1` のままなら保持中で、自動では奪わない。同じホストで pid が生きていれば保持中。死んでいれば `child_running` に関係なく失効。pid が空なら heartbeat で判定する。
 
 実行を始めるとき、再開するセッションまたは新規タイトルの slug を取得する。`choose` と `busy` では取得しない。ASK の行を選んだときは、どの状態でもその slug を取得する。

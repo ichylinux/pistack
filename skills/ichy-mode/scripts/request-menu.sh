@@ -26,11 +26,11 @@
 # Each next line is one numbered row:
 #   <n> TAB <kind> TAB <label> TAB <slug> TAB <absolute path>
 # kind is ask, resume, session, handoff, other-request, wait, retro, adr, or cleanup. The order: ASK
-# rows first (newest first, with （保持 <host>:<owner>） appended when the slug's
-# claim is held), then the rows of the state (resume: every open
-# session, one row each, the session to resume first as kind resume and the
-# others as kind session in list-open-sessions.sh order; choose: one session
-# row per line; a session row's label is <state> <slug> <dirty|clean>;
+# rows first (newest first, with （保持 <host>/<harness>:<owner>） appended when the
+# slug's claim is held; /<harness> is left out when the claim does not have it),
+# then the rows of the state (resume: every open session, one row each, the
+# session to resume first as kind resume and the others as kind session in
+# list-open-sessions.sh order; choose: one session row per line; a session row's label is <state> <slug> <dirty|clean>;
 # busy: 保持中のセッション（handoff）/ 別の依頼を書く / 保持中の実行が終わってから、もう一度依頼する;
 # no open session: none), then 振り返り when there is at least one TARGET,
 # then ADRにまとめる when list-retros.sh succeeds and prints at least one line
@@ -224,8 +224,23 @@ if [[ "$cmd" == "build" ]]; then
     fi
   }
 
+  source "$CLEANUP/claim.sh"
+  # pick-resume-session.sh prints host:owner. The harness is added only when the
+  # claim still names that holder; a path from --pick-out may have no claim.
+  busy_holder() { # <host:owner> <slug> <path>
+    local file
+    file="$(claim_file_for_sessions "$(dirname "$3")" "$2")"
+    if [[ -f "$file" && ! -L "$file" && -r "$file" ]]; then
+      claim_load "$file"
+      if [[ "$CLAIM_HOST:$CLAIM_OWNER" == "$1" ]]; then
+        claim_holder
+        return 0
+      fi
+    fi
+    printf '%s\n' "$1"
+  }
+
   if [[ -n "$asks" ]]; then
-    source "$CLEANUP/claim.sh"
     while IFS=$'\t' read -r a_date a_title a_path; do
       [[ -n "$a_path" ]] || continue
       a_slug="$(ask_slug "$a_path")"
@@ -233,7 +248,7 @@ if [[ "$cmd" == "build" ]]; then
       if [[ -n "$a_slug" ]]; then
         claim_classify "$(claim_file_for_sessions "$(dirname "$a_path")" "$a_slug")"
         if [[ "$CLAIM_STATE" == "held" ]]; then
-          a_label="${a_label}（保持 ${CLAIM_HOST}:${CLAIM_OWNER}）"
+          a_label="${a_label}（保持 $(claim_holder)）"
         fi
       fi
       add_row ask "$a_label" "$a_slug" "$a_path"
@@ -296,7 +311,7 @@ if [[ "$cmd" == "build" ]]; then
     busy)
       while IFS=$'\t' read -r b_kind b_state b_slug b_path b_who; do
         [[ "$b_kind" == busy && -n "$b_path" ]] || continue
-        who="${b_who:-?}"
+        who="$(busy_holder "${b_who:-?}" "$b_slug" "$b_path")"
         add_row handoff "引き継ぐ ${b_state} ${b_slug}（保持 ${who}）" "$b_slug" "$b_path"
       done < <(printf '%s\n' "$pick" | sed '1d')
       add_row other-request "別の依頼を書く" "" ""

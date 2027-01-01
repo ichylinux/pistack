@@ -353,7 +353,7 @@ Task memos (ASK lines) are placed at the start of the list when there is no requ
 - Targets are `*-ASK.md` under `<cwd>/.pistack/sessions/` that are `in-progress`, and `ready` (an ASK that finished the hearing and is waiting for implementation) with no SPEC of the same slug. Do not print `done` and `abandoned`.
 - `in-progress` includes ASKs of sessions that have SPEC and REVIEW. Print `ready` lines mixed in the same shape.
 - The list is the output of `bash <ichy-cleanup-dir>/scripts/list-in-progress-asks.sh`. No args. Newest first, one item per line, `date` TAB `title` TAB `absolute path`.
-- Each line is `タスクメモ「<title>」（<date>）`. If a claim is held (`held` of `claim_classify`), attach `（保持 <host>:<owner>）` at the end. Do not attach it for `own`, `stale`, or no claim.
+- Each line is `タスクメモ「<title>」（<date>）`. If a claim is held (`held` of `claim_classify`), attach `（保持 <host>:<owner>）` at the end (`<host>/<harness>:<owner>` when the harness is known). Do not attach it for `own`, `stale`, or no claim.
 - Print ASK lines in all of `no open session`, `resume`, `choose`, and `busy`. There is no count cap; print every item.
 - Table numbers are the numbers when there are 0 ASK lines. When there are k items, every table number (including `振り返り`) shifts back by k. `ADRにまとめる` is the same. The shift is built into `request-menu.sh build`. Read numbers with `bash <skill-dir>/scripts/request-menu.sh resolve`.
 - When an ASK line is chosen, the request is `実装して`, and the title is that ASK's `title`.
@@ -787,7 +787,7 @@ Only when a list `handoff` line is chosen, `acquire --steal` and resume.
 Otherwise, on a `busy` stop, do not start. Do not start session talk. Do not proceed to uncommitted changes. Exceptions for `振り返り`, `ADRにまとめる`, and `解決済みを掃除して` follow procedure 1.
 Print ASK lines regardless of holding. If held (`held`), attach `（保持 <host>:<owner>）`; do not attach it for `own` and `stale`. When a held ASK line is chosen, also stop without `acquire --steal`.
 
-A claim is `<cwd>/.pistack/claims/<slug>.claim`, one file per slug. Contents are `host`, `owner` (session ID; names are `HOSTS.en.md` "Session ID"; empty if it cannot be taken), `pid` (a live pid; empty if it cannot be taken), `started_at`, `heartbeat_at` (epoch seconds), `child_running` (`0` or `1`). It is your claim when the session ID is non-empty and matches `owner`, or on the same host when `pid` matches yourself. Do not drop your own claim from candidates.
+A claim is `<cwd>/.pistack/claims/<slug>.claim`, one file per slug. Contents are `host`, `owner` (session ID; names are `HOSTS.en.md` "Session ID"; empty if it cannot be taken), `pid` (a live pid; empty if it cannot be taken), `started_at`, `heartbeat_at` (epoch seconds), `child_running` (`0` or `1`), `harness` (only shown). `host` is the host name; `HOSTS.en.md` "Host name" says how it is decided and how an old name is treated after a rename. It is your claim when the session ID is non-empty and matches `owner`, or on the same host when `pid` matches yourself. Do not drop your own claim from candidates.
 On another host, or when pid cannot be compared, it is held if within TTL from `heartbeat_at`. TTL defaults to 1800 seconds and can be overridden with `ICHY_CLAIM_TTL_SECONDS`.
 If TTL has passed and `child_running` is `0`, it is expired and may be stolen. If it is still `1`, it is held, and is not stolen automatically.
 On the same host, a live pid is held. A dead pid is expired regardless of `child_running`. If pid is empty or cannot be taken, fall back to heartbeat.

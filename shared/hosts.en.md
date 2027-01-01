@@ -5,7 +5,7 @@ pistack skills run on three harnesses. Invocation, how subagents are started, mo
 ## Terms
 
 - **Harness** (ハーネス): the environment an agent runs in. One of `pi` / `cursor` / `claude`.
-- **Host** (ホスト): a machine. The `host` of claims, locks, and run records is the machine name taken with `hostname`.
+- **Host** (ホスト): a machine. The `host` of claims, locks, and run records is the host name set in `models.conf`, or the name taken with `hostname` (the OS name) when it is unset ("Host name").
 
 Some names keep host in the harness sense: the names of this file (`HOSTS.md`, `shared/hosts.md`), `--host` and the `host` subcommand of `ichy-models.sh`, `ICHY_SETUP_HOST`, `host=` of `menu build`, and so on. Renaming them would break existing calls and settings, so they stay. Prose and text shown to people use the two words above separately.
 
@@ -207,6 +207,29 @@ Format compatibility:
 - A git config syntax error is distinguished from unset. Commands that read config and `validate` exit 2, and `set` / `unset` also exit 2 and write nothing.
 
 `set` replaces every list with one `mv` from a temporary file, and keeps comments and lines other than lists. Loading reads the whole file and judges I/O success, and distinguishes a mid-read error from EOF or unset. A read error is exit 2 on read commands and `validate` (`validate` does not print `ok:`), and `set` / `unset` exit 2, write nothing, do not call `mv`, and leave no temporary file. Parsing and editing use `git config`, do not follow `include`, and are not affected by repository or user git config. Without `git`, v2 reads and writes are exit 3. No lock is taken.
+
+### Host name
+
+The host name is stored as `machine-name` in `[pistack]`. It is one key shared by every harness, with one value for each machine. Unset means the OS name (`hostname`, or `uname -n` without it).
+
+```bash
+bash <ichy-setup-dir>/scripts/ichy-models.sh get machine_name
+bash <ichy-setup-dir>/scripts/ichy-models.sh set --machine-name dev-pc
+bash <ichy-setup-dir>/scripts/ichy-models.sh set --machine-name ""
+```
+
+- Usable characters are ASCII letters, digits, `.`, `_`, and `-`: 1 to 63 characters, starting with a letter or a digit. Case matters. An empty string returns to the OS name. `unset` does not delete the host name.
+- **Only the host name is compared.** Claims, numbering locks, and test resource locks treat the same host name as the same host, even from another harness. After a name is set, records with the OS name still count as the same host.
+- **It is shown as `<host name>/<harness>:<session ID>`** (for example `dev-pc/claude:<id>`). The harness comes from `harness` of the claim or of the `locks` table; when it is not known, the form is `<host name>:<session ID>`. Output that scripts read, such as the `busy` lines and `--porcelain`, is always `host:owner`. Run records are told apart by the two columns `host` and `client` of the `runs` table.
+- **Old names**: when `set` changes or deletes the name, the previous one is kept in `old-machine-name` (multi-valued). A record with an old name is held while its pid is alive. When the pid is dead, another host may be using that name, so the record does not expire at once; the TTL (1800 seconds by default) decides. A claim is the exception: while `child_running` is `1`, it does not expire automatically even after the TTL. After confirming that the run no longer exists, remove it by taking it over (a `引き継ぐ` row in the list, or `session-claim.sh acquire --slug <slug> --steal`). Old names are never deleted automatically. Delete one by hand when no project has a record with it.
+- When the config cannot be read or a value is invalid, taking or refreshing a claim or a lock fails without writing anything. Going on with the OS name would miss locks taken under the set name and take them twice. Operations that only judge, such as listing and cleanup, go on and treat what they cannot decide as held. Run records use the OS name.
+
+Limits:
+
+- Give each machine a different name. Do not use the OS name, the current name, or an old name of another host.
+- Change the name while no pistack session runs on the same host. A run that has already read the old config may miss a lock under the new name.
+- Editing `models.conf` directly, or replacing it by sync, does not keep the old name. Use `set`.
+- On Cursor Cloud Agent, leaving the host name unset is recommended. `models.conf` is synced, so several containers get the same name. If they share `.pistack`, a container takes another one for the same host and may treat the claims and locks of a live run as expired.
 
 ### Cursor Cloud Agent and models.conf
 

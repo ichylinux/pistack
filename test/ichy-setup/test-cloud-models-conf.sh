@@ -39,6 +39,26 @@ bash "$S" push >"$tmpd/push.out" 2>"$tmpd/push.err"
 assert_contains "$(cat "$tmpd/push.out")" "cloud-models-conf: push $runtime -> $store" "push success notices on stdout"
 assert_eq from-runtime "$(git config -f "$store" --get cursor.model)" "push copies runtime to store"
 
+# A copy is swapped in with one rename: no temporary file is left, and a failed
+# copy leaves the destination as it was.
+cmp -s "$store" "$runtime" || fail "push leaves both files the same"
+no_temp() {
+  [[ -z "$(find "$(dirname "$store")" "$(dirname "$runtime")" -name '.models.conf.*')" ]] || fail "temporary file left ($1)"
+}
+no_temp "pull and push"
+mkdir -p "$tmpd/bin"
+printf '#!/bin/sh\nfor last; do :; done\nprintf partial >"$last"\nexit 1\n' >"$tmpd/bin/cp"
+chmod +x "$tmpd/bin/cp"
+for cmd in pull push; do
+  printf 'store\n' >"$store"
+  printf 'runtime\n' >"$runtime"
+  rc=0
+  PATH="$tmpd/bin:$PATH" bash "$S" "$cmd" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" -ne 0 ]] || fail "$cmd should fail when cp fails"
+  assert_eq "store runtime" "$(cat "$store") $(cat "$runtime")" "a failed $cmd keeps both files"
+  no_temp "failed $cmd"
+done
+
 out="$(bash "$S" paths)"
 assert_contains "$out" "store=$store" "paths prints store"
 assert_contains "$out" "runtime=$runtime" "paths prints runtime"

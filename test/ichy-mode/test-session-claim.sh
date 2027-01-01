@@ -781,4 +781,60 @@ ln -s "$d/victim" "$d/.pistack/tmp/titles/pi-p1"
 ( cd "$d" && PI_SESSION_ID=p1 bash "$SC" acquire --slug alpha >/dev/null ) || fail "acquire over a symlink"
 [[ "$(cat "$d/victim")" == "keep" && ! -L "$d/.pistack/tmp/titles/pi-p1" ]] || fail "the symlink target was written"
 
+# --- 保持者の表示: stderr にはハーネスを付け、stdout の busy 行は host:owner のまま ---
+d="$tmpd/holder"
+mkdir -p "$d"
+start_sleep
+busy_out() { # <want holder on stderr>
+  local rc=0 out
+  out="$(cd "$d" && PI_SESSION_ID=me bash "$SC" acquire --slug s 2>"$d/err")" || rc=$?
+  [[ "$rc" -ne 0 ]] || fail "a held claim should be busy"
+  [[ "$out" == $'busy\nbusy\t-\ts\t-\t'"$HOST:other" ]] || fail "busy stdout changed: $out"
+  [[ "$(cat "$d/err")" == "session-claim: s is held by $1" ]] || fail "busy stderr: $(cat "$d/err")"
+}
+write_claim "$d" s "$HOST" other "$LAST_SLEEP" 1 0
+busy_out "$HOST:other"
+printf 'harness=claude\n' >>"$d/.pistack/claims/s.claim"
+busy_out "$HOST/claude:other"
+sed 's/^harness=.*/harness=vim/' "$d/.pistack/claims/s.claim" >"$d/c" && mv "$d/c" "$d/.pistack/claims/s.claim"
+busy_out "$HOST:other"
+
+# --- 同じホスト名なら、ハーネスが違っても保持中 ---
+mconf="$tmpd/machine.conf"
+MODELS="$ROOT/skills/ichy-setup/scripts/ichy-models.sh"
+name_host() { ICHY_SETUP_CONFIG="$mconf" bash "$MODELS" set --machine-name "$1" >/dev/null 2>&1; }
+name_host X
+write_claim "$d" s X other "$LAST_SLEEP" 1 0
+printf 'harness=pi\n' >>"$d/.pistack/claims/s.claim"
+rc=0
+( cd "$d" && CURSOR_SESSION_ID=me ICHY_SETUP_HOST=claude ICHY_SETUP_CONFIG="$mconf" bash "$SC" acquire --slug s >/dev/null 2>"$d/err" ) || rc=$?
+[[ "$rc" -ne 0 ]] || fail "another harness on the same host must be busy"
+grep -qxF 'session-claim: s is held by X/pi:other' "$d/err" || fail "holder of another harness: $(cat "$d/err")"
+
+# --- run の途中で名前を変えても、設定を壊しても、終了時に claim を消す ---
+# セッション ID を渡さず、エージェントの pid（ここでは動いている sleep）で自分の claim と分かるようにする。
+fake="$tmpd/fake-agent"
+mkdir -p "$fake/skills/ichy-mode/scripts" "$fake/skills/ichy-cleanup/scripts"
+cp "$SC" "$fake/skills/ichy-mode/scripts/"
+{ cat "$CLAIM_SH"; printf '\nclaim_agent_pid() { printf "%%s\\n" "%s"; }\n' "$LAST_SLEEP"; } >"$fake/skills/ichy-cleanup/scripts/claim.sh"
+for change in rename break; do
+  d="$tmpd/run-$change"
+  mkdir -p "$d"
+  name_host X
+  cat >"$d/step" <<EOF
+#!/usr/bin/env bash
+sed -n 's/^host=//p' .pistack/claims/s.claim >seen
+if [[ "$change" == rename ]]; then
+  bash "$MODELS" set --machine-name Y 2>/dev/null
+else
+  printf '[pistack]\n\tmachine-name = a/b\n' >"$mconf"
+fi
+EOF
+  ( cd "$d" && env -u CURSOR_SESSION_ID -u PI_SESSION_ID ICHY_SETUP_CONFIG="$mconf" \
+    bash "$fake/skills/ichy-mode/scripts/session-claim.sh" run --slug s -- bash "$d/step" >/dev/null 2>"$d/err" ) ||
+    fail "run ($change): $(cat "$d/err")"
+  [[ "$(cat "$d/seen")" == X ]] || fail "run ($change) should hold the claim as X"
+  [[ ! -e "$d/.pistack/claims/s.claim" ]] || fail "run ($change) left the claim"
+done
+
 echo "test-session-claim: OK"

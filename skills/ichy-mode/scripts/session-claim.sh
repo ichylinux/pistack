@@ -7,9 +7,11 @@
 #   session-claim.sh run (--slug <slug> | --title <title>) [--steal] -- <command> [args]
 #
 # Claims are <cwd>/.pistack/claims/<slug>.claim. acquire prints that path.
-# A held claim prints busy lines and exits non-zero unless --steal or
-# ICHY_SESSION_STEAL=1. run releases on exit, INT, and TERM, also while it is
-# still acquiring.
+# The host name is read from models.conf again at the start of each operation
+# (see claim.sh). When it cannot be decided, nothing is written and the exit is 1.
+# A held claim prints busy lines, names the holder on stderr, and exits non-zero
+# unless --steal or ICHY_SESSION_STEAL=1. run releases on exit, INT, and TERM,
+# also while it is still acquiring.
 #
 # A successful acquire, run, or heartbeat also writes the slug to
 # <cwd>/.pistack/tmp/titles/<host>-<session id>, which the terminal title reads
@@ -179,35 +181,38 @@ print_busy() {
   fi
   printf 'busy\n'
   printf 'busy\t%s\t%s\t%s\t%s:%s\n' "$state" "$SLUG" "$path" "$CLAIM_HOST" "$CLAIM_OWNER"
+  printf 'session-claim: %s is held by %s\n' "$SLUG" "$(claim_holder)" >&2
 }
 
 write_new_claim() {
-  local now host owner agent
+  local now owner agent harness
   now="$(date +%s)"
-  host="$(claim_self_host)"
   owner="$(claim_self_owner)"
   agent="$(claim_agent_pid)"
+  harness="$(claim_self_harness)"
   if [[ -L "$CLAIM_PATH" || -e "$CLAIM_PATH" ]]; then
     rm -f -- "$CLAIM_PATH"
   fi
   # Set before the write, so a signal right after it still releases the claim.
   CLAIM_ACQUIRED=1
-  claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$now" "$now" "0"
+  claim_write "$CLAIM_PATH" "$CLAIM_HOST_NAME" "$owner" "$agent" "$now" "$now" "0" "$harness"
 }
 
 refresh_own_claim() {
-  local now host owner agent started
+  local now host owner agent started harness
   now="$(date +%s)"
-  host="$(claim_self_host)"
+  host="$CLAIM_HOST_NAME"
   owner="$(claim_self_owner)"
   agent="$(claim_agent_pid)"
   [[ -n "$host" ]] || host="$CLAIM_HOST"
   [[ -n "$owner" ]] || owner="$CLAIM_OWNER"
   [[ -n "$agent" ]] || agent="$CLAIM_PID"
+  harness="$(claim_self_harness)"
+  [[ -n "$harness" ]] || harness="$CLAIM_HARNESS"
   started="$CLAIM_STARTED"
   [[ "$started" =~ ^[0-9]+$ ]] || started="$now"
   CLAIM_ACQUIRED=1
-  claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$started" "$now" "0"
+  claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$started" "$now" "0" "$harness"
 }
 
 # Prints <host>-<session id> of the session whose title shows this claim. Fails
@@ -307,6 +312,7 @@ do_acquire_locked() {
 
 do_acquire() {
   local rc
+  claim_refresh_host || return 1
   prepare_claims || return 1
   with_lock || return 1
   set +e
@@ -320,7 +326,8 @@ do_acquire() {
 }
 
 do_heartbeat() {
-  local rc now agent started host owner
+  local rc now agent started host owner harness
+  claim_refresh_host || return 1
   prepare_claims || return 1
   with_lock || return 1
   set +e
@@ -336,13 +343,15 @@ do_heartbeat() {
       now="$(date +%s)"
       agent="$(claim_agent_pid)"
       [[ -n "$agent" ]] || agent="$CLAIM_PID"
-      host="$(claim_self_host)"
+      host="$CLAIM_HOST_NAME"
       [[ -n "$host" ]] || host="$CLAIM_HOST"
       owner="$(claim_self_owner)"
       [[ -n "$owner" ]] || owner="$CLAIM_OWNER"
+      harness="$(claim_self_harness)"
+      [[ -n "$harness" ]] || harness="$CLAIM_HARNESS"
       started="$CLAIM_STARTED"
       [[ "$started" =~ ^[0-9]+$ ]] || started="$now"
-      if claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$started" "$now" "$CHILD"; then
+      if claim_write "$CLAIM_PATH" "$host" "$owner" "$agent" "$started" "$now" "$CHILD" "$harness"; then
         rc=0
       else
         rc=1
@@ -357,6 +366,7 @@ do_heartbeat() {
 
 do_release() {
   local rc
+  claim_refresh_host || return 1
   prepare_claims || return 1
   with_lock || return 1
   set +e

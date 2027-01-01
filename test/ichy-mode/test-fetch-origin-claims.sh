@@ -416,4 +416,18 @@ fi
 assert_file "$WORK/file.txt" "feature" "term-during-merge: worktree file changed"
 assert_claim_content "$WORK" a.claim "a-local" "term-during-merge"
 
+# --- 設定のホスト名が使えないときは、理由を出して何も変えない ---
+new_pair bad-machine-name
+local_changes_claims
+origin_changes_claims
+head="$(sha "$WORK" HEAD)"
+printf '[pistack]\n\tversion = 2\n\tmachine-name = a/b\n' >"$tmpd/bad.conf"
+run_fetch "$WORK" pr ICHY_SETUP_CONFIG="$tmpd/bad.conf"
+assert_eq "$run_status" "1" "bad-machine-name: exit"
+has_err "bad-machine-name" "$tmpd/bad.conf"
+has_err "bad-machine-name" "cannot resolve the machine name"
+assert_eq "$(sha "$WORK" HEAD)" "$head" "bad-machine-name: HEAD moved"
+assert_claim_content "$WORK" a.claim "a-local" "bad-machine-name"
+[[ ! -e "$WORK/.pistack/tmp" ]] || fail "bad-machine-name: left .pistack/tmp"
+
 echo "test-fetch-origin-claims: OK"

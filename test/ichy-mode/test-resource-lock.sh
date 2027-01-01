@@ -210,8 +210,8 @@ rl "$d" acquire --resource init --pid "$$"
 rl "$d" release --token "$OUT"
 other_tok_db="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 other_tok_all="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
-dbq "$db" "INSERT INTO locks VALUES ('other-host','db','$other_tok_db','other','99999999',1,1);"
-dbq "$db" "INSERT INTO locks VALUES ('other-host','*','$other_tok_all','other','99999999',1,1);"
+dbq "$db" "INSERT INTO locks (host, resource, token, owner, pid, started_at, heartbeat_at) VALUES ('other-host','db','$other_tok_db','other','99999999',1,1);"
+dbq "$db" "INSERT INTO locks (host, resource, token, owner, pid, started_at, heartbeat_at) VALUES ('other-host','*','$other_tok_all','other','99999999',1,1);"
 rl "$d" acquire --resource db --pid "$$"
 [[ "$CODE" -eq 0 ]] || fail "AC-013 named over other host exited $CODE: $ERR"
 rl "$d" release --token "$OUT"
@@ -674,7 +674,7 @@ case_ac005() {
   [[ "$CODE" -eq 124 ]] || fail "AC-005 waiter exited $CODE: $ERR"
   [[ -z "$OUT" ]] || fail "AC-005 timeout wrote stdout: $OUT"
   [[ "$elapsed" -ge 1 ]] || fail "AC-005 timeout ended after ${elapsed}s"
-  [[ "$ERR" == *"db"* && "$ERR" == *"$HOST:owner-5"* && "$ERR" == *"$$"* ]] ||
+  [[ "$ERR" == *"db"* && "$ERR" == *"$HOST/pi:owner-5"* && "$ERR" == *"$$"* ]] ||
     fail "AC-005 timeout stderr: $ERR"
   [[ "$(row_count "$p/.pistack/tmp/db/locks.db")" == "1" ]] || fail "AC-005 row count"
   [[ "$(dbq "$p/.pistack/tmp/db/locks.db" "SELECT token FROM locks;")" == "$owner_tok" ]] ||
@@ -1012,9 +1012,10 @@ rl_env "$p" "PATH=$wbin:$PATH" -- acquire --resource db
 [[ "$CODE" -eq 0 ]] || fail "AC-002 existing-db acquire exited $CODE: $ERR"
 tok2="$OUT"
 token_ok "$tok2" || fail "AC-002 existing-db acquire token: $tok2"
-[[ "$(wc -l <"$log")" -eq 4 ]] || fail "AC-002 existing-db acquire log lines=$(wc -l <"$log")"
-{ read -r tmo_migrate; read -r tmo_token; read -r tmo_select; read -r tmo_insert; } <"$log"
+[[ "$(wc -l <"$log")" -eq 5 ]] || fail "AC-002 existing-db acquire log lines=$(wc -l <"$log")"
+{ read -r tmo_migrate; read -r tmo_column; read -r tmo_token; read -r tmo_select; read -r tmo_insert; } <"$log"
 [[ "$tmo_migrate" == "5000" ]] || fail "AC-002 existing-db migration check timeout=$tmo_migrate"
+[[ "$tmo_column" == "5000" ]] || fail "AC-002 existing-db column check timeout=$tmo_column"
 [[ "$tmo_token" == "5000" ]] || fail "AC-002 existing-db token generation timeout=$tmo_token"
 [[ "$tmo_select" == "200" ]] || fail "AC-002 existing-db select timeout=$tmo_select"
 [[ "$tmo_insert" == "200" ]] || fail "AC-002 existing-db insert timeout=$tmo_insert"
@@ -1074,5 +1075,98 @@ rc=0
 wait "$pid" || rc=$?
 [[ "$rc" -eq 143 ]] || fail "AC-002 delete TERM exited $rc: $(cat "$WORK/e")"
 [[ "$(tail -n 1 "$log")" == "1000" ]] || fail "AC-002 token delete timeout=$(tail -n 1 "$log")"
+
+# --- 設定したホスト名。名前を変えても、前の名前のロックは有効 ---
+MCONF="$tmpd/machine.conf"
+name_host() { ICHY_SETUP_CONFIG="$MCONF" bash "$ROOT/skills/ichy-setup/scripts/ichy-models.sh" set --machine-name "$1" >/dev/null 2>&1; }
+named() { # <dir> [VAR=value...] -- <args...>
+  local d="$1"
+  shift
+  rl_env "$d" ICHY_SETUP_CONFIG="$MCONF" ICHY_TEST_LOCK_TIMEOUT=1 "$@"
+}
+for first in X os; do
+  new_project "rename-$first"; d="$LAST_PROJECT"
+  db="$d/.pistack/tmp/db/locks.db"
+  rm -f "$MCONF"
+  was="$HOST"
+  if [[ "$first" == X ]]; then name_host X; was=X; fi
+  named "$d" -- acquire --resource db --pid "$$"
+  tok="$OUT"
+  [[ "$(dbq "$db" "SELECT host FROM locks;")" == "$was" ]] || fail "rename ($first): host of the row"
+  name_host Y
+  for target in "--resource db" "--project"; do
+    # shellcheck disable=SC2086
+    named "$d" -- acquire $target --pid "$$"
+    [[ "$CODE" -eq 124 && "$ERR" == *"held by db $was"* ]] || fail "rename ($first) $target: code=$CODE err=$ERR"
+  done
+  [[ "$(dbq "$db" "SELECT token FROM locks;")" == "$tok" ]] || fail "rename ($first): the row changed"
+  named "$d" -- heartbeat --token "$tok"
+  [[ "$CODE" -eq 0 ]] || fail "rename ($first): heartbeat exited $CODE"
+  named "$d" -- release --token "$tok"
+  [[ "$CODE" -eq 0 && "$(row_count "$db")" == 0 ]] || fail "rename ($first): release"
+done
+
+# 旧名の行: pid が死んでいても、heartbeat が TTL 内なら保持中、過ぎれば失効
+new_project old-name; d="$LAST_PROJECT"
+db="$d/.pistack/tmp/db/locks.db"
+rm -f "$MCONF"; name_host X; name_host Y
+named "$d" -- acquire --resource init --pid "$$"
+named "$d" -- release --token "$OUT"
+sh -c 'exit 0' &
+dead=$!
+wait "$dead"
+dbq "$db" "INSERT INTO locks (host, resource, token, owner, pid, started_at, heartbeat_at) VALUES ('X','db','$other_tok_db','o','$dead',1,$(date +%s));"
+named "$d" -- acquire --resource db --pid "$$"
+[[ "$CODE" -eq 124 ]] || fail "old name, dead pid, fresh heartbeat: code=$CODE"
+dbq "$db" "UPDATE locks SET heartbeat_at=1;"
+named "$d" -- acquire --resource db --pid "$$"
+[[ "$CODE" -eq 0 && "$(dbq "$db" "SELECT host FROM locks;")" == Y ]] || fail "old name, expired: code=$CODE err=$ERR"
+
+# 待っているあいだに名前が変わっても、新しい名前の行を見る
+new_project wait-rename; d="$LAST_PROJECT"
+db="$d/.pistack/tmp/db/locks.db"
+rm -f "$MCONF"; name_host X
+named "$d" -- acquire --resource db --pid "$$"
+tok="$OUT"
+( cd "$d" && ICHY_SETUP_CONFIG="$MCONF" ICHY_TEST_LOCK_TIMEOUT=60 "$BASH_BIN" "$RL" acquire --resource db --pid "$$" >"$d/waited" 2>"$d/waited.err" ) &
+waiter=$!
+sleep 1
+name_host Y
+# 前の行を Y の行に1回で替える。旧名を見なくても、Y を見ていなければここで取得してしまう
+dbq "$db" ".timeout 5000" "UPDATE locks SET host='Y';"
+sleep 2
+[[ ! -s "$d/waited" ]] || fail "the waiter ignored the row of the new name"
+named "$d" -- release --token "$tok"
+wait "$waiter" || fail "the waiter should acquire after the release: $(cat "$d/waited.err")"
+[[ "$(dbq "$db" "SELECT host FROM locks;")" == Y ]] || fail "the waiter should write the new name"
+
+# ハーネスは表示だけに使い、競合の判定には使わない
+new_project harness; d="$LAST_PROJECT"
+db="$d/.pistack/tmp/db/locks.db"
+rm -f "$MCONF"; name_host dev-pc
+named "$d" ICHY_SETUP_HOST=claude CURSOR_SESSION_ID=o1 -- acquire --resource db --pid "$$"
+named "$d" ICHY_SETUP_HOST=pi -- acquire --resource db --pid "$$"
+[[ "$CODE" -eq 124 && "$ERR" == *"held by db dev-pc/claude:o1 $$"* ]] || fail "another harness: code=$CODE err=$ERR"
+dbq "$db" "UPDATE locks SET harness=NULL;"
+named "$d" ICHY_SETUP_HOST=pi -- acquire --resource db --pid "$$"
+[[ "$CODE" -eq 124 && "$ERR" == *"held by db dev-pc:o1 $$"* ]] || fail "no harness: code=$CODE err=$ERR"
+
+# harness 列の無い locks.db: 行を残して列を1つだけ足す。並行しても失敗しない
+new_project old-table; d="$LAST_PROJECT"
+db="$d/.pistack/tmp/db/locks.db"
+mkdir -p "$d/.pistack/tmp/db"
+dbq "$db" "CREATE TABLE locks (host TEXT NOT NULL, resource TEXT NOT NULL, token TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, pid TEXT NOT NULL, started_at INTEGER NOT NULL, heartbeat_at INTEGER NOT NULL, PRIMARY KEY (host, resource));
+INSERT INTO locks VALUES ('$HOST','keep','$other_tok_db','o','$$',1,1);"
+pids=()
+for i in 1 2 3 4 5 6; do
+  ( cd "$d" && "$BASH_BIN" "$RL" acquire --resource "r$i" --pid "$$" >/dev/null 2>"$d/par$i" ) &
+  pids+=("$!")
+done
+for i in 1 2 3 4 5 6; do
+  wait "${pids[$((i - 1))]}" || fail "parallel column add $i: $(cat "$d/par$i")"
+done
+[[ "$(row_count "$db")" == 7 ]] || fail "rows after the column was added: $(row_count "$db")"
+[[ "$(dbq "$db" "SELECT token FROM locks WHERE resource='keep' AND harness IS NULL;")" == "$other_tok_db" ]] || fail "the old row changed"
+[[ "$(dbq "$db" "SELECT count(*) FROM pragma_table_info('locks') WHERE name='harness';")" == 1 ]] || fail "one harness column"
 
 echo "test-resource-lock: OK"

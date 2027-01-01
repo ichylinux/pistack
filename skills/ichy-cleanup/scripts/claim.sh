@@ -3,12 +3,26 @@
 # A claim lives at <parent of sessions>/claims/<slug>.claim.
 # When sessions is <cwd>/.pistack/sessions, that is <cwd>/.pistack/claims/<slug>.claim,
 # and locks and claim staging files live under <cwd>/.pistack/tmp/locks/.
+#
+# The host name written to claims, locks, and run records is machine-name in the
+# [pistack] section of models.conf when it is set, else the OS name (hostname).
+# It is decided once per process and kept in the variables below, so call
+# claim_resolve_host, claim_refresh_host, and claim_host_relation outside $(...).
+# They start empty here: values from the environment are not trusted.
+CLAIM_HOST_STATE=""  # "", ok, or bad (the config is unreadable or invalid)
+CLAIM_HOST_NAME=""   # the name in use
+CLAIM_CONF_NAME=""   # the configured name, empty when unset
+CLAIM_OLD_HOSTS=""   # earlier configured names, newline-separated
+CLAIM_OS_HOST=""
+CLAIM_OS_HOST_DONE=0
+CLAIM_HOST_WARNED=0
+CLAIM_CONFIG_PATH=""
+CLAIM_RELATION=""
+CLAIM_HARNESS=""
 
-claim_self_host() {
-  if [[ "${CLAIM_HOST_DONE:-0}" -eq 1 ]]; then
-    printf '%s\n' "${CLAIM_HOST_CACHED:-}"
-    return 0
-  fi
+# Sets CLAIM_OS_HOST.
+claim_os_host() {
+  [[ "$CLAIM_OS_HOST_DONE" -eq 0 ]] || return 0
   local h=""
   if command -v hostname >/dev/null 2>&1; then
     h="$(hostname 2>/dev/null || true)"
@@ -17,10 +31,229 @@ claim_self_host() {
     h="$(uname -n 2>/dev/null || true)"
   fi
   h="${h%%$'\r'*}"
-  h="${h%%$'\n'*}"
-  CLAIM_HOST_CACHED="$h"
-  CLAIM_HOST_DONE=1
-  printf '%s\n' "$h"
+  CLAIM_OS_HOST="${h%%$'\n'*}"
+  CLAIM_OS_HOST_DONE=1
+}
+
+# Sets CLAIM_CONFIG_PATH by the same rule as ichy-models.sh. Fails when no
+# environment variable gives a path.
+claim_config_path() {
+  CLAIM_CONFIG_PATH=""
+  if [[ -n "${ICHY_SETUP_CONFIG:-}" ]]; then
+    CLAIM_CONFIG_PATH="$ICHY_SETUP_CONFIG"
+  elif [[ -n "${ICHY_SETUP_CONFIG_DIR:-}" ]]; then
+    CLAIM_CONFIG_PATH="$ICHY_SETUP_CONFIG_DIR/models.conf"
+  elif [[ -n "${XDG_CONFIG_HOME:-}" ]]; then
+    CLAIM_CONFIG_PATH="$XDG_CONFIG_HOME/pistack/models.conf"
+  elif [[ -n "${HOME+x}" ]]; then
+    CLAIM_CONFIG_PATH="$HOME/.config/pistack/models.conf"
+  else
+    return 1
+  fi
+}
+
+# 1 to 63 ASCII characters. The characters are listed one by one because a
+# range such as A-Z depends on the locale.
+claim_machine_name_ok() { # <name>
+  case "$1" in
+    "" | [._-]*) return 1 ;;
+    *[!ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-]*) return 1 ;;
+  esac
+  [[ ${#1} -le 63 ]]
+}
+
+claim_list_has() { # <newline-separated list> <item>
+  case $'\n'"$1"$'\n' in
+    *$'\n'"$2"$'\n'*) return 0 ;;
+  esac
+  return 1
+}
+
+# Reads machine-name and old-machine-name from the text of models.conf without
+# git, so a broken line elsewhere does not change the host name. Sets:
+#   CLAIM_PARSED_NAME   the configured name, empty when unset or invalid
+#   CLAIM_PARSED_VALID  every valid machine-name value, newline-separated
+#   CLAIM_PARSED_OLD    the valid old names, newline-separated, no repeats
+#   CLAIM_PARSED_BAD_NAME, CLAIM_PARSED_BAD_OLD  the invalid values, for display;
+#     they can be empty, so *_SET (0 or 1) says whether there is one
+#   CLAIM_PARSED_ERROR  why the text is invalid, empty when it is valid
+# Returns 1 when a value is invalid, missing, or machine-name is repeated.
+claim_parse_machine_name() { # <contents>
+  local text="$1" line key value active=0 count=0 names=""
+  local nl=$'\n' blank=$' \t'
+  CLAIM_PARSED_NAME=""
+  CLAIM_PARSED_VALID=""
+  CLAIM_PARSED_OLD=""
+  CLAIM_PARSED_BAD_NAME=""
+  CLAIM_PARSED_BAD_OLD=""
+  CLAIM_PARSED_BAD_NAME_SET=0
+  CLAIM_PARSED_BAD_OLD_SET=0
+  CLAIM_PARSED_ERROR=""
+  text="${text#$'\357\273\277'}"
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line="${line%$'\r'}"
+    line="${line#"${line%%[!$blank]*}"}"
+    if [[ "$line" == "["* ]]; then
+      active=0
+      [[ "$line" == *"]"* ]] || continue
+      case "${line%%"]"*}" in
+        "["[Pp][Ii][Ss][Tt][Aa][Cc][Kk]) active=1 ;;
+      esac
+      line="${line#*"]"}"
+    fi
+    [[ "$active" -eq 1 ]] || continue
+    line="${line%%[#;]*}"
+    key="${line%%=*}"
+    key="${key#"${key%%[!$blank]*}"}"
+    key="${key%"${key##*[!$blank]}"}"
+    value=""
+    if [[ "$line" == *"="* ]]; then
+      value="${line#*=}"
+      value="${value#"${value%%[!$blank]*}"}"
+      value="${value%"${value##*[!$blank]}"}"
+    fi
+    case "$key" in
+      [Mm][Aa][Cc][Hh][Ii][Nn][Ee]-[Nn][Aa][Mm][Ee])
+        count=$((count + 1))
+        names="${names:+$names, }${value//[[:cntrl:]]/?}"
+        if ! claim_machine_name_ok "$value"; then
+          CLAIM_PARSED_BAD_NAME_SET=1
+        elif ! claim_list_has "$CLAIM_PARSED_VALID" "$value"; then
+          CLAIM_PARSED_VALID="${CLAIM_PARSED_VALID:+$CLAIM_PARSED_VALID$nl}$value"
+        fi
+        ;;
+      [Oo][Ll][Dd]-[Mm][Aa][Cc][Hh][Ii][Nn][Ee]-[Nn][Aa][Mm][Ee])
+        if ! claim_machine_name_ok "$value"; then
+          CLAIM_PARSED_BAD_OLD="${CLAIM_PARSED_BAD_OLD:+$CLAIM_PARSED_BAD_OLD, }${value//[[:cntrl:]]/?}"
+          CLAIM_PARSED_BAD_OLD_SET=1
+        elif ! claim_list_has "$CLAIM_PARSED_OLD" "$value"; then
+          CLAIM_PARSED_OLD="${CLAIM_PARSED_OLD:+$CLAIM_PARSED_OLD$nl}$value"
+        fi
+        ;;
+    esac
+  done <<<"$text"
+  if [[ "$CLAIM_PARSED_BAD_NAME_SET" -eq 1 || "$count" -gt 1 ]]; then
+    CLAIM_PARSED_BAD_NAME_SET=1
+    CLAIM_PARSED_BAD_NAME="$names"
+    if [[ "$count" -gt 1 ]]; then
+      CLAIM_PARSED_ERROR="machine-name is set $count times"
+    else
+      CLAIM_PARSED_ERROR="invalid machine-name: ${names:-(no value)}"
+    fi
+    return 1
+  fi
+  CLAIM_PARSED_NAME="$CLAIM_PARSED_VALID"
+  if [[ "$CLAIM_PARSED_BAD_OLD_SET" -eq 1 ]]; then
+    CLAIM_PARSED_ERROR="invalid old-machine-name: ${CLAIM_PARSED_BAD_OLD:-(no value)}"
+    return 1
+  fi
+  return 0
+}
+
+claim_warn_host_config() { # <reason>
+  [[ "$CLAIM_HOST_WARNED" -eq 0 ]] || return 0
+  CLAIM_HOST_WARNED=1
+  printf 'claim: cannot decide the host name from %s: %s\n' "$CLAIM_CONFIG_PATH" "$1" >&2
+}
+
+# Reads the config. Changes the names only when it succeeds.
+claim_load_host_config() {
+  local contents name="" old=""
+  if claim_config_path && [[ -e "$CLAIM_CONFIG_PATH" || -L "$CLAIM_CONFIG_PATH" ]]; then
+    if [[ ! -f "$CLAIM_CONFIG_PATH" ]]; then
+      claim_warn_host_config "not a regular file"
+      return 1
+    fi
+    # The dot tells a failed read from an empty file.
+    if ! contents="$(cat -- "$CLAIM_CONFIG_PATH" 2>/dev/null && printf .)"; then
+      claim_warn_host_config "cannot read the file"
+      return 1
+    fi
+    if ! claim_parse_machine_name "${contents%.}"; then
+      claim_warn_host_config "$CLAIM_PARSED_ERROR"
+      return 1
+    fi
+    name="$CLAIM_PARSED_NAME"
+    old="$CLAIM_PARSED_OLD"
+  fi
+  CLAIM_CONF_NAME="$name"
+  CLAIM_OLD_HOSTS="$old"
+  CLAIM_HOST_NAME="${name:-$CLAIM_OS_HOST}"
+  CLAIM_HOST_STATE=ok
+  return 0
+}
+
+# Reads the config again. After a first success, a failed read keeps the names
+# and still returns 0, so a run can release what it holds.
+claim_refresh_host() {
+  claim_os_host
+  claim_load_host_config && return 0
+  [[ "$CLAIM_HOST_STATE" != ok ]] || return 0
+  CLAIM_HOST_NAME="$CLAIM_OS_HOST"
+  CLAIM_HOST_STATE=bad
+  return 1
+}
+
+# Decides the names once. A failure is kept too, and returns 1 every time.
+claim_resolve_host() {
+  case "$CLAIM_HOST_STATE" in
+    ok) return 0 ;;
+    bad) return 1 ;;
+  esac
+  claim_refresh_host
+}
+
+# Prints the host name in use: the OS name when the config is unusable.
+claim_self_host() {
+  claim_resolve_host || true
+  printf '%s\n' "$CLAIM_HOST_NAME"
+}
+
+# Sets CLAIM_RELATION for the host of a record: self, old (an earlier name of
+# this host, or of another host that took the name over), unknown (this host's
+# names cannot be read), or other.
+claim_host_relation() { # <host>
+  claim_resolve_host || true
+  if [[ "$1" == "$CLAIM_HOST_NAME" || ( -n "$CLAIM_OS_HOST" && "$1" == "$CLAIM_OS_HOST" ) ]]; then
+    CLAIM_RELATION=self
+  elif [[ "$CLAIM_HOST_STATE" == bad ]]; then
+    CLAIM_RELATION=unknown
+  elif [[ -n "$1" ]] && claim_list_has "$CLAIM_OLD_HOSTS" "$1"; then
+    CLAIM_RELATION=old
+  else
+    CLAIM_RELATION=other
+  fi
+}
+
+# Prints pi, cursor, or claude in the order of detect_host in ichy-models.sh.
+# Prints an empty line when nothing tells the harness: it is only shown, so it
+# is not guessed.
+claim_self_harness() {
+  local harness=""
+  if [[ -n "${ICHY_SETUP_HOST:-}" ]]; then
+    harness="$ICHY_SETUP_HOST"
+  elif [[ -n "${PI_CODING_AGENT:-}${PI_SESSION_ID:-}${PI_MODEL:-}" ]]; then
+    harness=pi
+  elif [[ -n "${CLAUDECODE:-}" ]]; then
+    harness=claude
+  elif [[ "${TERM_PROGRAM:-}" == [Cc]ursor* ||
+    -n "${CURSOR_TRACE_ID:-}${CURSOR_AGENT:-}${CURSOR_SESSION_ID:-}" ]]; then
+    harness=cursor
+  fi
+  claim_known_harness "$harness"
+}
+
+claim_known_harness() { # <value>; prints it, or an empty line when unknown
+  case "$1" in
+    pi | cursor | claude) printf '%s\n' "$1" ;;
+    *) printf '\n' ;;
+  esac
+}
+
+# Prints the holder of the loaded claim for people. Output read by scripts uses
+# $CLAIM_HOST:$CLAIM_OWNER instead.
+claim_holder() {
+  printf '%s%s:%s\n' "$CLAIM_HOST" "${CLAIM_HARNESS:+/$CLAIM_HARNESS}" "$CLAIM_OWNER"
 }
 
 claim_self_owner() {
@@ -131,6 +364,7 @@ claim_reset_fields() {
   CLAIM_STARTED=""
   CLAIM_HEARTBEAT=""
   CLAIM_CHILD=""
+  CLAIM_HARNESS=""
 }
 
 claim_load() {
@@ -145,22 +379,27 @@ claim_load() {
       started_at=*) CLAIM_STARTED="${line#started_at=}" ;;
       heartbeat_at=*) CLAIM_HEARTBEAT="${line#heartbeat_at=}" ;;
       child_running=*) CLAIM_CHILD="${line#child_running=}" ;;
+      harness=*) CLAIM_HARNESS="${line#harness=}" ;;
     esac
   done <"$file"
+  case "$CLAIM_HARNESS" in
+    pi | cursor | claude) ;;
+    *) CLAIM_HARNESS="" ;;
+  esac
 }
 
 claim_is_ours() {
-  local self agent host
+  local self agent
   self="$(claim_self_owner)"
   if [[ -n "$self" && "$CLAIM_OWNER" == "$self" ]]; then
     return 0
   fi
   agent="$(claim_agent_pid)"
-  host="$(claim_self_host)"
-  if [[ -n "$agent" && "$CLAIM_PID" == "$agent" && "$CLAIM_HOST" == "$host" ]]; then
-    return 0
-  fi
-  return 1
+  [[ -n "$agent" && "$CLAIM_PID" == "$agent" ]] || return 1
+  # An old name counts here, or a run could not release its claim after the
+  # host was renamed.
+  claim_host_relation "$CLAIM_HOST"
+  [[ "$CLAIM_RELATION" == self || "$CLAIM_RELATION" == old ]]
 }
 
 claim_apply_heartbeat() {
@@ -207,17 +446,19 @@ claim_classify() {
     CLAIM_STATE="own"
     return 0
   fi
-  local self_host
-  self_host="$(claim_self_host)"
-  if [[ "$CLAIM_HOST" != "$self_host" || ! "$CLAIM_PID" =~ ^[1-9][0-9]*$ ]]; then
-    claim_apply_heartbeat
-    return 0
+  claim_host_relation "$CLAIM_HOST"
+  if [[ "$CLAIM_RELATION" != other && "$CLAIM_PID" =~ ^[1-9][0-9]*$ ]]; then
+    if kill -0 "$CLAIM_PID" 2>/dev/null; then
+      CLAIM_STATE="held"
+      return 0
+    fi
+    # Another host may use the old name now, so there a dead pid proves nothing.
+    if [[ "$CLAIM_RELATION" == self ]]; then
+      CLAIM_STATE="stale"
+      return 0
+    fi
   fi
-  if kill -0 "$CLAIM_PID" 2>/dev/null; then
-    CLAIM_STATE="held"
-  else
-    CLAIM_STATE="stale"
-  fi
+  claim_apply_heartbeat
   return 0
 }
 
@@ -287,9 +528,9 @@ claim_slug_from_title() {
 }
 
 claim_write() {
-  local path="$1" host="$2" owner="$3" pid="$4" started="$5" hb="$6" child="$7"
+  local path="$1" host="$2" owner="$3" pid="$4" started="$5" hb="$6" child="$7" harness="${8:-}"
   local dir ns tmp
-  case "$host$owner$pid$started$hb$child" in
+  case "$host$owner$pid$started$hb$child$harness" in
     *$'\n'*|*$'\r'*) return 1 ;;
   esac
   dir="$(dirname "$path")"
@@ -303,6 +544,7 @@ claim_write() {
     printf 'started_at=%s\n' "$started"
     printf 'heartbeat_at=%s\n' "$hb"
     printf 'child_running=%s\n' "$child"
+    printf 'harness=%s\n' "$harness"
   } >"$tmp" || { rm -f "$tmp"; return 1; }
   chmod 600 "$tmp" || { rm -f "$tmp"; return 1; }
   mv -f "$tmp" "$path" || { rm -f "$tmp"; return 1; }
@@ -429,7 +671,7 @@ claim_mutex_remove() {
 }
 
 claim_mutex_stale() {
-  local lockdir="$1" age="" self_host
+  local lockdir="$1" age=""
   [[ -d "$lockdir" && ! -L "$lockdir" ]] || return 1
   if ! claim_mutex_read "$lockdir"; then
     age="$(claim_dir_age "$lockdir" 2>/dev/null || true)"
@@ -437,11 +679,17 @@ claim_mutex_stale() {
     [[ "$age" -ge 2 ]] || return 1
     return 0
   fi
-  self_host="$(claim_self_host)"
-  [[ "$MUTEX_HOST" == "$self_host" ]] || return 1
+  claim_host_relation "$MUTEX_HOST"
+  [[ "$CLAIM_RELATION" == self || "$CLAIM_RELATION" == old ]] || return 1
   [[ "$MUTEX_PID" =~ ^[1-9][0-9]*$ ]] || return 1
   if kill -0 "$MUTEX_PID" 2>/dev/null; then
     return 1
+  fi
+  if [[ "$CLAIM_RELATION" == old ]]; then
+    # Another host may use the old name now, so the lock must also be old.
+    claim_require_ttl
+    age="$(claim_dir_age "$lockdir" 2>/dev/null || true)"
+    [[ "$age" =~ ^[0-9]+$ && "$age" -ge "$CLAIM_TTL" ]] || return 1
   fi
   return 0
 }
@@ -586,16 +834,16 @@ claim_mutex_steal() {
 
 claim_mutex_acquire() {
   local lockdir="$1" timeout="$2" message="$3"
-  local start start_ms host
+  local start start_ms
   # Resolve the host before mkdir. Only a directory without meta for two
   # seconds counts as stale, so a slow step between mkdir and meta is avoided.
-  host="$(claim_self_host)"
+  claim_resolve_host || return 1
   start="$(date +%s)"
   start_ms="$(claim_now_ms || true)"
   CLAIM_MUTEX_SLICES=0
   while true; do
     if mkdir "$lockdir" 2>/dev/null; then
-      if claim_mutex_create_meta "$lockdir" "$host"; then
+      if claim_mutex_create_meta "$lockdir" "$CLAIM_HOST_NAME"; then
         CLAIM_MUTEX="$lockdir"
         return 0
       fi

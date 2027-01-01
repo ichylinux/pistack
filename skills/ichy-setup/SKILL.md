@@ -1,6 +1,6 @@
 ---
 name: ichy-setup
-description: Configure the list of models pistack may use, one list per harness. Roles have no model settings; ichy-mode picks one entry from the list for each child launch, narrowed by the role's fixed strength range relative to the PdM model. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file. Use when asked to set or inspect the models (モデルを設定, モデルの設定, 使えるモデル, モデル一覧, 使用モデルを確認, ハーネスのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版).
+description: Configure the list of models pistack may use, one list per harness. Roles have no model settings; ichy-mode picks one entry from the list for each child launch, narrowed by the role's fixed strength range relative to the PdM model. Also record a project's ADR canonical language, translation language, and translation directory in that project's .pistack/config, separate from the models file, and optionally set the host name that claims and locks use. Use when asked to set or inspect the models (モデルを設定, モデルの設定, 使えるモデル, モデル一覧, 使用モデルを確認, ハーネスのモデル slug) or ADR translation settings (翻訳の言語, 翻訳版の保存先, ADR の英語版) or the host name (ホスト名, マシンの名前).
 ---
 
 # ichy-setup
@@ -59,6 +59,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
 - 空文字を渡すとその一覧を消す。`unset` は選択中ハーネスの一覧を消す。
 - プロンプトの言語は `[pistack]` の `language`（`ja` / `en`、未設定は `ja`）。全ハーネス共通。`get language` が実効値を出し、`set --language ja|en` で書き、`set --language ""` で既定に戻す。`unset` は言語を消さない。
 - エフォート上限は `[pistack]` の `max_effort`（8段のいずれか、未設定は `high`）。任意設定で、全ハーネス共通。`get max_effort` が実効値を出し、`set --max-effort <段>` で書き、`set --max-effort ""` で既定に戻す。`unset` は上限を消さない。
+- ホスト名は `[pistack]` の `machine-name`（CLI の項目名は `machine_name`）。claim とロックが同じホストのものかの判定、保持者の表示、実績に使う。任意設定で、全ハーネス共通。使える文字は ASCII の英数字と `.` `_` `-`（1〜63文字、先頭は英数字）、未設定は OS 名（`hostname`）。`get machine_name` が実効値を出し、`set --machine-name <名前>` で書き、`set --machine-name ""` で OS 名に戻す。変える前の名前は旧名（`old-machine-name`）に残る。`unset` はどちらも消さない。判定と制約は `HOSTS.md` の「ホスト名」に従う。
 - Cursor Cloud Agent で `models.conf` をユーザストアと同期する手順は `HOSTS.md` の「Cursor Cloud Agent と models.conf」に従う。
 
 ## 設定項目の選択
@@ -70,21 +71,27 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh menu build --save <保存先>
    ```
-   - 保存先は `mktemp` などで1回だけ作る。出す行は次の4件だけ（ハーネスは含めない）。
+   - 保存先は `mktemp` などで1回だけ作る。出す行は次の5件だけ（ハーネスは含めない）。
      1. モデル一覧（このハーネス）
      2. プロンプトの言語
      3. エフォート上限
      4. ADR の翻訳設定
+     5. ホスト名
    - ユーザの答えは次で解釈する（`--from` を省かない）。
      ```bash
      bash <skill-dir>/scripts/ichy-models.sh menu resolve --answer "<答え>" --from <保存先>
      ```
-   - 出力の `item=` に従う。`pool` / `cursor_pool` / `claude_pool` は手順3〜6（一覧）。`language` / `max_effort` は下の「値の番号選択」。`adr` は「ADR の翻訳設定」の手順（3キーは自由記述）。
+   - 出力の `item=` に従う。`pool` / `cursor_pool` / `claude_pool` は手順3〜6（一覧）。`language` / `max_effort` は下の「値の番号選択」。`adr` は「ADR の翻訳設定」の手順（3キーは自由記述）。`machine_name` は下の「ホスト名」。
 3. **値の番号選択**（`language` と `max_effort`）
    - `menu values <language|max_effort> --save <保存先>` を実行し、番号付きで出す。いまの実効値の行には `*` を付ける（スクリプトが付ける）。
    - `language` は `ja` / `en` / 既定に戻す（`set --language ""`）。`max_effort` は8段（`off` … `max`）/ 既定に戻す（`set --max-effort ""`）。
    - 答えは `menu resolve-value --answer "<答え>" --from <保存先>`。`reset=yes` なら空文字で `set`、`value=` ならその値で `set` する。
    - ADR の3キー（`adr_canonical_lang` / `adr_translation_lang` / `adr_translation_dir`）は番号にせず、従来どおり自由記述で聞く。
+4. **ホスト名**（`machine_name`）
+   - `show` の `machine_name:` の行を見せ、名前を自由記述で聞く。使える文字と、空文字で解除して OS 名に戻ることを質問に書く。依頼で名前が指定されていれば聞かない。
+   - 名前は勝手に作らない。ユーザストアと同期する環境では、設定しないことを勧める（理由は `HOSTS.md` の「ホスト名」）。
+   - 書く前に、このマシンで pistack の実行（ほかの端末のセッション、`ichy-durable`）が動いていないかをユーザに確かめる。動いていれば、終わってから変える。
+   - `bash <skill-dir>/scripts/ichy-models.sh set --machine-name "<名前>"` で書く。exit 2 なら何も書かれていないので、stderr の理由を伝えて聞き直す。`machine name changed:` の行は知らせであり、失敗ではない。書いたら `show` で見せる。
 
 ## 手順
 
@@ -92,7 +99,7 @@ default:   ${ICHY_SETUP_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/pistack}/m
    ```bash
    bash <skill-dir>/scripts/ichy-models.sh show
    ```
-   - 先頭に `harness:`（検出ハーネス）と `config:`（設定ファイル）が出る。続けて `language:`（設定値、未設定なら既定の `ja`）と `max_effort:`（設定値、未設定なら既定の `high`）、`zdr:`（設定値、未設定なら既定の `on`）、このハーネスの一覧（番号付き）、他ハーネスの一覧、ロールごとの強さの幅（固定）が出る。
+   - 先頭に `harness:`（検出ハーネス）と `config:`（設定ファイル）が出る。続けて `language:`（設定値、未設定なら既定の `ja`）と `max_effort:`（設定値、未設定なら既定の `high`）、`zdr:`（設定値、未設定なら既定の `on`）、`machine_name:`（ホスト名、未設定なら OS 名）、旧名があるときだけ `old machine names:`、このハーネスの一覧（番号付き）、他ハーネスの一覧、ロールごとの強さの幅（固定）が出る。
    - stderr に v0（旧形式）の警告が出たら、その設定は読まれていないことと、一覧はこのあと手順3で v2 として作り直すことを伝える。v0 のファイルは `set` が指定した一覧だけの v2 に置き換える（旧い内容は残らない）。旧い分割ファイルには触れない。
    - stderr に未対応バージョンの警告が出たら、その設定は読まれていないことと、`set` も書けない（exit 2）ことを伝え、`set` に進む前に、次のどちらで直すかをユーザに確認する。v1（`version=1` の旧形式）も同じ未対応バージョンとして扱う。
      - `[pistack]` の `version = 2` を直す（行が無ければ足す）。直したら、もう一度 `show` で読めることを確かめる。
@@ -159,17 +166,17 @@ bash <skill-dir>/scripts/ichy-models.sh <command>
 
 | コマンド | 用途 |
 | --- | --- |
-| `show [--host H]` | 検出したハーネス、設定パス、言語、エフォート上限、このハーネスの一覧（番号付き）、他ハーネスの一覧、ロールごとの強さの幅と基準を表示 |
+| `show [--host H]` | 検出したハーネス、設定パス、言語、エフォート上限、ホスト名、このハーネスの一覧（番号付き）、他ハーネスの一覧、ロールごとの強さの幅と基準を表示 |
 | `host` | 検出したハーネス id だけを表示 |
 | `path [--host H]` | 設定ファイルのパスだけを表示 |
 | `list` | 選択中ハーネスの一覧をカンマ区切りで1行表示（未設定は exit 1。PdM がサブエージェントを起動するたびに選ぶ元）。`zdr` が `on` のときは ZDR 非対応の commandcode モデルを外す |
-| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。`get language` は実効値 `ja` または `en` を出す（未設定は `ja`、exit 0）。`get max_effort` は実効値（8段のいずれか、未設定は `high`、exit 0）。`get zdr` は実効値 `on` または `off` を出す（未設定は `on`、exit 0）。ロールやロールのフィールドは exit 2。`get pool` は `zdr` が `on` のときに ZDR 非対応の commandcode モデルを外す |
-| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--zdr on\|off] [--check] [--host H]` | 一覧を書く（空文字で消す）。`--language` は `ja` / `en` を書き、空文字でキーを消す。`--max-effort` は8段のいずれかを書き、空文字でキーを消す。`--zdr` は `on` / `off` を書き、空文字でキーを消す。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ハーネス固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせ、ZDR が `on` のときは ZDR 非対応の commandcode モデルを拒否する（同じ `set` の `--zdr` を優先） |
+| `get <pool\|cursor_pool\|claude_pool\|language\|max_effort\|zdr\|machine_name> [--host H]` | 指定した一覧を1行表示（未設定は exit 1）。`get language` は実効値 `ja` または `en` を出す（未設定は `ja`、exit 0）。`get max_effort` は実効値（8段のいずれか、未設定は `high`、exit 0）。`get zdr` は実効値 `on` または `off` を出す（未設定は `on`、exit 0）。`get machine_name` は実効値のホスト名を出す（未設定は OS 名、exit 0。不正な値は exit 2）。ロールやロールのフィールドは exit 2。`get pool` は `zdr` が `on` のときに ZDR 非対応の commandcode モデルを外す |
+| `set [--pool LIST] [--cursor-pool LIST] [--claude-pool LIST] [--language ja\|en] [--max-effort LEVEL] [--zdr on\|off] [--machine-name NAME] [--check] [--host H]` | 一覧を書く（空文字で消す）。`--language` は `ja` / `en` を書き、空文字でキーを消す。`--max-effort` は8段のいずれかを書き、空文字でキーを消す。`--zdr` は `on` / `off` を書き、空文字でキーを消す。`--machine-name` はホスト名を書き、空文字でキーを消す（前の名前は旧名に残す）。ロールの引数と廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / ハーネス固有の slug / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2。`--check` は `provider/model` の一覧の各要素を一覧 CLI と突き合わせ、ZDR が `on` のときは ZDR 非対応の commandcode モデルを拒否する（同じ `set` の `--zdr` を優先） |
 | `unset [--host H]` | 選択中ハーネスの一覧を消す |
 | `range <role>` | ロールの強さの幅（固定）と基準を表示する（`min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`。基準は ichy-mode 開始時スナップショットのみ。`HOSTS.md` を見る） |
-| `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（v0・未知のバージョン・git config の構文エラー・読めない設定・不正な一覧は exit 2。存在しない設定は `no config` で exit 0） |
+| `validate [--host H]` | 設定ファイルの書式バージョンと全セクションを検証（v0・未知のバージョン・git config の構文エラー・読めない設定・不正な一覧・不正なホスト名は exit 2。存在しない設定は `no config` で exit 0） |
 | `candidates [--name N] [--provider P] [--annotate]` | モデル名の一覧を出す（引数なし。同じモデル名は1行、provider があれば同じ行）。`--provider` はその provider の実モデル ID（候補が slug のハーネスでは exit 2）。`--name` はそのモデル名の実候補（provider とモデル ID、または slug）。`--annotate` は `--name` と一緒に使い、最後の列に家族と種類を出す（`composer-2.5:slow` → `composer-2-5, slow`）。`zdr` が `on` のときは ZDR 非対応の commandcode モデルを外す。一覧コマンドの不在、失敗、slug が0件のときは exit 3。出どころは `HOSTS.md` のモデル節に従う |
-| `menu build [--save <file>]` | 設定項目メニューを出す（先頭行 `host=` は表示専用。続く4行が選択肢） |
+| `menu build [--save <file>]` | 設定項目メニューを出す（先頭行 `host=` は表示専用。続く5行が選択肢） |
 | `menu resolve --answer "<答え>" --from <file>` | 保存した設定項目メニューで番号を解釈し `item=` / `label=` を1行で出す |
 | `menu values <language\|max_effort> [--save <file>]` | 言語またはエフォート上限の番号付き値一覧（実効値に `*`） |
 | `menu resolve-value --answer "<答え>" --from <file>` | 保存した値一覧で番号を解釈し `value=` または `reset=yes` を出す |

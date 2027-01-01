@@ -81,7 +81,7 @@
 # `RETRO date mismatch (retro=<d> session=<S>); run fix-retro-start-date.sh` で残す。
 # slug ごとに `fix: ...` の行を要約行の前に出す（porcelain では stderr）。cleanup は RETRO を書き換えない。
 # 他の実行が保持するセッションは削除しない。ドライランと --apply の両方で
-# SKIP [busy] <path>  <- <host>:<owner> を出す。.pistack/claims は消さない。
+# SKIP [busy] <path>  <- <host>/<harness>:<owner>（ハーネスが分からなければ <host>:<owner>）を出す。.pistack/claims は消さない。
 set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
@@ -104,7 +104,7 @@ skip_if_held() { # <slug> <path> — held なら SKIP を出して 0
       porcelain_row SKIP "$slug" "$(kind_tag "$f")" "$f" "$CLAIM_HOST:$CLAIM_OWNER"
       return 0
     fi
-    printf 'SKIP [busy] %s  <- %s:%s\n' "$f" "$CLAIM_HOST" "$CLAIM_OWNER"
+    printf 'SKIP [busy] %s  <- %s\n' "$f" "$(claim_holder)"
     return 0
   fi
   return 1
@@ -1042,7 +1042,7 @@ while IFS= read -r ab_slug; do
   # claim は最後に見る。見直しの途中で始まった作業も拾うため。
   claim_classify "$(claim_file_for_sessions "$dir" "$ab_slug")"
   if [[ "$CLAIM_STATE" == "held" && -z "$ABANDONED_REASON" ]]; then
-    ABANDONED_REASON="changed during cleanup: claimed by $CLAIM_HOST:$CLAIM_OWNER"
+    ABANDONED_REASON="changed during cleanup: claimed by $(claim_holder)"
   fi
   i=0
   while ((i < ${#ab_files[@]})); do
