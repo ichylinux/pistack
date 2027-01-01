@@ -37,11 +37,13 @@
 | arena | [ADR-001](arena.md#adr-001-統合役（graft）は主作業ツリーで動かし、候補の-worktree-とブランチは常に消す) | 統合役（graft）は主作業ツリーで動かし、候補の worktree とブランチは常に消す | accepted | arena.md |
 | arena | [ADR-002](arena.md#adr-002-arena-の-judge-は親と別ベンダーに限り、満たせないホスト（claude-code）では-arena-を起動しない) | arena の judge は親と別ベンダーに限り、満たせないホスト（Claude Code）では arena を起動しない | superseded | arena.md |
 | arena | [ADR-003](arena.md#adr-003-frame（ルーブリック作成）を候補の実装より前に置く) | Frame（ルーブリック作成）を候補の実装より前に置く | accepted | arena.md |
-| arena | [ADR-004](arena.md#adr-004-arena-は「始める前に止まる」「壊れた候補を先へ渡さない」「候補のコミットを取りこぼさない」を-arenash-側で機械的に守る) | arena は「始める前に止まる」「壊れた候補を先へ渡さない」「候補のコミットを取りこぼさない」を arena.sh 側で機械的に守る | accepted | arena.md |
+| arena | [ADR-004](arena.md#adr-004-arena-は「始める前に止まる」「壊れた候補を先へ渡さない」「候補のコミットを取りこぼさない」を-arenash-側で機械的に守る) | arena は「始める前に止まる」「壊れた候補を先へ渡さない」「候補のコミットを取りこぼさない」を arena.sh 側で機械的に守る | superseded | arena.md |
 | arena | [ADR-005](arena.md#adr-005-cursor-の-arena-手順は-skillmd-ではなく-hostsmd（sharedhostsmd）に置く) | Cursor の arena 手順は SKILL.md ではなく HOSTS.md（shared/hosts.md）に置く | accepted | arena.md |
 | arena | [ADR-006](arena.md#adr-006-cursor-の候補が主作業ツリーを書き換えていないことを、状態の文字列だけでなく差分のハッシュでも確かめる) | Cursor の候補が主作業ツリーを書き換えていないことを、状態の文字列だけでなく差分のハッシュでも確かめる | accepted | arena.md |
 | arena | [ADR-007](arena.md#adr-007-arena-の-cursor-judge-は-pdm-設定ではなく開始時スナップショットの-baseline-を親にする) | arena の Cursor judge は pdm 設定ではなく開始時スナップショットの baseline を親にする | accepted | arena.md |
 | arena | [ADR-008](arena.md#adr-008-arena-の-judge-は---judge-で1件だけ渡し、スクリプトは検査だけをする) | arena の judge は `--judge` で1件だけ渡し、スクリプトは検査だけをする | accepted | arena.md |
+| arena | [ADR-009](arena.md#adr-009-arena-は、使える候補が2件以上あれば、一部が失敗しても-judge-と統合に進む) | arena は、使える候補が2件以上あれば、一部が失敗しても judge と統合に進む | accepted | arena.md |
+| arena | [ADR-010](arena.md#adr-010-候補の失敗は-status-と別のファイル-cnfailed-に記録し、一度書いたら読み直さない) | 候補の失敗は `status` と別のファイル `c<n>.failed` に記録し、一度書いたら読み直さない | accepted | arena.md |
 | 夜間の無人実行（ichy-durable） | [ADR-001](autonomous.md#adr-001-夜間ランナーは試行ごとに新しい-pdm-のプロセスを起動し、再開の対象をパスで名指しする) | 夜間ランナーは試行ごとに新しい PdM のプロセスを起動し、再開の対象をパスで名指しする | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-002](autonomous.md#adr-002-対話のスキル-ichy-autonomous-は差分だけを書く薄いものにし、ループの入口は-ichy-durable-にまとめる) | 対話のスキル ichy-autonomous は差分だけを書く薄いものにし、ループの入口は ichy-durable にまとめる | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-003](autonomous.md#adr-003-タスクの完了は「セッションのファイルが無く、pdm-が-0-で終わった」ときだけとし、確認できなければ止める) | タスクの完了は「セッションのファイルが無く、PdM が 0 で終わった」ときだけとし、確認できなければ止める | accepted | autonomous.md |
@@ -70,6 +72,8 @@
 | 夜間の無人実行（ichy-durable） | [ADR-026](autonomous.md#adr-026-「自動コミット」はコミットの中身で判定し、件名は見ない) | 「自動コミット」はコミットの中身で判定し、件名は見ない | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-027](autonomous.md#adr-027-queue-の準備は端末の対話だけが行い、全フェーズを-ready-にして番号順に入れる) | queue の準備は端末の対話だけが行い、全フェーズを `ready` にして番号順に入れる | accepted | autonomous.md |
 | 夜間の無人実行（ichy-durable） | [ADR-028](autonomous.md#adr-028-ichy-autonomous-の差分は、ichy-mode-のどの項を置き換えるかを明示する) | `ichy-autonomous` の差分は、`ichy-mode` のどの項を置き換えるかを明示する | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-029](autonomous.md#adr-029-回帰で止まり再-fix-が使用済みのときは、再レビューから-queue-へ進む手順を案内する) | 回帰で止まり再 fix が使用済みのときは、再レビューから queue へ進む手順を案内する | accepted | autonomous.md |
+| 夜間の無人実行（ichy-durable） | [ADR-030](autonomous.md#adr-030-残りのタスクを先に進める案内は、止まったタスクの変更を-park-worktreesh-save-で退避してから再開する形にする) | 残りのタスクを先に進める案内は、止まったタスクの変更を park-worktree.sh save で退避してから再開する形にする | accepted | autonomous.md |
 | セッション削除 | [ADR-001](cleanup.md#adr-001-セッションファイルの削除は-cleanup-だけが行う。ask-も-spec--review-と一緒に削除する) | セッションファイルの削除は cleanup だけが行う。ASK も SPEC / REVIEW と一緒に削除する | accepted | cleanup.md |
 | セッション削除 | [ADR-002](cleanup.md#adr-002-3依頼の-cleanup-はそのセッションの-spec-か-review-の絶対パスを対象にする) | 3依頼の cleanup はそのセッションの SPEC か REVIEW の絶対パスを対象にする | accepted | cleanup.md |
 | セッション削除 | [ADR-003](cleanup.md#adr-003-振り返り済みは-retro-の-slug-と-session_date-または-sessions-の開始日の一致で判定し、retro-の無いセッションは消さない) | 振り返り済みは RETRO の slug と session_date または sessions の開始日の一致で判定し、RETRO の無いセッションは消さない | accepted | cleanup.md |

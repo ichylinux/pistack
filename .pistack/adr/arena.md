@@ -39,7 +39,8 @@ slug: "arena"
 ## ADR-004 arena は「始める前に止まる」「壊れた候補を先へ渡さない」「候補のコミットを取りこぼさない」を arena.sh 側で機械的に守る
 
 - id: ADR-004
-- status: accepted
+- status: superseded
+- superseded-by: ADR-009
 - source: arenaと非同期dispatch D-005
 - 背景: 初回レビューで、judge 不在が候補3件の実行後に判明する、失敗した候補が judge と統合へ流れる、候補がコミットするとパッチが空になる、が見つかった。
 - 決定: `prepare` は worktree を作る前に judge を確認し、無ければ何も作らず exit 3。PdM の手順でも judge の確認を ARENA 作成より前に置く。`fanout` は候補の `status` が1件でも非0なら非0で終わり、judge・統合を行わない。`prepare` がベース commit を記録し、`collect` / `finish` はそのベースとの差分を取る。候補のタスク文でコミット・ブランチ操作・プッシュを禁じる。`prepare` が失敗したら ARENA を `status: skipped` にする。
@@ -85,4 +86,24 @@ slug: "arena"
 - 決定: `--judge-from` を廃止し、`pick-judge` と `prepare` は `--judge "<要素>"` を必須にする。省略、一覧に無い値、複数の値は exit 1、空、親の provider が不明、親と同じ provider は exit 3 とし、ほかの要素を代わりに選ばない。`arena.sh judge` は `prepare` が残した記録だけを使う。
 - 理由: `strength-range.sh filter` の出力は一覧の順なので、列で渡すと並び順が選択に戻り、その間違いをスクリプトが検出できない。1件なら検査だけで済む。
 - 影響: `--judge-from` を使う呼び出しは未知のオプションとして exit 1 になる。`prepare` は両方の検査が通るまで worktree、ブランチ、run dir を作らない。
+
+## ADR-009 arena は、使える候補が2件以上あれば、一部が失敗しても judge と統合に進む
+
+- id: ADR-009
+- status: accepted
+- source: arena-の候補の一部が失敗しても続ける D-001
+- 背景: ADR-004 は、候補の `status` が1件でも非0なら judge と統合を行わないと定めていた。夜間実行で、候補3件のうち1件が接続中断（status 6）で落ち、2件が成功したのに停止し、残りのタスクも始まらなかった。
+- 決定: `fanout` は全候補を待ち、成功が2件以上なら exit 0、1件以下なら非0（時間切れを含めば 124）で終わる。judge と統合には使える候補（失敗の記録が無く、パッチが空でない候補）だけを渡す。使える候補が2件未満なら `judge` / `graft` は exit 1 で何も起動しない。失敗した候補の再起動と、失敗の種類による区別はしない。ADR-004 のほかの決定は引き継ぐ: `prepare` は worktree を作る前に judge を確認し、無ければ何も作らず exit 3。PdM の手順でも judge の確認を ARENA 作成より前に置く。`prepare` がベース commit を記録し、`collect` / `finish` はそのベースとの差分を取る。候補のタスク文でコミット・ブランチ操作・プッシュを禁じる。`prepare` が失敗したら ARENA を `status: skipped` にする。
+- 理由: 1件の失敗で、ほかの候補の成功と夜間の残りのタスクまで止まるのを避ける（ユーザの決定）。壊れた候補と空のパッチを judge に渡さないという ADR-004 の目的は、候補ごとに除くことで保てる。
+- 影響: 空の候補を除くと `fanout` が 0 でも2件未満になりうるので、PdM は `collect` の `next=<judge|finish>` に従う。ARENA には候補ごとの結果（成功、失敗と理由、変更なし）が残る。
+
+## ADR-010 候補の失敗は `status` と別のファイル `c<n>.failed` に記録し、一度書いたら読み直さない
+
+- id: ADR-010
+- status: accepted
+- source: arena-の候補の一部が失敗しても続ける D-002
+- 背景: 時間切れの候補は、あとから `status` に 0 を書くことがある。また、`fanout` が待ち終える前に打ち切られると失敗の記録が残らず、失敗した候補と未完了の候補が使える候補に数えられた。
+- 決定: run dir の `c<n>.failed` に理由を1行で書く。pi は `fanout` が書き、`collect` が差分を取る前に、起動済み（`c<n>.out` がある）で `status` が無いか 0 以外の候補を補う。Cursor は PdM が `collect` の前に `mark-failed` で書く。記録のある候補の `status` は読み直さない。
+- 理由: `status` を読み直すと、途中で judge の対象が変わる。`fanout` の正常終了だけに頼ると、中断したときに `collect` が誤って `next=judge` を出す。pi と Cursor で同じ記録を使える。
+- 影響: `fanout` が途中で終わっても `collect` の結果は安全側になる。時間切れの候補の子プロセスは止めないので、judge と統合の間も動き続けることがある。
 
