@@ -337,6 +337,131 @@ has '[01] stopped  Alpha (alpha)'
 has '    | a question'
 has '[02] pending  Beta (beta)'
 
+# --- 回帰で止まり、再 fix が使用済み。そのままでは同じ所で止まることと、次の手順を summary と stderr に出す ---
+regression_review() { # <front matter に足す行>
+  local f
+  f="$(printf '%s\n' "$proj"/.pistack/sessions/*-alpha-001-ASK.md)"
+  f="${f%-001-ASK.md}-002-REVIEW.md"
+  review_file="$f"
+  printf -- '---\ntitle: "Alpha"\nslug: "alpha"\nstatus: open\n%s---\n\n## 指摘事項\n\n### R-001 [high] t\n- 場所: a:1\n- 問題: x\n- 状態: regression\n\n## 対応ログ\n' "$1" >"$f"
+}
+same_place='そのまま再開しても同じ所で止まる。'
+rereview='    2. 対話の ichy-mode に、次の文をそのまま渡して再レビューする: レビューして。対象は '
+finish_by_queue="    3. 新しいレポートに regression と question が無ければ、ichy-durable --queue $RUN_ID で完了まで進める"
+go_on='残りのタスクを先に進める: '
+usual="ichy-durable: resume with: ichy-durable --queue $RUN_ID (log: "
+in_err() {
+  grep -F -- "$1" "$tmpd/err" >/dev/null || fail "stderr has no '$1': $(cat "$tmpd/err")"
+}
+not_in_err() {
+  if grep -F -- "$1" "$tmpd/err" >/dev/null; then fail "stderr has '$1': $(cat "$tmpd/err")"; fi
+}
+printf 'echo "a regression"\n' >"$PI_HOOK"
+new_project "regression with the re-fix used" Alpha Beta
+regression_review 'regression_refix: "a/b"
+'
+run 1
+check_summary 1
+has '  reason: pdm-stopped state=resume'
+has "  - 続ける: ichy-durable --queue $RUN_ID（下の [01] の手順のあと）"
+for text in "  - [01] $same_place" '-alpha-002-REVIEW.md の regression の指摘を読み' "$rereview" \
+  "$finish_by_queue" "  - [01] $go_on" \
+  "/park-worktree.sh' save --key $RUN_ID/01 --slug 'alpha' " "      ichy-durable --queue $RUN_ID --on-question park"; do
+  has "$text"
+  in_err "$text"
+done
+not_in_err "$usual"
+# 再レビューの手順が、続ける手順より前に出る
+for file in "$sum" "$tmpd/err"; do
+  a="$(grep -nF -- "$rereview" "$file" | head -n 1 | cut -d: -f1)"
+  b="$(grep -nF -- "$finish_by_queue" "$file" | head -n 1 | cut -d: -f1)"
+  (( a < b )) || fail "the re-review should come first: $(cat "$file")"
+done
+# SPEC が無いときは、止まった REVIEW を対象にする
+has "レビューして。対象は $review_file とその実装、"
+
+# 案内のとおりに進める。SPEC があれば対象に名指しし、再レビューで回帰が無くなれば queue が最後まで進む
+new_project "the steps lead to the end" Alpha Beta
+regression_review 'regression_refix: "a/b"
+'
+spec_file="${review_file%-002-REVIEW.md}-001-SPEC.md"
+printf -- '---\ntitle: "Alpha"\nslug: "alpha"\nnumber: 001\nstatus: implemented\n---\n' >"$spec_file"
+run 1
+check_summary 1
+has "レビューして。対象は $spec_file とその実装、タイトルは「Alpha」。前回の $review_file の各指摘"
+in_err "レビューして。対象は $spec_file とその実装、タイトルは「Alpha」。前回の $review_file の各指摘"
+loop_next() {
+  bash "$ROOT/skills/ichy-mode/scripts/loop-next.sh" --request resume --start "$1" --latest "$1"
+}
+[[ "$(loop_next "$review_file")" == next=stop-regression$'\t'* ]] || fail "the old REVIEW should stop"
+new_review="$(REVIEW_DIR='' bash "$ROOT/skills/ichy-review/scripts/new-review-file.sh" Alpha --supersede-previous 2>/dev/null)"
+bash "$ROOT/skills/ichy-review/scripts/finish-review.sh" "$new_review" >/dev/null || fail "cannot finish $new_review"
+[[ "$(loop_next "$new_review")" == next=stop-not-in-loop$'\t'* ]] || fail "the new REVIEW should not stop on a regression: $(loop_next "$new_review")"
+# 対話の「続き」は再開先に選ばないが、queue は SPEC から続ける
+[[ "$(bash "$ROOT/skills/ichy-cleanup/scripts/pick-resume-session.sh")" == "no open session" ]] || fail "a clean session should not be listed"
+[[ "$(bash "$RQ" state --slug alpha)" == resume$'\t'"$spec_file" ]] || fail "the queue should go on from the SPEC"
+printf 'finish\n' >"$PI_HOOK"
+run 0
+check_summary 0
+printf 'echo "a regression"\n' >"$PI_HOOK"
+
+new_project "regression, no other task" Alpha
+regression_review 'regression_refix: "a/b"
+'
+run 1
+check_summary 1
+has "$same_place"
+in_err "$same_place"
+has_not "$go_on"
+not_in_err "$go_on"
+
+run 8 --on-question park
+label="parked regression"
+check_summary 8
+has "$same_place"
+in_err "$same_place"
+has_not "$go_on"
+has "    1. このタスクの退避があれば作業ツリーに戻し、$review_file の regression"
+has_not '質問に答えて自分で続ける'
+
+# 退避があるときは、戻したあと「続き」ではなく回帰の手順へ進ませる
+new_project "parked regression with changes" Alpha
+regression_review 'regression_refix: "a/b"
+'
+printf 'printf "x\\n" >file\necho "a regression"\n' >"$PI_HOOK"
+run 8 --on-question park
+check_summary 8
+has "  - [01] 作業ツリーが綺麗な状態で git stash pop 'stash@{0}' を実行し、下の回帰の手順へ進む"
+has "  - [01] $same_place"
+has_not '質問に答えて自分で続ける'
+printf 'echo "a regression"\n' >"$PI_HOOK"
+
+# 再 fix が未使用なら、再開すれば進む。判定に失敗したときも、従来の案内のまま
+new_project "regression with the re-fix unused" Alpha Beta
+regression_review ''
+run 1
+check_summary 1
+has "  - 続ける: ichy-durable --queue $RUN_ID"
+has_not "$same_place"
+has_not 'の手順のあと'
+in_err "$usual"
+
+new_project "the next step cannot be told" Alpha Beta
+regression_review 'regression_refix: "a/b"
+'
+mkdir -p "$tmpd/fail-bash"
+cat >"$tmpd/fail-bash/bash" <<EOF
+#!$(command -v bash)
+[[ "\${1:-}" != */loop-next.sh ]] || exit 1
+exec "$(command -v bash)" "\$@"
+EOF
+chmod +x "$tmpd/fail-bash/bash"
+PATH="$tmpd/fail-bash:$PATH" run 1
+check_summary 1
+has_not "$same_place"
+has_not 'の手順のあと'
+in_err "$usual"
+
 new_project "unverified completion" Alpha
 printf 'rm -f .pistack/sessions/*\nexit 1\n' >"$PI_HOOK"
 run 1

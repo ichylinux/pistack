@@ -844,12 +844,15 @@ slug だけが要るとき `bash <ichy-cleanup-dir>/scripts/session-slug.sh "<�
   3. `bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <タイトル> --review <REVIEW>`。
      techlead が1回、ルーブリック（3〜6項目）を `## Frame` に書く。モデルは techlead の幅で選んだ1件をこの1回だけ渡す。渡さなければ開始時エフォート。
   4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし または ASK の絶対パス> [--efforts "<段>,<段>[,<段>]"]`。
-     候補を並列に起動し、全部終わるまで待つ。`--efforts` は候補の順。空は開始時エフォート。1件でも `status` が 0 でないとき、6 と 7 を行わず、`collect` と `finish` だけ行って回帰で人に返して止める。
+     候補を並列に起動し、全部終わるまで待つ。`--efforts` は候補の順。空は開始時エフォート。
+     一部の候補が失敗しても（接続の中断、利用上限、時間切れなど理由は問わない）、2件以上成功していれば exit 0 で、そのまま続ける。失敗した候補は起動し直さない。
+     非0（成功が1件以下）のときは、6 と 7 を行わず、`collect` と `finish` だけ行って回帰で人に返して止める。
   5. `bash <skill-dir>/scripts/arena.sh collect --run <dir>`。候補ごとの変更を `c<n>.patch` に書く（prepare で記録したベース commit との差分）。
-  6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <タイトル>`。モデルは `prepare` が残した judge。渡さない。
+     成功しても変更が空の候補は使わない。最後の行が `next=judge` のとき（使える候補が2件以上）だけ 6 へ進む。`next=finish` なら 6 と 7 を行わず、`finish` だけ行って回帰で人に返して止める。
+  6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <タイトル>`。モデルは `prepare` が残した judge。渡さない。judge と統合には、使える候補のパッチだけが渡る。
   7. `bash <skill-dir>/scripts/arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <タイトル>`。
      モデルは implementer の幅で選んだ1件をこの1回だけ渡す。結果は未コミットのまま残す。
-  8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`。候補の diff stat とパッチを `## 候補差分` に記録し、worktree とブランチを消す。途中失敗でも最後に `finish`。
+  8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`。候補ごとの結果（成功、失敗と理由、変更なし）、diff stat、パッチを `## 候補差分` に記録し、worktree とブランチを消す。途中失敗でも最後に `finish`。
   9. 同じタイトルで `review`（再レビュー）。
 - **ハーネス**: 候補の列、judge の選び方、起動の仕方は `HOSTS.md` の「arena」。手順 3〜7 はそこの手順に置き換わる。起動しないハーネスでは arena を始めず、回帰で人に返す。
 - **サブエージェントの扱い**: 起動直前に「委譲の一言」を出す。サブエージェントは RETRO / REVIEW / SPEC を作らない。

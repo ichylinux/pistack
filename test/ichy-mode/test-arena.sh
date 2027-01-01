@@ -295,6 +295,8 @@ snaprun="$(printf '%s\n' "$snapprep" | sed -n 's/^run=//p')"
 [[ -d "$snaprun" ]] || fail "cursor prepare with a snapshot should make a run dir"
 ICHY_SETUP_HOST=cursor ICHY_SETUP_CONFIG="$cur" bash "$ARENA" finish --run "$snaprun" --arena "$ARENA_FILE" >/dev/null
 
+# judge と graft は collect のあとにだけ動くので、仮のパッチを置く（あとの collect が書き直す）
+for n in 1 2 3; do printf 'patch\n' >"$run/c$n.patch"; done
 # frame / judge / graft は sync の dispatch を通る（スタブが記録する）
 PI_PROVIDER=openai bash "$ARENA" frame --run "$run" --arena "$ARENA_FILE" --title "arena test" --review "$REVIEW" >/dev/null
 grep -q 'provider= model= ' "$STUB_LOG" || fail "frame should inherit the parent (no ICHY_MODE_* here)"
@@ -503,20 +505,207 @@ set -e
 [[ "$(git -C "$repo" branch --list 'arena/*' | wc -l | tr -d ' ')" -eq "$br_before" ]] || fail "prepare without judge must not add branches"
 [[ "$(ls "$TMPDIR" | wc -l | tr -d ' ')" -eq "$tmp_before" ]] || fail "prepare without judge must not leave a run dir"
 
-# a candidate that exits non-zero makes fanout fail with that status; the status is still listed
-ARENA_F="$(bash "$NEW_ARENA" --session "$REVIEW")"
-prepF="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
-runF="$(printf '%s\n' "$prepF" | sed -n 's/^run=//p')"
-set +e
-STUB_FAIL_MODEL=impl-b@300k PI_PROVIDER=openai bash "$ARENA" fanout --run "$runF" --arena "$ARENA_F" --spec "$SPEC" \
-  >"$tmpd/fanoutF.out" 2>"$tmpd/fanoutF.err"
-ecF=$?
-set -e
-[[ "$ecF" -eq 7 ]] || fail "fanout with a failed candidate should exit with its status (got $ecF)"
+# 候補の一部が失敗しても、2件以上成功していれば続ける。使える候補だけを judge と graft に渡す
+new_run() { # <pick> ; ARENA_F と runF を作る
+  local out
+  ARENA_F="$(bash "$NEW_ARENA" --session "$REVIEW")"
+  out="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$1" --judge "$JUDGE")"
+  runF="$(printf '%s\n' "$out" | sed -n 's/^run=//p')"
+}
+fanoutF() { # <expected exit> <VAR=value...>
+  local want="$1" ec=0
+  shift
+  env PI_PROVIDER=openai "$@" bash "$ARENA" fanout --run "$runF" --arena "$ARENA_F" --spec "$SPEC" \
+    >"$tmpd/fanoutF.out" 2>"$tmpd/fanoutF.err" || ec=$?
+  [[ "$ec" -eq "$want" ]] || fail "fanout should exit $want (got $ec): $(cat "$tmpd/fanoutF.err")"
+}
+collectF() { # <expected lines>
+  local got
+  got="$(PI_PROVIDER=openai bash "$ARENA" collect --run "$runF" 2>"$tmpd/collectF.err")" || fail "collect should exit 0"
+  [[ "$got" == "$1" ]] || fail "collect printed: $got"
+}
+finishF() {
+  PI_PROVIDER=openai bash "$ARENA" finish --run "$runF" --arena "$ARENA_F" >/dev/null
+  [[ -z "$(git -C "$repo" branch --list 'arena/*')" ]] || fail "finish should remove arena branches"
+}
+task_text() { # <judge|graft>
+  if [[ "$1" == judge ]]; then
+    bash "$ARENA" task judge --run "$runF" --arena "$ARENA_F"
+  else
+    bash "$ARENA" task graft --run "$runF" --arena "$ARENA_F" --spec "$SPEC"
+  fi
+}
+expect_not_started() { # judge と graft は exit 1 で、子を起動しない
+  local kind ec
+  for kind in judge graft; do
+    : >"$STUB_LOG"
+    ec=0
+    if [[ "$kind" == judge ]]; then
+      PI_PROVIDER=openai bash "$ARENA" judge --run "$runF" --arena "$ARENA_F" --title "arena test" >"$tmpd/ns.out" 2>&1 || ec=$?
+    else
+      PI_PROVIDER=openai bash "$ARENA" graft --run "$runF" --arena "$ARENA_F" --spec "$SPEC" --title "arena test" >"$tmpd/ns.out" 2>&1 || ec=$?
+    fi
+    [[ "$ec" -eq 1 && ! -s "$STUB_LOG" ]] || fail "$kind should exit 1 and start nothing (got $ec): $(cat "$tmpd/ns.out")"
+    ec=0
+    task_text "$kind" >"$tmpd/ns.out" 2>/dev/null || ec=$?
+    [[ "$ec" -eq 1 && ! -s "$tmpd/ns.out" ]] || fail "task $kind should exit 1 with no text (got $ec)"
+  done
+}
+
+# 3件中1件が非0: fanout は 0。失敗した候補は stderr と ARENA に残り、タスク文に載らない
+new_run "$PICK"
+fanoutF 0 STUB_FAIL_MODEL=impl-b@300k
 grep -qx "$runF/c2.out status=7" "$tmpd/fanoutF.out" || fail "fanout should list the failed candidate status: $(cat "$tmpd/fanoutF.out")"
-grep -q 'did not succeed' "$tmpd/fanoutF.err" || fail "fanout should say a candidate did not succeed"
-PI_PROVIDER=openai bash "$ARENA" finish --run "$runF" --arena "$ARENA_F" >/dev/null
-[[ -z "$(git -C "$repo" branch --list 'arena/*')" ]] || fail "finish after a failed fanout should remove arena branches"
+grep -qF 'candidate c2 did not succeed (status 7)' "$tmpd/fanoutF.err" || fail "fanout should name the failed candidate"
+expect_not_started # collect の前
+collectF "$(printf '%s\n' 'c1 files=1 result=ok' 'c2 files=1 result=failed' 'c3 files=1 result=ok' 'usable=2' 'next=judge')"
+for lang in ja en; do
+  conf="$tmpd/part-$lang.conf"
+  ICHY_SETUP_CONFIG="$conf" bash "$MODELS_SH" set --pool "$PICK,$JUDGE" --language "$lang" >/dev/null
+  for kind in judge graft; do
+    text="$(ICHY_SETUP_CONFIG="$conf" task_text "$kind")"
+    [[ "$text" == *"$runF/c1.patch"* && "$text" == *"$runF/c3.patch"* ]] || fail "$lang $kind should get the two usable patches: $text"
+    [[ "$text" != *"c2.patch"* ]] || fail "$lang $kind must not get the failed patch: $text"
+    if [[ "$lang" == en ]]; then
+      grep -qxF -- '- Left out because they failed or changed nothing (do not use them): c2' <<<"$text" || fail "$lang $kind names c2: $text"
+    else
+      grep -qxF -- '- 失敗したか変更が無いので除いた候補（使わない）: c2' <<<"$text" || fail "$lang $kind names c2: $text"
+    fi
+  done
+done
+PI_PROVIDER=openai bash "$ARENA" judge --run "$runF" --arena "$ARENA_F" --title "arena test" >/dev/null || fail "judge runs with two usable candidates"
+PI_PROVIDER=openai bash "$ARENA" graft --run "$runF" --arena "$ARENA_F" --spec "$SPEC" --title "arena test" >/dev/null 2>&1 ||
+  fail "graft runs with two usable candidates"
+finishF
+grep -qxF -- '- 結果: 失敗（status 7）。ジャッジと統合に渡していない' "$ARENA_F" || fail "ARENA should record the failure"
+[[ "$(grep -cxF -- '- 結果: 成功' "$ARENA_F")" == 2 ]] || fail "ARENA should record the two that succeeded"
+grep -qF 'cand-impl-b@300k.txt' "$ARENA_F" || fail "ARENA keeps what the failed candidate left"
+
+# 成功が1件: 従来どおり失敗の status で終わり、judge と統合をしない
+new_run 'openai/impl-a,anthropic/impl-b@300k'
+fanoutF 7 STUB_FAIL_MODEL=impl-b@300k
+collectF "$(printf '%s\n' 'c1 files=1 result=ok' 'c2 files=1 result=failed' 'usable=1' 'next=finish')"
+expect_not_started
+finishF
+
+# 時間切れの候補も失敗と同じに扱う。あとから status 0 が書かれても、使える候補に戻らない
+cat >"$tmpd/pi-slow" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${ICHY_MODE_MODEL:-}" == "${STUB_SLOW_MODEL:-}" ]]; then
+  while [[ ! -e "$STUB_RELEASE" ]]; do sleep 0.1; done
+  exit 0
+fi
+exec "$STUB_PI" "$@"
+STUB
+chmod +x "$tmpd/pi-slow"
+export STUB_PI="$tmpd/pi" STUB_RELEASE="$tmpd/release"
+for pick in "$PICK" 'openai/impl-a,anthropic/impl-b@300k'; do
+  rm -f "$STUB_RELEASE"
+  new_run "$pick"
+  want=0
+  [[ "$pick" == "$PICK" ]] || want=124
+  fanoutF "$want" ICHY_PI="$tmpd/pi-slow" STUB_SLOW_MODEL=impl-b@300k ICHY_AWAIT_TIMEOUT=10
+  grep -qx "$runF/c2.out status=timeout" "$tmpd/fanoutF.out" || fail "fanout should list the timeout: $(cat "$tmpd/fanoutF.out")"
+  grep -qx "$runF/c1.out status=0" "$tmpd/fanoutF.out" || fail "fanout should list the others after a timeout"
+  : >"$STUB_RELEASE"
+  for ((i = 0; i < 100; i++)); do
+    [[ ! -f "$runF/c2.out/status" ]] || break
+    sleep 0.1
+  done
+  [[ "$(cat "$runF/c2.out/status")" == 0 ]] || fail "the slow candidate should end"
+  PI_PROVIDER=openai bash "$ARENA" collect --run "$runF" >"$tmpd/collectF.out"
+  grep -qx 'c2 files=0 result=failed' "$tmpd/collectF.out" || fail "a timed out candidate stays failed: $(cat "$tmpd/collectF.out")"
+  finishF
+done
+
+# fanout が待ち終える前に終わっても、status が 0 の候補だけを使う（c1 は成功、c2 は実行中、c3 は非0）
+wait_status() { # <n...>
+  local n i
+  for n in "$@"; do
+    for ((i = 0; i < 300; i++)); do
+      [[ ! -f "$runF/c$n.out/status" ]] || break
+      sleep 0.1
+    done
+    [[ -f "$runF/c$n.out/status" ]] || fail "candidate c$n should end"
+  done
+}
+for how in await-error killed; do
+  rm -f "$STUB_RELEASE"
+  new_run "$PICK"
+  if [[ "$how" == await-error ]]; then
+    fanoutF 2 ICHY_PI="$tmpd/pi-slow" STUB_SLOW_MODEL=impl-b@300k STUB_FAIL_MODEL=impl-c ICHY_AWAIT_TIMEOUT=30m
+    wait_status 1 3
+  else
+    env PI_PROVIDER=openai ICHY_PI="$tmpd/pi-slow" STUB_SLOW_MODEL=impl-b@300k STUB_FAIL_MODEL=impl-c \
+      bash "$ARENA" fanout --run "$runF" --arena "$ARENA_F" --spec "$SPEC" >/dev/null 2>&1 &
+    fanout_pid=$!
+    wait_status 1 3
+    kill -TERM "$fanout_pid"
+    wait "$fanout_pid" 2>/dev/null && fail "fanout should have been stopped"
+  fi
+  [[ ! -e "$runF/c2.failed" && ! -e "$runF/c3.failed" ]] || fail "$how: fanout should end before it records failures"
+  collectF "$(printf '%s\n' 'c1 files=1 result=ok' 'c2 files=0 result=failed' 'c3 files=1 result=failed' 'usable=1' 'next=finish')"
+  grep -qF 'candidate c2 did not succeed (did not finish before collect)' "$tmpd/collectF.err" || fail "$how: collect should name c2: $(cat "$tmpd/collectF.err")"
+  grep -qF 'candidate c3 did not succeed (status 7)' "$tmpd/collectF.err" || fail "$how: collect should name c3: $(cat "$tmpd/collectF.err")"
+  expect_not_started
+  # あとから status 0 が書かれて collect し直しても、使える候補に戻らない
+  : >"$STUB_RELEASE"
+  wait_status 2
+  PI_PROVIDER=openai bash "$ARENA" collect --run "$runF" >"$tmpd/collectF.out" 2>/dev/null
+  [[ "$(tail -n 1 "$tmpd/collectF.out")" == next=finish ]] || fail "$how: c2 must stay failed: $(cat "$tmpd/collectF.out")"
+  finishF
+  grep -qxF -- '- 結果: 失敗（did not finish before collect）。ジャッジと統合に渡していない' "$ARENA_F" || fail "$how: ARENA should record c2"
+done
+
+# 起動できない候補も、ほかを止めない
+new_run "$PICK"
+printf 'x\n' >"$runF/c2.out"
+fanoutF 0
+grep -qF 'candidate c2 did not succeed (not started, status ' "$tmpd/fanoutF.err" || fail "fanout should say c2 was not started: $(cat "$tmpd/fanoutF.err")"
+finishF
+
+# status 0 でも変更が空の候補は使わない。2件未満になれば判定に進まない
+cat >"$tmpd/pi-empty" <<'STUB'
+#!/usr/bin/env bash
+if [[ "${ICHY_MODE_MODEL:-}" == "$STUB_EMPTY_MODEL" ]]; then
+  echo nothing
+  exit 0
+fi
+exec "$STUB_PI" "$@"
+STUB
+chmod +x "$tmpd/pi-empty"
+new_run "$PICK"
+fanoutF 0 ICHY_PI="$tmpd/pi-empty" STUB_EMPTY_MODEL=impl-c
+collectF "$(printf '%s\n' 'c1 files=1 result=ok' 'c2 files=1 result=ok' 'c3 files=0 result=empty' 'usable=2' 'next=judge')"
+grep -qF 'candidate c3 changed nothing' "$tmpd/collectF.err" || fail "collect should name the empty candidate"
+text="$(bash "$ARENA" task judge --run "$runF" --arena "$ARENA_F")"
+[[ "$text" != *"c3.patch"* && "$text" == *"除いた候補（使わない）: c3"* ]] || fail "judge must not get an empty patch: $text"
+finishF
+grep -qxF -- '- 結果: 変更なし。ジャッジと統合に渡していない' "$ARENA_F" || fail "ARENA should record the empty candidate"
+new_run "$PICK"
+fanoutF 0 ICHY_PI="$tmpd/pi-empty" STUB_EMPTY_MODEL=impl-c STUB_FAIL_MODEL=impl-b@300k
+collectF "$(printf '%s\n' 'c1 files=1 result=ok' 'c2 files=1 result=failed' 'c3 files=0 result=empty' 'usable=1' 'next=finish')"
+expect_not_started
+finishF
+
+# Cursor は fanout を使わないので、mark-failed で失敗を伝える
+new_run "$PICK"
+for n in 1 2 3; do printf '%s\n' "$n" >"$runF/wt/$n/cand.txt"; done
+ICHY_SETUP_HOST=cursor bash "$ARENA" mark-failed --run "$runF" --candidate c2 --reason 'connection lost' 2>"$tmpd/mark.err"
+grep -qF 'candidate c2 did not succeed (connection lost)' "$tmpd/mark.err" || fail "mark-failed should say so: $(cat "$tmpd/mark.err")"
+ec=0
+ICHY_SETUP_HOST=cursor bash "$ARENA" mark-failed --run "$runF" --candidate c9 2>/dev/null || ec=$?
+[[ "$ec" -eq 1 && ! -e "$runF/c9.failed" ]] || fail "mark-failed with an unknown candidate should exit 1 (got $ec)"
+ICHY_SETUP_HOST=cursor bash "$ARENA" collect --run "$runF" >"$tmpd/collectF.out"
+[[ "$(tail -n 1 "$tmpd/collectF.out")" == next=judge ]] || fail "two usable candidates on cursor: $(cat "$tmpd/collectF.out")"
+text="$(ICHY_SETUP_HOST=cursor bash "$ARENA" task graft --run "$runF" --arena "$ARENA_F" --spec "$SPEC")"
+[[ "$text" == *"c1.patch"* && "$text" == *"c3.patch"* && "$text" != *"c2.patch"* ]] || fail "cursor graft gets the usable ones: $text"
+ICHY_SETUP_HOST=cursor bash "$ARENA" mark-failed --run "$runF" --candidate 3 2>/dev/null
+ICHY_SETUP_HOST=cursor bash "$ARENA" collect --run "$runF" >"$tmpd/collectF.out"
+[[ "$(tail -n 1 "$tmpd/collectF.out")" == next=finish ]] || fail "one usable candidate on cursor"
+expect_not_started
+finishF
+grep -qxF -- '- 結果: 失敗（connection lost）。ジャッジと統合に渡していない' "$ARENA_F" || fail "ARENA should record the reason"
 
 # a candidate that commits on its branch still yields its change in the patch, and HEAD of the main tree does not move
 ARENA_C="$(bash "$NEW_ARENA" --session "$REVIEW")"
@@ -578,6 +767,8 @@ ARENA_L="$(bash "$NEW_ARENA" --session "$REVIEW")"
 prepL="$(cd "$repo" && PI_PROVIDER=openai bash "$ARENA" prepare --cwd "$repo" --pick "$PICK" --judge "$JUDGE")"
 runL="$(printf '%s\n' "$prepL" | sed -n 's/^run=//p')"
 [[ -d "$runL" ]] || fail "AC-012: prepare should make a run dir for language prompts"
+for n in 1 2 3; do printf '%s\n' "$n" >"$runL/wt/$n/cand.txt"; done
+bash "$ARENA" collect --run "$runL" >/dev/null
 ja_frame="$(bash "$ARENA" task frame --run "$runL" --arena "$ARENA_L" --title "arena test")"
 [[ "$ja_frame" == *"techlead として"* ]] || fail "unset language keeps the Japanese frame prompt"
 ja_judge="$(bash "$ARENA" task judge --run "$runL" --arena "$ARENA_L" --title "arena test")"

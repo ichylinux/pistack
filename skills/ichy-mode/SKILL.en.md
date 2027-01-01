@@ -893,12 +893,15 @@ Before stopping a round on regression, have candidates implement in parallel, ju
   3. `bash <skill-dir>/scripts/arena.sh frame --run <dir> --arena <ARENA> --title <title> --review <REVIEW>`.
      techlead writes a rubric (3–6 items) into `## Frame` once. Pass one model picked in the techlead range for this one launch. If not passed, start-time effort. Also start-time effort when judgement cannot be made.
   4. `bash <skill-dir>/scripts/arena.sh fanout --run <dir> --arena <ARENA> --spec <SPEC> --judgement <なし or ASK absolute path> [--efforts "<level>,<level>[,<level>]"]`.
-     Start candidates in parallel, and wait until every one finishes. `--efforts` lists levels in candidate order; empty is start-time effort with cap `max_effort` (unset is `high`). If even one `status` is not 0, do not run 6 and 7; run only `collect` and `finish`, return to a person on regression, and stop.
+     Start candidates in parallel, and wait until every one finishes. `--efforts` lists levels in candidate order; empty is start-time effort with cap `max_effort` (unset is `high`).
+     Even if some candidates fail (connection interruption, usage limit, timeout, or any other reason), it is exit 0 when two or more succeeded; go on. Do not start a failed candidate again.
+     On a non-zero exit (one or fewer succeeded), do not run 6 and 7; run only `collect` and `finish`, return to a person on regression, and stop.
   5. `bash <skill-dir>/scripts/arena.sh collect --run <dir>`. Write each candidate's changes to `c<n>.patch` (diff against the base commit recorded by prepare).
-  6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <title>`. The model is the judge `prepare` left. Do not pass it.
+     A candidate that succeeded but changed nothing is not used. Go on to 6 only when the last line is `next=judge` (two or more usable candidates). On `next=finish`, do not run 6 and 7; run only `finish`, return to a person on regression, and stop.
+  6. `bash <skill-dir>/scripts/arena.sh judge --run <dir> --arena <ARENA> --title <title>`. The model is the judge `prepare` left. Do not pass it. The judge and the integration get only the patches of the usable candidates.
   7. `bash <skill-dir>/scripts/arena.sh graft --run <dir> --arena <ARENA> --spec <SPEC> --title <title>`.
      Pass one model picked in the implementer range for this one launch. The result remains uncommitted; the integration note is `## 統合`, and verification is `## 検証と残回帰`.
-  8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`. Record candidate diff stats and patches in `## 候補差分`, and delete worktrees and branches. Even on a mid-failure, `finish` at the end.
+  8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`. Record each candidate's result (succeeded, failed and why, changed nothing), diff stat, and patch in `## 候補差分`, and delete worktrees and branches. Even on a mid-failure, `finish` at the end.
   9. `review` (re-review) with the same title.
 - **Harness**: candidate columns, how the judge is chosen, and how to start are `HOSTS.en.md` "arena". Steps 3–7 are replaced by the procedure written there (add `--parent` to 0 and 2). On a harness that does not start, do not begin arena; return to a person on regression.
 - **Subagent handling**: print "The delegation sentence" immediately before start. Subagents do not create RETRO / REVIEW / SPEC.

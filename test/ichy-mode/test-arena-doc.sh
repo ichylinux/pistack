@@ -92,4 +92,19 @@ done
 has "$HOSTS" 'git diff HEAD | sha256sum' "Cursor arena should compare the main worktree diff hash"
 has "$HOSTS" "失敗の戻りとは、Task がエラーで終わったとき、または戻りに最終要約が無いとき" "Cursor arena should define a failed Task return"
 
+# 候補の一部が失敗しても、2件以上成功していれば続ける。使える候補の数は collect の next= に従う
+for f in "$MODE" "$ROOT/skills/ichy-mode/SKILL.en.md"; do
+  section="$(awk '/^## / { on = ($0 == "## arena") } on' "$f")"
+  for want in '`next=judge`' '`next=finish`'; do
+    [[ "$section" == *"$want"* ]] || fail "${f#"$ROOT"/} arena should name $want"
+  done
+done
+has "$MODE" "2件以上成功していれば exit 0 で、そのまま続ける" "arena goes on with two candidates that succeeded"
+has "$ROOT/skills/ichy-mode/SKILL.en.md" "it is exit 0 when two or more succeeded; go on" "the English arena goes on with two candidates"
+for f in "$HOSTS" "$ROOT/shared/hosts.en.md"; do
+  line="$(grep -F -- '- C5' "$f")"
+  [[ "$line" == *'arena.sh mark-failed --run <dir> --candidate c<n>'*'arena.sh collect --run <dir>'*'`next=judge`'*'`next=finish`'* ]] ||
+    fail "${f#"$ROOT"/} C5 should mark the failed candidates, collect, and follow next="
+done
+
 echo "test-arena-doc: OK"

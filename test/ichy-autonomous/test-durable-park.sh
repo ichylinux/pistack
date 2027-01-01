@@ -295,6 +295,49 @@ expect_calls "Alpha"
 expect_reason "park=blocked:dirty-before-task"
 [[ "$(stash_count)" == 0 && "$(cat mine)" == mine ]] || fail "the work tree changed"
 
+# --- 回帰で止まったあと、summary が案内する2つのコマンドをそのまま実行すると、次のタスクへ進む ---
+new_project "the steps after a regression" Alpha Beta
+regression_review() {
+  local f
+  f="$(printf '%s\n' "$proj"/.pistack/sessions/*-alpha-001-ASK.md)"
+  f="${f%-001-ASK.md}-002-REVIEW.md"
+  printf -- '---\ntitle: "Alpha"\nslug: "alpha"\nstatus: open\n%s---\n\n## 指摘事項\n\n### R-001 [high] t\n- 場所: a:1\n- 問題: x\n- 状態: regression\n\n## 対応ログ\n' "regression_refix: \"a/b\""$'\n' >"$f"
+}
+regression_review
+printf 'my note\n' >.pistack/sessions/note.md
+cat >"$PI_HOOK" <<'EOF'
+if [[ "$title" == Alpha ]]; then
+  if [[ "$n" == 1 ]]; then
+    printf 'alpha\n' >file
+    printf 'new\n' >alpha-new
+  fi
+  [[ "$(cat file alpha-new)" == $'alpha\nnew' ]] || exit 9
+  echo "a regression"
+  exit 0
+fi
+scope_status >"$PI_CALLS.beta"
+finish
+EOF
+run 1
+expect_rows "stopped pending"
+# 退避せずに park だけを付けても進まない
+run 1 --on-question park
+expect_reason "park=blocked:dirty-before-task"
+expect_rows "stopped pending"
+steps="$(sed -n 's/^      //p' "$proj/.pistack/tmp/runs/$RUN_ID/summary.txt")"
+[[ "$(wc -l <<<"$steps" | tr -d ' ')" == 2 ]] || fail "expected two commands: $steps"
+[[ "$(sed -n 2p <<<"$steps")" == "ichy-durable --queue $RUN_ID --on-question park" ]] || fail "second command: $steps"
+saved="$(bash -c "$(sed -n 1p <<<"$steps")")" || fail "the first command failed: $saved"
+[[ "$saved" == stash=* && "$saved" != stash=none ]] || fail "the changes were not saved: $saved"
+: >"$PI_CALLS"
+run 8 --on-question park
+expect_calls "Alpha Beta"
+expect_rows "parked done"
+[[ ! -s "$PI_CALLS.beta" ]] || fail "Beta started with changes: $(cat "$PI_CALLS.beta")"
+[[ "$(stash_count)" == 1 && "$(git show 'stash@{0}:file' 'stash@{0}^3:alpha-new')" == $'alpha\nnew' ]] ||
+  fail "the changes of Alpha are not in the stash"
+[[ "$(cat .pistack/sessions/note.md)" == "my note" ]] || fail "a session file was moved"
+
 # --- 残プロセスを走査できない ---
 new_project "no process scan" Alpha Beta
 printf 'printf "x\\n" >file\nask_question\n' >"$PI_HOOK"

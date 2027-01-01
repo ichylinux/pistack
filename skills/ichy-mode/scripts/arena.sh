@@ -13,7 +13,11 @@
 #   arena.sh fanout  --run <dir> --arena <file> --spec <file> [--judgement <abs ASK | なし>]
 #                    [--efforts "<level>,<level>[,<level>]"]
 #   arena.sh show-judge --run <dir>         print the judge prepare recorded (provider= model= thinking=)
-#   arena.sh collect --run <dir>            write c<n>.patch for each candidate
+#   arena.sh mark-failed --run <dir> --candidate <n|c<n>> [--reason <text>]
+#                                           record a failed candidate (Task / Agent harnesses; fanout does it itself)
+#   arena.sh collect --run <dir>            write c<n>.patch for each candidate; prints one
+#                                           c<n> files=<n> result=<ok|failed|empty> line each,
+#                                           then usable=<n> and next=<judge|finish>
 #   arena.sh judge   --run <dir> --arena <file> --title <t>
 #   arena.sh graft   --run <dir> --arena <file> --spec <file> --title <t> [--judgement <...>]
 #   arena.sh finish  --run <dir> --arena <file>   record diffs in the ARENA file, delete worktrees and branches
@@ -24,6 +28,14 @@
 # git diff HEAD, and the hash of the untracked files' contents, of the main work
 # tree. verify-main prints main=changed and one changed=<porcelain|diff|untracked>
 # line per item that differs; a missing snapshot is an error (exit 1).
+#
+# Failed candidates: a candidate that exits non-zero, does not finish in time, or does not
+# start is recorded in <run>/c<n>.failed, whatever the reason, and is not started again. When fanout
+# itself ended early, collect records the candidates it started whose status is not 0 or missing. fanout
+# exits 0 when two or more candidates succeeded. judge and graft get only the usable
+# candidates: not failed, and with a non-empty patch (a candidate that changed nothing gives
+# the judge nothing to score). With fewer than two usable ones, or before collect, judge, graft,
+# task judge, and task graft exit 1 and start nothing. finish writes each result in the ARENA file.
 #
 # List: the ichy-setup model list of the harness (pi: `ichy-models.sh get pool`, provider/model,
 # an @ is part of the model id, entries pi does not list are already dropped; cursor:
@@ -50,7 +62,8 @@
 # starts candidates with `dispatch.sh --async` and waits for all of them.
 #
 # Exit: 0 ok / 1 not runnable (pool, git, arguments) / 3 no cross-provider judge /
-#       124 candidates did not finish in time / otherwise the failing child status.
+#       124 fewer than two candidates succeeded and one did not finish in time /
+#       otherwise the failing child status (fanout: fewer than two succeeded).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,6 +71,7 @@ DISPATCH="$SCRIPT_DIR/dispatch.sh"
 AWAIT="$SCRIPT_DIR/dispatch-await.sh"
 MODELS="$SCRIPT_DIR/../../ichy-setup/scripts/ichy-models.sh"
 MAX_CANDIDATES=3
+MIN_USABLE=2
 
 # Prompt language: en only when ichy-models.sh get language prints en.
 prompt_language() {
@@ -551,7 +565,7 @@ cmd_fanout() {
   if [[ -z "$judgement" ]]; then
     judgement="なし"
   fi
-  local outs=() out label default_effort one rows
+  local outs=() ids=() out label default_effort one rows total=0 first_bad="" launch_ec
   local -a efforts=()
   rows="$(candidate_rows "$run")"
   if [[ -n "${OPT_efforts:-}" ]]; then
@@ -578,53 +592,167 @@ cmd_fanout() {
     if [[ -n "$thinking" ]]; then
       env_pre+=("ICHY_MODE_THINKING=$thinking")
     fi
+    total=$((total + 1))
+    launch_ec=0
     # shellcheck disable=SC2046
     env -u ICHY_MODE_THINKING $(no_current "$thinking") "${env_pre[@]}" "ICHY_RUN_STEP=arena-candidate" "ICHY_RUN_SLUG=$(arena_run_slug "$OPT_arena")" \
       "$DISPATCH" execute --async --out-dir "$out" --cwd "$wt" \
-      --label "$label" --task-file "$run/c$n.task" >/dev/null
-    outs+=("$out")
-  done < <(candidate_rows "$run")
-  [[ ${#outs[@]} -gt 0 ]] || die "no candidates in run: $run"
-  local rc=0 first_bad="" s
-  "$AWAIT" "${outs[@]}" || rc=$?
-  [[ "$rc" -eq 0 ]] || return "$rc"
-  # A candidate that did not exit 0 means the candidates are incomplete (FR-015): report and fail.
-  for out in "${outs[@]}"; do
-    s="$(cat "$out/status")"
-    if [[ "$s" != 0 ]]; then
-      echo "arena: candidate ${out##*/} did not succeed (status $s): $out" >&2
-      [[ -n "$first_bad" ]] || first_bad="$s"
+      --label "$label" --task-file "$run/c$n.task" >/dev/null || launch_ec=$?
+    if [[ "$launch_ec" -ne 0 ]]; then
+      record_failed "$run" "$n" "not started, status $launch_ec"
+      [[ -n "$first_bad" ]] || first_bad="$launch_ec"
+      continue
     fi
+    outs+=("$out")
+    ids+=("$n")
+  done < <(candidate_rows "$run")
+  [[ "$total" -gt 0 ]] || die "no candidates in run: $run"
+  local rc=0 i s succeeded=0 timed_out=0
+  if [[ ${#outs[@]} -gt 0 ]]; then
+    "$AWAIT" "${outs[@]}" || rc=$?
+    [[ "$rc" -eq 0 || "$rc" -eq 124 ]] || return "$rc"
+  fi
+  for ((i = 0; i < ${#outs[@]}; i++)); do
+    out="${outs[$i]}"
+    n="${ids[$i]}"
+    s=timeout
+    [[ ! -f "$out/status" ]] || s="$(cat "$out/status")"
+    # On a timeout dispatch-await.sh lists no status.
+    [[ "$rc" -eq 0 ]] || printf '%s status=%s\n' "$out" "$s"
+    case "$s" in
+      0) succeeded=$((succeeded + 1)) ;;
+      timeout)
+        timed_out=1
+        record_failed "$run" "$n" "did not finish in time"
+        ;;
+      *)
+        record_failed "$run" "$n" "status $s"
+        [[ -n "$first_bad" ]] || first_bad="$s"
+        ;;
+    esac
   done
-  [[ -z "$first_bad" ]] || return "$first_bad"
+  if [[ "$succeeded" -ge "$MIN_USABLE" ]]; then
+    return 0
+  fi
+  echo "arena: $succeeded of $total candidates succeeded (judge and graft need $MIN_USABLE)" >&2
+  [[ "$timed_out" -eq 0 ]] || return 124
+  return "${first_bad:-1}"
+}
+
+# record_failed <run> <n> <reason>: keep a candidate away from judge and graft. The record is a
+# file of its own: a candidate that did not finish in time may still write its status later.
+record_failed() {
+  printf '%s\n' "$3" >"$1/c$2.failed"
+  echo "arena: candidate c$2 did not succeed ($3); judge and graft do not get it" >&2
+}
+
+cmd_mark_failed() {
+  parse_opts run candidate reason -- "$@"
+  need_arg --run "${OPT_run:-}"; need_arg --candidate "${OPT_candidate:-}"
+  local want="${OPT_candidate#c}" reason n rest
+  reason="$(printf '%s' "${OPT_reason:-}" | tr '[:cntrl:]' ' ')"
+  while IFS='|' read -r n rest; do
+    [[ -n "$n" && "$n" == "$want" ]] || continue
+    record_failed "$OPT_run" "$n" "${reason:-failed}"
+    return 0
+  done < <(candidate_rows "$OPT_run")
+  die "no candidate $OPT_candidate in run dir: $OPT_run"
+}
+
+# record_unfinished <run> <n>: fanout records the failures only after the wait. When it ended before
+# that, a candidate it started (c<n>.out) counts as succeeded only with status 0. Without c<n>.out
+# (a Task / Agent harness) nothing is checked. An existing record is kept as it is.
+record_unfinished() {
+  local s
+  [[ -e "$1/c$2.out" && ! -f "$1/c$2.failed" ]] || return 0
+  if [[ ! -f "$1/c$2.out/status" ]]; then
+    record_failed "$1" "$2" "did not finish before collect"
+    return 0
+  fi
+  s="$(cat "$1/c$2.out/status")"
+  [[ "$s" == 0 ]] || record_failed "$1" "$2" "status $s"
+}
+
+# candidate_result <run> <n>: failed, empty, ok, or uncollected (no patch yet)
+candidate_result() {
+  if [[ -f "$1/c$2.failed" ]]; then
+    printf 'failed\n'
+  elif [[ ! -f "$1/c$2.patch" ]]; then
+    printf 'uncollected\n'
+  elif [[ -s "$1/c$2.patch" ]]; then
+    printf 'ok\n'
+  else
+    printf 'empty\n'
+  fi
 }
 
 cmd_collect() {
   parse_opts run -- "$@"
   need_arg --run "${OPT_run:-}"
-  local run="$OPT_run" repo base n e prov model thinking wt branch files
+  local run="$OPT_run" repo base n e prov model thinking wt branch files result usable=0
   repo="$(state_read "$run" repo)"
   base="$(state_read "$run" base)"
   while IFS='|' read -r n e prov model thinking wt branch; do
     [[ -n "$n" ]] || continue
-    git -C "$wt" add -A -- . ':(exclude).pistack'
-    git -C "$wt" diff --cached --binary "$base" -- . ':(exclude).pistack' >"$run/c$n.patch"
-    files="$(git -C "$wt" diff --cached --name-only "$base" -- . ':(exclude).pistack' | wc -l | tr -d ' ')"
-    printf 'c%s files=%s\n' "$n" "$files"
+    # Before the diff is taken: a candidate that ends after this point may have left a partial patch.
+    record_unfinished "$run" "$n"
+    # What a failed candidate left is only a record (it may even still be running), so a git error
+    # there must not stop the others.
+    if ! { git -C "$wt" add -A -- . ':(exclude).pistack' &&
+      git -C "$wt" diff --cached --binary "$base" -- . ':(exclude).pistack' >"$run/c$n.patch"; }; then
+      [[ -f "$run/c$n.failed" ]] || die "cannot collect candidate c$n: $wt"
+      echo "arena: cannot collect the changes of the failed candidate c$n" >&2
+    fi
+    files="$({ git -C "$wt" diff --cached --name-only "$base" -- . ':(exclude).pistack' || true; } | wc -l | tr -d ' ')"
+    result="$(candidate_result "$run" "$n")"
+    case "$result" in
+      ok) usable=$((usable + 1)) ;;
+      empty) echo "arena: candidate c$n changed nothing; judge and graft do not get it" >&2 ;;
+    esac
+    printf 'c%s files=%s result=%s\n' "$n" "$files" "$result"
   done < <(candidate_rows "$run")
+  printf 'usable=%s\n' "$usable"
+  if [[ "$usable" -ge "$MIN_USABLE" ]]; then
+    printf 'next=judge\n'
+  else
+    printf 'next=finish\n'
+  fi
+}
+
+# usable_patches <run>: the candidate lines of the judge and graft tasks (the usable candidates, then
+# the ones left out). Exit 1 when fewer than MIN_USABLE are usable or one is not collected yet.
+usable_patches() {
+  local run="$1" rows n e rest usable=0 left=""
+  rows="$(candidate_rows "$run")" || exit 1
+  while IFS='|' read -r n e rest; do
+    [[ -n "$n" ]] || continue
+    case "$(candidate_result "$run" "$n")" in
+      uncollected) die "candidate c$n has no patch (run arena.sh collect first)" ;;
+      ok)
+        usable=$((usable + 1))
+        if [[ "$PROMPT_LANG" == en ]]; then
+          printf -- '- c%s (%s): `%s`\n' "$n" "$e" "$run/c$n.patch"
+        else
+          printf -- '- c%s（%s）: `%s`\n' "$n" "$e" "$run/c$n.patch"
+        fi
+        ;;
+      *) left="${left:+$left, }c$n" ;;
+    esac
+  done <<<"$rows"
+  [[ "$usable" -ge "$MIN_USABLE" ]] ||
+    die "$usable usable candidates (judge and graft need $MIN_USABLE); nothing started"
+  [[ -n "$left" ]] || return 0
+  if [[ "$PROMPT_LANG" == en ]]; then
+    printf -- '- Left out because they failed or changed nothing (do not use them): %s\n' "$left"
+  else
+    printf -- '- 失敗したか変更が無いので除いた候補（使わない）: %s\n' "$left"
+  fi
 }
 
 # task_judge: the cross-provider reviewer task text (stdout). Needs --run, --arena.
 task_judge() {
-  local run="$OPT_run" patches="" n e p m t wt branch
-  while IFS='|' read -r n e p m t wt branch; do
-    [[ -n "$n" ]] || continue
-    if [[ "$PROMPT_LANG" == en ]]; then
-      patches="${patches}- c$n ($e): \`$run/c$n.patch\`"$'\n'
-    else
-      patches="${patches}- c$n（$e）: \`$run/c$n.patch\`"$'\n'
-    fi
-  done < <(candidate_rows "$run")
+  local patches
+  patches="$(usable_patches "$OPT_run")" || exit 1
   if [[ "$PROMPT_LANG" == en ]]; then
     cat <<TASK
 ## Task
@@ -632,7 +760,8 @@ task_judge() {
 Act as a read-only judge. Do not change code. Do not create a REVIEW file.
 - ARENA file: \`$OPT_arena\` (score the candidates on each item of \`## Frame（ルーブリック）\`).
 - Candidate diffs (patches from HEAD):
-${patches}- Write only the \`## ジャッジ\` section of the ARENA file. Write the score table and the base recommendation (which candidate to start from, and why).
+${patches}
+- Write only the \`## ジャッジ\` section of the ARENA file. Write the score table and the base recommendation (which candidate to start from, and why).
 - Do not start a subagent.
 TASK
     return
@@ -643,7 +772,8 @@ TASK
 読み取り専用のジャッジとして動く。コードを変えない。REVIEW ファイルを作らない。
 - ARENA ファイル: \`$OPT_arena\`（\`## Frame（ルーブリック）\` の各項目で候補を採点する）。
 - 候補の差分（HEAD からのパッチ）:
-${patches}- 書くのは ARENA ファイルの \`## ジャッジ\` 節だけ。採点の表と、base の推薦（どの候補を基にするか、理由）を書く。
+${patches}
+- 書くのは ARENA ファイルの \`## ジャッジ\` 節だけ。採点の表と、base の推薦（どの候補を基にするか、理由）を書く。
 - サブエージェントを起動しない。
 TASK
 }
@@ -652,13 +782,14 @@ cmd_judge() {
   require_pi_only judge
   parse_opts run arena title -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --title "${OPT_title:-}"
-  local repo judge prov model thinking
+  local repo judge prov model thinking task
   repo="$(state_read "$OPT_run" repo)"
   # The judge is the one prepare recorded; a missing one is never picked here.
   if [[ ! -s "$OPT_run/judge" ]]; then
     echo "arena: no judge recorded in $OPT_run (prepare with --judge); nothing started" >&2
     exit 1
   fi
+  task="$(task_judge)" || exit 1
   judge="$(cat "$OPT_run/judge")"
   prov="$(printf '%s\n' "$judge" | sed -n 's/^provider=//p')"
   model="$(printf '%s\n' "$judge" | sed -n 's/^model=//p')"
@@ -668,20 +799,13 @@ cmd_judge() {
   env -u ICHY_MODE_THINKING $(no_current "$thinking") "ICHY_MODE_PROVIDER=$prov" "ICHY_MODE_MODEL=$model" \
     ${thinking:+"ICHY_MODE_THINKING=$thinking"} \
     "ICHY_RUN_STEP=arena-judge" "ICHY_RUN_SLUG=$(arena_run_slug "$OPT_arena")" \
-    "$DISPATCH" review --title "$OPT_title" --cwd "$repo" --task "$(task_judge)"
+    "$DISPATCH" review --title "$OPT_title" --cwd "$repo" --task "$task"
 }
 
 # task_graft: the integrator task text (stdout). Needs --run, --arena, --spec, --judgement (optional).
 task_graft() {
-  local run="$OPT_run" patches="" n e p m t wt branch
-  while IFS='|' read -r n e p m t wt branch; do
-    [[ -n "$n" ]] || continue
-    if [[ "$PROMPT_LANG" == en ]]; then
-      patches="${patches}- c$n ($e): \`$run/c$n.patch\`"$'\n'
-    else
-      patches="${patches}- c$n（$e）: \`$run/c$n.patch\`"$'\n'
-    fi
-  done < <(candidate_rows "$run")
+  local patches
+  patches="$(usable_patches "$OPT_run")" || exit 1
   local judgement="${OPT_judgement:-}"
   if [[ -z "$judgement" ]]; then
     judgement="なし"
@@ -693,7 +817,8 @@ task_graft() {
 Act as the integrator. Take the candidate diffs as input and combine the good parts into one change.
 - SPEC: \`$OPT_spec\` (implement the existing SPEC. Do not create a new SPEC).
 - Candidate diffs (patches from HEAD; each is material that has not been applied):
-${patches}- Judge recommendation and scores: \`## ジャッジ\` in \`$OPT_arena\`. Choose the base with that as a reference.
+${patches}
+- Judge recommendation and scores: \`## ジャッジ\` in \`$OPT_arena\`. Choose the base with that as a reference.
 - The working directory is this repository's main work tree. Leave the changes uncommitted. Do not commit or push.
 - Write the integration notes in the \`## 統合\` section of \`$OPT_arena\` (why this base, where each graft came from, what was rejected and why).
 - Run the tests and verification, and write the results in the \`## 検証と残回帰\` section.
@@ -708,7 +833,8 @@ TASK
 統合役として動く。候補の差分を入力に、良い部分を寄せ集めて1本の変更にする。
 - SPEC: \`$OPT_spec\`（既存の SPEC を実装する。新規 SPEC は作らない）。
 - 候補の差分（HEAD からのパッチ。どれも適用前の素材）:
-${patches}- ジャッジの推薦と採点: \`$OPT_arena\` の \`## ジャッジ\`。base はそれを参考に選ぶ。
+${patches}
+- ジャッジの推薦と採点: \`$OPT_arena\` の \`## ジャッジ\`。base はそれを参考に選ぶ。
 - 作業ディレクトリはこのリポジトリの主作業ツリー。変更は未コミットのまま残す。コミットとプッシュはしない。
 - 統合ノートを \`$OPT_arena\` の \`## 統合\` 節に書く（base の理由、各 graft の出所、却下した部分と理由）。
 - テストと検証を回し、結果を \`## 検証と残回帰\` 節に書く。
@@ -721,13 +847,14 @@ cmd_graft() {
   require_pi_only graft
   parse_opts run arena spec title judgement -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"; need_arg --spec "${OPT_spec:-}"; need_arg --title "${OPT_title:-}"
-  local repo effort
+  local repo effort task
   repo="$(state_read "$OPT_run" repo)"
+  task="$(task_graft)" || exit 1
   effort="$(launch_effort)"
   # shellcheck disable=SC2046
   env -u ICHY_MODE_THINKING $(no_current "$effort") ${effort:+"ICHY_MODE_THINKING=$effort"} \
     "ICHY_RUN_STEP=arena-graft" "ICHY_RUN_SLUG=$(arena_run_slug "$OPT_arena")" \
-    "$DISPATCH" execute --cwd "$repo" --title "$OPT_title" --task "$(task_graft)"
+    "$DISPATCH" execute --cwd "$repo" --title "$OPT_title" --task "$task"
 }
 
 # show-judge: the judge prepare recorded, as provider= model= thinking= lines.
@@ -779,6 +906,28 @@ replace_diff_section() { # <arena> <body file>
   rm -f "$tmp"
 }
 
+# result_line <run> <n>: the result of a candidate, for the ARENA file
+result_line() {
+  local result reason=""
+  result="$(candidate_result "$1" "$2")"
+  [[ "$result" != failed ]] || reason="$(cat "$1/c$2.failed")"
+  if [[ "$PROMPT_LANG" == en ]]; then
+    case "$result" in
+      ok) printf 'Result: succeeded' ;;
+      failed) printf 'Result: failed (%s); not given to the judge and the integration' "$reason" ;;
+      empty) printf 'Result: changed nothing; not given to the judge and the integration' ;;
+      *) printf 'Result: ended before the changes were collected' ;;
+    esac
+    return 0
+  fi
+  case "$result" in
+    ok) printf '結果: 成功' ;;
+    failed) printf '結果: 失敗（%s）。ジャッジと統合に渡していない' "$reason" ;;
+    empty) printf '結果: 変更なし。ジャッジと統合に渡していない' ;;
+    *) printf '結果: 変更を集める前に終了' ;;
+  esac
+}
+
 cmd_finish() {
   parse_opts run arena -- "$@"
   need_arg --run "${OPT_run:-}"; need_arg --arena "${OPT_arena:-}"
@@ -792,6 +941,7 @@ cmd_finish() {
     [[ -n "$n" ]] || continue
     {
       printf '### c%s（%s）\n\n' "$n" "$e"
+      printf -- '- %s\n\n' "$(result_line "$run" "$n")"
       printf '```text\n'
       if [[ -d "$wt" ]]; then
         git -C "$wt" diff --cached --stat "$base" -- . ':(exclude).pistack' || true
@@ -880,6 +1030,7 @@ main() {
     tasks) cmd_tasks "$@" ;;
     task) cmd_task "$@" ;;
     fanout) cmd_fanout "$@" ;;
+    mark-failed) cmd_mark_failed "$@" ;;
     collect) cmd_collect "$@" ;;
     judge) cmd_judge "$@" ;;
     show-judge) cmd_show_judge "$@" ;;

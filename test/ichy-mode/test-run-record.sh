@@ -319,6 +319,9 @@ runA="$(printf '%s\n' "$prep" | sed -n 's/^run=//p')"
 export ICHY_SETUP_HOST=pi ICHY_SETUP_CONFIG="$ARENA_CONF" PI_PROVIDER=openai
 (cd "$PA" && bash "$AR" frame --run "$runA" --arena "$ARENA_FILE" --title "arena test" >/dev/null 2>&1) || true
 (cd "$PA" && bash "$AR" fanout --run "$runA" --arena "$ARENA_FILE" --spec "$SPEC_A" >/dev/null 2>&1) || true
+# judge と graft は、変更のある候補を collect したあとにだけ動く
+for n in 1 2 3; do printf '%s\n' "$n" >"$runA/wt/$n/cand.txt"; done
+(cd "$PA" && bash "$AR" collect --run "$runA" >/dev/null 2>&1) || fail "arena collect should succeed"
 (cd "$PA" && bash "$AR" judge --run "$runA" --arena "$ARENA_FILE" --title "arena test" >/dev/null 2>&1) || true
 (cd "$PA" && bash "$AR" graft --run "$runA" --arena "$ARENA_FILE" --spec "$SPEC_A" --title "arena test" >/dev/null 2>&1) || true
 unset ICHY_SETUP_HOST ICHY_SETUP_CONFIG PI_PROVIDER

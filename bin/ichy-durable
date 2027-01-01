@@ -895,9 +895,93 @@ log_runner_event() { # <event> <detail>
   chmod 600 "$RUNNER_LOG" 2>/dev/null || true
 }
 
+# Succeed when the next run would stop at the same place: the PdM stopped on a regression in the REVIEW
+# to resume from, and the one re-fix is used. When that cannot be told, fail (the usual hint).
+stopped_on_regression() { # <index_0based>
+  local i="$1" review out
+  case "${QUEUE_STATUSES[$i]}" in
+    stopped | parked) ;;
+    *) return 1 ;;
+  esac
+  [[ "${TASK_REASONS[$i]:-}" == pdm-stopped* ]] || return 1
+  review="${TASK_FILES[$i]:-}"
+  [[ "$review" == *-REVIEW.md && -f "$review" ]] || return 1
+  out="$(bash "$LOOP_NEXT_SH" --request resume --start "$review" --latest "$review" 2>/dev/null)" || return 1
+  [[ "$out" == next=stop-regression$'\t'* ]]
+}
+
+# Print the index of the task whose regression keeps the next run from going on: a stopped one, or the
+# first parked one when every unfinished task is such a one or waits for a phase.
+regression_in_the_way() {
+  local i first=""
+  for (( i = 0; i < ${#QUEUE_STATUSES[@]}; i++ )); do
+    [[ "${QUEUE_STATUSES[$i]}" == "stopped" ]] || continue
+    ! stopped_on_regression "$i" || printf '%s\n' "$i"
+    return 0
+  done
+  for (( i = 0; i < ${#QUEUE_STATUSES[@]}; i++ )); do
+    [[ "${QUEUE_STATUSES[$i]}" != "done" ]] || continue
+    (( ${TASK_HELD[$i]:-0} == 0 )) || continue
+    stopped_on_regression "$i" || return 0
+    first="${first:-$i}"
+  done
+  [[ -z "$first" ]] || printf '%s\n' "$first"
+}
+
+# Succeed when the two commands of print_regression_steps lead to the other tasks: --on-question park
+# needs git and the process scan, and park-worktree.sh save needs that the task has no entry yet.
+can_go_on_with_others() { # <index_0based>
+  local i="$1" j entries others=0
+  [[ "${QUEUE_STATUSES[$i]}" == "stopped" ]] || return 1
+  case "${TASK_REASONS[$i]}" in
+    *park=blocked:dirty-before-task*) ;;
+    *park=blocked:*) return 1 ;;
+  esac
+  for (( j = 0; j < ${#QUEUE_STATUSES[@]}; j++ )); do
+    (( j == i )) || [[ "${QUEUE_STATUSES[$j]}" == "done" ]] || others=1
+  done
+  (( others == 1 )) && [[ -d "${ICHY_DURABLE_PROC:-/proc}" ]] || return 1
+  entries="$(bash "$PARK_SH" find --key "$ACTIVE_RUN_ID/$(printf '%02d' $((i + 1)))" 2>/dev/null)" || return 1
+  [[ -z "$entries" ]]
+}
+
+shell_quote() { # <text>
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+# Print what a person does about a task that stopped_on_regression. The second step puts the changes
+# under the key of the task, so the next run restores them, tries the task again, and parks it.
+# The re-review needs an explicit path: without one, or with only the title of an unfinished session,
+# ichy-mode resumes the same REVIEW and stops. After a clean re-review the session is no longer listed
+# as unfinished, so only the queue, which goes on from the SPEC, leads to the completion.
+print_regression_steps() { # <index_0based>
+  local i="$1" nn review="${TASK_FILES[$1]}" target restore=""
+  nn="$(printf '%02d' $((i + 1)))"
+  target="$(bash "$LATEST_FILE_SH" --slug "${QUEUE_SLUGS[$i]}" --kind SPEC "$(dirname "$review")" 2>/dev/null)" || target="$review"
+  [[ "${QUEUE_STATUSES[$i]}" != "parked" ]] || restore='このタスクの退避があれば作業ツリーに戻し、'
+  printf '  - [%s] そのまま再開しても同じ所で止まる。回帰が残り、回帰の再 fix は使用済みなので、人が扱いを決めて直し、再レビューする必要がある。次の順に進める\n' "$nn"
+  printf '    1. %s%s の regression の指摘を読み、扱いを決めて直す\n' "$restore" "$review"
+  printf '    2. 対話の ichy-mode に、次の文をそのまま渡して再レビューする: レビューして。対象は %s とその実装、タイトルは「%s」。前回の %s の各指摘が解消したかを確かめ、同じタイトルで新しいレポートを作る\n' \
+    "$target" "${QUEUE_TITLES[$i]}" "$review"
+  printf '    3. 新しいレポートに regression と question が無ければ、ichy-durable --queue %s で完了まで進める（対話の「続き」は使わない。再レビューの前は同じ所で止まり、指摘が無くなったあとはこのセッションを再開先に選ばない）\n' \
+    "$ACTIVE_RUN_ID"
+  can_go_on_with_others "$i" || return 0
+  printf '  - [%s] 残りのタスクを先に進める: 作業ツリーの変更がこのタスクのものだけであることを確かめ、次の2つを順に実行する。このタスクの変更を退避してから起動し、ランナーが変更を戻してもう一度試し、止まればまた退避して次へ進む（このタスクの完了を待つフェーズは進まない）\n' "$nn"
+  printf '      bash %s save --key %s --slug %s --base-head "$(git rev-parse HEAD)" --base-ref "$(git symbolic-ref -q HEAD || echo -)"\n' \
+    "$(shell_quote "$PARK_SH")" "$ACTIVE_RUN_ID/$nn" "$(shell_quote "${QUEUE_SLUGS[$i]}")"
+  printf '      ichy-durable --queue %s --on-question park\n' "$ACTIVE_RUN_ID"
+}
+
 print_continue_hint_if_unfinished() {
+  local stuck
   if [[ -f "$ACTIVE_QUEUE_FILE" && ! -L "$ACTIVE_QUEUE_FILE" ]]; then
     if validate_and_load_queue "$ACTIVE_QUEUE_FILE" 2>/dev/null && queue_has_unfinished; then
+      stuck="$(regression_in_the_way)" || stuck=""
+      if [[ -n "$stuck" ]]; then
+        printf 'ichy-durable: 次の手順（log: %s）:\n%s\n  - [%s] の手順のあとに続ける: ichy-durable --queue %s\n' \
+          "$RUNNER_LOG" "$(print_regression_steps "$stuck")" "$(printf '%02d' $((stuck + 1)))" "$ACTIVE_RUN_ID" >&2
+        return 0
+      fi
       printf 'ichy-durable: resume with: ichy-durable --queue %s (log: %s)\n' \
         "$ACTIVE_RUN_ID" "$RUNNER_LOG" >&2
     fi
@@ -1383,18 +1467,19 @@ PY
 }
 
 # Print what a person does next about the stash entry of a parked or stopped task. Say that the runner
-# puts the changes back only when it can.
-stash_next_step() { # <reason> <n of stash@{n}> <key>
-  local entry="'stash@{$2}'" put_back
+# puts the changes back only when it can. <then> is what to do once the changes are back, when it is
+# not the usual "continue" of ichy-mode.
+stash_next_step() { # <reason> <n of stash@{n}> <key> [<then>]
+  local entry="'stash@{$2}'" put_back then="${4:-対話の ichy-mode で「続き」を選ぶ}"
   # Not pop: git does not put a file back where one is left, and pop can drop the entry all the same.
-  put_back="消さずに git stash apply $entry で退避を戻す。already exists と出たファイルは、作業ツリーにあるものがそのまま残る。git stash show --include-untracked $entry に出るファイルが退避したときの内容でそろっていることを確かめ（退避した内容は git show 'stash@{$2}:<パス>'、未追跡だったファイルは git show 'stash@{$2}^3:<パス>' で読める）、git stash drop $entry を実行してから、対話の ichy-mode で「続き」を選ぶ"
+  put_back="消さずに git stash apply $entry で退避を戻す。already exists と出たファイルは、作業ツリーにあるものがそのまま残る。git stash show --include-untracked $entry に出るファイルが退避したときの内容でそろっていることを確かめ（退避した内容は git show 'stash@{$2}:<パス>'、未追跡だったファイルは git show 'stash@{$2}^3:<パス>' で読める）、git stash drop $entry を実行してから、$then"
   case "$1" in
     *park=blocked:unclean-after-stash*)
       printf '%s' "退避しても作業ツリーに変更が残った。残った変更を確かめ、$put_back" ;;
     restore-dirty* | *park=blocked:dirty-before-task* | *park=blocked:stash-failed*)
       printf '%s' "作業ツリーに変更があるので退避を戻せない。残っている変更を片付けて（コミットするか、別に退避する）から起動し直す。このタスクの退避で残った変更なら、$put_back" ;;
     restore-conflict*)
-      printf '%s' "退避した変更が、いまの HEAD、無視されたファイル、サブモジュールの中身のどれかと競合するか、安全に戻せると確かめられなかった。同じパスの無視されたファイルかサブモジュールの中身があれば別の場所へ移し、作業ツリーが綺麗な状態で git stash pop $entry を実行して、競合を手で解く。戻らない未追跡ファイルは git show 'stash@{$2}^3:<パス>' で読める。解いたあと git stash list に ichy-durable-parked:$3 が残っていれば、それだけを git stash drop で消し、対話の ichy-mode で「続き」を選ぶ" ;;
+      printf '%s' "退避した変更が、いまの HEAD、無視されたファイル、サブモジュールの中身のどれかと競合するか、安全に戻せると確かめられなかった。同じパスの無視されたファイルかサブモジュールの中身があれば別の場所へ移し、作業ツリーが綺麗な状態で git stash pop $entry を実行して、競合を手で解く。戻らない未追跡ファイルは git show 'stash@{$2}^3:<パス>' で読める。解いたあと git stash list に ichy-durable-parked:$3 が残っていれば、それだけを git stash drop で消し、$then" ;;
     other-task-changes*)
       printf '%s' "このタスクの退避は $entry に残っている。作業ツリーが綺麗になれば、次の起動でランナーが戻す" ;;
     restore-multiple*)
@@ -1406,12 +1491,16 @@ stash_next_step() { # <reason> <n of stash@{n}> <key>
     restore-*)
       printf '%s' "退避を戻せなかった。作業ツリーと git stash list を確かめてから起動し直す。退避は $entry に残っている" ;;
     *)
-      printf '%s' "質問に答えて自分で続ける: 作業ツリーが綺麗な状態で git stash pop $entry を実行し、対話の ichy-mode で「続き」を選ぶ。戻さずに ichy-durable で続けると、ランナーが変更を戻してから再開する" ;;
+      if [[ -n "${4:-}" ]]; then
+        printf '%s' "作業ツリーが綺麗な状態で git stash pop $entry を実行し、$then"
+        return 0
+      fi
+      printf '%s' "質問に答えて自分で続ける: 作業ツリーが綺麗な状態で git stash pop $entry を実行し、${then}。戻さずに ichy-durable で続けると、ランナーが変更を戻してから再開する" ;;
   esac
 }
 
 render_summary() { # <running か終了コード>
-  local result="$1" i st nn sha num entries next_lines="" unfinished=0 since="" have_git=1 first="" line
+  local result="$1" i st nn sha num entries next_lines="" unfinished=0 since="" have_git=1 first="" line stuck then
   local n_done=0 n_parked=0 n_stopped=0 n_pending=0 n_running=0 total="${#QUEUE_STATUSES[@]}"
   local now_s elapsed_s
   for (( i = 0; i < total; i++ )); do
@@ -1492,16 +1581,18 @@ render_summary() { # <running か終了コード>
       entries="$(bash "$PARK_SH" find --key "$ACTIVE_RUN_ID/$nn" 2>/dev/null)" || { entries=""; have_git=0; }
     fi
     num=""
+    then=""
+    ! stopped_on_regression "$i" || then="下の回帰の手順へ進む"
     if [[ -n "$entries" ]]; then
       while IFS=$'\t' read -r sha num; do
         printf '  stash: %s stash@{%s}\n' "$sha" "$num"
         if [[ "$st" == "done" ]]; then
           next_lines+="  - [$nn] 完了したタスクの退避が残っている。要らなければ git stash drop 'stash@{$num}'"$'\n'
         elif [[ "$st" == "parked" || "$st" == "stopped" ]]; then
-          next_lines+="  - [$nn] $(stash_next_step "${TASK_REASONS[$i]}" "$num" "$ACTIVE_RUN_ID/$nn")"$'\n'
+          next_lines+="  - [$nn] $(stash_next_step "${TASK_REASONS[$i]}" "$num" "$ACTIVE_RUN_ID/$nn" "$then")"$'\n'
         fi
       done <<<"$entries"
-    elif [[ "$st" == "parked" ]]; then
+    elif [[ "$st" == "parked" && -z "$then" ]]; then
       next_lines+="  - [$nn] 質問に答えて自分で続ける: 対話の ichy-mode で「続き」を選ぶ"$'\n'
     fi
     if [[ "$st" == "stopped" ]]; then
@@ -1509,6 +1600,9 @@ render_summary() { # <running か終了コード>
       case "${TASK_REASONS[$i]}" in
         other-task-changes* | restore-* | *park=blocked:unclean-after-stash*) first="$nn" ;;
       esac
+    fi
+    if [[ -n "$then" ]]; then
+      next_lines+="$(print_regression_steps "$i")"$'\n'
     fi
     if [[ "$st" != "done" && "${TASK_REASONS[$i]}" == other-task-changes* ]]; then
       next_lines+="  - [$nn] 作業ツリーに残っている変更を確かめる。中断した ${TASK_REASONS[$i]##*owner=} の変更なら、先に対話の ichy-mode で「続き」を選んで完了させる。このタスクの変更（自分で戻した退避など）なら、対話の ichy-mode でこのタスクを続ける"$'\n'
@@ -1522,6 +1616,10 @@ render_summary() { # <running か終了コード>
     fi
   done
   if (( unfinished == 1 )); then
+    if [[ -z "$first" ]]; then
+      stuck="$(regression_in_the_way)" || stuck=""
+      [[ -z "$stuck" ]] || first="$(printf '%02d' $((stuck + 1)))"
+    fi
     next_lines="  - 続ける: ichy-durable --queue $ACTIVE_RUN_ID${since:+（$since 以降）}${first:+（下の [$first] の手順のあと）}"$'\n'"$next_lines"
   fi
   if [[ -n "$next_lines" ]]; then
@@ -1713,6 +1811,8 @@ main() {
   MODELS_SH="$repo_root/skills/ichy-setup/scripts/ichy-models.sh"
   BILLING_SH="$repo_root/skills/ichy-mode/scripts/model-billing.sh"
   PARK_SH="$repo_root/skills/ichy-autonomous/scripts/park-worktree.sh"
+  LOOP_NEXT_SH="$repo_root/skills/ichy-mode/scripts/loop-next.sh"
+  LATEST_FILE_SH="$repo_root/skills/ichy-cleanup/scripts/latest-session-file.sh"
   CLAIM_SH="$repo_root/skills/ichy-cleanup/scripts/claim.sh"
 
   local queue_arg="" mode="wait" deadline_spec="" max_resumes="5"
