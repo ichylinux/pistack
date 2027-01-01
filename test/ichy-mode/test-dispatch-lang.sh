@@ -26,7 +26,7 @@ assert_not_contains() {
 
 # Fake skills tree: script_dir is ichy-mode/scripts, so ../.. is the skills root.
 mkdir -p "$tmpd/ichy-mode/scripts" "$tmpd/ichy-execute" "$tmpd/ichy-setup/scripts" "$tmpd/ichy-review"
-cp "$MODELS" "$tmpd/ichy-setup/scripts/ichy-models.sh"
+cp "$ROOT/skills/ichy-setup/scripts/"*.sh "$tmpd/ichy-setup/scripts/"
 chmod +x "$tmpd/ichy-setup/scripts/ichy-models.sh"
 printf '%s\n' '# Japanese execute skill' 'HOSTS.md を先に読む。' >"$tmpd/ichy-execute/SKILL.md"
 printf '%s\n' '# English execute skill' 'Read HOSTS.en.md first.' >"$tmpd/ichy-execute/SKILL.en.md"

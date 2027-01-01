@@ -12,6 +12,9 @@
 # OS name, and the old names of this host all conflict. It is read from
 # models.conf again at every attempt; when it cannot be decided, nothing is
 # locked and the exit is 1.
+# A row with a live pid is held. A dead pid under the current name or the OS name
+# has expired. Without a pid, or with a dead pid under an old name, the heartbeat
+# and ICHY_CLAIM_TTL_SECONDS decide. Rows of another host do not conflict.
 # A legacy `runs` table in locks.db is migrated to stats.db on acquire.
 # Exit: 0 ok, 1 runtime error, 2 usage error, 3 sqlite3 missing or too old,
 # 124 wait limit reached.

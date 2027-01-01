@@ -144,6 +144,7 @@ own() { # <session-claim args...>
 }
 mkdir -p "$tmpd/fake/skills/ichy-mode/scripts" "$tmpd/fake/skills/ichy-cleanup/scripts"
 cp "$SC" "$tmpd/fake/skills/ichy-mode/scripts/"
+cp "$ROOT/skills/ichy-cleanup/scripts/"*.sh "$tmpd/fake/skills/ichy-cleanup/scripts/"
 { cat "$CLAIM"; printf '\nclaim_agent_pid() { printf "%%s\\n" "%s"; }\n' "$SLEEP_PID"; } >"$tmpd/fake/skills/ichy-cleanup/scripts/claim.sh"
 conf 'machine-name = X'
 CLAUDECODE=1 own acquire --slug s >/dev/null || fail "AC-012 acquire"

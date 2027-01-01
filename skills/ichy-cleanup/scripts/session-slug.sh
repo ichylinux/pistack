@@ -10,7 +10,7 @@
 # untitled when nothing is left. Exit 2 on a usage error.
 set -euo pipefail
 
-source "${BASH_SOURCE[0]%/*}/claim.sh"
+source "${BASH_SOURCE[0]%/*}/slug-lib.sh"
 
 if [[ $# -ne 1 ]]; then
   echo "usage: session-slug.sh \"<title>\"" >&2

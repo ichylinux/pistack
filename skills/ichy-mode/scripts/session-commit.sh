@@ -27,6 +27,10 @@
 # after staging is skipped, such as a new file staged and then deleted.
 # When a directory or a symlink took the place of a removed target, only the
 # removal of that exact path is staged and committed, never what is there now.
+# A target that itself became a symlink, or a directory that is a submodule or
+# has its own .git, is not a replacement and is staged as it is. A commit with a
+# replaced target is made from a temporary index, because a pathspec cannot name
+# it; it fails while a merge or a cherry-pick is in progress.
 #
 # --issue names a GitHub issue (65 or #65; issue-refs.sh show gives the recorded
 # ones). When the commit changes a path outside .pistack/, the subject gets

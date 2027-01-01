@@ -86,6 +86,7 @@ set -euo pipefail
 
 source "${BASH_SOURCE[0]%/*}/session-classify.sh"
 source "${BASH_SOURCE[0]%/*}/claim.sh"
+source "${BASH_SOURCE[0]%/*}/frontmatter-lib.sh"
 
 porcelain_row() { # <DELETE|KEEP|SKIP> <slug> <kind> <path> <reason>
   printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5"
@@ -385,42 +386,12 @@ done
 
 # RETRO のフロントマターから slug / session_date を読む。session_id は読まない。
 retro_fm_field() { # <file> <key>
-  awk -v key="$2" '
-    NR == 1 && /^---\r?$/ { fm = 1; next }
-    fm && /^---\r?$/ { exit }
-    fm {
-      line = $0
-      sub(/\r$/, "", line)
-      prefix = key ":"
-      if (index(line, prefix) != 1) next
-      sub(/^[^:]*:[ \t]*/, "", line)
-      sub(/^[ \t]+/, "", line)
-      sub(/[ \t]+$/, "", line)
-      print line
-      exit
-    }
-  ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+  fm_read "$1" "$2" field | fm_rtrim | fm_unquote
 }
 
 # RETRO のフロントマターの sessions 一覧（1行1値）。
 retro_fm_list() { # <file> <key>
-  awk -v key="$2" '
-    NR == 1 && /^---\r?$/ { fm = 1; next }
-    fm && /^---\r?$/ { exit }
-    !fm { next }
-    {
-      line = $0
-      sub(/\r$/, "", line)
-    }
-    in_list && line ~ /^[ \t]+-/ {
-      sub(/^[ \t]+-[ \t]*/, "", line)
-      sub(/[ \t]+$/, "", line)
-      print line
-      next
-    }
-    in_list { exit }
-    line ~ ("^" key ":[ \t]*$") { in_list = 1 }
-  ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+  fm_read "$1" "$2" list | fm_rtrim | fm_unquote
 }
 
 # その slug の session_date。SPEC / REVIEW のファイル名日付の最古。

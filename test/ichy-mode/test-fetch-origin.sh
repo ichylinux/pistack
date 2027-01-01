@@ -126,12 +126,12 @@ has shared/hosts.md 'CURSOR_SESSION_ID'
 has shared/hosts.md 'PI_SESSION_ID'
 has skills/ichy-mode/SKILL.md 'session-cached'
 has skills/ichy-mode/SKILL.md 'origin/HEAD'
-has skills/ichy-mode/SKILL.md '`refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから続ける。'
-has skills/ichy-mode/SKILL.md '設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。'
-has skills/ichy-mode/SKILL.md '未コミットにはステージ済みと未追跡を含む。'
-has skills/ichy-mode/SKILL.md '現在ブランチが別の名前でも、先端と同じコミットなら動かさない。'
-has skills/ichy-mode/SKILL.md '別ブランチのコミットは消さない。そのブランチに残す。'
-has skills/ichy-mode/SKILL.md '分岐して fast-forward できない現在ブランチは動かさない。'
+has "$SCRIPT" '`refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから続ける。'
+has "$SCRIPT" '設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。'
+has "$SCRIPT" '未コミットにはステージ済みと未追跡を含む。'
+has "$SCRIPT" '現在ブランチが別の名前でも、先端と同じコミットなら動かさない。'
+has "$SCRIPT" '別ブランチのコミットは消さない。そのブランチに残す。'
+has "$SCRIPT" '分岐して fast-forward できない現在ブランチは動かさない。'
 has skills/ichy-mode/SKILL.md 'サブエージェントは起動しない。'
 has skills/ichy-mode/SKILL.md '作業ツリーは動かさない。'
 has skills/ichy-mode/SKILL.md 'origin が無い'
@@ -142,6 +142,9 @@ has skills/ichy-mode/SKILL.md 'ハーネス差分にはしない。'
 lacks skills/ichy-mode/SKILL.md 'Q-001'
 lacks skills/ichy-mode/SKILL.md 'Q-002'
 lacks skills/ichy-mode/SKILL.md 'Q-003'
+
+has skills/ichy-mode/SKILL.md '`git fetch origin` を行うかどうかと、作業ツリーを `origin/HEAD` の先端に合わせるかどうかは、このスクリプトが決める。条件と停止の文言はスクリプト先頭のコメントにある。PdM は判定し直さない。'
+has skills/ichy-mode/SKILL.md '成功時の stdout は `fetch-origin: ` に続く `already-aligned`、`session-cached`、`fast-forward`、`merge` のどれか1行。'
 
 stop_needles=(
   '先端が HEAD の祖先でなく、先端が追跡されていない無視ファイルと同じパスを持つときは止める。'
@@ -159,7 +162,7 @@ stop_needles=(
   '先端が HEAD の祖先でないときに未コミットがあるときは止める。'
 )
 for needle in "${stop_needles[@]}"; do
-  has skills/ichy-mode/SKILL.md "$needle"
+  has "$SCRIPT" "$needle"
 done
 
 lacks skills/ichy-mode/SKILL.md 'detached で先端と一致しないときは止める。'
@@ -169,8 +172,8 @@ lacks skills/ichy-mode/SKILL.md '先端と一致していても止める。'
 lacks skills/ichy-mode/SKILL.md 'ローカル ref も動かさない。'
 lacks skills/ichy-mode/SKILL.md '先端と一致しないときに未コミットがあるときは止める。'
 
-count="$(grep -oF -- 'rebase / merge / cherry-pick の途中は' skills/ichy-mode/SKILL.md | wc -l)"
-assert_eq "$count" 1 "skills/ichy-mode/SKILL.md should mention the sequencer stop once"
+count="$(grep -oF -- 'rebase / merge / cherry-pick の途中は' skills/ichy-mode/SKILL.md | wc -l || true)"
+assert_eq "$count" 0 "skills/ichy-mode/SKILL.md should leave the sequencer stop to fetch-origin.sh"
 
 lacks skills/ichy-mode/HOSTS.md 'fetch-origin'
 lacks skills/ichy-mode/scripts/dispatch.sh 'fetch-origin'
@@ -1163,8 +1166,8 @@ has skills/ichy-mode/SKILL.md 'origin を取得するのはクラウド環境だ
 has skills/ichy-mode/SKILL.md 'fetch-origin: skipped'
 has skills/ichy-mode/SKILL.md '最新の取り込みはユーザの責任。'
 lacks skills/ichy-mode/SKILL.md '`none` と `resolved` は前の2文のとおり checkout する。'
-has skills/ichy-mode/SKILL.md '作業ブランチに留まり、先端をそのブランチへ取り込む。'
-has skills/ichy-mode/SKILL.md '衝突したら取り込みを取り消し、`merge conflict` で止める。'
+has "$SCRIPT" '作業ブランチに留まり、先端をそのブランチへ取り込む。'
+has "$SCRIPT" '衝突したら取り込みを取り消し、`merge conflict` で止める。'
 has .pistack/adr/origin-sync.md 'クラウド環境では作業ブランチに留まり、既定ブランチを取り込む'
 
 run_pr() {
@@ -1366,7 +1369,7 @@ expect_skipped "local session" "$WORK" ICHY_COMMIT_MODE=resolved TMPDIR="$local_
 copy="$tmpd/no-commit-mode"
 mkdir -p "$copy/skills/ichy-mode/scripts" "$copy/skills/ichy-cleanup/scripts"
 cp "$SCRIPT" "$ROOT/skills/ichy-mode/scripts/pistack-layout-lib.sh" "$copy/skills/ichy-mode/scripts/"
-cp "$ROOT/skills/ichy-cleanup/scripts/claim.sh" "$copy/skills/ichy-cleanup/scripts/"
+cp "$ROOT/skills/ichy-cleanup/scripts/"*.sh "$copy/skills/ichy-cleanup/scripts/"
 pair local-no-script
 advance local-no-script-remote 'remote'
 REAL_SCRIPT="$SCRIPT"

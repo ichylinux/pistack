@@ -105,14 +105,8 @@ Except `ichy-adr` step 10, the PdM's commit is this one per request (the start-t
 - Procedure: at the project root, run once `bash <skill-dir>/scripts/session-commit.sh --scope <record> [--scope <record> ...] --subject "<subject>" [--issue <number> ...] --add <RETRO absolute path> [--add <remaining-phase ASK> ...] [--add <path judged related> ...]`.
 - Pass every recorded Issue number to `--issue`. If the record is empty, do not attach them. `--scope` is a recorded file; pass one per slug.
 - Pass to `--add` the RETRO, remaining-phase ASKs, and `out` paths judged related.
-- The script decides targets, `範囲外`, and the safety valve from the records. Then it runs `git --literal-pathspecs add -A -- <targets in the work tree or index>` (do not run it if there are none).
-- A target whose deletion is staged and that is in neither the work tree nor the index is not passed to `git add`, and is included in the commit as a deletion as-is.
-- When another directory exists at a deleted target's location (including when the index has only files under it), or the parent was replaced by a symlink, do not pass it to `git add`; stage only the deletion with `git update-index --force-remove -- <target>`. Do not stage or commit what is there now.
-- If the parent is not a symlink, when the target itself became a symlink, or that directory is a submodule or a repository with `.git`, do not treat it as a replacement, and pass that itself to `git add`.
-- Check the diff per target with `git --literal-pathspecs diff --cached --quiet -- <one target>`, and drop targets that exit 0. A replaced target has a diff only when HEAD has that path.
-- If no target has a diff, do not commit. If some do, make one commit with `git --literal-pathspecs commit -m "<subject>" -- <targets that have a diff>`.
-- When a replaced target is included, pathspec cannot name it, so make one commit from a temporary index that reflects only targets that have a diff against HEAD (fail if a merge or cherry-pick is in progress).
-- Because pathspec is literal, a path containing `[` `*` `?` does not match out of scope. Out-of-scope items already staged stay in the index and do not enter the commit.
+- This script decides the targets, `範囲外`, and the safety valve from the records, and stages and commits. How it uses git is in the comment at the top of the script.
+- If no target has a diff, it does not commit. Out-of-scope items already staged stay in the index and do not enter the commit.
 - Do not use `git add -A` without targets, `git commit -a`, or `--no-verify`.
 - Script output: `out` TAB `<path>` lines are `out` that is not committed, and are the report's `範囲外`. `commit=<short hash>` TAB `<subject>` means it committed.
 - `commit=none` TAB `reason=no-diff` is no diff. `commit=none` TAB `reason=no-implementation` TAB `out=<n>` is the safety valve. Non-zero exit is a commit failure.
@@ -182,32 +176,8 @@ In a cloud environment, run the following.
 bash <skill-dir>/scripts/fetch-origin.sh
 ```
 
-In a cloud environment, `git fetch origin` is done only the first time that session ID (env names are `HOSTS.en.md` "Session ID") runs with that ID.
-The second and later times of the same ID do not fetch, and align using only cached `origin/HEAD`.
-When the ID cannot be taken, or `ICHY_ORIGIN_FORCE_FETCH=1`, fetch every time.
-stdout when fetch is skipped and HEAD is on the ancestor side is `session-cached`.
-After fetch (and after skipping as well), align the work tree to the tip of `origin/HEAD`.
-When `refs/remotes/origin/HEAD` is missing, set it with `git remote set-head origin -a` and continue. The same when fetch was skipped. Do not touch it if it already exists.
-If it cannot be set, stop with `origin/HEAD is missing` and do not move the work tree.
-Align only when the tip is not an ancestor of HEAD. Align only when there is no uncommitted change, and it can be taken in by fast-forward or a clean merge.
-Uncommitted includes staged and untracked. Untracked `.pistack` and its subtree alone are not treated as uncommitted.
-Changes, deletions, additions, untracked, and staged files under `<cwd>/.pistack/claims/` are not counted as uncommitted, except unresolved conflicts.
-On the align path, stash claims that differ between HEAD and the tip under `<cwd>/.pistack/tmp/locks/.acquire-<slug>.lock`, align, restore immediately, and prefer the local work tree (deleted ones stay gone).
-A claim that was not changed locally becomes the tip content. If the tip also changed the same claim, stderr is `kept local`. Do not keep staging state; when the tip is an ancestor of HEAD, touch neither the work tree nor the index.
-Restore even on a mid-stop or INT / TERM; if the lock cannot be taken, move nothing and stop with `claim is busy`.
-When the tip is an ancestor of HEAD (including equality), except during rebase / merge / cherry-pick, succeed even if there are uncommitted changes (staged, unstaged, untracked), and move neither the work tree, the index, nor the local branch ref.
-stdout is `already-aligned`.
-When the tip is not an ancestor of HEAD and there are uncommitted changes, stop.
-When the tip is not an ancestor of HEAD and the tip has the same path as an untracked ignored file, stop. stderr is `ignored file would be overwritten`. An ignored file that does not collide does not stop.
-During rebase / merge / cherry-pick, stop first even if the tip is an ancestor of HEAD. stderr is `checkout blocked`.
-When detached and the tip is not an ancestor, stop. stderr is `detached HEAD`. When the tip is an ancestor, stay `already-aligned`.
-Even if the current branch has another name, do not move it if it is the same commit as the tip. Do not delete another branch's commits. Leave them on that branch. Do not checkout the default branch.
-Do not move a current branch that has diverged and cannot fast-forward.
-When the current branch is the default branch and is an ancestor of the tip, fast-forward. The same when the default branch has no commits yet.
-When the current branch is the default branch, its commit is an ancestor of the tip, and untracked `.pistack` or its subtree has the same path as the tip, move neither the work tree nor the ref and stop with `untracked file would be overwritten`.
-When the current branch is not the default branch and the tip is not an ancestor of HEAD, stay on the work branch and take the tip into that branch.
-If it can fast-forward, fast-forward (stdout `fast-forward`); otherwise create a merge commit (stdout `merge`). Do not move the default-branch ref.
-On conflict, undo the take-in and stop with `merge conflict`.
+This script decides whether to run `git fetch origin` and whether to align the work tree to the tip of `origin/HEAD`. The conditions and the stop messages are in the comment at the top of the script. The PdM does not judge them again.
+On success, stdout is one line: `fetch-origin: ` followed by `already-aligned`, `session-cached`, `fast-forward`, or `merge`.
 
 Non-zero exit stops. Do not start a subagent. Do not move the work tree. The same when it is not a git repository.
 In a cloud environment, missing origin, failed fetch, uncommitted changes when the tip is not an ancestor of HEAD, and inability to align are the same.
@@ -225,11 +195,8 @@ In a local development environment, run the following instead.
 bash <skill-dir>/scripts/pistack-layout.sh
 ```
 
-`pistack-layout.sh` creates and one-commits `.pistack/.gitignore`, and moves old `.pistack/{runs,db}` into `.pistack/tmp/`; stdout is empty.
-The same processing is done by `fetch-origin.sh` on success in a cloud environment.
-On success (in the cloud: `already-aligned`, `session-cached`, `fast-forward`, `merge`; locally: `pistack-layout.sh` success), if `<cwd>/.pistack/.gitignore` is missing, create it with one line `tmp/`, and if it is not ignored, regardless of commit-mode, make one commit of only that file as `chore(pistack): .pistack/.gitignore を追加` (do not push).
-Do not rewrite an existing `.pistack/.gitignore`, including a symlink. On detached HEAD or commit failure, leave the file, unstage it, print one stderr line, and succeed.
-Then, if old `<cwd>/.pistack/runs` and `<cwd>/.pistack/db` exist, move their immediate contents to `<cwd>/.pistack/tmp/runs` and `<cwd>/.pistack/tmp/db`, and remove the empty old directories (skip in-use, tracked, same name, or symlink, and print one stderr line).
+`pistack-layout.sh` creates `.pistack/.gitignore` if it is missing, and moves old `.pistack/{runs,db}` into `.pistack/tmp/`; stdout is empty. In a cloud environment, `fetch-origin.sh` does the same on success.
+A created `.pistack/.gitignore`, unless it is ignored, becomes one commit of only that file, `chore(pistack): .pistack/.gitignore を追加`, regardless of commit-mode (do not push).
 In a cloud environment, proceed to the next procedure only when stdout is the one success line.
 If `fetch-origin.sh` or `pistack-layout.sh` is not exit 0, stop and do not start.
 Write stderr notice lines of `pistack-layout.sh`, like stderr notice lines of `fetch-origin.sh`, in the report's `残`.
@@ -322,7 +289,6 @@ Every scene that asks with choices uses this section's form. Targets are: when t
 - The exception is only the boilerplate one line when there is no request: `依頼を文章で書いてください。`. Do not continue a paragraph of progress or plans after it.
 
 The list when there is no request is built after start-time processing by creating a save path with `mktemp` and running `bash <skill-dir>/scripts/request-menu.sh build --save <save path>` once.
-This command runs `pick-resume-session.sh`, `list-in-progress-asks.sh`, `list-retro-targets.sh`, and `list-retros.sh` with no args, and also reads the `cleanup-reviews.sh` dry run (when `resume`, also runs `list-open-sessions.sh` and attaches each session's `dirty` / `clean`).
 stdout line 1 is `state=<no open session|resume|choose|busy>`. Each following line is `<number>` TAB `<kind>` TAB `<display name>` TAB `<slug>` TAB `<absolute path>` (kind is `ask` / `resume` / `session` / `handoff` / `other-request` / `wait` / `retro` / `adr` / `cleanup`).
 When there are no lines, line 2 is `prompt=free-text`, and print only one line asking to write the request in prose.
 The PdM turns the line numbers and display names into a numbered bullet list as-is, and does not recount the numbers.
@@ -530,7 +496,6 @@ Tests that use a shared resource take a lock on `.pistack/tmp/db/locks.db` with 
 The one who runs the test takes it (the subagent; the PdM when the PdM runs the test itself). The PdM does not take it on their behalf at start.
 There are named locks and a whole-project lock (`--project`).
 The same name is one at a time. If it cannot be taken, wait; exceeding the limit is exit 124.
-A dead pid expires it; when there is no pid, heartbeat and TTL expire it. A row of another host is not treated as a conflict.
 It is distinct from a claim, and is not a substitute for a claim. The procedure is in the `ichy-execute` SKILL.md.
 
 ## Run records and stats
@@ -787,10 +752,8 @@ Only when a list `handoff` line is chosen, `acquire --steal` and resume.
 Otherwise, on a `busy` stop, do not start. Do not start session talk. Do not proceed to uncommitted changes. Exceptions for `振り返り`, `ADRにまとめる`, and `解決済みを掃除して` follow procedure 1.
 Print ASK lines regardless of holding. If held (`held`), attach `（保持 <host>:<owner>）`; do not attach it for `own` and `stale`. When a held ASK line is chosen, also stop without `acquire --steal`.
 
-A claim is `<cwd>/.pistack/claims/<slug>.claim`, one file per slug. Contents are `host`, `owner` (session ID; names are `HOSTS.en.md` "Session ID"; empty if it cannot be taken), `pid` (a live pid; empty if it cannot be taken), `started_at`, `heartbeat_at` (epoch seconds), `child_running` (`0` or `1`), `harness` (only shown). `host` is the host name; `HOSTS.en.md` "Host name" says how it is decided and how an old name is treated after a rename. It is your claim when the session ID is non-empty and matches `owner`, or on the same host when `pid` matches yourself. Do not drop your own claim from candidates.
-On another host, or when pid cannot be compared, it is held if within TTL from `heartbeat_at`. TTL defaults to 1800 seconds and can be overridden with `ICHY_CLAIM_TTL_SECONDS`.
-If TTL has passed and `child_running` is `0`, it is expired and may be stolen. If it is still `1`, it is held, and is not stolen automatically.
-On the same host, a live pid is held. A dead pid is expired regardless of `child_running`. If pid is empty or cannot be taken, fall back to heartbeat.
+A claim is `<cwd>/.pistack/claims/<slug>.claim`, one file per slug. The scripts decide whether it is yours, held, or expired. The PdM does not read the contents to judge. `HOSTS.en.md` "Host name" says how the host name is decided and how an old name is treated after a rename.
+The limit from `heartbeat_at` is 1800 seconds by default and can be overridden with `ICHY_CLAIM_TTL_SECONDS`. A claim whose `child_running` is `1` is not taken automatically even past the limit, except when its `pid` is dead on the same host. Do not drop your own claim from candidates.
 
 When starting a run, acquire the slug of the session being resumed or the new title. Do not acquire on `choose` and `busy`. When an ASK line is chosen, acquire that slug in every state.
 When a `handoff` line is chosen on `busy`, acquire with `--steal`. Do not acquire for `振り返り`, `ADRにまとめる`, and `解決済みを掃除して`.

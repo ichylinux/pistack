@@ -1,5 +1,15 @@
 # Create .pistack/.gitignore and migrate legacy .pistack/{runs,db} into .pistack/tmp/.
 # Sourced by fetch-origin.sh and pistack-layout.sh after claim.sh.
+#
+# A missing .pistack/.gitignore is created with the one line `tmp/`. Unless it is
+# ignored, that file alone becomes one commit, whatever commit-mode is, and is
+# not pushed. An existing one is never rewritten, a symlink included. On a
+# detached HEAD or a failed commit, the file stays, it is unstaged, stderr gets
+# one line, and the result is still success.
+# The entries directly under .pistack/runs and .pistack/db move to .pistack/tmp/runs
+# and .pistack/tmp/db, and the empty old directory is removed. What is in use,
+# tracked, a symlink, or already present under the same name is left, with one
+# line on stderr.
 
 PISTACK_GITIGNORE_STAGING=0
 PISTACK_LAYOUT_PREFIX="${PISTACK_LAYOUT_PREFIX:-pistack-layout}"

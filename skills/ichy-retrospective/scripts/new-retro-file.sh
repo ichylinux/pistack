@@ -69,6 +69,8 @@
 # process creates it) and the file (mode 600). It refuses symlinks.
 set -euo pipefail
 
+source "$(dirname "${BASH_SOURCE[0]}")/../../ichy-cleanup/scripts/frontmatter-lib.sh"
+
 usage() {
   cat >&2 <<'EOF'
 Create or extend the RETRO record of one title and print its absolute path.
@@ -265,33 +267,11 @@ first_date="$session_start"
   exit 1
 }
 
-yaml_escape() {
-  printf '%s' "$1" | tr '\n\r\t' '   ' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
-}
-
 # 既存 RETRO の frontmatter から一覧（sources / sessions。1行1値）か単一フィールドを読む。
 retro_frontmatter_field() { # <retro> <sources|field name>
-  awk -v key="$2" '
-    NR == 1 && /^---\r?$/ { fm = 1; next }
-    fm && /^---\r?$/ { exit }
-    !fm { next }
-    (key == "sources" || key == "sessions") && index($0, key ":") == 1 && $0 ~ /^[a-z_]+:[[:space:]]*\r?$/ { in_sources = 1; next }
-    in_sources && /^[[:space:]]+-[[:space:]]*/ {
-      line = $0
-      sub(/\r$/, "", line)
-      sub(/^[[:space:]]+-[[:space:]]*/, "", line)
-      print line
-      next
-    }
-    in_sources { exit }
-    index($0, key ":") == 1 {
-      line = $0
-      sub(/\r$/, "", line)
-      sub(/^[^:]*:[[:space:]]*/, "", line)
-      print line
-      exit
-    }
-  ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g' -e 's/\\\\/\\/g'
+  local mode=field
+  case "$2" in sources | sessions) mode=any ;; esac
+  fm_read "$1" "$2" "$mode" | fm_unquote
 }
 
 retro_dir="$session_parent/retrospecives"
@@ -889,17 +869,7 @@ if [[ ! -d "$retro_dir" ]]; then
 fi
 
 frontmatter_title() { # <file>
-  awk '
-    NR == 1 && /^---\r?$/ { fm = 1; next }
-    fm && /^---\r?$/ { exit }
-    fm && /^title:/ {
-      line = $0
-      sub(/\r$/, "", line)
-      sub(/^title:[ \t]*/, "", line)
-      print line
-      exit
-    }
-  ' "$1" | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g'
+  fm_read "$1" title field | sed -e 's/^"//' -e 's/"$//' -e 's/\\"/"/g'
 }
 
 # title は session_id が指す開始ファイルから取る。無ければその開始日で title のある

@@ -572,6 +572,22 @@ genres="$(bash "$GENRES" --docs "$title_docs")"
 [[ "$(stat -c '%a' "$title_docs/store/hot.md")" == "644" ]] || fail "renamed hot mode"
 [[ "$(stat -c '%a' "$title_docs/store/cold.md")" == "644" ]] || fail "renamed cold mode"
 
+# 表示名のタブは genre: で空白になる。改行と CR は断る。
+ws_docs="$tmp/ws-canon"
+apply_ok --docs "$ws_docs" --genre tab --new-genre --title $'a\tc' \
+  --adr ADR-001 --heading h \
+  --background b --decision d --reason r --impact i >/dev/null
+grep -qxF 'genre: "a c"' "$ws_docs/tab.md" || fail "tab in the title: [$(grep '^genre:' "$ws_docs/tab.md")]"
+for title in $'a\nc' $'a\rc'; do
+  rc=0
+  bash "$APPLY" --docs "$ws_docs" --genre line --new-genre --title "$title" \
+    --adr ADR-001 --heading h \
+    --background b --decision d --reason r --impact i >/dev/null 2>"$tmp/title.err" || rc=$?
+  [[ "$rc" -eq 1 ]] || fail "line break in the title should exit 1: $rc"
+  [[ "$(cat "$tmp/title.err")" == "apply-adr: title must be one line" ]] || fail "line break message: $(cat "$tmp/title.err")"
+  [[ ! -e "$ws_docs/line.md" ]] || fail "line break in the title created a file"
+done
+
 # バックスラッシュと引用符を含む表示名は、書き込みと読み戻しで一致する。
 slash_docs="$tmp/slash-canon"
 apply_ok --docs "$slash_docs" --genre slash --new-genre --title 'A\B' \

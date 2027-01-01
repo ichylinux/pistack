@@ -20,6 +20,25 @@
 # クラウド環境の成功時は、続けて .pistack/.gitignore（tmp/）の自動作成・1コミットと、
 # 旧 .pistack/{runs,db} の .pistack/tmp/ への移動を行う（pistack-layout.sh と同じ処理）。
 # 手元の開発環境では origin を取り込まず skip するだけで、レイアウトの後始末は行わない。
+# クラウドでは、`git fetch origin` はセッション ID（`HOSTS.md` の「セッション ID」）ごとに、その ID で初めて動くときだけ行う。同じ ID の2回目以降は fetch せず、キャッシュの `origin/HEAD` だけで合わせる。ID が取れないとき、または `ICHY_ORIGIN_FORCE_FETCH=1` なら毎回 fetch する。省略時の stdout は `session-cached`。
+# fetch 後（省略後も同じ）、作業ツリーを `origin/HEAD` 先端に合わせる。
+# `refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから続ける。設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。
+# 先端が HEAD の祖先でないときだけ合わせる。未コミットが無く、fast-forward かクリーンなマージで取り込めるときだけ。
+# 未コミットにはステージ済みと未追跡を含む。未追跡の `.pistack` とその配下だけは未コミットにしない。
+# `<cwd>/.pistack/claims/` の変更、削除、追加、未追跡、ステージ済みは、未解決の競合を除き未コミットに数えない。
+# 合わせる経路では、HEAD と先端で異なる claim を `<cwd>/.pistack/tmp/locks/.acquire-<slug>.lock` 下で退避して合わせ、直後に復元し、手元（消したものは無いまま）を優先する。手元で変えていない claim は先端の内容になる。先端も同じ claim を変えていたとき stderr に `kept local`。INT / TERM でも戻し、ロックが取れなければ動かさず `claim is busy` で止める。
+# 先端が HEAD の祖先であるとき（一致を含む）は、rebase / merge / cherry-pick の途中を除き、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index もローカルブランチの ref も動かさない。
+# stdout は `already-aligned` である。
+# 先端が HEAD の祖先でないときに未コミットがあるときは止める。
+# 先端が HEAD の祖先でなく、先端が追跡されていない無視ファイルと同じパスを持つときは止める。stderr は `ignored file would be overwritten`。衝突しない無視ファイルは止めない。
+# rebase / merge / cherry-pick の途中は、先端が HEAD の祖先でも先に止める。stderr は `checkout blocked`。
+# detached で先端が祖先でないときは止める。stderr は `detached HEAD`。先端が祖先であるときは `already-aligned` のまま。
+# 現在ブランチが別の名前でも、先端と同じコミットなら動かさない。別ブランチのコミットは消さない。そのブランチに残す。既定ブランチへは checkout しない。
+# 分岐して fast-forward できない現在ブランチは動かさない。
+# 現在ブランチが既定ブランチで、先端の祖先であるとき fast-forward する。コミットが無い既定ブランチも同じ。
+# 現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。
+# 現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないとき、作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward し（stdout `fast-forward`）、できなければマージコミットを作る（stdout `merge`）。既定ブランチの ref は動かさない。
+# 衝突したら取り込みを取り消し、`merge conflict` で止める。
 # 中止の stderr は1行。中止のときは作業ツリーもローカルブランチの ref も動かさない。
 # Exit: 0 成功 / 1 中止 / 2 引数誤り
 set -euo pipefail

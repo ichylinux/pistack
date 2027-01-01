@@ -16,7 +16,7 @@
 # The directory is not created.
 set -euo pipefail
 
-source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/claim.sh"
+source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/slug-lib.sh"
 
 usage() {
   echo "usage: find-ask.sh (--title \"<title>\" | --slug <slug>) --status <s>[,<s>...] [dir]" >&2

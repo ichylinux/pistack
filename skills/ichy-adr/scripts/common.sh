@@ -1,9 +1,7 @@
 # Shared helpers for ichy-adr scripts. Sourced, not executed.
 # Bash 3.2. No host-specific behavior.
 
-yaml_escape() {
-  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
-}
+source "${BASH_SOURCE[0]%/*}/../../ichy-cleanup/scripts/frontmatter-lib.sh"
 
 ascii_lower() {
   printf '%s' "$1" | tr '[:upper:]' '[:lower:]'

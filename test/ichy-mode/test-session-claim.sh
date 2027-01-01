@@ -816,6 +816,7 @@ grep -qxF 'session-claim: s is held by X/pi:other' "$d/err" || fail "holder of a
 fake="$tmpd/fake-agent"
 mkdir -p "$fake/skills/ichy-mode/scripts" "$fake/skills/ichy-cleanup/scripts"
 cp "$SC" "$fake/skills/ichy-mode/scripts/"
+cp "$ROOT/skills/ichy-cleanup/scripts/"*.sh "$fake/skills/ichy-cleanup/scripts/"
 { cat "$CLAIM_SH"; printf '\nclaim_agent_pid() { printf "%%s\\n" "%s"; }\n' "$LAST_SLEEP"; } >"$fake/skills/ichy-cleanup/scripts/claim.sh"
 for change in rename break; do
   d="$tmpd/run-$change"

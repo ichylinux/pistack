@@ -95,14 +95,8 @@ RETRO を ADR へまとめる依頼も `ichy-mode` が受け、`ichy-adr` をイ
 - 手順: プロジェクトルートで `bash <skill-dir>/scripts/session-commit.sh --scope <控え> [--scope <控え> ...] --subject "<件名>" [--issue <番号> ...] --add <RETRO の絶対パス> [--add <残りのフェーズの ASK> ...] [--add <関係すると判断したパス> ...]` を1回実行する。
 - `--issue` は控えた番号をすべて渡す。空なら付けない。`--scope` は slug ごとに1つ。
 - `--add` は RETRO、残フェーズの ASK、関係すると判断した `out`。
-- スクリプトは控えから対象、`範囲外`、安全弁を決める。そのうえで `git --literal-pathspecs add -A -- <作業ツリーか index にある対象>` を実行する（1件も無ければ実行しない）。
-- 削除がステージ済みで、作業ツリーにも index にも無い対象は `git add` に渡さず、そのまま削除としてコミットに入れる。
-- 消した対象の場所に別ディレクトリがあるとき（index にその下のファイルだけがあるときを含む）、または親が symlink に置き換わったときは、`git add` に渡さず、`git update-index --force-remove -- <対象>` で削除だけをステージする。今そこにあるものはステージもコミットもしない。
-- 親が symlink でなければ、対象自体が symlink になったときと、そのディレクトリがサブモジュールか `.git` を持つリポジトリのとき、置き換わりとせず、それ自体を `git add` に渡す。
-- 差分は対象ごとに `git --literal-pathspecs diff --cached --quiet -- <対象の1件>` で調べ、exit 0 の対象を外す。置き換わった対象は、HEAD にそのパスがあるときだけ差分あり。
-- 差分のある対象が1件も無ければコミットしない。あるときは `git --literal-pathspecs commit -m "<件名>" -- <差分のある対象>` で1コミットにする。
-- 置き換わった対象が含まれるときは、pathspec では指せないので、HEAD に差分のある対象だけを反映した一時 index から1コミットにする（マージか cherry-pick の途中なら失敗にする）。
-- pathspec は literal。`[` `*` `?` を含むパスが範囲外に一致しない。ステージ済みの範囲外は index に残り、コミットに入らない。
+- 対象、`範囲外`、安全弁を控えから決め、ステージとコミットをするのは、このスクリプトである。git の扱いはスクリプト先頭のコメントにある。
+- 差分のある対象が1件も無ければコミットしない。ステージ済みの範囲外は index に残り、コミットに入らない。
 - 対象を付けない `git add -A`、`git commit -a`、`--no-verify` は使わない。
 - 出力: `out` TAB `<パス>` はコミットしない `out`（`範囲外`）。`commit=<短いハッシュ>` TAB `<件名>` はコミットした。
 - `commit=none` TAB `reason=no-diff` は差分なし。`commit=none` TAB `reason=no-implementation` TAB `out=<n>` は安全弁。exit 0 以外は失敗。
@@ -167,25 +161,8 @@ commit-mode が判定できないとき `commit-mode failed` で止め、起動�
 bash <skill-dir>/scripts/fetch-origin.sh
 ```
 
-クラウドでは、`git fetch origin` はセッション ID（`HOSTS.md` の「セッション ID」）ごとに、その ID で初めて動くときだけ行う。同じ ID の2回目以降は fetch せず、キャッシュの `origin/HEAD` だけで合わせる。ID が取れないとき、または `ICHY_ORIGIN_FORCE_FETCH=1` なら毎回 fetch する。省略時の stdout は `session-cached`。
-fetch 後（省略後も同じ）、作業ツリーを `origin/HEAD` 先端に合わせる。
-`refs/remotes/origin/HEAD` が無いときは、`git remote set-head origin -a` で設定してから続ける。設定できないときは `origin/HEAD is missing` で止め、作業ツリーは動かさない。
-先端が HEAD の祖先でないときだけ合わせる。未コミットが無く、fast-forward かクリーンなマージで取り込めるときだけ。
-未コミットにはステージ済みと未追跡を含む。未追跡の `.pistack` とその配下だけは未コミットにしない。
-`<cwd>/.pistack/claims/` の変更、削除、追加、未追跡、ステージ済みは、未解決の競合を除き未コミットに数えない。
-合わせる経路では、HEAD と先端で異なる claim を `<cwd>/.pistack/tmp/locks/.acquire-<slug>.lock` 下で退避して合わせ、直後に復元し、手元（消したものは無いまま）を優先する。手元で変えていない claim は先端の内容になる。先端も同じ claim を変えていたとき stderr に `kept local`。INT / TERM でも戻し、ロックが取れなければ動かさず `claim is busy` で止める。
-先端が HEAD の祖先であるとき（一致を含む）は、rebase / merge / cherry-pick の途中を除き、未コミット（ステージ済み、未ステージ、未追跡）があっても成功とし、作業ツリーも index もローカルブランチの ref も動かさない。
-stdout は `already-aligned` である。
-先端が HEAD の祖先でないときに未コミットがあるときは止める。
-先端が HEAD の祖先でなく、先端が追跡されていない無視ファイルと同じパスを持つときは止める。stderr は `ignored file would be overwritten`。衝突しない無視ファイルは止めない。
-rebase / merge / cherry-pick の途中は、先端が HEAD の祖先でも先に止める。stderr は `checkout blocked`。
-detached で先端が祖先でないときは止める。stderr は `detached HEAD`。先端が祖先であるときは `already-aligned` のまま。
-現在ブランチが別の名前でも、先端と同じコミットなら動かさない。別ブランチのコミットは消さない。そのブランチに残す。既定ブランチへは checkout しない。
-分岐して fast-forward できない現在ブランチは動かさない。
-現在ブランチが既定ブランチで、先端の祖先であるとき fast-forward する。コミットが無い既定ブランチも同じ。
-現在ブランチが既定ブランチで、そのコミットが先端の祖先であり、未追跡の `.pistack` またはその配下が先端の同じパスを持つときは、作業ツリーも ref も動かさず `untracked file would be overwritten` で止める。
-現在ブランチが既定ブランチでなく、先端が HEAD の祖先でないとき、作業ブランチに留まり、先端をそのブランチへ取り込む。fast-forward できれば fast-forward し（stdout `fast-forward`）、できなければマージコミットを作る（stdout `merge`）。既定ブランチの ref は動かさない。
-衝突したら取り込みを取り消し、`merge conflict` で止める。
+`git fetch origin` を行うかどうかと、作業ツリーを `origin/HEAD` の先端に合わせるかどうかは、このスクリプトが決める。条件と停止の文言はスクリプト先頭のコメントにある。PdM は判定し直さない。
+成功時の stdout は `fetch-origin: ` に続く `already-aligned`、`session-cached`、`fast-forward`、`merge` のどれか1行。
 
 exit 0 以外は止める。サブエージェントは起動しない。作業ツリーは動かさない。git リポジトリでないときも同じ。クラウドでは、origin が無い、fetch が失敗した、先端が HEAD の祖先でないときに未コミットがある、合わせられない、も同じ。
 `ICHY_MODE_SUBAGENT=1` のとき取得もレイアウトもしない。
@@ -199,9 +176,8 @@ PdM は `git fetch` や `git pull` で代わりに取り込まない。手元で
 bash <skill-dir>/scripts/pistack-layout.sh
 ```
 
-`pistack-layout.sh` は `.pistack/.gitignore` の作成・1コミットと、旧 `.pistack/{runs,db}` の `.pistack/tmp/` への移動を行い、stdout は空。クラウドで `fetch-origin.sh` 成功時も同じ処理。
-成功時（クラウドでは `already-aligned`、`session-cached`、`fast-forward`、`merge`。手元では `pistack-layout.sh` の成功時）、`<cwd>/.pistack/.gitignore` が無ければ内容 `tmp/` の1行で作成し、無視されていなければ commit-mode にかかわらず `chore(pistack): .pistack/.gitignore を追加` としてそのファイルだけを1コミットにする（プッシュしない）。
-既存の `.pistack/.gitignore` は symlink を含め書き換えない。detached HEAD やコミット失敗時はファイルを残しステージを外して stderr に1行出し、成功。続けて、旧 `<cwd>/.pistack/runs` と `<cwd>/.pistack/db` があれば直下を `<cwd>/.pistack/tmp/runs` と `<cwd>/.pistack/tmp/db` へ移し、空の旧ディレクトリを消す（使用中、追跡あり、同名、symlink は見送り stderr に1行出す）。
+`pistack-layout.sh` は、無ければ `.pistack/.gitignore` を作り、旧 `.pistack/{runs,db}` を `.pistack/tmp/` へ移す。stdout は空。クラウドでは `fetch-origin.sh` が成功時に同じ処理をする。
+作った `.pistack/.gitignore` は、無視されていなければ、commit-mode にかかわらず、そのファイルだけを `chore(pistack): .pistack/.gitignore を追加` の1コミットにする（プッシュしない）。
 クラウドでは stdout が成功の1行のときだけ、次へ進む。`fetch-origin.sh` も `pistack-layout.sh` も exit 0 でないとき止め、起動しない。
 `pistack-layout.sh` と `fetch-origin.sh` の stderr の通知行は報告の `残` に書く。止めたとき、12行の報告に stderr の1行を書き、サブエージェントの結果は書かない。
 ## PdM 基準のスナップショット
@@ -284,7 +260,7 @@ ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/quota-fallback
 - 選択肢が無いときは、必ず `？` で終わる疑問文で終える（例: `進めてよいですか？`、`PR の URL は何ですか？`）。`〜してください。` で答えを求めて終えない。
 - 例外は、依頼が無いときの定型の1行 `依頼を文章で書いてください。` だけ。その後ろに経過や予定を続けない。
 
-依頼が無いときの一覧は、起動時の処理のあと、`mktemp` で保存先を作り、`bash <skill-dir>/scripts/request-menu.sh build --save <保存先>` を1回実行する。このコマンドが `pick-resume-session.sh`、`list-in-progress-asks.sh`、`list-retro-targets.sh`、`list-retros.sh` を引数なしで実行し、`cleanup-reviews.sh` のドライランも読む（`resume` のとき `list-open-sessions.sh` も実行し、各セッションの `dirty` / `clean` を付ける）。
+依頼が無いときの一覧は、起動時の処理のあと、`mktemp` で保存先を作り、`bash <skill-dir>/scripts/request-menu.sh build --save <保存先>` を1回実行する。
 stdout の1行目は `state=<no open session|resume|choose|busy>`。続く各行は `<番号>` TAB `<kind>` TAB `<表示名>` TAB `<slug>` TAB `<絶対パス>`（kind は `ask` / `resume` / `session` / `handoff` / `other-request` / `wait` / `retro` / `adr` / `cleanup`）。行が無いとき2行目が `prompt=free-text` で、依頼を文章で書くよう1行だけ出す。
 PdM は行の番号と表示名をそのまま番号付き箇条書きにし、番号を数え直さない。
 答えは `bash <skill-dir>/scripts/request-menu.sh resolve --answer "<答え>" --from <保存先>` で解決する。`--from` を省かない（省くと exit 2）。`resolve` は保存した一覧だけを読み、入力を作り直さない。状態が変わっても、番号は提示した一覧の番号。
@@ -487,7 +463,6 @@ ASK の行も振り返り対象も残っている RETRO も0件の `no open sess
 取るのはテスト実行者。起動時に PdM は代わりに取らない。
 名前付きロックと、プロジェクト全体のロック（`--project`）がある。
 同じ名前は同時に1つ。取れないとき待ち、上限超過は exit 124。
-pid が死ねば失効し、pid が無いとき heartbeat と TTL で失効する。
 claim とは別物。手順は `ichy-execute` の SKILL.md にある。
 
 ## 実績の記録と統計
@@ -740,8 +715,8 @@ ASK が無い resume と、題名の無い `続き` でも、最初に自律走�
 それ以外の `busy` 停止時は起動しない。セッショントークを始めない。未コミットには進まない。`振り返り`、`ADRにまとめる`、`解決済みを掃除して` の例外は手順の1に従う。
 ASK の行は、保持の有無にかかわらず一覧に出す。保持中（`held`）は `（保持 <host>:<owner>）` を付け、`own` と `stale` には付けない。保持中の ASK 行を選んだときも `acquire --steal` せず止まる。
 
-claim は `<cwd>/.pistack/claims/<slug>.claim`（1 slug 1ファイル）。中身は `host`、`owner`（セッション ID。無ければ空）、`pid`（無ければ空）、`started_at`、`heartbeat_at`（epoch 秒）、`child_running`（`0` または `1`）、`harness`（表示だけに使う）。`host` はホスト名で、決め方と、名前を変えたあとの旧名の扱いは `HOSTS.md` の「ホスト名」に従う。セッション ID が空でなく `owner` と一致、または同じホストで `pid` が自分と一致するとき自分の claim。自分の claim は外さない。
-別ホスト、または pid を比べられないとき、`heartbeat_at` から TTL 以内なら保持中。TTL は既定 1800 秒、`ICHY_CLAIM_TTL_SECONDS` で上書きできる。TTL を過ぎて `child_running` が `0` なら失効で奪ってよい。`1` のままなら保持中で、自動では奪わない。同じホストで pid が生きていれば保持中。死んでいれば `child_running` に関係なく失効。pid が空なら heartbeat で判定する。
+claim は `<cwd>/.pistack/claims/<slug>.claim`（1 slug 1ファイル）。自分の claim か、保持中か、失効かは、スクリプトが判定する。PdM は中身を読んで判定しない。ホスト名の決め方と、変えたあとの旧名の扱いは `HOSTS.md` の「ホスト名」に従う。
+`heartbeat_at` からの期限は既定 1800 秒で、`ICHY_CLAIM_TTL_SECONDS` で上書きできる。期限を過ぎても `child_running` が `1` の claim は、自動では奪わない（同じホストで `pid` が死んでいるときを除く）。自分の claim は外さない。
 
 実行を始めるとき、再開するセッションまたは新規タイトルの slug を取得する。`choose` と `busy` では取得しない。ASK の行を選んだときは、どの状態でもその slug を取得する。
 `busy` で `handoff` 行を選んだとき `--steal` 付きで取得する。`振り返り`、`ADRにまとめる`、`解決済みを掃除して` では取得しない。
