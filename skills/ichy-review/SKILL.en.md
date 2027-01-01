@@ -7,7 +7,7 @@ description: Run a structured review (code, diff, document, plan, design) and sa
 
 Write the review itself to a Markdown file, and return only a summary in chat. The file is the source of truth, and agents hand work off through that file.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, how subagents are started, model resolution, whether a subagent can ask the user a question, and link targets).
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, how subagents are started, model resolution, whether a subagent can ask the user a question, and link targets).
 
 Write reports, summaries, and ASK files in English.
 

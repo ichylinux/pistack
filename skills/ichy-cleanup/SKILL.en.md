@@ -7,7 +7,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 Delete only finished sessions that `ichy-review` / `ichy-execute` created under `<cwd>/.pistack/sessions/`. **A session is the set of SPEC / REVIEW / ASK files that share one slug** (`001`–`NNN`). Delete every SPEC / REVIEW / ASK of a session only when the session has one or more REVIEWs, every one of those REVIEWs is resolved, and a RETRO for that session is saved. REVIEW resolution uses only front-matter `status` and each finding's `状態`. Do not guess by reading the body. **SPEC `status` and findings inside a SPEC are not used for resolution** (a SPEC is not a findings report). Separately from resolution, keep a session whose latest SPEC is `ready` or `implementing` (not yet implemented). ASK files are deleted together only when that session is deleted.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, how subagents are started, model resolution, and link targets).
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, how subagents are started, model resolution, and link targets).
 
 Write reports, summaries, and ASK files in English.
 

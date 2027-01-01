@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# shared/hosts.md（ホスト差分の正本）と、各スキルの HOSTS.md symlink の契約テスト。
+# shared/hosts.md（ハーネス差分の正本）と、各スキルの HOSTS.md symlink の契約テスト。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -165,7 +165,7 @@ if check_summary_table "$tmp/table-broken.md" 2>/dev/null; then
   fail "table checker did not reject an empty Claude Code cell"
 fi
 
-# ホスト判定順: shared/hosts.md の判定節と detect_host の信号集合・順序が一致する。
+# ハーネス判定順: shared/hosts.md の判定節と detect_host の信号集合・順序が一致する。
 # 節と関数の範囲を固定文字列の前方一致で切り出し、既知の信号が現れる順を比較する。
 HOST_SIGNALS='ICHY_SETUP_HOST PI_CODING_AGENT PI_SESSION_ID PI_MODEL CLAUDECODE TERM_PROGRAM CURSOR_TRACE_ID CURSOR_AGENT CURSOR_SESSION_ID'
 signal_order() { # <file> <start-prefix> <end-prefix>
@@ -180,14 +180,14 @@ signal_order() { # <file> <start-prefix> <end-prefix>
     }
   ' "$1"
 }
-doc_order="$(signal_order "$DOC" '## ホスト判定' '## ')"
+doc_order="$(signal_order "$DOC" '## ハーネス判定' '## ')"
 [[ -n "$doc_order" ]] || fail "shared/hosts.md has no host detection signals"
 [[ -f "$MODELS" ]] || fail "missing $MODELS"
 impl_order="$(signal_order "$MODELS" 'detect_host() {' '}')"
 [[ "$doc_order" == "$impl_order" ]] || fail "host detection order differs from detect_host: doc=[$(printf '%s' "$doc_order" | tr '\n' ' ')] impl=[$(printf '%s' "$impl_order" | tr '\n' ' ')]"
 
 # 判定の正本はコマンド: HOSTS.md の判定節と ichy-mode のサブエージェントの起動が ichy-models.sh host を要求する。
-host_section="$(awk 'index($0, "## ホスト判定") == 1 { f = 1; next } f && /^## / { exit } f' "$DOC")"
+host_section="$(awk 'index($0, "## ハーネス判定") == 1 { f = 1; next } f && /^## / { exit } f' "$DOC")"
 [[ "$host_section" == *'bash <ichy-setup-dir>/scripts/ichy-models.sh host'* ]] ||
   fail "shared/hosts.md must make ichy-models.sh host the host detection"
 [[ "$host_section" == *'env を自分で読んで表を手で評価しない'* ]] ||
@@ -255,7 +255,7 @@ for dir in "$PI_SKILLS_DIR" "$CURSOR_SKILLS_DIR" "$CLAUDE_SKILLS_DIR"; do
     [[ -r "$dir/$name/SKILL.md" ]] || fail "$name/SKILL.md is not readable through $dir"
     [[ -r "$dir/$name/HOSTS.md" ]] || fail "$name/HOSTS.md is not readable through $dir"
     first="$(head -n 1 "$dir/$name/HOSTS.md")"
-    [[ "$first" == '# ホスト差分（pi / Cursor / Claude Code）' ]] || fail "unexpected first line through $dir: $first"
+    [[ "$first" == '# ハーネス差分（pi / Cursor / Claude Code）' ]] || fail "unexpected first line through $dir: $first"
   done
   for name in "${internal_skills[@]}"; do
     [[ ! -e "$dir/$name" && ! -L "$dir/$name" ]] || fail "internal skill $name must not be linked in $dir"
@@ -291,7 +291,7 @@ if [[ -e "$tmp/bad/ichy-bad/HOSTS.md" ]]; then
   fail "fixture with a wrong relative HOSTS.md target must not resolve"
 fi
 
-# PdM の起動先の段落が3ホストを分岐していること（pi を環境不足にしない）。
+# PdM の起動先の段落が3ハーネスを分岐していること（pi を環境不足にしない）。
 # 検査器自体が旧文面（Task の有無だけで Cursor に寄せる1段落）を拒否できることも確かめる。
 spawn_section() { # <file>
   awk '/PdM がサブエージェントの起動先を決めるとき/ { f = 1 } f && /^## / { exit } f { print }' "$1"

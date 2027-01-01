@@ -12,16 +12,16 @@ pistack/
 │   ├── durable.en.md           # English version
 │   ├── layout.md               # Japanese layout
 │   ├── layout.en.md            # this document
-│   ├── setup.md                # link targets and how each host works
+│   ├── setup.md                # link targets and how each harness works
 │   ├── setup.en.md             # English version
 │   ├── title-marks.md          # priority and constraints of the title mark
 │   ├── title-marks.en.md       # English version
 │   ├── title.md                # how the title is written
 │   └── title.en.md             # English version
 ├── shared/
-│   └── hosts.md                # source of truth for host differences (Pi / Cursor / Claude Code)
+│   └── hosts.md                # source of truth for harness differences (Pi / Cursor / Claude Code)
 ├── scripts/
-│   ├── link.sh                 # links skills to all three hosts, hooks to Cursor and Claude Code, extensions and bin
+│   ├── link.sh                 # links skills to all three harnesses, hooks to Cursor and Claude Code, extensions and bin
 │   ├── hook-config.mjs         # registers / unregisters the title hook in Claude Code / Cursor hook settings
 │   └── verify.sh               # machine checks: README lists, ignore rules, links, test/*/test-*.sh
 ├── extensions/

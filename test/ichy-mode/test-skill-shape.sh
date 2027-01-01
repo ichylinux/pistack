@@ -60,7 +60,7 @@ for heading in \
   '## ADR' \
   '## セッション完了のコミット' \
   '## Issue の番号' \
-  '## モデルとホスト' \
+  '## モデルとハーネス' \
   '## origin の取得' \
   '## PdM 基準のスナップショット' \
   '## 依頼種別' \
@@ -136,7 +136,7 @@ has_text "$kind" '標準パターン' '依頼種別 経路'
 has_text "$kind" '席を外せる一言' '依頼種別 経路'
 has_text "$kind" '委譲の一言' '依頼種別 経路'
 has_text "$kind" 'サブエージェントへのタスク文' '依頼種別 経路'
-has_text "$kind" 'モデルとホスト' '依頼種別 経路'
+has_text "$kind" 'モデルとハーネス' '依頼種別 経路'
 has_text "$kind" '回帰の再 fix' '依頼種別 経路'
 has_text "$kind" 'arena' '依頼種別 経路'
 has_text "$kind" 'セッション完了のコミット' '依頼種別 経路'
@@ -154,7 +154,7 @@ for needle in \
   'セッショントーク' \
   '標準パターン' \
   'サブエージェントへのタスク文' \
-  'モデルとホスト' \
+  'モデルとハーネス' \
   '席を外せる一言' \
   '委譲の一言' \
   'フェーズへの分割' \
@@ -169,7 +169,7 @@ done
 
 # AC-002: 経路外の節を適用しない。分割して読み込みを減らす文は無い
 has_text "$kind" '経路表に無い節の規則はその実行では適用しない' '依頼種別'
-has_text "$kind" 'ホストが SKILL.md 全文を載せること自体は変えない' '依頼種別'
+has_text "$kind" 'ハーネスが SKILL.md 全文を載せること自体は変えない' '依頼種別'
 lacks_text "$body" '別ファイルへ分割' 'SKILL.md'
 lacks_text "$body" '読み込みを減らす' 'SKILL.md'
 
@@ -330,9 +330,9 @@ done <<'EOF'
 ## Issue の番号|bash <skill-dir>/scripts/issue-refs.sh record|1
 ## Issue の番号|bash <skill-dir>/scripts/issue-refs.sh show|1
 ## Issue の番号|bash <skill-dir>/scripts/session-commit.sh|1
-## モデルとホスト|bash <ichy-setup-dir>/scripts/ichy-models.sh|3
-## モデルとホスト|bash <ichy-setup-dir>/scripts/ichy-models.sh list|1
-## モデルとホスト|bash <ichy-setup-dir>/scripts/ichy-models.sh range|1
+## モデルとハーネス|bash <ichy-setup-dir>/scripts/ichy-models.sh|3
+## モデルとハーネス|bash <ichy-setup-dir>/scripts/ichy-models.sh list|1
+## モデルとハーネス|bash <ichy-setup-dir>/scripts/ichy-models.sh range|1
 ## origin の取得|bash <skill-dir>/../../scripts/commit-mode.sh|1
 ## origin の取得|bash <skill-dir>/scripts/fetch-origin.sh|1
 ## origin の取得|bash <skill-dir>/scripts/pistack-layout.sh|1

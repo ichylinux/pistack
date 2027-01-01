@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manage the list of models ichy-mode may use, one list per host.
+# Manage the list of models ichy-mode may use, one list per harness.
 #
 #   ichy-models.sh show [--host pi|cursor|claude]
 #   ichy-models.sh path [--host pi|cursor|claude]
@@ -20,7 +20,7 @@
 #   ichy-models.sh menu resolve-list --answer "<answer>" --from <file>
 #   ichy-models.sh pdm-baseline <capture [--slug S] [--effort LEVEL]|show>
 #
-# menu build prints the ichy-setup setting-item list for the detected host.
+# menu build prints the ichy-setup setting-item list for the detected harness.
 # The first line is host=<pi|cursor|claude> (display only, not selectable).
 # Each next line is <n> TAB <item> TAB <label>. item is pool, cursor_pool,
 # claude_pool, language, max_effort, or adr. menu resolve reads a list saved
@@ -52,14 +52,14 @@
 # number out of range, and the "-" row together with other numbers print
 # reprompt and exit 1.
 #
-# One list per host. The commands name the lists pool (pi: provider/model
+# One list per harness. The commands name the lists pool (pi: provider/model
 # entries), cursor_pool and claude_pool (model slugs), and take and print them
 # comma-separated, in LC_ALL=C order (set sorts them), concrete values only
 # (inherit is not an entry). An empty or missing list means every child
 # inherits the PdM (parent) model. Roles have no settings: a child's role only
 # picks its strength range, and the PdM picks one entry per launch.
 #
-# list prints the list of the selected host on one line (exit 1 when unset).
+# list prints the list of the selected harness on one line (exit 1 when unset).
 # get prints one list. get pool and list on pi drop the entries
 # `pi --list-models` does not list (order kept); without pi or with a failing
 # they print the stored list as is. When ZDR is on (pistack.zdr in the config,
@@ -70,17 +70,17 @@
 # so an @ is part of the model id. set writes lists; an empty value deletes the
 # list. --check looks up every --pool entry in `pi --list-models` (exit 3
 # without pi) and refuses commandcode ZDR-unsupported entries when ZDR is on.
-# unset deletes the list of the selected host.
-# language is one key for every host: pistack.language, ja or en. Unset means
+# unset deletes the list of the selected harness.
+# language is one key for every harness: pistack.language, ja or en. Unset means
 # ja. get language prints the effective value (ja or en). A stored value other
 # than ja or en is exit 2. set --language writes it; an empty value deletes the
 # key. unset does not touch language.
-# max_effort is one key for every host: pistack.max_effort, one of off none
+# max_effort is one key for every harness: pistack.max_effort, one of off none
 # minimal low medium high xhigh max. Unset means high. get max_effort prints
 # the effective value. A stored value other than those eight words is exit 2.
 # set --max-effort writes it; an empty value deletes the key. unset does not
 # touch max_effort.
-# zdr is one key for every host: pistack.zdr, on or off. Unset means on. get zdr
+# zdr is one key for every harness: pistack.zdr, on or off. Unset means on. get zdr
 # prints the effective value. A stored value other than on or off is exit 2.
 # set --zdr writes it; an empty value deletes the key. unset does not touch zdr.
 # The value only tells this script whether to drop the ZDR-unsupported
@@ -120,7 +120,7 @@
 #           mv. Comments and unrelated lines stay in place. No lock.
 #         - No read command ever replaces or deletes a file.
 #
-# Host detection: ICHY_SETUP_HOST, then PI_* env (pi), then CLAUDECODE
+# Harness detection: ICHY_SETUP_HOST, then PI_* env (pi), then CLAUDECODE
 # (claude), then Cursor env (cursor).
 #
 # pdm-baseline capture records the start model and effort. The effort is
@@ -1103,7 +1103,7 @@ write_lists() { # <field> <list> [<field> <list>...]; an empty list is removed
       die "cannot write a temporary file next to $file; nothing was written"
     content="$SAVED_TEXT"
   else
-    content='# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).'
+    content='# ichy-setup: model list per harness and prompt language (managed by ichy-models.sh).'
     content="$content"$'\n[pistack]\n\tversion = '"$FORMAT_VERSION"
   fi
   printf '%s\n' "$content" >"$TMP_CONFIG" ||
@@ -1228,7 +1228,7 @@ cmd_show() {
   local file h
   config_readable_or_die
   file="$CONFIG_FILE"
-  printf 'host: %s (detected; override with --host or ICHY_SETUP_HOST)\n' "$HOST"
+  printf 'harness: %s (detected; override with --host or ICHY_SETUP_HOST)\n' "$HOST"
   printf 'config: %s\n' "$file"
   show_language
   show_max_effort
@@ -1243,10 +1243,10 @@ cmd_show() {
       esac
       ;;
   esac
-  show_list "$HOST" 'このホストで使う一覧'
+  show_list "$HOST" 'このハーネスで使う一覧'
   for h in $HOSTS; do
     [[ "$h" != "$HOST" ]] || continue
-    show_list "$h" 'このホストでは使わない'
+    show_list "$h" 'このハーネスでは使わない'
   done
   show_strength_section
 }
@@ -1319,7 +1319,7 @@ cmd_get() {
   shift
   [[ $# -eq 0 ]] || die "unknown option: $1"
   if is_role "$field"; then
-    die "roles have no settings (the model list is one per host; use: get $LIST_FIELDS)"
+    die "roles have no settings (the model list is one per harness; use: get $LIST_FIELDS)"
   fi
   if [[ "$field" == language ]]; then
     cmd_get_language
@@ -1452,7 +1452,7 @@ cmd_set() {
   local pl="" cp="" clp=""
   if [[ $# -ge 1 && "$1" != -* ]]; then
     if is_role "$1"; then
-      die "roles have no settings (set the one list per host: --pool / --cursor-pool / --claude-pool)"
+      die "roles have no settings (set the one list per harness: --pool / --cursor-pool / --claude-pool)"
     fi
     die "unexpected argument: $1"
   fi
@@ -1494,7 +1494,7 @@ cmd_set() {
         --effort | --effort=* | --cursor-model | --cursor-model=* | --claude-model | \
         --claude-model=* | --fallback | --fallback=* | --strength-min | --strength-min=* | \
         --strength-max | --strength-max=* | --inherit)
-        die "${1%%=*} is retired: the model list is one per host (use --pool / --cursor-pool / --claude-pool)"
+        die "${1%%=*} is retired: the model list is one per harness (use --pool / --cursor-pool / --claude-pool)"
         ;;
       -h | --help)
         usage; exit 0 ;;
@@ -1565,7 +1565,7 @@ cmd_unset() {
   local file field
   if [[ $# -ge 1 ]]; then
     if is_role "$1"; then
-      die "roles have no settings (unset clears the list of the selected host)"
+      die "roles have no settings (unset clears the list of the selected harness)"
     fi
     die "unexpected argument: $1"
   fi
@@ -2274,7 +2274,7 @@ cmd_menu_build() {
   field="$(menu_list_pool_item)"
   {
     printf 'host=%s\n' "$HOST"
-    printf '1\t%s\tモデル一覧（このホスト）\n' "$field"
+    printf '1\t%s\tモデル一覧（このハーネス）\n' "$field"
     printf '2\tlanguage\tプロンプトの言語\n'
     printf '3\tmax_effort\tエフォート上限\n'
     printf '4\tadr\tADR の翻訳設定\n'
@@ -2699,7 +2699,7 @@ set --
 if [[ ${#HOST_ARGS[@]} -gt 0 ]]; then set -- "${HOST_ARGS[@]}"; fi
 
 HOST="$(detect_host)"
-is_host "$HOST" || die "unknown host: $HOST (expected: $HOSTS)"
+is_host "$HOST" || die "unknown harness: $HOST (expected: $HOSTS)"
 
 cmd="${1:-}"
 if [[ $# -gt 0 ]]; then shift; fi

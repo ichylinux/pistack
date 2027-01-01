@@ -49,7 +49,7 @@ hosts="shared/hosts.md"
 mode="$(cat "$skill")"
 hostdoc="$(cat "$hosts")"
 seat="$(section "$skill" '## 席を外せる一言')"
-models="$(section "$skill" '## モデルとホスト')"
+models="$(section "$skill" '## モデルとハーネス')"
 steps="$(section "$skill" '## 手順')"
 forbidden="$(section "$skill" '## やらないこと')"
 pick="$(awk '
@@ -59,7 +59,7 @@ pick="$(awk '
 ' "$hosts")"
 
 [[ -n "$seat" ]] || fail "missing ## 席を外せる一言"
-[[ -n "$models" ]] || fail "missing ## モデルとホスト"
+[[ -n "$models" ]] || fail "missing ## モデルとハーネス"
 [[ -n "$steps" ]] || fail "missing ## 手順"
 [[ -n "$forbidden" ]] || fail "missing ## やらないこと"
 [[ -n "$pick" ]] || fail "missing ## 難易度で一覧から選ぶ"
@@ -73,12 +73,12 @@ expect_drop_fails '席を外せる一言' "$seat" "$no_announce"
 
 # AC-002: spec / execute / review は初回通過を目指して選ぶ
 aim='`spec` / `execute` / `review` では、モデルとエフォートを、初回レビューで must-fix が空になることを目指して選ぶ。'
-has_text "$models" "$aim" 'モデルとホスト'
-has_text "$models" '判断は親が行い、順序表は作らない。' 'モデルとホスト'
+has_text "$models" "$aim" 'モデルとハーネス'
+has_text "$models" '判断は親が行い、順序表は作らない。' 'モデルとハーネス'
 has_text "$steps" '`spec` / `execute` / `review` では、モデルとエフォートを、初回レビューで must-fix が空になることを目指して選ぶ。' '手順'
 has_text "$steps" '`spec` / 初回の `execute` / 初回の `review` は、初回レビューで must-fix が空になることを目指すので下げない。' '手順'
 has_text "$forbidden" '`spec` / `execute` / `review` のモデルとエフォートを、初回レビューで must-fix が空になることを目指さずに選ぶこと。' 'やらないこと'
-expect_drop_fails 'モデルとホスト' "$models" "$aim"
+expect_drop_fails 'モデルとハーネス' "$models" "$aim"
 
 # AC-003: hosts.md も同じ目指しを書き、手順は SKILL.md に任せる
 has_text "$pick" '`spec` / `execute` / `review` では、初回レビューで must-fix が空になることを目指して選ぶ。' 'hosts.md 選び方'
@@ -93,7 +93,7 @@ lacks_text "$mode" 'できあがったら内容を確かめ、続けて実装 �
 lacks_text "$hostdoc" 'できあがったら内容を確かめ、続けて実装 → レビュー → 修正へ進みます。' 'hosts.md'
 
 # AC-006: 幅とループの既存規則は残る
-has_text "$models" '`reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`' 'モデルとホスト'
+has_text "$models" '`reviewer` と `techlead` が `same`〜`stronger`、`implementer` と `staff` が `weaker`〜`same`' 'モデルとハーネス'
 has_text "$steps" '次の `fix` は、渡したレポートの `list-findings.sh --must-fix` が1行以上のときだけ。' '手順'
 has_text "$steps" '幅で絞った中から難易度で1件を選ぶ' '手順'
 has_text "$steps" '判断が付かないときは開始時エフォート' '手順'

@@ -56,7 +56,7 @@ avoid="$(section "$skill" '## やらないこと')"
 
 # --- 選択肢の提示：表示と回答の契約 ---
 has_text "$choices" '番号付き箇条書き' '選択肢の提示'
-has_text "$choices" 'ホスト固有の対話部品（ダイアログなど）は使わない。' '選択肢の提示'
+has_text "$choices" 'ハーネス固有の対話部品（ダイアログなど）は使わない。' '選択肢の提示'
 has_text "$choices" '番号は `1.` から振り' '選択肢の提示'
 has_text "$choices" '番号で答えられること、自由記述も受け付けること' '選択肢の提示'
 has_text "$choices" '回答は番号を基本にする。' '選択肢の提示'
@@ -285,7 +285,7 @@ has_text "$gate" '番号で答えられたときは、選んだ選択肢の名�
 # --- やらないこと ---
 has_text "$avoid" '「選択肢の提示」に反すること' 'やらないこと'
 
-# --- ホスト差分にしない ---
+# --- ハーネス差分にしない ---
 lacks_text "$body" 'AskUserQuestion' 'SKILL.md'
 lacks_text "$(cat shared/hosts.md)" 'AskUserQuestion' 'shared/hosts.md'
 lacks_text "$(cat shared/hosts.md)" '選択肢の提示' 'shared/hosts.md'

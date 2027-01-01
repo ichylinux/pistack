@@ -9,7 +9,7 @@ Distill RETRO decisions into ADRs that will be referenced later. The destination
 
 **ADRs lose value if they only accumulate.** An index where every item is `accepted` cannot show "the current norm". So narrow the writing bar (only cross-cutting decisions that are hard to reverse), and mark overturned items `superseded` without deleting them. Following the index status column for `accepted` leaves only the current norm.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, how subagents are started, model resolution, and link targets).
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, how subagents are started, model resolution, and link targets).
 
 Write reports, summaries, and ASK files in English.
 
@@ -64,7 +64,7 @@ This skill is an internal skill that `ichy-mode` runs inline; it is not a direct
      - `明確`: the reason touches a constraint, an alternative, or an observation (test, review, spec, measurement) and explains why that action was taken.
      - `不明確`: background or reason is empty. The reason is only a restatement of the decision. The reason is only "because ..." and why it was done cannot be read. Only lessons or impact are written, and why that decision was made cannot be read.
    - Further split a `明確` decision into `横断` or `局所`.
-     - `横断`: it spreads across several scripts, skills, or hosts. It decides an external spec, compatibility, or data shape. Changing it later would break past artifacts or user procedures. An alternative was consciously discarded. Any one of these.
+     - `横断`: it spreads across several scripts, skills, or harnesses. It decides an external spec, compatibility, or data shape. Changing it later would break past artifacts or user procedures. An alternative was consciously discarded. Any one of these.
      - `局所`: a value of one function, one test, or one fixture, work order, wording of the moment. A commit message is enough.
    - Write to an ADR only decisions that are `明確` and `横断`. Do not write `不明確` and `局所` in step 4. Do not fill them in, as in the principles.
    - Pass `不明確` and `局所` to `--skipped` in step 8. A file that has decisions not written to an ADR is still deleted once evaluation is finished.
@@ -224,7 +224,7 @@ This skill is an internal skill that `ichy-mode` runs inline; it is not a direct
 - Grow a superseded chain without changing the judgement. Split by a count or line-count threshold.
 - Delete SPEC / REVIEW / ASK. Delete a RETRO that did not succeed. Delete the `retrospecives` directory itself. `git rm`. Write session-file paths into an ADR.
 - Add searching or deleting `.pistack/retrospecives/` to `ichy-cleanup`.
-- Add roles to ichy-mode. Do not change start procedure, the source of host differences, or distribution links.
+- Add roles to ichy-mode. Do not change start procedure, the source of harness differences, or distribution links.
 - Fill in decisions without evidence. Fail to commit this run's changes in step 10. Sweep uncommitted changes other than paths changed in this run into the one step-10 commit. Push except for `pr`. Use `--no-verify`.
 - Ask the user how to handle handoff notes. Delete a RETRO before saving task memos. Rewrite an existing ASK. Start the moved work in this skill.
 - Put real-data ADRs in the repository `.pistack/adr` for trial writes of this work.

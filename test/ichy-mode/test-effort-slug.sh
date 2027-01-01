@@ -176,7 +176,7 @@ for needle in \
   '新規の仕様と実装' \
   '広い差分のレビュー' \
   '同じ指摘が残った再修正' \
-  'ホスト差分とスクリプトとテストにまたがる変更' \
+  'ハーネス差分とスクリプトとテストにまたがる変更' \
   'off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`' \
   'off` と `none` は親が選ばない' \
   '上限は `models.conf` の `max_effort`（未設定は `high`）' \

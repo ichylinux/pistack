@@ -9,7 +9,7 @@ Turn the request into a **spec (SPEC)**, then do the **first implementation** fr
 
 Phase 1 is the tech lead's job, and Phase 2 is the implementer's job. By default the implementer also acts as tech lead, and the same agent wears the two hats in order. When `ichy-mode` judges the requirements complex, the tech lead does only Phase 1 (`仕様のみ`) and the implementer does only Phase 2 (`実装のみ`), as separate agents. In either case, Phase 1 writes no code. Do not mix the hats.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, how subagents are started, model resolution, and link targets).
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, how subagents are started, model resolution, and link targets).
 
 Write reports, summaries, and ASK files in English.
 

@@ -9,7 +9,7 @@ The PdM decomposes the request, starts `ichy-execute` / `ichy-review` / `ichy-fi
 
 `ichy-mode` is the only entry point for ichy-* except `ichy-setup`. Do not accept overnight-run preparation from chat; point to `ichy-durable` in a terminal. Other skills, including `ichy-adr` / `ichy-ask`, are run by this skill (the PdM).
 
-Read `HOSTS.en.md` in the same directory first for host differences.
+Read `HOSTS.en.md` in the same directory first for harness differences.
 
 Write reports, summaries, and ASK files in English.
 
@@ -145,9 +145,9 @@ Only when the request specifies a GitHub Issue number, attach `(refs #<number>)`
 - For a request that does not create an implementation or fix commit (`レビューして` alone, `解決済みを掃除して`, `ADRにまとめる`), even if there is a number, do not `check` or `record`, and write one line that there is no commit to attach refs to.
 - When a number is specified for `振り返り`, do only `check`, and do not `record`. Pass it to `--issue` together with the numbers from `show` of the recorded slugs.
 
-## Models and hosts
+## Models and harnesses
 
-Models are picked from the one per-host "list of available models" that `ichy-setup` configures. There is no per-role model setting. Each launch, narrow the list by that role's strength range, and pick one entry by difficulty. Do not pick outside the list. If strength is comparable, pick subscription. When judgement cannot be made, `inherit`. List order is not priority. For `spec` / `execute` / `review`, pick model and effort so that the first review has empty must-fix. The parent judges; do not make an order table. If the list is empty or unset, everyone inherits the PdM model.
+Models are picked from the one per-harness "list of available models" that `ichy-setup` configures. There is no per-role model setting. Each launch, narrow the list by that role's strength range, and pick one entry by difficulty. Do not pick outside the list. If strength is comparable, pick subscription. When judgement cannot be made, `inherit`. List order is not priority. For `spec` / `execute` / `review`, pick model and effort so that the first review has empty must-fix. The parent judges; do not make an order table. If the list is empty or unset, everyone inherits the PdM model.
 Resolution priority and how to pass the chosen value are in `HOSTS.en.md`.
 
 - Role mapping (only to pick the range): `spec` → `techlead`, `execute` / `fix` → `implementer`, `review` → `reviewer`, `cleanup` → `staff`, `retro` → `techlead`. `fix` is implementation, so `implementer`. `retro` is split from `reviewer` to avoid self-evaluation.
@@ -155,7 +155,7 @@ Resolution priority and how to pass the chosen value are in `HOSTS.en.md`.
 - Inspecting and changing the list is `bash <ichy-setup-dir>/scripts/ichy-models.sh show | set ...` (the `ichy-setup` SKILL.md is the source of truth).
 - The list read on each launch is `bash <ichy-setup-dir>/scripts/ichy-models.sh list` (unset is exit 1).
 - Config is one `pistack/models.conf`. Format is v2 (git config form). v1 is unsupported (same as an unknown version) and is not read. Move the file aside with `ichy-setup`, then recreate it as v2.
-- The even older v0 is not read, so recreate the lists with `ichy-setup`. Per-host sections and keys follow `HOSTS.en.md` model-resolution priority.
+- The even older v0 is not read, so recreate the lists with `ichy-setup`. Per-harness sections and keys follow `HOSTS.en.md` model-resolution priority.
 - Strength range: this process (PdM) model is the session baseline.
 - Hold a lower and upper strength relative to the baseline as three levels `weaker` (weaker than the baseline) / `same` (comparable) / `stronger` (stronger than the baseline). Ranges are fixed defaults and are not configured.
 - `reviewer` and `techlead` are `same`–`stronger`; `implementer` and `staff` are `weaker`–`same`. Do not classify by frontier vs non-frontier.
@@ -164,7 +164,7 @@ Resolution priority and how to pass the chosen value are in `HOSTS.en.md`.
 - Where it is stored and how the baseline model is taken follow `HOSTS.en.md` "PdM-baseline strength range".
 - The PdM's own model is not a config item (`models.conf` has no `pdm`). The strength baseline is only the start-time snapshot.
 
-Decide only one launch target per step. Do not use several hosts in the same step. How to decide the launch target, type, and `model` follows `HOSTS.en.md`.
+Decide only one launch target per step. Do not use several harnesses in the same step. How to decide the launch target, type, and `model` follows `HOSTS.en.md`.
 Resolve `<skill-dir>` from this SKILL.md that the parent is reading. Workers are the `skills/<name>/SKILL.md` or `SKILL.en.md` chosen by the language selection rule. Pass an absolute path; do not have them search home.
 Scripts are not on PATH. Run them as `bash <directory>/scripts/<name>`, replacing the directory with its absolute path. `<skill-dir>` is `skills/ichy-mode`. `<ichy-ask-dir>`, `<ichy-cleanup-dir>`, `<ichy-fix-dir>`, `<ichy-retrospective-dir>`, and `<ichy-setup-dir>` are `skills/ichy-ask`, `skills/ichy-cleanup`, `skills/ichy-fix`, `skills/ichy-retrospective`, and `skills/ichy-setup` (`<skill-dir>/../<name>`).
 Where only a script name is written, it refers to the script in these directories: `cleanup-reviews.sh`, `latest-session-file.sh`, `list-in-progress-asks.sh`, `list-open-sessions.sh`, `pick-resume-session.sh`, `review-state.sh`, and `session-scope.sh` are in `<ichy-cleanup-dir>`; `list-findings.sh` is in `<ichy-fix-dir>`; `list-retro-targets.sh` is in `<ichy-retrospective-dir>`; `list-retros.sh` is in `skills/ichy-adr`; `append-ask-answer.sh` is in `<ichy-ask-dir>`; `ichy-models.sh` is in `<ichy-setup-dir>`; `commit-mode.sh` is `<skill-dir>/../../scripts/commit-mode.sh`; the others that the PdM runs are in `<skill-dir>`.
@@ -172,7 +172,7 @@ Where only a script name is written, it refers to the script in these directorie
 ## Fetch origin
 
 Start-time processing, whether resume or new, is done every time immediately after start, before unfinished-session judgement, session talk, and start, at the project root.
-Workers do not fetch. Only this process fetches. Do not make this a host difference.
+Workers do not fetch. Only this process fetches. Do not make this a harness difference.
 First decide whether this is a cloud environment. Run `bash <skill-dir>/../../scripts/commit-mode.sh` once, and read the one stdout line.
 `pr` is a cloud environment; `resolved` and `none`, and when `commit-mode.sh` is missing, are a local development environment.
 If commit-mode cannot be decided, stop with `commit-mode failed` and do not start.
@@ -243,12 +243,12 @@ Overwrite every time, whether resume or new (do not write to `models.conf`; a se
 bash <skill-dir>/scripts/pdm-baseline.sh capture
 ```
 
-Per-host start-time capture such as `--slug` follows the capture table in `HOSTS.en.md`.
+Per-harness start-time capture such as `--slug` follows the capture table in `HOSTS.en.md`.
 stdout is the lines `baseline=` / `effort=` / `apply=` / `snapshot=`. Continue even if `apply=no` (do not apply the strength range).
 Do not run it when `ICHY_MODE_SUBAGENT=1`.
 Treat the absolute path of `snapshot=` as `<snapshot>`, and prefix every call that reads the snapshot with `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"`.
-Do not rely on export (some hosts do not carry shell state).
-On a host with no session ID, capture creates a different file per run, so this prefix is required every time.
+Do not rely on export (some harnesses do not carry shell state).
+On a harness with no session ID, capture creates a different file per run, so this prefix is required every time.
 
 ```bash
 ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <skill-dir>/scripts/pdm-baseline.sh show
@@ -282,20 +282,20 @@ The request text is the args, the immediately preceding user utterance, or the a
 - Free text that matches none is treated as that request. If it is new work, put it on the `実装して` path.
 
 Once the kind is decided, rules of sections not on the path table are not applied in that run.
-Do not change the fact that the host loads the full SKILL.md.
+Do not change the fact that the harness loads the full SKILL.md.
 
 Sections that are always authoritative are Principles, Fetch origin, PdM baseline snapshot, Request kinds, Procedure, On failure, Report format, and Do not.
 
 | Kind | Additional authoritative sections |
 | --- | --- |
 | `依頼なし` | `## Presenting choices`. When the list answer decides the kind, move to that kind's row |
-| `実装して` / `セッション完了` | Issue numbers, Session talk, Splitting into phases, Delegating the spec, Standard patterns, The leave-your-seat sentence, The delegation sentence, Subagent task text, Models and hosts. If looping, Regression re-fix and arena. If `resolved`, Session-completion commit. If there is no target or it is a resume, Unfinished sessions |
+| `実装して` / `セッション完了` | Issue numbers, Session talk, Splitting into phases, Delegating the spec, Standard patterns, The leave-your-seat sentence, The delegation sentence, Subagent task text, Models and harnesses. If looping, Regression re-fix and arena. If `resolved`, Session-completion commit. If there is no target or it is a resume, Unfinished sessions |
 | `仕様だけ先に` | The same additional sections as `実装して`. Do not treat loop sections as authoritative |
-| `レビューして直して` | Issue numbers, Session talk, Standard patterns, The leave-your-seat sentence, The delegation sentence, Subagent task text, Models and hosts. Loop sections and the `resolved` completion commit. If there is no target, Unfinished sessions |
+| `レビューして直して` | Issue numbers, Session talk, Standard patterns, The leave-your-seat sentence, The delegation sentence, Subagent task text, Models and harnesses. Loop sections and the `resolved` completion commit. If there is no target, Unfinished sessions |
 | `指摘に対応して` | The same additional sections as `レビューして直して`. Do not treat loop sections and the completion commit as authoritative |
-| `レビューして` | Standard patterns, The delegation sentence, Subagent task text, Models and hosts. Do not treat Session talk as authoritative. If there is no target, Unfinished sessions |
+| `レビューして` | Standard patterns, The delegation sentence, Subagent task text, Models and harnesses. Do not treat Session talk as authoritative. If there is no target, Unfinished sessions |
 | `未コミットのレビュー` | The same additional sections as `レビューして`. Used only to decide the target |
-| `続き` | `## Unfinished sessions`, and the sections the resume target's state requires. If an in-progress ASK, `## Session talk`. If starting, `## Standard patterns`, `## Subagent task text (template)`, `## Models and hosts`, `## The leave-your-seat sentence`, `## The delegation sentence`. If a phase ASK, `## Splitting into phases`. Issue reading is `## Issue numbers`. If `resolved`, `## Session-completion commit`. If `spec-pending`, `## Delegating the spec`. If looping, `## Regression re-fix` and `## arena` |
+| `続き` | `## Unfinished sessions`, and the sections the resume target's state requires. If an in-progress ASK, `## Session talk`. If starting, `## Standard patterns`, `## Subagent task text (template)`, `## Models and harnesses`, `## The leave-your-seat sentence`, `## The delegation sentence`. If a phase ASK, `## Splitting into phases`. Issue reading is `## Issue numbers`. If `resolved`, `## Session-completion commit`. If `spec-pending`, `## Delegating the spec`. If looping, `## Regression re-fix` and `## arena` |
 | `解決済みを掃除して` | Standard patterns, Subagent task text. Do not treat Session talk and claim acquire as authoritative |
 | `振り返り` | Standard patterns, Subagent task text. If `resolved`, Session-completion commit. Do not treat Session talk and claim acquire as authoritative |
 | `ADRにまとめる` | `## ADR`. Do not treat Session talk, claim, subagent start, and Session-completion commit as authoritative |
@@ -305,7 +305,7 @@ Sections that are always authoritative are Principles, Fetch origin, PdM baselin
 
 Every scene that asks with choices uses this section's form. Targets are: when there is no request ("Procedure" 1), `choose` ("Unfinished sessions"), session-talk questions ("Session talk" 5), confirming a split plan and previous phases ("Splitting into phases"), and a judgement the report's `次` asks the user to choose ("Report format").
 
-- Display is a numbered bullet list. Do not use host-specific dialogue widgets (dialogs and so on).
+- Display is a numbered bullet list. Do not use harness-specific dialogue widgets (dialogs and so on).
 - When there are two or more candidates, only a numbered list. Do not list them in prose. If there is only one candidate, you may write it as one line without a number.
 - Number from `1.`, and write the choice name. When an explanation is needed, add it briefly at the end of the same line.
 - Before the list, write in one line what is being decided. After it, write in one line that the answer can be a number, and that free text is also accepted.
@@ -424,8 +424,8 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - Otherwise use the resume file's `title` if present, and do not change it. If none, the session-talk title; if that is also missing, a short expression of the request subject (for example `ログイン機能レビュー`).
    - When split into phases, do not decide the title of the phase to proceed. Each phase title follows "Splitting into phases", and the review title becomes the phase-1 title.
 3. **Start the subagent**
-   - How to start and how to pass `model` are in `HOSTS.en.md`. Do not use several hosts in the same step.
-   - Host detection: before the first start, run `bash <ichy-setup-dir>/scripts/ichy-models.sh host` once, and use that one line. Do not evaluate the env table by hand. `<ichy-setup-dir>` is the absolute path of `skills/ichy-setup`.
+   - How to start and how to pass `model` are in `HOSTS.en.md`. Do not use several harnesses in the same step.
+   - Harness detection: before the first start, run `bash <ichy-setup-dir>/scripts/ichy-models.sh host` once, and use that one line. Do not evaluate the env table by hand. `<ichy-setup-dir>` is the absolute path of `skills/ichy-setup`.
    - The parent picks effort from the contents of that launch. Do not save it in config. Targets are only `spec` / `execute` / `review` / `fix` / `retro` / `cleanup`.
    - Do not decide effort from the role name alone. Do not change family and provider (except when picking from the list). Do not rewrite `models.conf`.
    - Immediately before starting a subagent, read the list with `bash <ichy-setup-dir>/scripts/ichy-models.sh list`. Elements and how to pass them are `HOSTS.en.md` "Pick from the list by difficulty".
@@ -444,7 +444,7 @@ The first step is "Fetch origin". Until `fetch-origin.sh` or `pistack-layout.sh`
    - When judgement cannot be made, use start-time effort (`effort=`; `range` `baseline_effort=`). If that is also missing, do not pass it. How to pass is `HOSTS.en.md` "Effort when starting a subagent". Do not make a level table.
    - If start-time is `off`, do not pass a parent level that changed while running either.
    - Light examples: cleanup that is only a dry run, a small fix whose location is obvious, a re-review with a small diff, retro of a short session.
-   - Heavy examples: new spec and implementation, a review of a wide diff, a re-fix where the same finding remains, a change that spans host differences, scripts, and tests.
+   - Heavy examples: new spec and implementation, a review of a wide diff, a re-fix where the same finding remains, a change that spans harness differences, scripts, and tests.
    - Level words are `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`. The parent does not pick `off` and `none`. The cap is `max_effort` in `models.conf` (unset is `high`). Do not pick a level above the cap.
    - Even if start-time is above the cap, use the cap for that launch. For a model with no level, do not guess the family and invent a name; start as-is.
    - A trailing `fast` is not effort. Effort is the token immediately before `fast`, and `fast` is kept.
@@ -537,7 +537,7 @@ It is distinct from a claim, and is not a substitute for a claim. The procedure 
 
 Each launch leaves one row in the `runs` table (the DB is `.pistack/tmp/db/stats.db`, separate from the lock DB; a legacy `runs` table in `locks.db` is migrated). Stats are `ichy-stats` (`bash <skill-dir>/scripts/run-record.sh stats`).
 
-- The recording procedure differs per host (the pi PdM does not call it). See `HOSTS.en.md` "Run records".
+- The recording procedure differs per harness (the pi PdM does not call it). See `HOSTS.en.md` "Run records".
 - Before and after a launch, call `bash <skill-dir>/scripts/run-record.sh start --step <step> --client <client> --slug <slug> --model <model> --cwd <working directory>` and `bash <skill-dir>/scripts/run-record.sh finish --id <ID> --outcome <outcome> --exit <exit code> --cwd <working directory>` with the args of `HOSTS.en.md` "Run records".
 - If `start` output is empty, do not call `finish`.
 - step is one of `spec` / `execute` / `review` / `fix` / `retro` / `cleanup` / `arena-frame` / `arena-candidate` / `arena-judge` / `arena-graft`.
@@ -664,7 +664,7 @@ When requirements are complex, `spec` writes the SPEC, and `execute` implements 
 - Targets: `実装して`, session completion, `仕様だけ先に`. Do not use it for other requests.
 - Judgement: the PdM does it once, after session talk, before starting the first subagent. Do not ask the user.
 - If told to have a tech lead write, or not to, follow that. Do not make a score or count table. When judgement cannot be made, do not treat it as complex.
-- Complex example: spans several components, skills, or hosts. Decides compatibility or migration.
+- Complex example: spans several components, skills, or harnesses. Decides compatibility or migration.
 - Not-complex example: the places to change and the behavior are obvious from the request and the ASK.
 - Write the spec: start `spec` once. The role is `techlead`; the worker is `ichy-execute` (how to pass is in `HOSTS.en.md`).
 - Pass `今回の範囲: 仕様のみ`, `判断:`, and `前提:` in the task text. Pass a `draft` SPEC as `仕様書:`, and have them finish writing it without creating a new SPEC. Do not do a `spec` judged complex yourself.
@@ -900,7 +900,7 @@ Before stopping a round on regression, have candidates implement in parallel, ju
      Pass one model picked in the implementer range for this one launch. The result remains uncommitted; the integration note is `## 統合`, and verification is `## 検証と残回帰`.
   8. `bash <skill-dir>/scripts/arena.sh finish --run <dir> --arena <ARENA>`. Record candidate diff stats and patches in `## 候補差分`, and delete worktrees and branches. Even on a mid-failure, `finish` at the end.
   9. `review` (re-review) with the same title.
-- **Host**: candidate columns, how the judge is chosen, and how to start are `HOSTS.en.md` "arena". Steps 3–7 are replaced by the procedure written there (add `--parent` to 0 and 2). On a host that does not start, do not begin arena; return to a person on regression.
+- **Harness**: candidate columns, how the judge is chosen, and how to start are `HOSTS.en.md` "arena". Steps 3–7 are replaced by the procedure written there (add `--parent` to 0 and 2). On a harness that does not start, do not begin arena; return to a person on regression.
 - **Subagent handling**: print "The delegation sentence" immediately before start. Subagents do not create RETRO / REVIEW / SPEC.
 - **Result**: if the re-review `--regression` is 0, return to the usual loop. If one or more remain, leave the REVIEW `partial`, write the regression IDs and titles in remaining, and stop. Do not retro or cleanup. ARENA remains.
 - **Commit**: arena does not commit or push. `pr` and `resolved` handling follow the usual completion processing after arena.

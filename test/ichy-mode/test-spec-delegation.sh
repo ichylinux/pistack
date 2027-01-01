@@ -42,7 +42,7 @@ has_text "$rule" '実装者は新しい SPEC を作らず、要件と受け入�
 # 計画と標準パターンから辿れる
 has_text "$(section "$mode" '## 手順')" '仕様を `spec` に渡すかを決める（「仕様の委譲」）' '手順'
 has_text "$(section "$mode" '## 標準パターン')" '`spec` → `execute`（実装のみ）' '標準パターン'
-has_text "$(section "$mode" '## モデルとホスト')" '`spec` → `techlead`' 'モデルとホスト'
+has_text "$(section "$mode" '## モデルとハーネス')" '`spec` → `techlead`' 'モデルとハーネス'
 
 # ワーカーは 実装のみ で Phase 1 と新しい SPEC を作らない
 has_text "$(section "$execute" '## 入力')" '`今回の範囲: 実装のみ` なら、`仕様書:` の SPEC（`status: ready`）を `implementing` にして Phase 2 から始める。Phase 1 はせず、新しい SPEC も作らない。' 'ichy-execute 入力'

@@ -12,16 +12,16 @@ pistack/
 │   ├── durable.en.md           # 英語版
 │   ├── layout.md               # この文書
 │   ├── layout.en.md            # 英語版
-│   ├── setup.md                # リンク先とホストごとの仕組み
+│   ├── setup.md                # リンク先とハーネスごとの仕組み
 │   ├── setup.en.md             # 英語版
 │   ├── title-marks.md          # タイトル記号の優先順と制約
 │   ├── title-marks.en.md       # 英語版
 │   ├── title.md                # タイトル表示の仕組み
 │   └── title.en.md             # 英語版
 ├── shared/
-│   └── hosts.md                # ホスト差分の正本（pi / Cursor / Claude Code）
+│   └── hosts.md                # ハーネス差分の正本（pi / Cursor / Claude Code）
 ├── scripts/
-│   ├── link.sh                 # skills を3ホストへ、hooks を Cursor と Claude Code へ、extensions と bin をリンク
+│   ├── link.sh                 # skills を3ハーネスへ、hooks を Cursor と Claude Code へ、extensions と bin をリンク
 │   ├── hook-config.mjs         # タイトルの hook を Claude Code / Cursor の hooks 設定に登録・解除する
 │   └── verify.sh               # README 一覧・ignore・リンク・test/*/test-*.sh の機械検証
 ├── extensions/

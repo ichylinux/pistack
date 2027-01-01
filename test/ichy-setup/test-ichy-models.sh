@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ichy-models.sh の契約テスト。ホストごとのモデル一覧1本の v2 書式（git config 形式）の読み書き・検証と、
+# ichy-models.sh の契約テスト。ハーネスごとのモデル一覧1本の v2 書式（git config 形式）の読み書き・検証と、
 # v0（旧形式）を一覧として読まず移行もせず、読み取り・検証の失敗で設定を失わないことを確認する。
 # v1 が未対応バージョンとして扱われることと convert が廃止されていることは test-convert.sh で確かめる。
 set -euo pipefail
@@ -17,7 +17,7 @@ unset ICHY_SETUP_CONFIG ICHY_SETUP_CONFIG_DIR XDG_CONFIG_HOME
 # Cloud VMs may mount /cursor/stores/user; do not pull/push into temp XDG configs.
 export ICHY_CLOUD_MODELS_PULL=0 ICHY_CLOUD_MODELS_PUSH=0
 export HOME="$tmpd/home-default"
-# 既定ホストは pi に固定する。検出は実行環境（Claude Code / Cursor）に依存するので、
+# 既定ハーネスは pi に固定する。検出は実行環境（Claude Code / Cursor）に依存するので、
 # 検出の確認は env -i で行う。
 export ICHY_SETUP_HOST=pi
 # 実 pi の一覧を読まない（一覧のフィルタは偽の pi で確かめる）
@@ -91,6 +91,7 @@ assert_eq "cursor" "$out" "TERM_PROGRAM=Cursor detects cursor"
 out="$(env -i PATH="$PATH" HOME="$HOME" bash "$S" host)"
 assert_eq "pi" "$out" "no host env falls back to pi"
 expect_status 2 "an unknown host is refused" host --host nope
+assert_contains "$(cat "$tmpd/last.err")" "unknown harness: nope" "the refusal says harness"
 
 # --- missing config: show / get / list behave, nothing is created ----------
 out="$(bash "$S" show)"
@@ -103,7 +104,7 @@ expect_status 1 "list is unset" list
 # --- set writes a new v2 file, byte for byte ---------------------------------
 new="$tmpd/new-v2.conf"
 ICHY_SETUP_CONFIG="$new" bash "$S" set --pool 'a/b, c/d:tee' --claude-pool opus >/dev/null
-printf '%s\n' '# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).' \
+printf '%s\n' '# ichy-setup: model list per harness and prompt language (managed by ichy-models.sh).' \
   '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = a/b' $'\tmodel = c/d:tee' '[claude]' $'\tmodel = opus' >"$tmpd/new-v2.want"
 cmp "$new" "$tmpd/new-v2.want" || fail "set writes the v2 file"
 assert_eq $'a/b\nc/d:tee' "$(git config -f "$new" --get-all pi.model)" "git reads the pi list"
@@ -118,7 +119,7 @@ assert_eq "" "$(cat "$tmpd/last.out" "$tmpd/last.err")" "an unset list in v2 pri
 
 # --- set writes one list per host ---------------------------------------------
 bash "$S" set --pool 'alpha/a-1, cursor/claude-opus-5.5@300k , beta/b-1' >/dev/null
-assert_eq '# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).' "$(sed -n 1p "$tmpd/models.conf")" \
+assert_eq '# ichy-setup: model list per harness and prompt language (managed by ichy-models.sh).' "$(sed -n 1p "$tmpd/models.conf")" \
   "set writes the header first"
 assert_eq 2 "$(git config -f "$tmpd/models.conf" pistack.version)" "set writes version 2"
 assert_eq "alpha/a-1,beta/b-1,cursor/claude-opus-5.5@300k" "$(bash "$S" get pool)" \
@@ -596,7 +597,7 @@ assert_not_contains "$(cat "$ro/v.out")" "ok:" "validate does not say ok for v0"
 # set replaces v0 with a fresh v2 holding only the requested list
 cp "$ro/role.conf" "$ro/set.conf"
 ICHY_SETUP_CONFIG="$ro/set.conf" bash "$S" set --pool p/new >"$ro/set.out" 2>"$ro/set.err"
-printf '%s\n' '# ichy-setup: model list per host and prompt language (managed by ichy-models.sh).' \
+printf '%s\n' '# ichy-setup: model list per harness and prompt language (managed by ichy-models.sh).' \
   '[pistack]' $'\tversion = 2' '[pi]' $'\tmodel = p/new' >"$ro/set.want"
 cmp "$ro/set.conf" "$ro/set.want" || fail "set on v0 writes a v2 file with only the requested list"
 for gone in implementer_pool pdm_model reviewer_provider reviewer_model 'pool=p/old' 'should/not-join' staff_claude_pool; do
@@ -868,14 +869,15 @@ done
 ICHY_SETUP_CONFIG="$tmpd/show.conf" bash "$S" set --pool a/b,c/d --cursor-pool s1 >/dev/null
 out="$(ICHY_SETUP_CONFIG="$tmpd/show.conf" bash "$S" show)"
 assert_contains "$out" $'\nstatus: found\n' "show reports a v2 config"
-assert_contains "$out" "[pi] pool（このホストで使う一覧）" "show marks the pi list as used on pi"
+assert_contains "$out" "harness: pi (detected; override with --host or ICHY_SETUP_HOST)" "show names the harness first"
+assert_contains "$out" "[pi] pool（このハーネスで使う一覧）" "show marks the pi list as used on pi"
 assert_contains "$out" "  1. a/b" "show numbers the entries"
 assert_contains "$out" "  2. c/d" "show keeps the order"
-assert_contains "$out" "[cursor] cursor_pool（このホストでは使わない）" "show marks other hosts unused"
+assert_contains "$out" "[cursor] cursor_pool（このハーネスでは使わない）" "show marks other hosts unused"
 assert_contains "$out" "reviewer     same..stronger" "show prints the fixed range"
 assert_not_contains "$out" "fallback" "show has no fallback"
 out="$(ICHY_SETUP_CONFIG="$tmpd/show.conf" ICHY_SETUP_HOST=claude bash "$S" show)"
-assert_contains "$out" "[claude] claude_pool（このホストで使う一覧）" "claude show marks the claude list as used"
+assert_contains "$out" "[claude] claude_pool（このハーネスで使う一覧）" "claude show marks the claude list as used"
 
 # --- set replaces the file once: several lists land together or not at all --
 # A stub mv fails on its call number FAIL_AT and passes the others on.
@@ -924,7 +926,7 @@ assert_contains "$(ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" show)" "status: mi
 leftover="$(find "$at" -maxdepth 1 -name '.models.conf.*' | head -n 1)"
 [[ -z "$leftover" ]] || fail "a failed first set leaves no temporary file: $leftover"
 ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" set --pool new/choice >/dev/null
-assert_contains "$(cat "$at/new.conf")" "# ichy-setup: model list per host and prompt language" "a first set writes the header"
+assert_contains "$(cat "$at/new.conf")" "# ichy-setup: model list per harness and prompt language" "a first set writes the header"
 assert_eq 2 "$(git config -f "$at/new.conf" pistack.version)" "a first set writes version 2"
 assert_eq "new/choice" "$(ICHY_SETUP_CONFIG="$at/new.conf" bash "$S" get pool)" "a first set writes the list"
 

@@ -7,7 +7,7 @@ description: Interview the user to collect answers — ask questions only, save 
 
 A skill that only asks questions and records the answers. It keeps what was asked and answered in an **ASK file**, and returns only a summary in chat. The file is the source of truth, and agents hand work off through that file.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, whether a subagent may start this skill, whether a subagent can ask the user a question, and link targets).
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, whether a subagent may start this skill, whether a subagent can ask the user a question, and link targets).
 
 Write reports, summaries, and ASK files in English.
 

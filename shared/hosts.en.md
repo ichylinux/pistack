@@ -1,10 +1,17 @@
-# Host differences (pi / Cursor / Claude Code)
+# Harness differences (pi / Cursor / Claude Code)
 
-pistack skills run on three hosts. Invocation, how subagents are started, model resolution, and how nesting is forbidden differ per host, so the differences are written only in this file. Each `SKILL.md` reads `HOSTS.md` in the same directory first (a symlink to this file). Do not put host differences back into SKILL.md.
+pistack skills run on three harnesses. Invocation, how subagents are started, model resolution, and how nesting is forbidden differ per harness, so the differences are written only in this file. Each `SKILL.md` reads `HOSTS.md` in the same directory first (a symlink to this file). Do not put harness differences back into SKILL.md.
+
+## Terms
+
+- **Harness** (ハーネス): the environment an agent runs in. One of `pi` / `cursor` / `claude`.
+- **Host** (ホスト): a machine. The `host` of claims, locks, and run records is the machine name taken with `hostname`.
+
+Some names keep host in the harness sense: the names of this file (`HOSTS.md`, `shared/hosts.md`), `--host` and the `host` subcommand of `ichy-models.sh`, `ICHY_SETUP_HOST`, `host=` of `menu build`, and so on. Renaming them would break existing calls and settings, so they stay. Prose and text shown to people use the two words above separately.
 
 ## Prompt language
 
-The language of a pistack session is `pistack.language` in `models.conf`. Values are `ja` / `en`, and unset is `ja`. It is one key shared by every host.
+The language of a pistack session is `pistack.language` in `models.conf`. Values are `ja` / `en`, and unset is `ja`. It is one key shared by every harness.
 
 Resolution is the one-line output of the following command. Only when the output is `en` is the language `en`. Everything else (`ja`, missing script, non-zero exit, empty output) is `ja`. The PdM resolves it once per session. `<ichy-setup-dir>` is the absolute path of `skills/ichy-setup`.
 
@@ -18,7 +25,7 @@ When the language is `en`, the PdM rereads `skills/ichy-mode/SKILL.en.md` and `H
 
 ## Effort cap
 
-The cap on a level passed to a subagent is `pistack.max_effort` in `models.conf`. Values are the eight levels `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`, and unset is `high`. It is one key shared by every host.
+The cap on a level passed to a subagent is `pistack.max_effort` in `models.conf`. Values are the eight levels `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max`, and unset is `high`. It is one key shared by every harness.
 
 Resolution is the one-line output of the following command. When the output is one of the eight levels, that is the cap. Everything else (missing script, non-zero exit, empty output) is `high`. The PdM resolves it once per session. `<ichy-setup-dir>` is the absolute path of `skills/ichy-setup`.
 
@@ -28,7 +35,7 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh get max_effort
 
 The cap means lowering the level decided for that launch to the lower of that level and the cap. Level order is `off` = `none` < `minimal` < `low` < `medium` < `high` < `xhigh` < `max`. Capping only lowers; it does not raise a decided level up to the cap. When the cap or the decided level is `off` / `none`, pass no level. `dispatch.sh` and `arena.sh` continue with the default `high` when the cap cannot be read, is non-zero, empty, or not one of the eight levels. The PdM's own start-time effort (`range` `baseline_effort=`) is not capped.
 
-## Host detection (decide one, in this order)
+## Harness detection (decide one, in this order)
 
 Detection is the one-line output of the following command (`pi` / `cursor` / `claude`). The PdM runs it once before starting a subagent, and branches on that value. Do not read env yourself and evaluate the table by hand. `<ichy-setup-dir>` is the absolute path of `skills/ichy-setup`.
 
@@ -48,7 +55,7 @@ The table below describes the order this command (internal `detect_host`) looks 
 
 Look at `CLAUDECODE` before Cursor env. Claude also has Task + `subagent_type`, so reversing the order misdetects Claude as Cursor. If detection is unsure, do not guess; ask the user in one line.
 
-When the PdM decides where to start a subagent, branch on the detected host. Do not drop pi because of whether a Tool exists.
+When the PdM decides where to start a subagent, branch on the detected harness. Do not drop pi because of whether a Tool exists.
 
 - `pi`: regardless of whether Task exists, `dispatch.sh` (`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<title>" --task "<task text>"`). The model is `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING` (one entry the PdM picked from `[pi] pool`), otherwise the parent's `PI_*`. Effort is decided by the judgement of that launch. How to pass it is "Effort when starting a subagent".
 - `cursor`: when Task exists and `subagent_type` has the built-in `generalPurpose`, start with Task. The role (`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup`) is decided by the absolute SKILL.md path passed at the start of the prompt. The model is `ICHY_MODE_CURSOR_MODEL` > a slug the PdM picked from `cursor_pool` > inherit the parent. Effort is decided by the judgement of that launch. How to pass it is "Effort when starting a subagent".
@@ -59,7 +66,7 @@ When the PdM decides where to start a subagent, branch on the detected host. Do 
 
 In a cloud environment (commit-mode is `pr`), the agent session ID used for the first origin-fetch decision is read as `CURSOR_SESSION_ID`, then `PI_SESSION_ID`. If neither exists, treat it as no ID and fetch every time. Local development environments do not fetch origin. The claim `owner` is also read in the same order. If neither exists, it is empty.
 
-The session ID used when writing the terminal-title slug is decided by `session-claim.sh` with a different rule. If exactly one of `CURSOR_SESSION_ID`, `PI_SESSION_ID`, and `CLAUDE_CODE_SESSION_ID` exists, use it. When both pi and Claude Code are present, use the ID of the host in `AI_AGENT` (`pi`, or a value that starts with `claude-code`). Do not write when it cannot be decided as one, when `ICHY_MODE_SUBAGENT=1`, or in non-interactive Claude Code, so that another terminal's title is not changed.
+The session ID used when writing the terminal-title slug is decided by `session-claim.sh` with a different rule. If exactly one of `CURSOR_SESSION_ID`, `PI_SESSION_ID`, and `CLAUDE_CODE_SESSION_ID` exists, use it. When both pi and Claude Code are present, use the ID of the harness in `AI_AGENT` (`pi`, or a value that starts with `claude-code`). Do not write when it cannot be decided as one, when `ICHY_MODE_SUBAGENT=1`, or in non-interactive Claude Code, so that another terminal's title is not changed.
 
 ## List
 
@@ -104,7 +111,7 @@ Start with Task (`Agent` on Claude). Do not run `dispatch.sh`. The start of the 
 | `retro` | `techlead` | `ichy-retrospective` |
 | `cleanup` | `staff` | `ichy-cleanup` |
 
-`run_in_background` defaults to `false`. Numbering and reports under `.pistack/sessions/` are shared, so the default is sequential. The exception is only arena candidates (`ichy-mode` SKILL.md "arena"): start a Task / `Agent` per candidate with `run_in_background: true`, and wait until every one returns. Candidates do not use numbering and do not create new SPEC / REVIEW files. Candidates are at most 3 entries from the host list narrowed by the implementer range (do not fill from outside the range), and the list differs per host (pi is `[pi]` `pool`, Cursor is `[cursor]` `cursor_pool`; the table in the "arena" section). Claude Code has no judge from another vendor, so do not start arena and return to a person. On pi / Cursor, when the list has fewer than 2 entries, or there is no judge from a vendor other than the parent, also do not start arena and return to a person. Parallel independent reviews are still not recommended.
+`run_in_background` defaults to `false`. Numbering and reports under `.pistack/sessions/` are shared, so the default is sequential. The exception is only arena candidates (`ichy-mode` SKILL.md "arena"): start a Task / `Agent` per candidate with `run_in_background: true`, and wait until every one returns. Candidates do not use numbering and do not create new SPEC / REVIEW files. Candidates are at most 3 entries from the harness list narrowed by the implementer range (do not fill from outside the range), and the list differs per harness (pi is `[pi]` `pool`, Cursor is `[cursor]` `cursor_pool`; the table in the "arena" section). Claude Code has no judge from another vendor, so do not start arena and return to a person. On pi / Cursor, when the list has fewer than 2 entries, or there is no judge from a vendor other than the parent, also do not start arena and return to a person. Parallel independent reviews are still not recommended.
 
 When Task / `Agent` is missing, or `subagent_type` has no generic type, do not do the subagent's work in this process. Tell the user what is missing. Same handling as pi exit 3.
 
@@ -123,9 +130,9 @@ Common rules:
 
 ## Model-resolution priority
 
-`models.conf` holds one "list of available models" per host. It does not hold per-role settings (provider / model / effort / slug / fallback column / strength range). Subagent role differences are expressed only by "PdM-baseline strength range" (fixed defaults).
+`models.conf` holds one "list of available models" per harness. It does not hold per-role settings (provider / model / effort / slug / fallback column / strength range). Subagent role differences are expressed only by "PdM-baseline strength range" (fixed defaults).
 
-| Host | List (section and CLI field name) | Element |
+| Harness | List (section and CLI field name) | Element |
 | --- | --- | --- |
 | pi | `[pi]` `pool` | `provider/model` (`@` is part of the model ID) |
 | Cursor | `[cursor]` `cursor_pool` | slug |
@@ -134,7 +141,7 @@ Common rules:
 Field names are used only by the CLI and diagnostics. File keys are `pi.model` for `pool`, `cursor.model` for `cursor_pool`, and `claude.model` for `claude_pool`.
 
 - The CLI receives and prints the list as one comma-separated line. Order is LC_ALL=C ascending (`set` writes it; the passed order is not saved). Do not make `inherit` an element.
-- How to read: `ichy-models.sh list` prints the selected host's list on one line (unset is exit 1). `get pool` / `get cursor_pool` / `get claude_pool` print that list regardless of host.
+- How to read: `ichy-models.sh list` prints the selected harness's list on one line (unset is exit 1). `get pool` / `get cursor_pool` / `get claude_pool` print that list regardless of harness.
 - If the list is empty or unset, every subagent inherits the PdM (parent) model.
 - Each time the PdM starts a subagent, it narrows the list by "PdM-baseline strength range", picks one entry by difficulty and subscription preference, and passes it to that launch ("Pick from the list by difficulty"). When it does not pick, or there is no list, inherit the parent.
 
@@ -149,7 +156,7 @@ Field names are used only by the CLI and diagnostics. File keys are `pi.model` f
 
 Candidates are confirmed with `pi --list-models`. `ichy-models.sh set --pool ... --check` matches each element against `pi --list-models`, and returns exit 3 if pi is missing. The model-name list is built by `ichy-models.sh candidates` from the same `pi --list-models`. It drops the provider, groups one line per model name, and prints the providers that offer that model name on the same line. Passing one `--provider` prints that provider's real model IDs. Passing `--name` prints the real candidates (provider and model ID) of that model name. Passing `--annotate` together with `--name` prints family and kind in column 3 (`.`→`-`, drop a leading `claude-`, and split `:fast`/`:slow`/`@<n>k` as kind). Candidates are not reduced. Missing pi and a failed `pi --list-models` are exit 3. pi has a list CLI (`pi --list-models`). On pi, ichy-setup does the two-stage numbered selection once: pick several model names from `candidates`, then pick several real `--name` candidates per chosen model name, and build the list from the chosen elements (`set` sorts ascending). The same model name may be chosen from different providers.
 
-The commandcode ZDR on/off switch is `zdr` in the `[pistack]` section of `models.conf` (`on` / `off`, `on` when unset), shared by every host. `ichy-models.sh get zdr` prints the effective value, `set --zdr on|off` writes it, and `set --zdr ""` returns to the default (`unset` does not delete it). A stored value other than `on` / `off` makes `get zdr` and `validate` exit 2, and the exclusion treats it as `on`. The value only tells pistack whether to drop and refuse; the environment variables `CMD_ZDR` / `COMMANDCODE_ZDR` and `commandcode.enableZDR` in the pi `settings.json` are not read (pi's own ZDR resolution follows the provider settings). When `zdr` is `on`, commandcode models known to be ZDR-incompatible (`typesafe/jev`, `typesafe/jev-1.14.0`, `claude-fable-5`, `claude-fable-5-1`) are dropped from `list` / `get pool` / `candidates`, and `set --pool ... --check` rejects those elements with exit 2 and writes nothing (a `--zdr` in the same `set` decides). Reads do not rewrite stored values, and `show` prints stored values as-is. This exclusion applies only to pi commandcode lists, not to Cursor / Claude Code slug lists.
+The commandcode ZDR on/off switch is `zdr` in the `[pistack]` section of `models.conf` (`on` / `off`, `on` when unset), shared by every harness. `ichy-models.sh get zdr` prints the effective value, `set --zdr on|off` writes it, and `set --zdr ""` returns to the default (`unset` does not delete it). A stored value other than `on` / `off` makes `get zdr` and `validate` exit 2, and the exclusion treats it as `on`. The value only tells pistack whether to drop and refuse; the environment variables `CMD_ZDR` / `COMMANDCODE_ZDR` and `commandcode.enableZDR` in the pi `settings.json` are not read (pi's own ZDR resolution follows the provider settings). When `zdr` is `on`, commandcode models known to be ZDR-incompatible (`typesafe/jev`, `typesafe/jev-1.14.0`, `claude-fable-5`, `claude-fable-5-1`) are dropped from `list` / `get pool` / `candidates`, and `set --pool ... --check` rejects those elements with exit 2 and writes nothing (a `--zdr` in the same `set` decides). Reads do not rewrite stored values, and `show` prints stored values as-is. This exclusion applies only to pi commandcode lists, not to Cursor / Claude Code slug lists.
 
 ### Cursor
 
@@ -175,7 +182,7 @@ Cursor's list CLI is `agent --list-models` (`agent` on PATH, otherwise `cursor-a
 - When they cannot be printed, `candidates` prints nothing and exits 3. In that case do not do the two stages; the user writes slugs comma-separated.
 - Do not invent slugs.
 
-`models.conf` is one file, format version v2 (git config form). `pistack.version` is `2`, lists are multi-valued `pi.model` / `cursor.model` / `claude.model`, one value is one element, and lists written by `set` are LC_ALL=C ascending (reads do not reorder; only lists specified to `set` are sorted, and unspecified lists are not reordered). A file created by `set` writes `[pistack]` and `version = 2` after the header comment. List flags (`--pool` / `--cursor-pool` / `--claude-pool`) can be written regardless of the detected host (the field decides the section). An empty string deletes that list. `unset` deletes the selected host's list (overridable with `--host` / `ICHY_SETUP_HOST`). Role args and retired flags (`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`) are exit 2. `launch` is retired.
+`models.conf` is one file, format version v2 (git config form). `pistack.version` is `2`, lists are multi-valued `pi.model` / `cursor.model` / `claude.model`, one value is one element, and lists written by `set` are LC_ALL=C ascending (reads do not reorder; only lists specified to `set` are sorted, and unspecified lists are not reordered). A file created by `set` writes `[pistack]` and `version = 2` after the header comment. List flags (`--pool` / `--cursor-pool` / `--claude-pool`) can be written regardless of the detected harness (the field decides the section). An empty string deletes that list. `unset` deletes the selected harness's list (overridable with `--host` / `ICHY_SETUP_HOST`). Role args and retired flags (`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`) are exit 2. `launch` is retired.
 
 Example (not real model IDs):
 
@@ -212,23 +219,23 @@ Cursor Cloud Agent VMs are reclaimed, so `models.conf` treats the user store `/c
 
 ## Pick from the list by difficulty
 
-Each time a subagent is started, pick one entry from the host list by difficulty. The PdM is out of scope (it cannot be changed while running).
+Each time a subagent is started, pick one entry from the harness list by difficulty. The PdM is out of scope (it cannot be changed while running).
 
-| Host | List | How to pass |
+| Harness | List | How to pass |
 | --- | --- | --- |
 | pi | `[pi] pool` | `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL`; effort is `ICHY_MODE_THINKING` |
 | Cursor | `[cursor] cursor_pool` | Pass the chosen slug as Task `model` |
 | Claude Code | `[claude] claude_pool` | Pass the chosen slug as `Agent` `model` |
 
-- How to read the list: `ichy-models.sh list` (selected host) prints the list deterministically (unset is exit 1).
+- How to read the list: `ichy-models.sh list` (selected harness) prints the list deterministically (unset is exit 1).
 - pi elements: an element is `provider/model`. model is everything after the first `/`, and `@` is part of the model ID (for example `cursor/claude-opus-5.5@300k`). The list does not hold effort. `list` drops elements that are not in `pi --list-models` (only `set --check` rejects missing elements at write time).
 - How to pick: narrow the list by "PdM-baseline strength range" to that subagent role's range. From that, pick one entry by difficulty and subscription preference. The PdM judges difficulty (scripts do not). For `spec` / `execute` / `review`, pick so that the first review has empty must-fix. When judgement cannot be made, `inherit` (do not pass a model; inherit the parent; the parent need not be on the list). List order is not priority; do not pick by order. Do not pick a model outside the list (this inherit is the only exception). When there is no list, or it cannot be read, inherit the parent. The judgement procedure is in ichy-mode SKILL.md.
-- Subscription preference (all 3 hosts): if strength is comparable, pick the subscription element. Strength comparison is the PdM's judgement; do not make an order table. When the subscription side has no element that fits the difficulty, or when the work is judged heavy, payg may also be a candidate. Billing kind is returned by `bash <ichy-mode-dir>/scripts/model-billing.sh <provider> [--auth <path>]` as one stdout line `subscription` or `payg` (`<ichy-mode-dir>` is the absolute path of `skills/ichy-mode`). When it exits non-zero (2: bad args, 3: auth.json unreadable, broken, or python3 missing), it prints nothing to stdout, so pick as before without using billing kind.
+- Subscription preference (all 3 harnesses): if strength is comparable, pick the subscription element. Strength comparison is the PdM's judgement; do not make an order table. When the subscription side has no element that fits the difficulty, or when the work is judged heavy, payg may also be a candidate. Billing kind is returned by `bash <ichy-mode-dir>/scripts/model-billing.sh <provider> [--auth <path>]` as one stdout line `subscription` or `payg` (`<ichy-mode-dir>` is the absolute path of `skills/ichy-mode`). When it exits non-zero (2: bad args, 3: auth.json unreadable, broken, or python3 missing), it prints nothing to stdout, so pick as before without using billing kind.
 - Billing-kind inference: a provider on the known-subscription provider table is `subscription` regardless of auth.json. The table is every entry in pi `docs/subscriptions.md` (`openai` / `openai-codex` / `github-copilot` / `google-ai-ultra` / `kimi-coding` / `meta` / `xai` / `opencode-go` / `zai` / `zai-coding-cn` / `qwen-token-plan` / `qwen-token-plan-cn` / `qwen-token-plan-individual` / `qwen-token-plan-individual-cn` / `xiaomi-token-plan-ams` / `xiaomi-token-plan-sgp` / `xiaomi-token-plan-cn`) plus `claude-code` / `cursor`. `commandcode` is not on the table, so `api_key` is payg. A provider not on the table is decided by auth.json: if that entry's `type` is `oauth` then `subscription`; otherwise, missing entry, or missing auth.json is `payg`. auth.json is `--auth`, otherwise `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json`. Read only `type`; do not print keys.
 - Slug pools: Cursor / Claude Code slug lists treat every element as the same billing kind. Do not call `model-billing.sh`; in practice the pick is by difficulty only.
 - Effort: after picking one entry, the PdM judges per launch as in "Effort when starting a subagent". For `spec` / `execute` / `review`, pick a level so that the first review has empty must-fix. When judgement cannot be made, use the PdM start-time effort (snapshot `effort=`; `range` `baseline_effort=`). The cap is `max_effort` (unset is `high`; "Effort cap").
 - Relation to ADR: ADR-001 of `.pistack/adr/effort.md`, "do not change model family and provider", changes only when picking from inside the list. Do not pick a model outside the list. The PdM updates the ADR wording with `ichy-adr`.
-- Relation to regression re-fix: all 3 hosts do this. The model is picked as usual by narrowing the list to the `implementer` range. Only when judging that a stronger model than the previous `fix` would fix it, pick a strong element from the list without narrowing to the `implementer` range (it may be stronger than the PdM; do not pick outside the list or `inherit`). Do not stop only because a strong model is not on the list. How to pass is the same as the table above. Write to `fix-record.sh --model`: pi is `provider/model`; Cursor and Claude Code are the passed slug (when inherited, the parent model; for both a normal `fix` and a regression re-fix, `-` if the parent model is also unknown). Conditions and procedure are defined by ichy-mode SKILL.md "Regression re-fix".
+- Relation to regression re-fix: all 3 harnesses do this. The model is picked as usual by narrowing the list to the `implementer` range. Only when judging that a stronger model than the previous `fix` would fix it, pick a strong element from the list without narrowing to the `implementer` range (it may be stronger than the PdM; do not pick outside the list or `inherit`). Do not stop only because a strong model is not on the list. How to pass is the same as the table above. Write to `fix-record.sh --model`: pi is `provider/model`; Cursor and Claude Code are the passed slug (when inherited, the parent model; for both a normal `fix` and a regression re-fix, `-` if the parent model is also unknown). Conditions and procedure are defined by ichy-mode SKILL.md "Regression re-fix".
 - Relation to arena: the PdM picks 2–3 candidates from the list narrowed to the implementer range, by difficulty and subscription preference, and always passes `--pick "<element>,<element>[,<element>]"` (`candidates` and `prepare` exit 1 without `--pick`). Do not pick by list order. Do not fill the count with elements outside the range. `--pick` elements must be on the list, unique, and the count must be at least 2 and at most `min(3, list count)`; a violation is exit 1 (create neither worktree nor branch). Empty `--pick ""` is also exit 1. The judge is one entry the PdM picks from the reviewer range, from a provider other than the parent, and passed as `--judge "<element>"` (the other-provider constraint takes priority). Omitting `--judge` is exit 1; empty `--judge ""` is exit 3 and does not fall back to another element. Claude Code does not start arena.
 
 ## PdM-baseline strength range
@@ -237,15 +244,15 @@ Treat the PdM model as the session baseline, and decide a lower and upper streng
 
 - Labels: three levels `weaker` (weaker than the baseline) / `same` (comparable) / `stronger` (stronger than the baseline). Order is `weaker` < `same` < `stronger`. There is no strength order table. Which label to attach to each element is the PdM's judgement.
 - Ranges are fixed defaults and are not configured (not stored in `models.conf`; old strength lines are neither read nor rewritten): `reviewer` and `techlead` are `same`–`stronger`, `implementer` and `staff` are `weaker`–`same`. The one regression re-fix usually uses the `implementer` range, and only when judging that a stronger model than the previous `fix` would fix it, does not use the `implementer` range (ichy-mode SKILL.md "Regression re-fix"). The PdM is not a role, so there is no `pdm` range (unknown role is exit 2).
-- Baseline model: `ichy-models.sh range <role>` prints `min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`. The baseline uses only the snapshot taken at ichy-mode start by `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` (`source=snapshot`). Do not update it even if `/model` and so on change while running. Do not refer to pdm values in `models.conf`. Treat the absolute path of `snapshot=` that capture prints to stdout as `<snapshot>`, and prefix every read with `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` (for example `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`, `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`). Do not rely on export, and do not carry shell state from the previous call. When an agent session ID ("Session ID" above) exists, reads can also come from `$TMPDIR` `pistack-pdm-baseline-<repo>_<id>` without prefixing capture output, but on a host with no ID, capture creates a different `mktemp` file per run, so always prefix this env. If there is no snapshot, or a concrete model could not be taken at start, then `baseline=none` `source=none` `apply=no`, and the range is not applied. Even when there is no snapshot, do not use env `ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` as the baseline or effort (all of show / range / lookup). PdM effort is recorded and displayed as `baseline_effort=`, and used as the default when subagent effort cannot be judged. Range judgement stays the three model levels.
+- Baseline model: `ichy-models.sh range <role>` prints `min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=`. The baseline uses only the snapshot taken at ichy-mode start by `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` (`source=snapshot`). Do not update it even if `/model` and so on change while running. Do not refer to pdm values in `models.conf`. Treat the absolute path of `snapshot=` that capture prints to stdout as `<snapshot>`, and prefix every read with `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` (for example `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`, `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`). Do not rely on export, and do not carry shell state from the previous call. When an agent session ID ("Session ID" above) exists, reads can also come from `$TMPDIR` `pistack-pdm-baseline-<repo>_<id>` without prefixing capture output, but on a harness with no ID, capture creates a different `mktemp` file per run, so always prefix this env. If there is no snapshot, or a concrete model could not be taken at start, then `baseline=none` `source=none` `apply=no`, and the range is not applied. Even when there is no snapshot, do not use env `ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` as the baseline or effort (all of show / range / lookup). PdM effort is recorded and displayed as `baseline_effort=`, and used as the default when subagent effort cannot be judged. Range judgement stays the three model levels.
 
-| Host | Start-time capture (`capture`) |
+| Harness | Start-time capture (`capture`) |
 | --- | --- |
 | pi | `PI_MODEL` (`provider/model` if `PI_PROVIDER` exists). Effort is `PI_REASONING_LEVEL` |
 | Cursor | The slug if `--slug` is given. Otherwise `model` in the JSON of the title-hook (`hooks/pistack-title.mjs`) state file `${TMPDIR:-/tmp}/pistack-hook-title-cursor-<`CURSOR_SESSION_ID` with `/` and `:` replaced by `_`>`. If the state file is missing, `model` is missing, or it is `inherit`, then `baseline=none` `apply=no`. Effort is the slug suffix |
 | Claude Code | `ANTHROPIC_MODEL`. Effort is `CLAUDE_CODE_EFFORT_LEVEL`. If missing, the PdM passes its own start-time level with `capture --effort <level>`. If both are missing, `effort=` is empty (do not fill a level from the model name) |
 
-`capture --effort <level>` takes priority over env and slug as the start-time effort on all 3 hosts. Even when the model cannot be taken (`baseline=none` / `apply=no`), record the passed level (do not guess the model).
+`capture --effort <level>` takes priority over env and slug as the start-time effort on all 3 harnesses. Even when the model cannot be taken (`baseline=none` / `apply=no`), record the passed level (do not guess the model).
 
 - How to narrow: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role <role> --entries "<list>" --label "<element>=<label>" ...` prints in-range elements (including elements with no label) in list order. When none are in range, fall back to the element closest to the baseline (`same` is distance 0, `weaker` / `stronger` are distance 1) and print those. stderr is `strength-range: mode=<off|in-range|nearest>`. If `apply=no`, print the list as-is. `--count <n>` prints in-range first, then fills the rest in order of closeness to the baseline, for `min(n, count)` entries. A label on an element not on the list, an invalid label, or a duplicate is exit 2; no element to print is exit 1.
 - Selection when starting a subagent: narrow the list (`list`) with `filter` to the subagent role's range, and pick one entry from that output by difficulty and subscription preference. When judgement cannot be made, `inherit` (do not pass a model; inherit the parent). If `filter` exits non-zero, pick from the list without using the range.
@@ -254,9 +261,9 @@ Treat the PdM model as the session baseline, and decide a lower and upper streng
 
 ## arena
 
-Arena candidate columns, how the judge is chosen, and how subagents are started differ per host. The judge is one reviewer from a vendor other than the parent, run once (ASK confirmed item). `arena.sh` behaves as follows per host.
+Arena candidate columns, how the judge is chosen, and how subagents are started differ per harness. The judge is one reviewer from a vendor other than the parent, run once (ASK confirmed item). `arena.sh` behaves as follows per harness.
 
-| Host | Candidate column | How the judge is chosen | Candidate / subagent launch | arena |
+| Harness | Candidate column | How the judge is chosen | Candidate / subagent launch | arena |
 | --- | --- | --- | --- | --- |
 | pi | 2–3 entries the PdM picked from `[pi]` `pool` in the implementer range (`--pick` is required; do not take from the head of the list) | One entry the PdM picked from the reviewer range with `--judge` (a provider different from `PI_PROVIDER`; do not pick by list order) | `arena.sh fanout` / `frame` / `judge` / `graft` (`dispatch.sh --async` and `dispatch.sh`) | Start |
 | cursor | 2–3 entries the PdM picked from `[cursor]` `cursor_pool` in the implementer range (slugs; `--pick` is required) | One entry the PdM picked from the reviewer range with `--judge` (vendor differs from the parent slug (`--parent`, otherwise snapshot `baseline`; exit 3 if unreadable); do not pick by list order) | Get task text with `arena.sh tasks` / `task`; candidates are Task `run_in_background: true`; frame / judge / graft are Task (`model` is the slug) | Start |
@@ -264,7 +271,7 @@ Arena candidate columns, how the judge is chosen, and how subagents are started 
 
 Vendor is decided by the slug prefix (`claude*` → anthropic, `gpt*` / `o1*` / `o3*` / `o4*` / `codex*` → openai, `gemini*` → google, `grok*` → xai, otherwise up to the first separator).
 
-- `arena.sh` stops `candidates` / `pick-judge` / `prepare` on a host that does not start, with exit 3. `frame` / `fanout` / `judge` / `graft` are exit 1 except on pi (direct to the Task launch procedure).
+- `arena.sh` stops `candidates` / `pick-judge` / `prepare` on a harness that does not start, with exit 3. `frame` / `fanout` / `judge` / `graft` are exit 1 except on pi (direct to the Task launch procedure).
 - Cursor candidate parallelism uses Task `run_in_background: true`. The candidate column is slugs, and `provider` is treated as vendor.
 - The table's `run_in_background` row (Cursor / Claude `true`) applies only to Cursor arena candidates.
 - `prepare` leaves the chosen judge in the run dir `judge`. pi `judge` uses that, and Cursor uses `model=` from `arena.sh show-judge --run <dir>`. `--judge ""` (empty) is exit 3 and does not fall back to another element. Omitting `--judge` is exit 1. `judge` with no `<run>/judge` is exit 1 and does not start.
@@ -288,15 +295,15 @@ Of ichy-mode SKILL.md steps 0–9, replace 3–7 with the following. 0 and 2 att
 
 - pi: `dispatch.sh` rejects `ICHY_MODE_SUBAGENT=1` (exit 4). It stops mechanically via the environment variable.
 - Cursor / Claude Code: write "Do not start a subagent." in the task-text "Common rules". Subagents do not call Task / `Agent`. There is no mechanical ban.
-- History: previously, per-worker subagent definitions were distributed, and Claude Code nesting was forbidden mechanically with `disallowedTools: Agent`. The original decision was "write `tools:` in the Claude agent definition (shared file)", but Cursor's parser actually reads a one-line comma-separated `tools:`, so `disallowedTools: Agent` was adopted. The evidence is `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`. Later, Cursor's `/` candidates listed every definition in `~/.cursor/agents` and `~/.claude/agents`, and they could not be hidden on the definition side, so distribution was stopped on both hosts. The user accepted that Claude Code's guarantee became task text only.
+- History: previously, per-worker subagent definitions were distributed, and Claude Code nesting was forbidden mechanically with `disallowedTools: Agent`. The original decision was "write `tools:` in the Claude agent definition (shared file)", but Cursor's parser actually reads a one-line comma-separated `tools:`, so `disallowedTools: Agent` was adopted. The evidence is `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`. Later, Cursor's `/` candidates listed every definition in `~/.cursor/agents` and `~/.claude/agents`, and they could not be hidden on the definition side, so distribution was stopped on both harnesses. The user accepted that Claude Code's guarantee became task text only.
 
 ## Subagent questions
 
-On all 3 hosts, a subagent cannot ask the user a question. `ichy-ask` is dialogue-only and is not started from a subagent. Session talk is run inline by the PdM, and only the PdM writes the ASK file. Only when there is no `判断:` line may a subagent return one confirmation as a question in the final message.
+On all 3 harnesses, a subagent cannot ask the user a question. `ichy-ask` is dialogue-only and is not started from a subagent. Session talk is run inline by the PdM, and only the PdM writes the ASK file. Only when there is no `判断:` line may a subagent return one confirmation as a question in the final message.
 
 ## Link targets and distribution
 
-`scripts/link.sh` links to the following. Only two skills, `ichy-mode` and `ichy-setup`, are linked into user skill directories, and the rule is the same on all 3 hosts. The 8 internal skills (`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`) are not distributed on any of the 3 hosts (they are not linked into user skill directories and do not appear in slash candidates). `--dry-run` creates and deletes nothing (if there is a delete target it prints `would unlink <path>`; if there is a link target it prints `would link <path> -> <src>`). `--unlink` unlinks only symlinks.
+`scripts/link.sh` links to the following. Only two skills, `ichy-mode` and `ichy-setup`, are linked into user skill directories, and the rule is the same on all 3 harnesses. The 8 internal skills (`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`) are not distributed on any of the 3 harnesses (they are not linked into user skill directories and do not appear in slash candidates). `--dry-run` creates and deletes nothing (if there is a delete target it prints `would unlink <path>`; if there is a link target it prints `would link <path> -> <src>`). `--unlink` unlinks only symlinks.
 
 | Kind | pi | Cursor | Claude Code |
 | --- | --- | --- | --- |
@@ -307,9 +314,9 @@ On all 3 hosts, a subagent cannot ask the user a question. `ichy-ask` is dialogu
 
 - Old internal-skill links created by an older `link.sh` are cleaned from the three user skill directories by a normal link run and by `--unlink`. Targets are only symlinks at an internal-skill name whose destination, made absolute relative to the directory that holds the link and with `.` / `..` folded lexically, matches the repository `skills/<name>` (whether the destination exists does not matter).
 - If an internal-skill name holds a non-symlink real file or a symlink that points elsewhere, do not delete or overwrite it. A normal run prints `skip:` to stderr and exits 1; `--unlink` leaves it and exits 0. `--dry-run` prints `skip:` on a collision, exits 1, and changes nothing.
-- Subagent definitions are not distributed on any host. The five links an older `link.sh` created in `~/.cursor/agents` and `~/.claude/agents` (`ichy-cleanup.md` / `ichy-execute.md` / `ichy-fix.md` / `ichy-retrospective.md` / `ichy-review.md`) are unlinked by a normal link run and by `--unlink`. The judgement is the same as the internal-skill links above, and the comparison target is the repository `agents/<name>.md` (now absent). If those five names hold a non-symlink real file or a symlink that points elsewhere, also do not delete or overwrite, but because nothing is placed there it is not treated as a collision. A normal run and `--dry-run` only print `skip:` to stderr and do not change the exit code; `--unlink` leaves them. Do not touch other definitions.
+- Subagent definitions are not distributed on any harness. The five links an older `link.sh` created in `~/.cursor/agents` and `~/.claude/agents` (`ichy-cleanup.md` / `ichy-execute.md` / `ichy-fix.md` / `ichy-retrospective.md` / `ichy-review.md`) are unlinked by a normal link run and by `--unlink`. The judgement is the same as the internal-skill links above, and the comparison target is the repository `agents/<name>.md` (now absent). If those five names hold a non-symlink real file or a symlink that points elsewhere, also do not delete or overwrite, but because nothing is placed there it is not treated as a collision. A normal run and `--dry-run` only print `skip:` to stderr and do not change the exit code; `--unlink` leaves them. Do not touch other definitions.
 - `skills/<name>/HOSTS.md` is placed as a symlink to `../../shared/hosts.md` (all 10 skills). It can be read from the distributed `ichy-mode` / `ichy-setup` and from an absolute path inside the repository.
-- Subagents on all 3 hosts do not look at user skill directories; they read the absolute path of the repository `skills/<name>/SKILL.md` or `SKILL.en.md` (the absolute-path specification in "How subagents are started"; language selection rule).
+- Subagents on all 3 harnesses do not look at user skill directories; they read the absolute path of the repository `skills/<name>/SKILL.md` or `SKILL.en.md` (the absolute-path specification in "How subagents are started"; language selection rule).
 
 ## Subagent model display
 

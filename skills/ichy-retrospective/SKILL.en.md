@@ -7,7 +7,7 @@ description: Distill a finished ichy session into a retrospective — decisions 
 
 From a session (the start date is the oldest date of SPEC / REVIEW that currently exist for that slug, and currently existing files are treated as one session), distill only knowledge that helps the next work and leave it in a **RETRO**. **There is one RETRO per title (same slug)**, and later sessions append to that RETRO. Write decisions in a form that can later be cut out as an ADR (background, decision, reason, impact). Deleting session files is `ichy-cleanup`'s responsibility.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, how subagents are started, model resolution, and link targets).
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, how subagents are started, model resolution, and link targets).
 
 Write reports, summaries, and ASK files in English.
 

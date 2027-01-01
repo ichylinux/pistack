@@ -9,7 +9,7 @@ An internal skill that settles decisions for several requests or unfinished task
 
 This skill is not a direct entry point. It is not distributed to user skill directories. Only `bin/ichy-durable` starts it, loading the repository `skills/ichy-autonomous` with `--skill`. It is not started from a chat request. Overnight runs are prepared by running `ichy-durable` in a terminal.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, link targets, and the overnight runner). `<skill-dir>` is this skill's directory, and `<ichy-mode-dir>` is the absolute path of `../ichy-mode`.
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, link targets, and the overnight runner). `<skill-dir>` is this skill's directory, and `<ichy-mode-dir>` is the absolute path of `../ichy-mode`.
 
 Write reports, summaries, and ASK files in English.
 

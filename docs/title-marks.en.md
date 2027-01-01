@@ -2,7 +2,7 @@
 
 Priority and constraints of the leading mark in the terminal title. This is internal design and is not kept in the user-facing README.
 
-On all three hosts the leading mark is the first of these that applies.
+On all three harnesses the leading mark is the first of these that applies.
 
 1. A permission prompt or dialog is waiting for an answer: `?`
 2. A child of ichy-mode is shown or the session is running (including a Stop with background tasks left, except when only shells are left and the turn ended with a question), and it is running on its own: `▶`
@@ -14,7 +14,7 @@ Running on its own starts when a pistack child starts or when the PdM runs the s
 
 The signal is `skills/ichy-mode/scripts/self-step-start.sh`, which `ichy-mode` runs before telling you that you can step away, before a step it does itself, and before distilling ADRs. Because it runs before the message, the mark is already `▶` when the message appears. The hook and the extension detect only a command that runs this script alone (`bash <absolute path>`). A command that merely contains the path, one chained with other commands, or one run inside a subagent does not switch the mark to `▶`. The script itself changes nothing.
 
-| Host | Turn that ended with a question | Permission prompt | Question dialog |
+| Harness | Turn that ended with a question | Permission prompt | Question dialog |
 | --- | --- | --- | --- |
 | Claude Code | Supported | Supported | Supported (`AskUserQuestion`, `ExitPlanMode`, MCP elicitation) |
 | Pi | Supported | Only those that go through an extension's `ctx.ui` (Pi itself has no per-tool permission prompt) | Only those that go through an extension's `ctx.ui` |

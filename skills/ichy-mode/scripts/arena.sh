@@ -8,7 +8,7 @@
 #                                           make worktrees and branches; prints run=<dir>
 #                                           (checks the list and the judge first; exit 1 / 3 create nothing)
 #   arena.sh frame   --run <dir> --arena <file> --title <t> [--review <file>]
-#   arena.sh task    frame|judge|graft --run <dir> --arena <file> ...   print the task text (Task / Agent hosts)
+#   arena.sh task    frame|judge|graft --run <dir> --arena <file> ...   print the task text (Task / Agent harnesses)
 #   arena.sh tasks   --run <dir> --arena <file> --spec <file> [--judgement <...>]   write c<n>.task, list them
 #   arena.sh fanout  --run <dir> --arena <file> --spec <file> [--judgement <abs ASK | なし>]
 #                    [--efforts "<level>,<level>[,<level>]"]
@@ -25,7 +25,7 @@
 # tree. verify-main prints main=changed and one changed=<porcelain|diff|untracked>
 # line per item that differs; a missing snapshot is an error (exit 1).
 #
-# List: the ichy-setup model list of the host (pi: `ichy-models.sh get pool`, provider/model,
+# List: the ichy-setup model list of the harness (pi: `ichy-models.sh get pool`, provider/model,
 # an @ is part of the model id, entries pi does not list are already dropped; cursor:
 # `get cursor_pool`, slugs). The list is stored in LC_ALL=C order, which is not a priority.
 # At least two entries are needed. --pick "<entry>,<entry>[,<entry>]" is required: the PdM
@@ -197,7 +197,7 @@ require_arena_host() {
   case "$host" in
     pi | cursor) ;;
     *)
-      echo "arena: this host ($host) has no judge from another vendor; arena does not start" >&2
+      echo "arena: this harness ($host) has no judge from another vendor; arena does not start" >&2
       exit 3
       ;;
   esac

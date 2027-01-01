@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ホストごとのモデル一覧1本の規則が、ichy-setup / ichy-mode / ホスト差分の文書に書かれていることを確認する。
+# ハーネスごとのモデル一覧1本の規則が、ichy-setup / ichy-mode / ハーネス差分の文書に書かれていることを確認する。
 # ロールごとのモデル設定（<role>_pool / <role>_fallback / strength_min など）の旧記述が残っていないことも確かめる。
 set -euo pipefail
 
@@ -56,25 +56,25 @@ lacks "$SETUP" '1メッセージで1ロールだけ' "ichy-setup no longer asks 
 lacks "$SETUP" 'set <role>' "ichy-setup writes no role"
 
 # --- ichy-setup: 一覧1本、2段の対話を1回 ------------------------------------
-has "$SETUP" 'ホストごとに**利用可能なモデルの一覧**を1本だけ設定する' "ichy-setup sets one list per host"
+has "$SETUP" 'ハーネスごとに**利用可能なモデルの一覧**を1本だけ設定する' "ichy-setup sets one list per host"
 has "$SETUP" 'ロールごとのモデル設定は無い' "ichy-setup has no role settings"
 has "$SETUP" '依頼で設定項目が特定されていないときだけ' "ichy-setup menu only when item unspecified"
 has "$SETUP" 'menu build --save' "ichy-setup documents menu build"
 has "$SETUP" 'menu resolve --answer' "ichy-setup documents menu resolve"
 has "$SETUP" 'menu values language' "ichy-setup documents menu values language"
 has "$SETUP" 'menu resolve-value' "ichy-setup documents menu resolve-value"
-has "$SETUP" 'ホストは検出結果の表示だけで、選択肢には入れない' "ichy-setup host display only"
-has "$SETUP" 'ロール単位では聞かない。このホストの一覧を1回だけ作る' "ichy-setup asks once"
+has "$SETUP" 'ハーネスは検出結果の表示だけで、選択肢には入れない' "ichy-setup host display only"
+has "$SETUP" 'ロール単位では聞かない。このハーネスの一覧を1回だけ作る' "ichy-setup asks once"
 has "$SETUP" '第1段（モデル名）も第2段（実候補）も番号をカンマで並べて複数選べる（一覧の保存順は選んだ順と無関係で、`set` が昇順に並べる）' "both steps allow several picks; the saved order is sorted by set"
 has "$SETUP" 'menu models` のモデル名を全件' "ichy-setup lists every model name"
 has "$SETUP" 'menu entries --name "<選んだモデル名>"' "ichy-setup annotates the second step"
 has "$SETUP" 'slug を推測して並べない' "ichy-setup does not invent slugs"
 has "$SETUP" 'slug をカンマ区切りで書いてもらう（書いた順は保存されない。`set` が昇順に並べる）' "without a list, ichy-setup takes comma-separated slugs"
-has "$SETUP" 'どのホストで一覧が出せるかは `HOSTS.md` のモデル節に従う' "ichy-setup points the list CLI at hosts.md"
+has "$SETUP" 'どのハーネスで一覧が出せるかは `HOSTS.md` のモデル節に従う' "ichy-setup points the list CLI at hosts.md"
 has "$SETUP" '成功（exit 0）したら、2段で確定する' "ichy-setup asks in two steps when a list comes out"
 has "$SETUP" '一覧が出せないとき（`menu models` が exit 3。一覧 CLI の不在、失敗、モデル名が0件）は2段にしない' "ichy-setup falls back without a list"
 has "$SETUP" '`menu models` の exit 3 を理由に設定を止めない' "a missing list does not stop ichy-setup"
-lacks "$SETUP" '一覧 CLI が無いホスト' "ichy-setup does not fix the list CLI per host"
+lacks "$SETUP" '一覧 CLI が無いハーネス' "ichy-setup does not fix the list CLI per host"
 for cli in 'agent --list-models' 'claude --list-models' 'cursor-agent'; do
   lacks "$SETUP" "$cli" "ichy-setup leaves host CLI names to hosts.md"
 done
@@ -152,7 +152,7 @@ lacks "$MODE" 'v1 は読めるが' "ichy-mode does not read v1"
 has "$MODE" 'さらに古い形式 v0 は読まれない' "ichy-mode says v0 is not read"
 
 # --- ichy-mode: サブエージェントを起動するたびに一覧を幅で絞って1件 ------------------------
-has "$MODE" 'ホストごとの「利用可能なモデルの一覧」1本から選ぶ' "ichy-mode picks from the one list"
+has "$MODE" 'ハーネスごとの「利用可能なモデルの一覧」1本から選ぶ' "ichy-mode picks from the one list"
 has "$MODE" 'サブエージェントを起動する直前に、`bash <ichy-setup-dir>/scripts/ichy-models.sh list` で一覧を読む' "ichy-mode reads the list before a launch"
 has "$MODE" '難易度で1件を選ぶ' "ichy-mode picks one entry by difficulty"
 has "$MODE" '一覧の外は選ばない' "ichy-mode never picks outside the list"
@@ -173,7 +173,7 @@ lacks "$MODE" 'arena.sh prepare` 自体には前置を付けない' "stale 'prep
 
 # --- shared/hosts.md -----------------------------------------------------------
 has "$HOSTS" '## 難易度で一覧から選ぶ' "hosts.md has the list selection section"
-has "$HOSTS" '`models.conf` はホストごとに「利用可能なモデルの一覧」を1本だけ持つ' "hosts.md keeps one list per host"
+has "$HOSTS" '`models.conf` はハーネスごとに「利用可能なモデルの一覧」を1本だけ持つ' "hosts.md keeps one list per host"
 has "$HOSTS" '| pi | `[pi]` の `pool` |' "hosts.md names the pi list"
 has "$HOSTS" '| Cursor | `[cursor]` の `cursor_pool` |' "hosts.md names the Cursor list"
 has "$HOSTS" '| Claude Code | `[claude]` の `claude_pool` |' "hosts.md names the Claude Code list"
@@ -186,7 +186,7 @@ has "$HOSTS" 'v1（最初のセクションより前に `version=1` の行があ
 has "$HOSTS" 'ファイルを別の名前に退避してから、一覧を v2 として作り直す' "hosts.md tells how to recover from v1"
 has "$HOSTS" '`ichy-models.sh convert` と `migrate` は廃止したままで、実行すると exit 2 で何も変えない' "hosts.md: convert is retired"
 has "$HOSTS" '`set` で v2 にする前に、同じユーザストアを使う全環境の pistack を更新する' "hosts.md warns about an old pistack on the store"
-lacks "$HOSTS" '有効な v1 を3ホスト分まとめて v2 に変換する' "hosts.md has no convert command"
+lacks "$HOSTS" '有効な v1 を3ハーネス分まとめて v2 に変換する' "hosts.md has no convert command"
 has "$HOSTS" 'さらに古い形式（暗黙の v0）で、v0 は互換なし' "hosts.md names v0 and says it is incompatible"
 lacks "$HOSTS" '旧形式の移行' "hosts.md has no migration"
 lacks "$HOSTS" '旧形式の自動畳み' "hosts.md no longer folds on read"
@@ -207,7 +207,7 @@ lacks "$HOSTS" 'ロールのキーをすべて消す' "hosts.md deletes no role 
 has "$HOSTS" '`@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）' "hosts.md reads @ as part of the model id"
 has "$HOSTS" '`pi --list-models` に無い要素を外して返す' "hosts.md drops unlisted entries on read"
 has "$HOSTS" '保存された列をそのまま返す' "hosts.md keeps the stored list without a model list"
-has "$HOSTS" '一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける' "hosts.md says list flags are written on any host"
+has "$HOSTS" '一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ハーネスに関係なく書ける' "hosts.md says list flags are written on any host"
 has "$HOSTS" 'ichy-setup は pi で、`candidates` のモデル名を複数選び' "hosts.md says pi asks in two steps"
 has "$HOSTS" '2段を1回だけ行い、選んだ要素で一覧を作る（保存順は `set` が昇順にする）' "hosts.md says the two steps run once"
 lacks "$HOSTS" '選んだ順で一覧を作る' "hosts.md does not keep the picked order"
@@ -262,7 +262,7 @@ for f in "$SETUP" "$HOSTS"; do
   has "$f" 'set --pool ... --check' "ZDR docs name the check rejection"
 done
 has "$SETUP" '読み取りで保存値は書き換えず' "SKILL.md says ZDR reads keep the stored list"
-has "$SETUP" '適用する一覧のホスト差は `HOSTS.md` のモデル節に従う' "SKILL.md points the ZDR host scope at HOSTS.md"
+has "$SETUP" '適用する一覧のハーネス差は `HOSTS.md` のモデル節に従う' "SKILL.md points the ZDR host scope at HOSTS.md"
 has "$HOSTS" '読み取りは保存値を書き換えず' "hosts.md says ZDR reads keep the stored list"
 has "$HOSTS" 'Cursor / Claude Code の slug 一覧には適用しない' "hosts.md scopes the exclusion to pi commandcode"
 # ZDR on/off is the zdr key of models.conf; the env and the pi settings file are not read

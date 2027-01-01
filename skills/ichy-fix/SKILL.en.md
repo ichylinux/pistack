@@ -7,7 +7,7 @@ description: Read an ichy-review markdown report and resolve open findings — i
 
 Take the review report as the only input, and actually fix findings whose `状態` is `open`. The report is the source of truth for what to fix; do not widen the scope on your own.
 
-Read `HOSTS.en.md` in the same directory first for host differences (invocation, how subagents are started, model resolution, whether a subagent can ask the user a question, and link targets).
+Read `HOSTS.en.md` in the same directory first for harness differences (invocation, how subagents are started, model resolution, whether a subagent can ask the user a question, and link targets).
 
 Write reports, summaries, and ASK files in English.
 

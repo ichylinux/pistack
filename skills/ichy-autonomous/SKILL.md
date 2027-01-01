@@ -9,7 +9,7 @@ description: Internal skill started only by bin/ichy-durable, not a direct entry
 
 このスキルは直接実行の入口ではない。ユーザースキルディレクトリへ配布されない。起動は `bin/ichy-durable` だけが行い、`--skill` でリポジトリの `skills/ichy-autonomous` を読み込ませる。チャットの依頼からは起動しない。夜間実行の準備は、端末で `ichy-durable` を実行して行う。
 
-ホスト差分（呼び出し記法、リンク先、夜間実行のランナー）は同じディレクトリの `HOSTS.md` を先に読む。`<skill-dir>` はこのスキルのディレクトリ、`<ichy-mode-dir>` は `../ichy-mode` の絶対パスである。
+ハーネス差分（呼び出し記法、リンク先、夜間実行のランナー）は同じディレクトリの `HOSTS.md` を先に読む。`<skill-dir>` はこのスキルのディレクトリ、`<ichy-mode-dir>` は `../ichy-mode` の絶対パスである。
 
 ## `ichy-mode` から引き継ぐ節
 

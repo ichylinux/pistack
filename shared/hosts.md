@@ -1,10 +1,17 @@
-# ホスト差分（pi / Cursor / Claude Code）
+# ハーネス差分（pi / Cursor / Claude Code）
 
-pistack のスキルは3つのホストで動く。呼び出し記法・サブエージェントの起動方法・モデル解決・ネスト禁止の担保がホストごとに違うので、差分はこのファイルにだけ書く。各 `SKILL.md` は同じディレクトリの `HOSTS.md`（このファイルへの symlink）を先に読む。SKILL.md へホスト差分を戻さない。
+pistack のスキルは3つのハーネスで動く。呼び出し記法・サブエージェントの起動方法・モデル解決・ネスト禁止の担保がハーネスごとに違うので、差分はこのファイルにだけ書く。各 `SKILL.md` は同じディレクトリの `HOSTS.md`（このファイルへの symlink）を先に読む。SKILL.md へハーネス差分を戻さない。
+
+## 用語
+
+- **ハーネス**（harness）: エージェントの実行環境。`pi` / `cursor` / `claude` の3つ。
+- **ホスト**（host）: マシン。claim、ロック、実績の `host` は、`hostname` で取ったマシンの名前である。
+
+名前には、ハーネスの意味の host が残る。このファイルの名前（`HOSTS.md`、`shared/hosts.md`）、`ichy-models.sh` の `--host` とサブコマンド `host`、`ICHY_SETUP_HOST`、`menu build` の `host=` などである。変えると既存の呼び出しと設定が壊れるので、そのまま使う。文章と人に見せる表示では、上の2語を使い分ける。
 
 ## プロンプトの言語
 
-pistack のセッションの言語は `models.conf` の `pistack.language` である。値は `ja` / `en` の2値で、未設定は `ja`。全ホスト共通の1キーである。
+pistack のセッションの言語は `models.conf` の `pistack.language` である。値は `ja` / `en` の2値で、未設定は `ja`。全ハーネス共通の1キーである。
 
 解決は次のコマンドの1行の出力である。出力が `en` のときだけ `en`。それ以外（`ja`、スクリプト不在、非0終了、空出力）は `ja`。PdM はセッションで1回だけ解決する。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
 
@@ -18,7 +25,7 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh get language
 
 ## エフォート上限
 
-サブエージェントに渡す段の上限は `models.conf` の `pistack.max_effort` である。値は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` の8段で、未設定は `high`。全ホスト共通の1キーである。
+サブエージェントに渡す段の上限は `models.conf` の `pistack.max_effort` である。値は `off` / `none` / `minimal` / `low` / `medium` / `high` / `xhigh` / `max` の8段で、未設定は `high`。全ハーネス共通の1キーである。
 
 解決は次のコマンドの1行の出力である。出力が8段のいずれかならそれ。それ以外（スクリプト不在、非0終了、空出力）は `high`。PdM はセッションで1回だけ解決する。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
 
@@ -28,7 +35,7 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh get max_effort
 
 上限の意味は、その起動で決まった段と上限のうち低い方に切り詰めることである。段の順序は `off` = `none` < `minimal` < `low` < `medium` < `high` < `xhigh` < `max`。切り詰めは下げるだけで、決まった段を上限まで引き上げない。上限または決まった段が `off` / `none` のときは段を渡さない。`dispatch.sh` と `arena.sh` は、上限が読めない・非0・空・8段以外なら既定の `high` で継続する。PdM 自身の開始時エフォート（`range` の `baseline_effort=`）には適用しない。
 
-## ホスト判定（この順で1つに決める）
+## ハーネス判定（この順で1つに決める）
 
 判定は次のコマンドの1行の出力（`pi` / `cursor` / `claude`）である。PdM はサブエージェントを起動する前に1回だけ実行し、その値で分岐する。env を自分で読んで表を手で評価しない。`<ichy-setup-dir>` は `skills/ichy-setup` の絶対パスである。
 
@@ -48,7 +55,7 @@ bash <ichy-setup-dir>/scripts/ichy-models.sh host
 
 `CLAUDECODE` を Cursor の env より先に見る。Claude も Task + `subagent_type` を持つため、順序を逆にすると Claude を Cursor と誤認する。判定に迷ったら推測で動かさず、ユーザに1行で確認する。
 
-PdM がサブエージェントの起動先を決めるときは、検出したホストで分岐する。Tool の有無で pi を落とさない。
+PdM がサブエージェントの起動先を決めるときは、検出したハーネスで分岐する。Tool の有無で pi を落とさない。
 
 - `pi`: Task の有無に関係なく `dispatch.sh`（`bash <skill-dir>/scripts/dispatch.sh <review|fix|spec|execute|retro|cleanup> --title "<タイトル>" --task "<タスク文>"`）。モデルは `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL` / `ICHY_MODE_THINKING`（PdM が `[pi] pool` から選んだ1件）、なければ親の `PI_*`。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
 - `cursor`: Task があり、`subagent_type` に組み込みの `generalPurpose` があるとき Task で起動する。役割（`ichy-execute` / `ichy-review` / `ichy-fix` / `ichy-retrospective` / `ichy-cleanup`）は、プロンプトの先頭で渡す SKILL.md の絶対パスで決まる。モデルは `ICHY_MODE_CURSOR_MODEL` > PdM が `cursor_pool` から選んだ slug > 親の継承。エフォートは、その起動の判断で決める。渡し方は「サブエージェント起動時のエフォート」。
@@ -59,7 +66,7 @@ PdM がサブエージェントの起動先を決めるときは、検出した�
 
 クラウド環境（commit-mode が `pr`）で、origin 取得の初回判定に使うエージェントセッション ID は、`CURSOR_SESSION_ID`、次に `PI_SESSION_ID` の順に読む。どちらも無いときは ID なしとして扱い、毎回取得する。手元の開発環境では origin を取得しない。claim の `owner` も同じ順で読む。どちらも無いときは空である。
 
-ターミナルタイトルの slug を書くときのセッション ID は、これとは別の規則で `session-claim.sh` が決める。`CURSOR_SESSION_ID`、`PI_SESSION_ID`、`CLAUDE_CODE_SESSION_ID` のうち1つだけがあればそれを使う。pi と Claude Code の両方があるときは `AI_AGENT`（`pi` か、`claude-code` で始まる値）のホストの ID を使う。1つに決められないとき、`ICHY_MODE_SUBAGENT=1` のとき、非対話の Claude Code のときは書かない。別の端末のタイトルを替えないためである。
+ターミナルタイトルの slug を書くときのセッション ID は、これとは別の規則で `session-claim.sh` が決める。`CURSOR_SESSION_ID`、`PI_SESSION_ID`、`CLAUDE_CODE_SESSION_ID` のうち1つだけがあればそれを使う。pi と Claude Code の両方があるときは `AI_AGENT`（`pi` か、`claude-code` で始まる値）のハーネスの ID を使う。1つに決められないとき、`ICHY_MODE_SUBAGENT=1` のとき、非対話の Claude Code のときは書かない。別の端末のタイトルを替えないためである。
 
 ## 一覧
 
@@ -104,7 +111,7 @@ Task（Claude では `Agent`）で起動する。`dispatch.sh` は実行しな�
 | `retro` | `techlead` | `ichy-retrospective` |
 | `cleanup` | `staff` | `ichy-cleanup` |
 
-`run_in_background` は既定 `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。例外は arena の候補（`ichy-mode` の SKILL.md「arena」）だけで、候補ごとの Task / `Agent` を `run_in_background: true` で起動し、全部が戻るまで待つ。候補は採番を使わず、新規の SPEC / REVIEW を作らない。候補はホストの一覧を implementer の幅で絞った最大3件（幅の外で埋めない）で、一覧はホストごとに違う（pi は `[pi]` の `pool`、Cursor は `[cursor]` の `cursor_pool`。「arena」の節の表）。Claude Code には別ベンダーの judge が無いので、arena を起動せず人に返す。pi / Cursor で一覧が2件未満、または親と別ベンダーの judge が無いときも、arena を起動せず人に返す。独立したレビューを並列にするのは引き続き推奨しない。
+`run_in_background` は既定 `false`。`.pistack/sessions/` の採番とレポートは共有なので、既定は逐次。例外は arena の候補（`ichy-mode` の SKILL.md「arena」）だけで、候補ごとの Task / `Agent` を `run_in_background: true` で起動し、全部が戻るまで待つ。候補は採番を使わず、新規の SPEC / REVIEW を作らない。候補はハーネスの一覧を implementer の幅で絞った最大3件（幅の外で埋めない）で、一覧はハーネスごとに違う（pi は `[pi]` の `pool`、Cursor は `[cursor]` の `cursor_pool`。「arena」の節の表）。Claude Code には別ベンダーの judge が無いので、arena を起動せず人に返す。pi / Cursor で一覧が2件未満、または親と別ベンダーの judge が無いときも、arena を起動せず人に返す。独立したレビューを並列にするのは引き続き推奨しない。
 
 Task / `Agent` が無い、または `subagent_type` に汎用の種別が無いときは、サブエージェントの作業をこのプロセスで代行しない。足りないものをユーザに伝える。pi の exit 3 と同じ扱い。
 
@@ -123,9 +130,9 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 
 ## モデル解決の優先順
 
-`models.conf` はホストごとに「利用可能なモデルの一覧」を1本だけ持つ。ロールごとの設定（provider / model / effort / slug / 代替列 / 強さの幅）は持たない。サブエージェントのロール差は「PdM 基準の強さの幅」（既定値に固定）だけで表す。
+`models.conf` はハーネスごとに「利用可能なモデルの一覧」を1本だけ持つ。ロールごとの設定（provider / model / effort / slug / 代替列 / 強さの幅）は持たない。サブエージェントのロール差は「PdM 基準の強さの幅」（既定値に固定）だけで表す。
 
-| ホスト | 一覧（セクションと CLI のフィールド名） | 要素 |
+| ハーネス | 一覧（セクションと CLI のフィールド名） | 要素 |
 | --- | --- | --- |
 | pi | `[pi]` の `pool` | `provider/model`（`@` はモデル ID の一部） |
 | Cursor | `[cursor]` の `cursor_pool` | slug |
@@ -134,7 +141,7 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 フィールド名は CLI と診断だけで使う。ファイルのキーは、`pool` が `pi.model`、`cursor_pool` が `cursor.model`、`claude_pool` が `claude.model` である。
 
 - CLI は一覧をカンマ区切りの1行で受け取り、出す。並びは LC_ALL=C の昇順である（`set` が書く。渡した順は保存されない）。`inherit` は要素にしない。
-- 読み方: `ichy-models.sh list` が選択中ホストの一覧を1行で出す（未設定は exit 1）。`get pool` / `get cursor_pool` / `get claude_pool` はホストを問わずその一覧を出す。
+- 読み方: `ichy-models.sh list` が選択中ハーネスの一覧を1行で出す（未設定は exit 1）。`get pool` / `get cursor_pool` / `get claude_pool` はハーネスを問わずその一覧を出す。
 - 一覧が空か未設定なら、サブエージェントは全員 PdM（親）のモデルを継承する。
 - PdM はサブエージェントを起動するたびに、一覧を「PdM 基準の強さの幅」で絞り、難易度とサブスク優先で1件を選んで、その起動に渡す（「難易度で一覧から選ぶ」）。選ばないとき、または一覧が無いときは親を継承する。
 
@@ -149,7 +156,7 @@ Task / `Agent` が無い、または `subagent_type` に汎用の種別が無い
 
 候補は `pi --list-models` で確認する。`ichy-models.sh set --pool ... --check` は各要素を `pi --list-models` と突き合わせ、pi 不在なら exit 3 を返す。モデル名の一覧は `ichy-models.sh candidates` が同じ `pi --list-models` から作る。provider を外し、モデル名ごとに1行へまとめ、そのモデル名を提供する provider を同じ行に出す。`--provider` を1つ渡すと、その provider の実モデル ID を出す。`--name` を渡すと、そのモデル名の実候補（provider とモデル ID）を出す。`--annotate` を `--name` と一緒に渡すと、3列目に家族と種類を出す（`.`→`-`、先頭の `claude-` を除き、`:fast`/`:slow`/`@<n>k` を種類として分ける）。候補は減らない。pi 不在と `pi --list-models` の失敗は exit 3 である。pi には一覧 CLI（`pi --list-models`）がある。ichy-setup は pi で、`candidates` のモデル名を複数選び、選んだモデル名ごとに `--name` の実候補も複数選ぶ2段を1回だけ行い、選んだ要素で一覧を作る（保存順は `set` が昇順にする）。同じモデル名を別の provider から選んでよい。
 
-commandcode の ZDR の on/off は `models.conf` の `[pistack]` の `zdr`（`on` / `off`、未設定は `on`）で、全ホスト共通である。`ichy-models.sh get zdr` が実効値を出し、`set --zdr on|off` で書き、`set --zdr ""` で既定に戻す（`unset` は消さない）。保存値が `on` / `off` 以外のとき `get zdr` と `validate` は exit 2 で、除外は `on` として扱う。この値は pistack が除外と拒否をするかどうかだけに使い、環境変数 `CMD_ZDR` / `COMMANDCODE_ZDR` や pi の `settings.json` の `commandcode.enableZDR` は参照しない（pi 自身の ZDR の判定は provider の設定に従う）。`zdr` が `on` のときは、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否して何も書かない（同じ `set` に `--zdr` があればその値で判定する）。読み取りは保存値を書き換えず、`show` は保存値をそのまま表示する。この除外は pi の commandcode の一覧だけで、Cursor / Claude Code の slug 一覧には適用しない。
+commandcode の ZDR の on/off は `models.conf` の `[pistack]` の `zdr`（`on` / `off`、未設定は `on`）で、全ハーネス共通である。`ichy-models.sh get zdr` が実効値を出し、`set --zdr on|off` で書き、`set --zdr ""` で既定に戻す（`unset` は消さない）。保存値が `on` / `off` 以外のとき `get zdr` と `validate` は exit 2 で、除外は `on` として扱う。この値は pistack が除外と拒否をするかどうかだけに使い、環境変数 `CMD_ZDR` / `COMMANDCODE_ZDR` や pi の `settings.json` の `commandcode.enableZDR` は参照しない（pi 自身の ZDR の判定は provider の設定に従う）。`zdr` が `on` のときは、ZDR 非対応と分かっている commandcode モデル（`typesafe/jev`、`typesafe/jev-1.14.0`、`claude-fable-5`、`claude-fable-5-1`）を `list` / `get pool` / `candidates` から外し、`set --pool ... --check` はその要素を exit 2 で拒否して何も書かない（同じ `set` に `--zdr` があればその値で判定する）。読み取りは保存値を書き換えず、`show` は保存値をそのまま表示する。この除外は pi の commandcode の一覧だけで、Cursor / Claude Code の slug 一覧には適用しない。
 
 ### Cursor
 
@@ -175,7 +182,7 @@ Cursor の一覧 CLI は `agent --list-models` である（PATH の `agent`、�
 - 出せないとき、`candidates` は何も出さず exit 3 で終わる。そのときは2段にせず、slug はユーザがカンマ区切りで書く。
 - 推測で slug を作らない。
 
-`models.conf` は1ファイルで、書式はバージョン v2（git config 形式）である。`pistack.version` は `2`、一覧は `pi.model` / `cursor.model` / `claude.model` の複数値で、1つの値が1要素、`set` が書く一覧は LC_ALL=C の昇順で並ぶ（読み出しは並べ替えない。`set` で指定した一覧だけを並べ、指定しなかった一覧は並べ替えない）。`set` が作るファイルは、ヘッダーのコメントに続けて `[pistack]` と `version = 2` を書く。一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ホストに関係なく書ける（フィールドがセクションを決める）。空文字はその一覧を消す。`unset` は選択中ホスト（`--host` / `ICHY_SETUP_HOST` で上書き可）の一覧を消す。ロールの引数と、廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2 である。`launch` は廃止した。
+`models.conf` は1ファイルで、書式はバージョン v2（git config 形式）である。`pistack.version` は `2`、一覧は `pi.model` / `cursor.model` / `claude.model` の複数値で、1つの値が1要素、`set` が書く一覧は LC_ALL=C の昇順で並ぶ（読み出しは並べ替えない。`set` で指定した一覧だけを並べ、指定しなかった一覧は並べ替えない）。`set` が作るファイルは、ヘッダーのコメントに続けて `[pistack]` と `version = 2` を書く。一覧のフラグ（`--pool` / `--cursor-pool` / `--claude-pool`）は検出ハーネスに関係なく書ける（フィールドがセクションを決める）。空文字はその一覧を消す。`unset` は選択中ハーネス（`--host` / `ICHY_SETUP_HOST` で上書き可）の一覧を消す。ロールの引数と、廃止したフラグ（`--provider` / `--model` / `--thinking` / `--effort` / `--cursor-model` / `--claude-model` / `--fallback` / `--strength-min` / `--strength-max` / `--inherit`）は exit 2 である。`launch` は廃止した。
 
 例（実在のモデル ID ではない）:
 
@@ -212,23 +219,23 @@ Cursor Cloud Agent の VM は回収されるので、`models.conf` はユーザ�
 
 ## 難易度で一覧から選ぶ
 
-サブエージェントを起動するたびに、ホストの一覧から難易度で1件を選ぶ。PdM は対象外（実行中に替えられない）。
+サブエージェントを起動するたびに、ハーネスの一覧から難易度で1件を選ぶ。PdM は対象外（実行中に替えられない）。
 
-| ホスト | 一覧 | 渡し方 |
+| ハーネス | 一覧 | 渡し方 |
 | --- | --- | --- |
 | pi | `[pi] pool` | `ICHY_MODE_PROVIDER` / `ICHY_MODE_MODEL`、エフォートは `ICHY_MODE_THINKING` |
 | Cursor | `[cursor] cursor_pool` | 選んだ slug を Task の `model` |
 | Claude Code | `[claude] claude_pool` | 選んだ slug を `Agent` の `model` |
 
-- 一覧の読み方: `ichy-models.sh list`（選択中ホスト）が一覧を決定論的に出す（未設定は exit 1）。
+- 一覧の読み方: `ichy-models.sh list`（選択中ハーネス）が一覧を決定論的に出す（未設定は exit 1）。
 - pi の要素: 要素は `provider/model` である。model は最初の `/` の後ろ全部で、`@` はモデル ID の一部である（例: `cursor/claude-opus-5.5@300k`）。一覧は effort を持たない。`list` は `pi --list-models` に無い要素を外して返す（`set --check` を付けたときだけ書き込み時に要素の実在で拒否する）。
 - 選び方: 一覧を下の「PdM 基準の強さの幅」で、そのサブエージェントのロールの幅に絞る。その中から難易度とサブスク優先で1件を選ぶ。難易度の判断は PdM が行う（スクリプトはしない）。`spec` / `execute` / `review` では、初回レビューで must-fix が空になることを目指して選ぶ。判断が付かないときは `inherit`（モデルを渡さず親を継承する。親が一覧に無くてもよい）。一覧の並び順は優先順位ではなく、並び順では選ばない。一覧の外のモデルは選ばない（この継承だけが例外）。一覧が無い、または読めないときは親を継承する。判断の手順は ichy-mode の SKILL.md にある。
-- サブスク優先（3ホスト共通）: 同程度の強さならサブスクの要素を選ぶ。強さの比較は PdM の判断であり、順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。課金種別は `bash <ichy-mode-dir>/scripts/model-billing.sh <provider> [--auth <path>]` が stdout に `subscription` か `payg` を1行で返す（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス）。0 以外で終わったとき（2: 引数誤り、3: auth.json が読めない・壊れている・python3 が無い）は stdout に何も出さないので、課金種別を使わず従来どおり選ぶ。
+- サブスク優先（3ハーネス共通）: 同程度の強さならサブスクの要素を選ぶ。強さの比較は PdM の判断であり、順序表は作らない。サブスク内に難易度に合う要素が無いとき、または重い認定のときは payg も候補にしてよい。課金種別は `bash <ichy-mode-dir>/scripts/model-billing.sh <provider> [--auth <path>]` が stdout に `subscription` か `payg` を1行で返す（`<ichy-mode-dir>` は `skills/ichy-mode` の絶対パス）。0 以外で終わったとき（2: 引数誤り、3: auth.json が読めない・壊れている・python3 が無い）は stdout に何も出さないので、課金種別を使わず従来どおり選ぶ。
 - 課金種別の推定: 既知サブスク provider 表にある provider は、auth.json に関係なく `subscription`。表は pi の `docs/subscriptions.md` の一覧すべて（`openai` / `openai-codex` / `github-copilot` / `google-ai-ultra` / `kimi-coding` / `meta` / `xai` / `opencode-go` / `zai` / `zai-coding-cn` / `qwen-token-plan` / `qwen-token-plan-cn` / `qwen-token-plan-individual` / `qwen-token-plan-individual-cn` / `xiaomi-token-plan-ams` / `xiaomi-token-plan-sgp` / `xiaomi-token-plan-cn`）と `claude-code` / `cursor` である。`commandcode` は表に無いので、`api_key` なら payg である。表に無い provider は auth.json で決め、そのエントリの `type` が `oauth` なら `subscription`、それ以外・エントリ無し・auth.json が無いときは `payg`。auth.json は `--auth`、無ければ `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/auth.json`。読むのは `type` だけで、鍵は出さない。
 - slug プール: Cursor / Claude Code の slug の一覧は、全要素が同じ課金種別とみなす。`model-billing.sh` を呼ばず、実質は難易度だけの選択になる。
 - エフォート: 選んだ1件のあと、「サブエージェント起動時のエフォート」のとおり、その起動ごとに PdM が判断する。`spec` / `execute` / `review` では、初回レビューで must-fix が空になることを目指して段を選ぶ。判断が付かないときは PdM の開始時エフォート（スナップショットの `effort=`。`range` の `baseline_effort=`）。上限は `max_effort`（未設定は `high`。「エフォート上限」）。
 - ADR との関係: `.pistack/adr/effort.md` ADR-001 の「モデルの族と provider は変えない」は、一覧の中から選ぶ場合に限って変わる。一覧の外のモデルは選ばない。ADR の文言は PdM が `ichy-adr` で更新する。
-- 回帰の再 fix との関係: 3ホストとも行う。モデルは通常どおり一覧を `implementer` の幅で絞って選ぶ。直前の `fix` より強いモデルを使った方が直せると判断するときだけ、`implementer` の幅に絞らずに一覧から強い要素を選ぶ（PdM より強くてもよい。一覧の外と `inherit` は選ばない）。強いモデルが一覧に無いことだけを理由に止めない。渡し方は上の表と同じである。`fix-record.sh --model` には、pi は `provider/model`、Cursor と Claude Code は渡した slug（継承したときは親のモデル。通常の `fix` と回帰の再 fix のどちらでも、親のモデルも分からなければ `-`）を書く。条件と手順は ichy-mode の SKILL.md の「回帰の再 fix」が正。
+- 回帰の再 fix との関係: 3ハーネスとも行う。モデルは通常どおり一覧を `implementer` の幅で絞って選ぶ。直前の `fix` より強いモデルを使った方が直せると判断するときだけ、`implementer` の幅に絞らずに一覧から強い要素を選ぶ（PdM より強くてもよい。一覧の外と `inherit` は選ばない）。強いモデルが一覧に無いことだけを理由に止めない。渡し方は上の表と同じである。`fix-record.sh --model` には、pi は `provider/model`、Cursor と Claude Code は渡した slug（継承したときは親のモデル。通常の `fix` と回帰の再 fix のどちらでも、親のモデルも分からなければ `-`）を書く。条件と手順は ichy-mode の SKILL.md の「回帰の再 fix」が正。
 - arena との関係: 候補は PdM が一覧を implementer の幅で絞った中から、難易度とサブスク優先で2〜3件を選び、`--pick "<要素>,<要素>[,<要素>]"` で必ず渡す（`candidates` と `prepare` は `--pick` が無いと exit 1）。一覧の並び順では選ばない。幅の外の要素で件数を埋めない。`--pick` の要素は一覧の中にあり、重複せず、件数は2件以上 `min(3, 一覧の件数)` 以下でなければならず、違反は exit 1（worktree もブランチも作らない）。空の `--pick ""` も exit 1。judge は PdM が reviewer の幅で絞った中から、親と別 provider の1件を選び、`--judge "<要素>"` で渡す（親と別 provider の制約が優先）。`--judge` を省くと exit 1、空の `--judge ""` は exit 3 で、別の要素には戻らない。Claude Code は arena を起動しない。
 
 ## PdM 基準の強さの幅
@@ -237,15 +244,15 @@ PdM のモデルをセッションの基準点とし、サブエージェント�
 
 - ラベル: `weaker`（基準より弱い）/ `same`（同等）/ `stronger`（基準より強い）の3水準。順序は `weaker` < `same` < `stronger`。強さの順序表は持たない。各要素にどのラベルを付けるかは PdM の判断である。
 - 幅は既定値に固定で、設定しない（`models.conf` に保存しない。旧版の強さの行は読まず、書き換えもしない）: `reviewer` と `techlead` は `same`〜`stronger`、`implementer` と `staff` は `weaker`〜`same`。回帰の再 fix の1回は、通常は `implementer` の幅を使い、直前の `fix` より強いモデルを使った方が直せると判断するときだけ `implementer` の幅を使わない（ichy-mode の SKILL.md の「回帰の再 fix」）。PdM はロールではないので `pdm` の幅は無い（不明なロールで exit 2）。
-- 基準モデル: `ichy-models.sh range <role>` が `min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=` を出す。基準は ichy-mode 開始時に `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` で取ったスナップショットだけを使う（`source=snapshot`）。実行中に `/model` 等で変わっても更新しない。`models.conf` の pdm 値は参照しない。capture が stdout に出す `snapshot=` の絶対パスを `<snapshot>` とし、読み取りは呼び出しごとに `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置して渡す（例: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`）。export には頼らず、前の呼び出しのシェル状態を持ち越さない。エージェントセッション ID（上の「セッション ID」）があるときは capture の出力を前置しなくても `$TMPDIR` の `pistack-pdm-baseline-<repo>_<id>` から読めるが、ID が無いホストでは capture が実行ごとに `mktemp` の別ファイルを作るので、必ずこの env を前置する。スナップショットが無い、または開始時に concrete なモデルが取れなければ `baseline=none` `source=none` `apply=no` で、幅を適用しない。スナップショットが無いときも、`ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` の env は基準にもエフォートにも使わない（show / range / lookup のすべて）。PdM のエフォートは `baseline_effort=` に記録・表示し、サブエージェントのエフォートの判断が付かないときの既定に使う。幅の判定はモデルの3水準のまま。
+- 基準モデル: `ichy-models.sh range <role>` が `min=` / `max=` / `baseline=` / `baseline_effort=` / `source=` / `apply=` を出す。基準は ichy-mode 開始時に `bash <ichy-mode-dir>/scripts/pdm-baseline.sh capture` で取ったスナップショットだけを使う（`source=snapshot`）。実行中に `/model` 等で変わっても更新しない。`models.conf` の pdm 値は参照しない。capture が stdout に出す `snapshot=` の絶対パスを `<snapshot>` とし、読み取りは呼び出しごとに `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>"` を前置して渡す（例: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-setup-dir>/scripts/ichy-models.sh range <role>`、`ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/pdm-baseline.sh show`）。export には頼らず、前の呼び出しのシェル状態を持ち越さない。エージェントセッション ID（上の「セッション ID」）があるときは capture の出力を前置しなくても `$TMPDIR` の `pistack-pdm-baseline-<repo>_<id>` から読めるが、ID が無いハーネスでは capture が実行ごとに `mktemp` の別ファイルを作るので、必ずこの env を前置する。スナップショットが無い、または開始時に concrete なモデルが取れなければ `baseline=none` `source=none` `apply=no` で、幅を適用しない。スナップショットが無いときも、`ICHY_MODE_PDM_BASELINE` / `ICHY_MODE_PDM_BASELINE_EFFORT` の env は基準にもエフォートにも使わない（show / range / lookup のすべて）。PdM のエフォートは `baseline_effort=` に記録・表示し、サブエージェントのエフォートの判断が付かないときの既定に使う。幅の判定はモデルの3水準のまま。
 
-| ホスト | 開始時の取得（`capture`） |
+| ハーネス | 開始時の取得（`capture`） |
 | --- | --- |
 | pi | `PI_MODEL`（`PI_PROVIDER` があれば `provider/model`）。エフォートは `PI_REASONING_LEVEL` |
 | Cursor | `--slug` があればその slug。無ければ title hook（`hooks/pistack-title.mjs`）の状態ファイル `${TMPDIR:-/tmp}/pistack-hook-title-cursor-<`CURSOR_SESSION_ID` の `/` と `:` を `_` にしたもの>` の JSON の `model`。状態ファイルが無い・`model` が無い・`inherit` なら `baseline=none` `apply=no`。エフォートは slug の接尾辞 |
 | Claude Code | `ANTHROPIC_MODEL`。エフォートは `CLAUDE_CODE_EFFORT_LEVEL`。無ければ PdM が自分の開始時の段を `capture --effort <段>` で渡す。どちらも無ければ `effort=` は空（モデル名から段を補わない） |
 
-`capture --effort <段>` は3ホストとも、env や slug より優先して開始時エフォートにする。モデルが取れないとき（`baseline=none` / `apply=no`）も、渡した段は記録する（モデルは推測しない）。
+`capture --effort <段>` は3ハーネスとも、env や slug より優先して開始時エフォートにする。モデルが取れないとき（`baseline=none` / `apply=no`）も、渡した段は記録する（モデルは推測しない）。
 
 - 絞り方: `ICHY_MODE_PDM_BASELINE_FILE="<snapshot>" bash <ichy-mode-dir>/scripts/strength-range.sh filter --role <role> --entries "<一覧>" --label "<要素>=<ラベル>" ...` が、範囲内の要素（ラベルを付けなかった要素を含む）を一覧の順で出す。範囲内が1件も無いときは、基準点に最も近い要素（`same` が距離 0、`weaker` / `stronger` が距離 1）へフォールバックして出す。stderr に `strength-range: mode=<off|in-range|nearest>`。`apply=no` なら一覧をそのまま出す。`--count <n>` は範囲内を先に、足りない分を基準点に近い順で足して `min(n, 件数)` 件を出す。一覧に無い要素へのラベル、不正なラベル、重複は exit 2、出す要素が無いときは exit 1。
 - サブエージェントの起動時の選出: 一覧（`list`）を `filter` でサブエージェントのロールの幅に絞り、その出力の中から難易度とサブスク優先で1件を選ぶ。判断が付かないときは `inherit`（モデルを渡さず親を継承する）。`filter` が 0 以外で終わったときは、幅を使わず一覧から選ぶ。
@@ -254,9 +261,9 @@ PdM のモデルをセッションの基準点とし、サブエージェント�
 
 ## arena
 
-arena の候補の列、judge の選び方、サブエージェントの起動の仕方はホストごとに違う。judge は親と別ベンダーの reviewer が1回行う（ASK の確定事項）。`arena.sh` は、ホストごとに次のとおり動く。
+arena の候補の列、judge の選び方、サブエージェントの起動の仕方はハーネスごとに違う。judge は親と別ベンダーの reviewer が1回行う（ASK の確定事項）。`arena.sh` は、ハーネスごとに次のとおり動く。
 
-| ホスト | 候補の列 | judge の選び方 | 候補・サブエージェントの起動 | arena |
+| ハーネス | 候補の列 | judge の選び方 | 候補・サブエージェントの起動 | arena |
 | --- | --- | --- | --- | --- |
 | pi | `[pi]` の `pool` から PdM が implementer の幅で選んだ2〜3件（`--pick` が必須。一覧の先頭からは取らない） | `--judge` で PdM が reviewer の幅から選んだ1件（`PI_PROVIDER` と違う provider。一覧の順では選ばない） | `arena.sh fanout` / `frame` / `judge` / `graft`（`dispatch.sh --async` と `dispatch.sh`） | 起動する |
 | cursor | `[cursor]` の `cursor_pool` から PdM が implementer の幅で選んだ2〜3件（slug。`--pick` が必須） | `--judge` で PdM が reviewer の幅から選んだ1件（親の slug（`--parent`、無ければ開始時スナップショットの `baseline`。読めなければ exit 3）と vendor が違うもの。一覧の順では選ばない） | `arena.sh tasks` / `task` で task 文を得て、候補は Task の `run_in_background: true`、frame / judge / graft は Task（`model` は slug） | 起動する |
@@ -264,7 +271,7 @@ arena の候補の列、judge の選び方、サブエージェントの起動�
 
 vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o1*` / `o3*` / `o4*` / `codex*` → openai、`gemini*` → google、`grok*` → xai、それ以外は最初の区切りまで）。
 
-- `arena.sh` は、起動しないホストの `candidates` / `pick-judge` / `prepare` を exit 3 で止める。`frame` / `fanout` / `judge` / `graft` は pi 以外で exit 1（Task で起動する手順へ誘導する）。
+- `arena.sh` は、起動しないハーネスの `candidates` / `pick-judge` / `prepare` を exit 3 で止める。`frame` / `fanout` / `judge` / `graft` は pi 以外で exit 1（Task で起動する手順へ誘導する）。
 - Cursor の候補の並列は Task の `run_in_background: true` で行う。候補の列は slug で、`provider` は vendor として扱う。
 - 表の `run_in_background` の行（Cursor / Claude の `true`）は、Cursor の arena の候補だけに当てはまる。
 - `prepare` は選んだ judge を run dir の `judge` に残す。pi の `judge` はそれを使い、Cursor は `arena.sh show-judge --run <dir>` の `model=` を使う。`--judge ""`（空）は exit 3 で、別の要素には戻らない。`--judge` を省くと exit 1。`<run>/judge` が無い `judge` は exit 1 で、起動しない。
@@ -288,15 +295,15 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 - pi: `dispatch.sh` が `ICHY_MODE_SUBAGENT=1` を拒否する（exit 4）。環境変数で機械的に止まる。
 - Cursor / Claude Code: タスク文の「共通の規則」に「サブエージェントを起動しない」と書く。サブエージェントは Task / `Agent` を呼ばない。機械的な禁止は無い。
-- 経緯: 以前はワーカーごとのサブエージェント定義を配布し、Claude Code のネスト禁止を `disallowedTools: Agent` で機械的に担保していた。当初の判断は「Claude の agent 定義に `tools:` を書く（共有ファイル）」だったが、1行カンマ区切りの `tools:` を実際に読む Cursor のパーサ都合で `disallowedTools: Agent` を採用した。その根拠は `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`。その後、Cursor の `/` の候補が `~/.cursor/agents` と `~/.claude/agents` の定義を全件載せ、定義の側では隠せないため、両ホストで配布をやめた。Claude Code の担保がタスク文だけになることは、ユーザが了承している。
+- 経緯: 以前はワーカーごとのサブエージェント定義を配布し、Claude Code のネスト禁止を `disallowedTools: Agent` で機械的に担保していた。当初の判断は「Claude の agent 定義に `tools:` を書く（共有ファイル）」だったが、1行カンマ区切りの `tools:` を実際に読む Cursor のパーサ都合で `disallowedTools: Agent` を採用した。その根拠は `tmp/pistack/2026-12-02-q3-ネスト禁止のtools-001.md`。その後、Cursor の `/` の候補が `~/.cursor/agents` と `~/.claude/agents` の定義を全件載せ、定義の側では隠せないため、両ハーネスで配布をやめた。Claude Code の担保がタスク文だけになることは、ユーザが了承している。
 
 ## サブエージェントの質問
 
-3ホストともサブエージェントはユーザに質問できない。`ichy-ask` は対話専用で、サブエージェントから起動しない。セッショントークは PdM がインラインで実行し、ASK ファイルだけを PdM が書く。`判断:` の行が無いときだけ、サブエージェントは確認事項を最終メッセージに question として1つ返す。
+3ハーネスともサブエージェントはユーザに質問できない。`ichy-ask` は対話専用で、サブエージェントから起動しない。セッショントークは PdM がインラインで実行し、ASK ファイルだけを PdM が書く。`判断:` の行が無いときだけ、サブエージェントは確認事項を最終メッセージに question として1つ返す。
 
 ## リンク先と配布
 
-`scripts/link.sh` が次へリンクする。ユーザースキルディレクトリへリンクするスキルは `ichy-mode`、`ichy-setup` の2つだけで、3ホストとも同じ規則である。内部スキル8つ（`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ホストとも配布しない（ユーザースキルディレクトリへリンクせず、スラッシュ候補に出ない）。`--dry-run` は何も作らず削除もしない（削除対象があれば `would unlink <path>`、リンク対象なら `would link <path> -> <src>` を出す）。`--unlink` は symlink だけを外す。
+`scripts/link.sh` が次へリンクする。ユーザースキルディレクトリへリンクするスキルは `ichy-mode`、`ichy-setup` の2つだけで、3ハーネスとも同じ規則である。内部スキル8つ（`ichy-adr` / `ichy-ask` / `ichy-autonomous` / `ichy-cleanup` / `ichy-execute` / `ichy-fix` / `ichy-retrospective` / `ichy-review`）は3ハーネスとも配布しない（ユーザースキルディレクトリへリンクせず、スラッシュ候補に出ない）。`--dry-run` は何も作らず削除もしない（削除対象があれば `would unlink <path>`、リンク対象なら `would link <path> -> <src>` を出す）。`--unlink` は symlink だけを外す。
 
 | 種類 | pi | Cursor | Claude Code |
 | --- | --- | --- | --- |
@@ -307,9 +314,9 @@ vendor は slug の接頭辞で決める（`claude*` → anthropic、`gpt*` / `o
 
 - 旧版の `link.sh` が作った古い内部スキルのリンクは、通常のリンク実行と `--unlink` が3つのユーザースキルディレクトリから掃除する。対象は、内部スキル名の位置にある symlink で、リンク先をリンクの置かれたディレクトリ基準で絶対パスにし `.` / `..` を字句的に畳んだときにリポジトリの `skills/<name>` と一致するものだけである（リンク先の実在は問わない）。
 - 内部スキル名の位置に、symlink でない実体や別の場所を指す symlink があるときは削除・上書きしない。通常実行は `skip:` を stderr に出して exit 1、`--unlink` はそれを残して exit 0 にする。`--dry-run` は衝突があれば `skip:` を出して exit 1 になり、何も変更しない。
-- サブエージェント定義は、どのホストにも配布しない。旧版の `link.sh` が `~/.cursor/agents` と `~/.claude/agents` に作った5つのリンク（`ichy-cleanup.md` / `ichy-execute.md` / `ichy-fix.md` / `ichy-retrospective.md` / `ichy-review.md`）は、通常のリンク実行と `--unlink` が外す。判定は上の内部スキルのリンクと同じで、比べる先はリポジトリの `agents/<name>.md`（今は無い）である。この5つの名前の位置に、symlink でない実体や別の場所を指す symlink があるときも削除・上書きしないが、そこには何も置かないので衝突とは扱わない。通常実行と `--dry-run` は `skip:` を stderr に出すだけで終了コードは変えず、`--unlink` は残す。ほかの定義には触らない。
+- サブエージェント定義は、どのハーネスにも配布しない。旧版の `link.sh` が `~/.cursor/agents` と `~/.claude/agents` に作った5つのリンク（`ichy-cleanup.md` / `ichy-execute.md` / `ichy-fix.md` / `ichy-retrospective.md` / `ichy-review.md`）は、通常のリンク実行と `--unlink` が外す。判定は上の内部スキルのリンクと同じで、比べる先はリポジトリの `agents/<name>.md`（今は無い）である。この5つの名前の位置に、symlink でない実体や別の場所を指す symlink があるときも削除・上書きしないが、そこには何も置かないので衝突とは扱わない。通常実行と `--dry-run` は `skip:` を stderr に出すだけで終了コードは変えず、`--unlink` は残す。ほかの定義には触らない。
 - `skills/<name>/HOSTS.md` は `../../shared/hosts.md` への symlink として置く（10スキルすべて）。配布リンクされる `ichy-mode` / `ichy-setup` からも、リポジトリ内の絶対パスからも読める。
-- サブエージェントは3ホストともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` または `SKILL.en.md` の絶対パスを読む（「サブエージェントの起動方法」の絶対パス指定。言語の選択規則）。
+- サブエージェントは3ハーネスともユーザースキルディレクトリを見ず、リポジトリの `skills/<name>/SKILL.md` または `SKILL.en.md` の絶対パスを読む（「サブエージェントの起動方法」の絶対パス指定。言語の選択規則）。
 
 ## サブエージェントのモデル表示
 

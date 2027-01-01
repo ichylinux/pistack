@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # サブスク優先の選択が、arena の --pick、利用上限の代替列（quota-fallback.sh select）、
-# ichy-mode / ホスト差分の文書に入っていることを確かめる。実モデルと利用者の auth.json は使わない。
+# ichy-mode / ハーネス差分の文書に入っていることを確かめる。実モデルと利用者の auth.json は使わない。
 set -euo pipefail
 
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
@@ -318,7 +318,7 @@ has "$MODE" '`model-billing.sh` が 0 以外なら課金種別を使わず従来
 has "$MODE" '順序表は作らない' "ichy-mode keeps strength to the parent"
 has "$MODE" 'arena.sh prepare --cwd <cwd> --judge "<judge>" --pick' "ichy-mode passes --judge and --pick in arena step 2"
 has "$HOSTS" '## 難易度で一覧から選ぶ' "hosts.md keeps the list section"
-has "$HOSTS" '3ホスト共通' "hosts.md states the rule for all three hosts"
+has "$HOSTS" '3ハーネス共通' "hosts.md states the rule for all three hosts"
 has "$HOSTS" 'slug の一覧は、全要素が同じ課金種別とみなす' "hosts.md treats slug lists as one billing kind"
 has "$HOSTS" '`--pick`' "hosts.md names arena --pick"
 has "$HOSTS" '親と別 provider の制約が優先' "hosts.md keeps the judge rule"

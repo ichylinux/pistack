@@ -7,11 +7,11 @@ pi と Claude Code / Cursor がターミナルタイトルを書く仕組み。�
 slug は、`ichy-mode` がセッションの最初の claim を取ると決まる。
 
 - 決まった slug は、claim の解放、完了、圧縮のあとも残す。同じセッションで別の slug の claim を取るか、その claim を更新（heartbeat）すると差し替える。ほかのセッションが実行中で取得に失敗した slug には替えない
-- slug は `session-claim.sh` が、実行したディレクトリの `.pistack/tmp/titles/<host>-<session id>` に書く。タイトルの側は、自分のセッション ID のファイルだけを読む。所有者が自分でないファイルと symlink は読まず、制御文字は落とす。セッションの終了時に自分のファイルを消す。強制終了では残るが、名前がセッションごとに違うので、ほかの端末には影響しない
+- slug は `session-claim.sh` が、実行したディレクトリの `.pistack/tmp/titles/<harness>-<session id>` に書く。タイトルの側は、自分のセッション ID のファイルだけを読む。所有者が自分でないファイルと symlink は読まず、制御文字は落とす。セッションの終了時に自分のファイルを消す。強制終了では残るが、名前がセッションごとに違うので、ほかの端末には影響しない
 - 1つのセッションが複数のディレクトリで claim を取ったとき、タイトルには最後に取得か heartbeat した slug が出る。ただし、探すのは作業ディレクトリ（pi では起動したディレクトリ）とその上位だけなので、`(cd <別の場所> && session-claim.sh ...)` のように、そこを通らずに取った slug は出ない
 - 次のときは slug が出ず、決まるまでの形式のままになる
   - claim を取らない依頼（振り返りなど）
-  - 環境変数からホストのセッションを1つに決められないとき。pi のツールが `PI_SESSION_ID` を渡さない構成、`CLAUDE_CODE_SESSION_ID` の無い Claude Code、複数のホストのセッション ID が残っていてどれか分からない環境が当たる
+  - 環境変数からハーネスのセッションを1つに決められないとき。pi のツールが `PI_SESSION_ID` を渡さない構成、`CLAUDE_CODE_SESSION_ID` の無い Claude Code、複数のハーネスのセッション ID が残っていてどれか分からない環境が当たる
 - Claude Code と Cursor は、claim の取得の次に来る親の hook で slug に替わる。通常は、取得したツールの直後である
 - `--steal` でセッションを引き継がれた元の端末は、次の claim を取るまで同じ slug を出し続ける
 
@@ -42,6 +42,6 @@ slug は、`ichy-mode` がセッションの最初の claim を取ると決ま�
 - SessionStart（`source` が `clear` / `compact` 以外）で `CSI 22 t`、SessionEnd（`reason` が `clear` 以外）で `CSI 23 t` を書く。対応する端末では起動前のタイトルに戻る。Claude Code は SessionEnd の hook を短い時間で打ち切るので、登録には `timeout`（5秒）を付ける。強制終了（SIGKILL）ではその場では戻らないが、同じ端末での次の起動が前のタイトルに戻してから積む
 - Claude Code の非対話の起動（`claude -p` と Agent SDK。`CLAUDE_CODE_ENTRYPOINT` が `sdk-` で始まり、`CLAUDE_CODE_SESSION_ATTENDED` が `1` でない）ではタイトルを触らない。対話のセッションの中から起動すると、親の端末のタイトルを崩すためである
 - `TMUX` があれば、生のシーケンスに加えて tmux のパススルー（`ESC P tmux; ... ESC \`）でも書く。tmux 3.3 以降では `set -g allow-passthrough on` が要る。`STY`（screen）なら DCS で包んで書く
-- hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（Claude Code の hook は制御端末を持たない）ときは、祖先プロセスが持つ端末へ書く。探すのは自分と祖先のうち端末を持つ最初のプロセスだけで、それより遠い祖先へは登らない（Linux は `/proc/<pid>/fd/0,1,2` の `/dev/pts/N`、/proc が無い環境は `ps -A -o pid=,ppid=,tty=` を1回実行して `/dev/ttysNNN`。Linux の VT `/dev/ttyN` は対象外）。書き込み先は文字デバイスで所有者が自分のものだけ。端末がどこにも無い（IDE、CI）ときは何もしない。`PISTACK_TITLE_TTY` があれば常にそれを優先する。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<host>-<session id>` に置き、所有者が自分でないファイルは読まない
+- hook は stdout に何も書かず、常に exit 0 で終わる。`/dev/tty` を開けない（Claude Code の hook は制御端末を持たない）ときは、祖先プロセスが持つ端末へ書く。探すのは自分と祖先のうち端末を持つ最初のプロセスだけで、それより遠い祖先へは登らない（Linux は `/proc/<pid>/fd/0,1,2` の `/dev/pts/N`、/proc が無い環境は `ps -A -o pid=,ppid=,tty=` を1回実行して `/dev/ttysNNN`。Linux の VT `/dev/ttyN` は対象外）。書き込み先は文字デバイスで所有者が自分のものだけ。端末がどこにも無い（IDE、CI）ときは何もしない。`PISTACK_TITLE_TTY` があれば常にそれを優先する。状態は `${TMPDIR:-/tmp}/pistack-hook-title-<harness>-<session id>` に置き、所有者が自分でないファイルは読まない
 - IDE を端末から起動すると、IDE の中の hook が起動元の端末のタイトルを書き換えることがある。IDE がその端末を制御端末か標準入出力として持ち続けるときに起きる。hook からは端末で動く CLI と区別できないので、防いでいない。避けるには、アプリの一覧や Dock から起動するか、Linux では `setsid -f cursor . </dev/null >/dev/null 2>&1` のように端末から切り離して起動する。代わりのプロセスで確かめた動作で、実際の IDE では確認していない
 - 不要なら `node scripts/hook-config.mjs uninstall --host claude --file ~/.claude/settings.json`（Cursor は `--host cursor --file ~/.cursor/hooks.json`）で登録と、`env` の `CLAUDE_CODE_DISABLE_TERMINAL_TITLE`（値が `"1"` のときだけ）を外す。`./scripts/link.sh --unlink` も同じ。自分で入れた `"1"` も外れる。install は既存の値（`"0"` など）も `"1"` で上書きし、uninstall で元の値には戻らない

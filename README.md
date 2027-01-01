@@ -20,7 +20,7 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 
 - 前提: git と sqlite3 3.26.0 以上（テストリソースのロックで使う）
 - タイトルの表示（Claude Code / Cursor）には node も要る。`link.sh` が `~/.claude/settings.json` と `~/.cursor/hooks.json` に hook を登録し、`--unlink` で外す
-- Pi では、リンクのあとに `/reload`（または再起動）が必要。ほかのホストでも、反映されないときは開いているセッションを再起動する
+- Pi では、リンクのあとに `/reload`（または再起動）が必要。ほかのハーネス（Cursor、Claude Code）でも、反映されないときは開いているセッションを再起動する
 
 ## pistack スキルの表示
 
@@ -78,7 +78,7 @@ ichy の Pi / Cursor / Claude Code 用スキルスタック。
 
 次の2つを設定する。Pi は `/skill:ichy-setup`、Cursor は `/ichy-setup`、Claude Code は `/skill-ichy-setup`。
 
-- サブエージェントが使ってよいモデルの一覧（ホストごとに1本）。作業ごとに、この一覧から合うモデルが選ばれる。空なら、依頼したセッションと同じモデルを使う。旧形式 v1（`version=1` の行がある）とそれより古い形式の `models.conf` は読まれないので、ファイルを退避してから `ichy-setup` で作り直す。
+- サブエージェントが使ってよいモデルの一覧（ハーネスごとに1本）。作業ごとに、この一覧から合うモデルが選ばれる。空なら、依頼したセッションと同じモデルを使う。旧形式 v1（`version=1` の行がある）とそれより古い形式の `models.conf` は読まれないので、ファイルを退避してから `ichy-setup` で作り直す。
 - プロジェクトの ADR の言語と、翻訳版の言語・保存先（`.pistack/config`）。
 - プロンプトの言語（`models.conf` の `pistack.language`。`ja` / `en`、未設定は `ja`）。
 - エフォート上限（`models.conf` の `pistack.max_effort`。8段のいずれか、未設定は `high`）。

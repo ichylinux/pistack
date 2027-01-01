@@ -7,7 +7,7 @@ description: Delete finished ichy-review / ichy-execute sessions — a session (
 
 `ichy-review` / `ichy-execute` が `<cwd>/.pistack/sessions/` に作ったセッションを、対応が終わったものだけ削除する。**セッション = 同じ slug の SPEC / REVIEW / ASK の集合**（`001`〜`NNN`）。セッションに REVIEW が1件以上あり、その REVIEW がすべて解決済みになり、かつそのセッションの RETRO が保存されているときだけ、セッションの SPEC / REVIEW / ASK をすべて削除する。REVIEW の解決判定はフロントマター `status` と各指摘の `状態` のみ。本文を読んで推測しない。**SPEC の `status` と SPEC 内の指摘は解決判定に使わない**（SPEC は指摘レポートではない）。ただし、解決判定とは別に、最新の SPEC が `ready` か `implementing`（未実装）のセッションは残す。ASK は、そのセッションを削除するときだけ一緒に削除する。
 
-ホスト差分（呼び出し記法、サブエージェントの起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
+ハーネス差分（呼び出し記法、サブエージェントの起動方法、モデル解決、リンク先）は同じディレクトリの `HOSTS.md` を先に読む。
 
 このスキルは `ichy-mode` が起動する内部スキルであり、直接実行の入口ではない。
 

@@ -20,7 +20,7 @@ The code is an original implementation, not a copy of upstream. The upstream pst
 
 - Requirements: git and sqlite3 3.26.0 or newer (used by test resource locks)
 - The title display (Claude Code / Cursor) also needs node. `link.sh` registers a hook in `~/.claude/settings.json` and `~/.cursor/hooks.json`, and `--unlink` removes it
-- On Pi, run `/reload` (or restart) after linking. On the other hosts too, restart any open session if the change does not show up
+- On Pi, run `/reload` (or restart) after linking. On the other harnesses (Cursor, Claude Code) too, restart any open session if the change does not show up
 
 ## Skill display in the title
 
@@ -78,7 +78,7 @@ The full procedure is in [skills/ichy-mode/SKILL.md](skills/ichy-mode/SKILL.md).
 
 Sets the two things below. In Pi use `/skill:ichy-setup`, in Cursor `/ichy-setup`, and in Claude Code `/skill-ichy-setup`.
 
-- The list of models that subagents may use, one per host. A suitable model is picked from it for each piece of work. With an empty list, subagents use the same model as the session you made the request in. A `models.conf` in the old format v1 (with a `version=1` line) or older formats is not read; move it aside and rebuild it with `ichy-setup`.
+- The list of models that subagents may use, one per harness. A suitable model is picked from it for each piece of work. With an empty list, subagents use the same model as the session you made the request in. A `models.conf` in the old format v1 (with a `version=1` line) or older formats is not read; move it aside and rebuild it with `ichy-setup`.
 - The language of the project's ADRs, and the language and directory of their translation (`.pistack/config`).
 - The prompt language (`pistack.language` in `models.conf`: `ja` / `en`, default `ja`).
 - The effort cap (`pistack.max_effort` in `models.conf`: one of the eight levels, default `high`).

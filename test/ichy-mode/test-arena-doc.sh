@@ -54,7 +54,7 @@ has "$MODE" "「回帰の再 fix」を使用済みか、その条件を満たさ
 has "$MODE" "同じ周で2回目はしない" "arena must run at most once per round"
 
 # hosts.md: 候補の一覧はホストごと（Cursor は cursor_pool）。旧記述（pi だけが持つ、ロール別のプール）は無い
-if grep -qF 'プールは pi のホストだけが持つ' "$HOSTS"; then
+if grep -qF 'プールは pi のハーネスだけが持つ' "$HOSTS"; then
   fail "hosts.md still says only pi has the pool"
 fi
 has "$HOSTS" "\`[cursor]\` の \`cursor_pool\` から PdM が implementer の幅で選んだ2〜3件" "hosts.md should name the Cursor candidate list"
