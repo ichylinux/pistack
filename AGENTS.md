@@ -39,6 +39,8 @@ Cursor Cloud Agent での同期は次のとおり。ユーザストアが無い�
 - 関連テストは、おおまかに選ぶ。目安は、変更したスキルの `test/<スキル名>` と、`grep -l <変更したファイル名> test/*/test-*.sh` で見つかるテストである。
 - 実行は `./scripts/verify.sh test/<name> test/<name>/test-<x>.sh ...` で行う。指定したテストと、構文や README などの軽い検査だけが動く。引数なしは全件である。
 - テストは必ず非 root で動かす。root では権限のケースが成り立たないため、`verify.sh` は root だと失敗する。root で動くクラウド環境では、リポジトリに書き込める一般ユーザに切り替えて実行する。
+- `test/ichy-mode/test-skill-shape.sh` は `python3` に `tiktoken` を要求する。手元の既定の `python3` に無いときは、Python 3.12 の venv を `PATH` の先頭に置いて実行する: `PATH="$HOME/.venvs/pistack/bin:$PATH" ./scripts/verify.sh test/ichy-mode/test-skill-shape.sh`。
+  - venv が無ければ作る: `python3.12 -m venv ~/.venvs/pistack && ~/.venvs/pistack/bin/python3 -m pip install tiktoken`。リポジトリの中には作らない（`.gitignore` の対象外である）。
 
 ## 言語
 
