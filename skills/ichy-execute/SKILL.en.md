@@ -32,6 +32,7 @@ This skill is an internal skill started by `ichy-mode`; it is not a direct entry
 - Working directory. Current directory if unspecified.
 - Phase instruction. The default is "write the spec + first implementation". If `今回の範囲: 仕様のみ`, stop after Phase 1. If `今回の範囲: 実装のみ`, set the SPEC in `仕様書:` (`status: ready`) to `implementing` and start from Phase 2. Do not do Phase 1, and do not create a new SPEC. If there is no SPEC, or it is neither `ready` nor `implementing`, do not implement and return a failure.
 - If an existing SPEC is passed, follow whether to revise it or write a new one (new if unspecified). If `仕様のみ` is given a `draft` SPEC, do not write a new one; finish that SPEC.
+- Session kind. For a new SPEC, decide in order: task `種別:`, ASK `- 種別:`, then the request; if unsure use `feature`. For an existing SPEC use `kind`, or `feature` if absent. On revision, carry forward the previous SPEC's `kind`.
 
 ## Phase 1 — Requirements and SPEC (tech lead)
 
@@ -47,7 +48,7 @@ This skill is an internal skill started by `ichy-mode`; it is not a direct entry
    - When the original ASK `## 前提` has a `- フェーズ:` line, make only that phase's scope the SPEC. Write the other phases under "what not to do".
 3. **Create the SPEC file**
    ```bash
-   bash <skill-dir>/scripts/new-spec-file.sh "<spec title>"
+   bash <skill-dir>/scripts/new-spec-file.sh "<spec title>" --kind <feature|bugfix>
    ```
    - Note the absolute path that is printed. Destination priority is `--dir`, then a non-empty `$SPEC_DIR`, then `<cwd>/.pistack/sessions`.
    - Naming is `YYYY-MM-DD-<slug>-<NNN>-SPEC.md`. `slug` is the normalized title, **at most 40 characters (the rest is truncated)** (same limit and same rule as `new-review-file.sh`). `NNN` is the max of SPEC and REVIEW for the same slug, plus 1 (starting at 001, continuing across dates). In a session with the same title, they line up in execution order as `001-SPEC` → `002-REVIEW` → `003-REVIEW`. Numbering is closed inside the destination directory, so changing `--dir` / `$SPEC_DIR` from the default makes a separate series from REVIEW.
@@ -61,6 +62,7 @@ This skill is an internal skill started by `ichy-mode`; it is not a direct entry
    - Leave the front-matter `status` as `draft`, and fill each section of the body. Leave items you cannot write blank (do not invent).
    - Classify unresolved questions as **blocking / non-blocking** by whether they change scope, behavior, or acceptance criteria. When there is a judgement, do not mark them blocking.
    - A `仕様のみ` SPEC is written so that another implementer who did not see the conversation can implement from this SPEC and the ASK alone. In "design policy", write the chosen design and why, discarded options, places to change, existing contracts to keep, and the implementation order. Leave no decisions to the implementer.
+   - When `kind: bugfix`, also follow "Additional steps for a bug fix".
 5. **Decide the state**
    - When there is a judgement, if `今回の範囲: 仕様のみ` set `status: ready`. Otherwise set `status: implementing` and go to Phase 2.
    - Only when there is no `判断:` line, if there is a blocking question set `status: blocked`, do not go to Phase 2, and return at most 3 questions. If there is no question, spec-only is `ready`, otherwise `implementing`.
@@ -71,6 +73,7 @@ This skill is an internal skill started by `ichy-mode`; it is not a direct entry
    - Decide the files to change. Match existing naming, error handling, and test style.
    - If you need to leave the spec, and there is a judgement, write `現状維持` in the SPEC and continue implementing. When there is no `判断:` line, stop implementing and return to the SPEC "unresolved questions". Do not bend the spec on your own.
 2. **Implement the minimum**
+   - When `kind: bugfix`, also follow "Additional steps for a bug fix".
    - Make the smallest change that meets `AC-###`. Do not mix in incidental formatting, renames, or dependency updates.
    - Do not leave secrets, debug output, or commented-out code.
    - Do not write in source a rationale that can be traced only inside a pistack session. Do not leave `Q-###` or `R-###` in comments, identifiers, or literals.
@@ -109,6 +112,21 @@ EOF
    - Check `- [x]` for acceptance criteria that are met (leave unmet ones as `- [ ]`).
    - **Do not rewrite requirements, scope, or acceptance criteria to match the implementation.** To change them, create a new SPEC version.
 
+## Additional steps for a bug fix
+
+Do these only when the SPEC `kind` is `bugfix`, in addition to the usual steps. Write results in the SPEC section 「不具合の再現と回帰」. Filling this block is not rewriting requirements or acceptance criteria.
+
+- In Phase 1, write symptom, expected behavior and basis, repro steps, whether repro can be automated, a repro-test plan, and regression-check scope. Write cause when known. Leave before/after results blank.
+- Decide whether automation is possible from whether the target project's tests can produce the symptom. Effort alone does not mean "cannot".
+- When repro can be automated, proceed in this order:
+  1. Before fixing, write and run the repro test and confirm it fails. Confirm the failure reason matches the reported symptom. Syntax errors and setup failures are not reproduction.
+  2. Fix the cause. Do not only hide the symptom.
+  3. Confirm the same repro test passes. Do not change the repro test's expectations to match the fix.
+  4. Run regression checks. Run existing tests related to the change; add tests for unchanged behavior when missing. Follow Phase 2 step 4 for what to run.
+- When the working tree already has fixes, do not revert them. Use `git archive` to extract a commit without the fix into a temporary directory, copy only the repro test into it, and run it there to confirm failure.
+- When repro cannot be automated, write the reason, repro steps, and manual-check operation and pass condition. Write results when you can run manual checks; otherwise write 未実施. You may still set `implemented`. Do not skip regression checks. Note unperformed manual checks in the summary `テスト:` line.
+- When you cannot reproduce the symptom or find the cause in code, do not fix by guesswork. Write what you tried in the SPEC, do not set `implemented`, and return as unverified.
+
 ## Stop conditions
 
 Stop on any of the following, and return the reason and the next decision.
@@ -116,7 +134,7 @@ Stop on any of the following, and return the reason and the next decision.
 - There is a blocking unresolved question (`status: blocked`). Use this stop only when there is no `判断:` line.
 - A spec-only request is finished (`status: ready`).
 - A spec assumption collapsed during implementation. When there is a judgement, continue with `現状維持`. When there is no such line, return to `status: blocked`.
-- Verification cannot run because of the environment (do not set `status: implemented`; return it as unverified).
+- Verification cannot run because of the environment (except unperformed manual checks for `bugfix`) (do not set `status: implemented`; return it as unverified).
 
 ## Summary (12 lines at most)
 

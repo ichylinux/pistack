@@ -40,7 +40,7 @@ This skill is an internal skill started by `ichy-mode`; it is not a direct entry
    - Make a finding only when you can show a concrete failure scenario. A failure scenario is a path from an input or state to a wrong result, a crash, or a convention violation. Do not write things that are only "this would be better". If you cannot show a scenario, do not make a finding at any severity.
    - If source comments, identifiers, or literals contain pistack `Q-###` or `R-###`, make a finding. The proposed fix removes the ID. Do not copy IDs into source.
    - For a document or design: consistency with the purpose, gaps, contradictions, ambiguity, feasibility, impact.
-   - Look at tests for "are they enough", not "do they exist". Do not make human UAT the default verification (see "Tests and UAT" below).
+   - Look at tests for "are they enough", not "do they exist". Do not make human UAT the default verification (see "Tests and UAT" below). When the SPEC `kind` is `bugfix`, also use "Additional viewpoints for a bug fix".
 4. **Fill in the report**
    - Adjust front-matter `target` and `scope` to the range you actually saw. Do not count `severity` and `status` by hand. `finish-review.sh` in "Record that writing is finished" below writes values computed from block headings and states. Use stdout `critical=` / `high=` / `medium=` and `status=` for the summary counts and verdict. The `status` rules below are the rules this command computes.
    - Write findings as `### R-001 [high] title`, one block per finding, numbered from `R-001`. Sort by severity. Each block has `- 観点:` / `- 場所:` / `- 問題:` / `- 失敗シナリオ:` / `- 根拠:` / `- 修正案:` / `- 確認方法:` / `- 状態:`. `- 失敗シナリオ:` is required and must not be empty (the template is inside the HTML comment of `new-review-file.sh`). On a re-review (a previous report with the same title exists, and a fix landed in between), also put `- 分類:` (see "Re-review classification" below).
@@ -121,6 +121,22 @@ EOF
 - The wait is at most 300 seconds by default. `ICHY_TEST_LOCK_TIMEOUT` can change it. The tool time limit must be longer than the wait plus the test.
 - On exit 124 (wait limit) and exit 3 (sqlite3 missing or too old), do not run the test without the lock. Mark that test "unverified" and write the stderr reason.
 - The example returns the test exit code, and leaves no lock whether it succeeds or fails.
+
+## Additional viewpoints for a bug fix
+
+Use this only when the latest SPEC of the target session has `kind` `bugfix`. Add it to the usual viewpoints. Do not use it for `feature`, a SPEC without `kind`, or a review with no SPEC.
+
+- Repro test: Is there a test that reproduces the reported symptom, fails on code before the fix, and passes after the fix?
+- Cause: Does the fix address the cause, not only hide the symptom? Is the same cause absent elsewhere in the SPEC scope?
+- Regression check: Is unchanged behavior covered by automated tests that pass?
+- Reason automation was ruled out: Can the target project's tests really produce the symptom? Do the SPEC repro steps and manual-check operation and pass condition exist?
+
+- Confirm failure before the fix from the SPEC section 「不具合の再現と回帰」 or the previous report's handling log. When the record is missing or doubtful, extract a commit without the fix with `git archive` into a temporary directory, copy only the repro test into it, and run it there. Do not revert changes in the working tree.
+- When automation is possible but there is no repro test, or the repro test passes before the fix, raise a `tests` finding at `high`. In `- 確認方法:`, write that it must fail before the fix and pass after.
+- When the record is missing but you ran and confirmed failure and success, do not raise a finding.
+- When the reason automation is impossible, repro steps, and manual check are all present, do not raise a finding for missing automated tests or unperformed manual checks. Write unperformed manual checks under `## テスト / UAT`.
+- When reviewing a SPEC document whose `status` is not `implemented`, do not raise a finding for empty before/after results.
+- Regression check here is not re-review regression (from a fix). Shortfalls under this viewpoint are normal `open` findings, not `regression`.
 
 ## Unfinished sessions
 

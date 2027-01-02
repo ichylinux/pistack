@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Create an empty SPEC file with a deterministic name and print its path.
 #
-#   new-spec-file.sh "<spec title>" [--dir <dir>] [--no-touch-old]
+#   new-spec-file.sh "<spec title>" [--dir <dir>] [--kind feature|bugfix] [--no-touch-old]
 #
 # Naming: <YYYY-MM-DD>-<slug>-<NNN>-SPEC.md, in the same namespace as the
 # ichy-review reports. NNN is shared by SPEC, REVIEW and ASK: it is the max NNN
@@ -28,7 +28,7 @@ usage() {
   cat >&2 <<'EOF'
 Create an empty SPEC file with a deterministic name and print its path.
 
-  new-spec-file.sh "<spec title>" [--dir <dir>] [--no-touch-old]
+  new-spec-file.sh "<spec title>" [--dir <dir>] [--kind feature|bugfix] [--no-touch-old]
 
 Naming: <YYYY-MM-DD>-<slug>-<NNN>-SPEC.md in the same namespace as the ichy-review
 reports. NNN is shared by SPEC, REVIEW and ASK (max NNN among the same-slug
@@ -53,12 +53,18 @@ fi
 
 title=""
 dir_arg=""
+kind_arg="feature"
 touch_old=1
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --dir)
       [[ $# -ge 2 ]] || { echo "new-spec-file: --dir needs a value" >&2; exit 1; }
       dir_arg="$2"
+      shift 2
+      ;;
+    --kind)
+      [[ $# -ge 2 ]] || { echo "new-spec-file: --kind must be feature or bugfix" >&2; exit 1; }
+      kind_arg="$2"
       shift 2
       ;;
     --no-touch-old)
@@ -92,6 +98,14 @@ if [[ -z "${title//[[:space:]]/}" ]]; then
   usage
   exit 1
 fi
+
+case "$kind_arg" in
+  feature | bugfix) ;;
+  *)
+    echo "new-spec-file: --kind must be feature or bugfix" >&2
+    exit 1
+    ;;
+esac
 
 dir="${dir_arg:-${SPEC_DIR:-}}"
 if [[ -z "$dir" ]]; then
@@ -227,6 +241,28 @@ fi
 
 owner="${SPEC_OWNER:-${PI_AGENT_NAME:-agent}}"
 
+if [[ "$kind_arg" == "bugfix" ]]; then
+  acceptance_block='- [ ] AC-001: 再現テストが、修正前のコードで失敗し、修正後に成功する。（再現を自動化できないときは、手動確認の合格条件に書き換える）
+- [ ] AC-002: 回帰チェック: 変えない振る舞いの自動テストが、修正後に成功する。'
+  regression_block=$'
+
+### 不具合の再現と回帰
+
+- 症状（実際の動作）:
+- 期待する動作と根拠:
+- 原因:
+- 再現手順: （環境、入力、操作）
+- 再現の自動化: （できる / できない。できないときは理由）
+- 再現テスト: （層、ファイル、ケース）
+- 修正前の結果: （コマンドと失敗の内容）
+- 修正後の結果: （コマンドと結果）
+- 回帰チェック: （範囲、コマンドと結果）
+- 手動確認: （再現を自動化できないときだけ。操作、合格条件、結果または未実施）'
+else
+  acceptance_block='- [ ] AC-001:'
+  regression_block=""
+fi
+
 number_lock_confirm || {
   echo "new-spec-file: numbering lock lost" >&2
   exit 1
@@ -239,6 +275,7 @@ slug: "$(yaml_escape "$slug")"
 number: $rev
 date: $date_str
 owner: "$(yaml_escape "$owner")"
+kind: $kind_arg
 status: draft
 supersedes: $supersedes
 ---
@@ -281,7 +318,7 @@ supersedes: $supersedes
 
 各基準は自動テストで判定できる形で書く。
 
-- [ ] AC-001:
+$acceptance_block
 
 ## 6. 設計方針
 
@@ -297,7 +334,7 @@ supersedes: $supersedes
 | AC-001 | unit |  |  |
 
 - 自動化できない残余と理由:
-- 手動で確認する場合の操作と合格条件:
+- 手動で確認する場合の操作と合格条件:$regression_block
 
 ## 8. 未解決の質問
 

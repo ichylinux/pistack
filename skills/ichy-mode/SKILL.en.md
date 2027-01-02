@@ -256,18 +256,33 @@ Sections that are always authoritative are Principles, Fetch origin, PdM baselin
 | Kind | Additional authoritative sections |
 | --- | --- |
 | `依頼なし` | `## Presenting choices`. When the list answer decides the kind, move to that kind's row |
-| `実装して` / `セッション完了` | Issue numbers, Session talk, Splitting into phases, Delegating the spec, Standard patterns, The leave-your-seat sentence, The delegation sentence, Subagent task text, Models and harnesses. If looping, Regression re-fix and arena. If `resolved`, Session-completion commit. If there is no target or it is a resume, Unfinished sessions |
+| `実装して` / `セッション完了` | Issue numbers, Session kind, Session talk, Splitting into phases, Delegating the spec, Standard patterns, The leave-your-seat sentence, The delegation sentence, Subagent task text, Models and harnesses. If looping, Regression re-fix and arena. If `resolved`, Session-completion commit. If there is no target or it is a resume, Unfinished sessions |
 | `仕様だけ先に` | The same additional sections as `実装して`. Do not treat loop sections as authoritative |
 | `レビューして直して` | Issue numbers, Session talk, Standard patterns, The leave-your-seat sentence, The delegation sentence, Subagent task text, Models and harnesses. Loop sections and the `resolved` completion commit. If there is no target, Unfinished sessions |
 | `指摘に対応して` | The same additional sections as `レビューして直して`. Do not treat loop sections and the completion commit as authoritative |
 | `レビューして` | Standard patterns, The delegation sentence, Subagent task text, Models and harnesses. Do not treat Session talk as authoritative. If there is no target, Unfinished sessions |
 | `未コミットのレビュー` | The same additional sections as `レビューして`. Used only to decide the target |
-| `続き` | `## Unfinished sessions`, and the sections the resume target's state requires. If an in-progress ASK, `## Session talk`. If starting, `## Standard patterns`, `## Subagent task text (template)`, `## Models and harnesses`, `## The leave-your-seat sentence`, `## The delegation sentence`. If a phase ASK, `## Splitting into phases`. Issue reading is `## Issue numbers`. If `resolved`, `## Session-completion commit`. If `spec-pending`, `## Delegating the spec`. If looping, `## Regression re-fix` and `## arena` |
+| `続き` | `## Unfinished sessions`, and the sections the resume target's state requires. If an in-progress ASK, `## Session talk`. If starting, `## Standard patterns`, `## Subagent task text (template)`, `## Models and harnesses`, `## The leave-your-seat sentence`, `## The delegation sentence`. If a phase ASK, `## Splitting into phases`. Issue reading is `## Issue numbers`. If `resolved`, `## Session-completion commit`. If `spec-pending`, `## Delegating the spec`. When creating a new SPEC or for `bugfix`, `## Session kind`. If looping, `## Regression re-fix` and `## arena` |
 | `解決済みを掃除して` | Standard patterns, Subagent task text. Do not treat Session talk and claim acquire as authoritative |
 | `振り返り` | Standard patterns, Subagent task text. If `resolved`, Session-completion commit. Do not treat Session talk and claim acquire as authoritative |
 | `ADRにまとめる` | `## ADR`. Do not treat Session talk, claim, subagent start, and Session-completion commit as authoritative |
 
 - Usage limit and Connection interruption are authoritative only on a path that starts a subagent, and only when that exit happens.
+
+## Session kind
+
+Session kind switches only what you verify. It does not change step order, loops, or gate decisions. It is separate from request kind (which decides the path).
+
+- Values: `bugfix` (bug fix) is work that corrects behavior that already exists but differs from intent (spec, docs, tests, prior behavior). `feature` (feature addition) is everything else. If both apply, use `bugfix`.
+- Scope: `実装して`, session completion, `仕様だけ先に`, and their resumes. On other requests, do not decide or ask about session kind.
+- Judgement: After session talk step 1, the PdM decides from the request and ASK. Do not decide by wording alone.
+- When unsure only, put the kind question at the top of the session-talk question list. Choices: 1. `機能追加` 2. `不具合修正`. Do not ask when not unsure.
+- On paths where you cannot ask (starting from ASK `ready` or `done`, or on resume), if unsure use `feature`.
+- Record: If there is an ASK, write one line `- 種別: <feature|bugfix>` under `## 前提`. Do not add to closed ASKs. When split into phases, decide per phase and write on each ASK; leave unsure items in that phase's open questions.
+- Read order: Latest SPEC `kind`, then ASK `- 種別:`, then the judgement above. Use what comes first; do not re-decide. A SPEC without `kind` is `feature`.
+- Handoff: On `spec` / `execute` task text that creates a new SPEC, write `種別:`. Do not write it on `review` and `fix` (they read SPEC `kind`).
+- Manual verification: For `bugfix`, when repro cannot be automated and manual verification remains undone, do not restart for insufficient verification and do not stop the loop. Write the operation and pass condition in one line in `残`.
+
 ## Presenting choices
 
 Every scene that asks with choices uses this section's form. Targets are: when there is no request ("Procedure" 1), `choose` ("Unfinished sessions"), session-talk questions ("Session talk" 5), confirming a split plan and previous phases ("Splitting into phases"), and a judgement the report's `次` asks the user to choose ("Report format").
@@ -540,6 +555,7 @@ Only the session-talk ASK file is written by the PdM. Subagents cannot ask the u
    - Product judgements. Wording shown on screen, whether to break compatibility, security choices.
    - Whether to leave verification that cannot be automated.
    - Prohibitions. Commits, breaking changes, out of scope.
+   - For `bugfix`, also list as candidates: repro steps and environment, expected behavior and its basis, fix scope (including other places with the same cause), and behavior that must not change.
 3. For `指摘に対応して`, include existing findings whose state is question in the list. Also include open findings whose fix would change behavior.
 4. If the list is empty, do not create an ASK file (when an ASK line was chosen, do not use this step; follow "When an ASK line was chosen" below). The task `判断:` is `なし`.
    - Write decided facts in `前提:`. If there are no facts, `前提: なし`. Print the one sentence once, immediately before first entering an autonomous run in the procedure. Do not print it in this step.
@@ -883,6 +899,7 @@ A subagent cannot see the current conversation. Fill in the following so it is s
 作業ディレクトリ: <absolute path of the repo>
 対象: <file / diff / PR / document. If unnamed, unfinished session. If none, uncommitted changes. For cleanup --apply of 実装して, レビューして直して, and session completion, the absolute path of the latest *-REVIEW.md or SPEC. retro of 振り返り is 名指しなし (TARGET lines of list-retro-targets.sh). cleanup of 振り返り is 名指しなし (slugs of titles whose RETRO was created or appended this time; limit with --slug)>
 仕様書: <absolute path of the SPEC that spec / execute / review targets. n/a if none>
+種別: <only for spec, and for execute that creates a new SPEC. feature or bugfix. Otherwise omit the whole line>
 レビュータイトル: <fixed title. Do not change on resume or re-review. 振り返り is 振り返り>
 入力レポート: <for fix, a review-open re-review, and loop-exit retro, the absolute path of that session's latest *-REVIEW.md. Other review / cleanup, and retro of 振り返り, are n/a>
 今回の範囲: <example: critical and high only / findings R-001–R-004 / all. Regression re-fix is 回帰の再 fix: R-002, R-003. Also fix open items of the same report. spec is 仕様のみ. execute that is passed a ready SPEC is 実装のみ>

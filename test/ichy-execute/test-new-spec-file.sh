@@ -45,6 +45,8 @@ body="$(cat "$expected")"
 assert_contains "$body" 'title: "My Feature"' "frontmatter title"
 assert_contains "$body" "number: 001" "frontmatter number is 3-digit"
 assert_contains "$body" "status: draft" "frontmatter status"
+assert_contains "$body" "kind: feature" "default kind feature"
+assert_not_contains "$body" "### 不具合の再現と回帰" "feature spec has no regression section"
 assert_contains "$body" "supersedes: []" "first spec supersedes nothing"
 assert_contains "$body" "# SPEC: My Feature" "heading"
 assert_contains "$body" "FR-001" "functional requirement placeholder"
@@ -340,7 +342,89 @@ assert_contains "$help_out" "<YYYY-MM-DD>-<slug>-<NNN>-SPEC.md" "help shows the 
 assert_contains "$help_out" "shared by SPEC, REVIEW and ASK" "help shows the shared sequence"
 assert_contains "$help_out" "Run it from the project root" "help shows cwd note"
 assert_contains "$help_out" "--no-touch-old" "help shows revision flag"
+assert_contains "$help_out" "--kind feature|bugfix" "help shows --kind"
 assert_not_contains "$help_out" "docs/specs" "help must not mention docs/specs"
+
+# --- --kind feature / bugfix / invalid -----------------------------------
+mkdir -p "$tmpd/kind-feature"
+out_kf="$(cd "$tmpd/kind-feature" && bash "$NS" "Kind Feature" --kind feature)"
+body_kf="$(cat "$out_kf")"
+assert_contains "$body_kf" "kind: feature" "--kind feature"
+assert_not_contains "$body_kf" "### 不具合の再現と回帰" "--kind feature has no regression section"
+for n in 1 2 3 4 5 6 7 8 9 10; do
+  assert_contains "$body_kf" "## $n." "feature headings include ## $n."
+done
+
+mkdir -p "$tmpd/kind-bugfix"
+out_kb="$(cd "$tmpd/kind-bugfix" && bash "$NS" "Kind Bugfix" --kind bugfix)"
+body_kb="$(cat "$out_kb")"
+assert_contains "$body_kb" "kind: bugfix" "--kind bugfix"
+assert_contains "$body_kb" "### 不具合の再現と回帰" "bugfix regression section"
+assert_contains "$body_kb" "再現テストが、修正前のコードで失敗し" "bugfix AC-001"
+assert_contains "$body_kb" "回帰チェック: 変えない振る舞い" "bugfix AC-002"
+assert_contains "$body_kb" "- 症状（実際の動作）:" "bugfix symptom"
+assert_contains "$body_kb" "- 期待する動作と根拠:" "bugfix expected"
+assert_contains "$body_kb" "- 原因:" "bugfix cause"
+assert_contains "$body_kb" "- 再現手順: （環境、入力、操作）" "bugfix repro steps"
+assert_contains "$body_kb" "- 再現の自動化:" "bugfix automation"
+assert_contains "$body_kb" "- 再現テスト:" "bugfix repro test"
+assert_contains "$body_kb" "- 修正前の結果:" "bugfix before"
+assert_contains "$body_kb" "- 修正後の結果:" "bugfix after"
+assert_contains "$body_kb" "- 回帰チェック:" "bugfix regression check"
+assert_contains "$body_kb" "- 手動確認:" "bugfix manual"
+
+sec7_kb="$(awk '/^## 7\. テスト計画$/,/^## 8\. / { if ($0 !~ /^## 8\./) print }' "$out_kb")"
+[[ "$(grep -c '^kind:' "$out_kb")" -eq 1 ]] || fail "bugfix SPEC must have exactly one kind: line"
+assert_contains "$sec7_kb" $'手動で確認する場合の操作と合格条件:\n\n### 不具合の再現と回帰' \
+  "bugfix regression subsection follows blank line after manual line"
+expected_bugfix_items=(
+  "- 症状（実際の動作）:"
+  "- 期待する動作と根拠:"
+  "- 原因:"
+  "- 再現手順: （環境、入力、操作）"
+  "- 再現の自動化: （できる / できない。できないときは理由）"
+  "- 再現テスト: （層、ファイル、ケース）"
+  "- 修正前の結果: （コマンドと失敗の内容）"
+  "- 修正後の結果: （コマンドと結果）"
+  "- 回帰チェック: （範囲、コマンドと結果）"
+  "- 手動確認: （再現を自動化できないときだけ。操作、合格条件、結果または未実施）"
+)
+prev=""
+for item in "${expected_bugfix_items[@]}"; do
+  if [[ -n "$prev" ]]; then
+  assert_contains "$sec7_kb" "${prev}"$'\n'"${item}" "bugfix item order: ${item}"
+  fi
+  prev="$item"
+done
+
+mkdir -p "$tmpd/kind-default"
+out_kd="$(cd "$tmpd/kind-default" && bash "$NS" "Kind Default")"
+sec7_kd="$(awk '/^## 7\. テスト計画$/,/^## 8\. / { if ($0 !~ /^## 8\./) print }' "$out_kd")"
+# $(...) は末尾の改行を落とすので、番兵 x を付けて空行の数を保つ
+gap_kd="$(awk '/^- 手動で確認する場合の操作と合格条件:$/,/^## 8\. /' "$out_kd"; printf x)"
+[[ "$gap_kd" == $'- 手動で確認する場合の操作と合格条件:\n\n## 8. 未解決の質問\nx' ]] ||
+  fail "feature section 7 must end with manual line and exactly one blank line"
+assert_not_contains "$sec7_kd" "### 不具合の再現と回帰" "default kind section 7 has no regression heading"
+
+d="$tmpd/kind-invalid"
+mkdir -p "$d/.pistack/sessions"
+printf 'status: draft\n' >"$d/.pistack/sessions/$date_str-invalid-kind-001-SPEC.md"
+
+assert_invalid_kind() { # <extra args...>
+  set +e
+  (cd "$d" && bash "$NS" "invalid kind" "$@") >/dev/null 2>"$tmpd/kind-err"
+  local ec=$?
+  set -e
+  assert_status 1 "$ec" "invalid --kind ($*)"
+  assert_contains "$(cat "$tmpd/kind-err")" "--kind must be feature or bugfix" "invalid --kind message"
+  [[ ! -e "$d/.pistack/sessions/$date_str-invalid-kind-002-SPEC.md" ]] ||
+    fail "invalid --kind must not create a new SPEC"
+  assert_contains "$(cat "$d/.pistack/sessions/$date_str-invalid-kind-001-SPEC.md")" "status: draft" "old SPEC unchanged on invalid --kind"
+}
+
+assert_invalid_kind --kind other
+assert_invalid_kind --kind
+assert_invalid_kind --kind ""
 
 # --- 本文の status 行はフロントマターの代わりにならない ---
 d="$tmpd/body-status"
